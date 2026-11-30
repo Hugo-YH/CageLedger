@@ -3,6 +3,16 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.32.11",
+    build: "292",
+    releasedAt: "2026-11-30",
+    title: "笼架笼位编号",
+    items: [
+      "新增笼架时，可以选择字母加行号或连续数字。连续数字从指定序号开始，从左到右逐行编号，房间图的笼位详情会显示对应编号。",
+      "扩建采用连续数字的笼架时，既有笼位沿用原编号，新位置从该笼架的最大数字编号接续。",
+    ],
+  },
+  {
     version: "1.32.10",
     build: "291",
     releasedAt: "2026-11-27",
