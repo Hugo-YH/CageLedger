@@ -259,37 +259,38 @@ test("manual cage numbers retain their positions during creation and expansion",
   await expect(map.getByRole("button", { name: `${name}-01-C-9，空位`, exact: true })).toBeVisible();
 });
 
-test("room cards and facility room options follow natural name order after a rename", async ({ page }) => {
+test("room cards and facility room options sort by the room number across animal types", async ({ page }) => {
   const identity = crypto.randomUUID();
-  const prefix = `AA-排序房-${identity.slice(0, 8)}-`;
-  for (const number of [10, 2, 1]) {
+  const names = ["猴检疫间", "兔饲养间8", "兔饲养间9", "豚鼠饲养间7", "豚鼠饲养间6"];
+  for (const [index, name] of names.entries()) {
     const response = await page.request.post("/api/rooms", {
-      data: { item: { id: `${identity}-${number}`, name: `${prefix}${number}`, facility: "bioisland" } },
+      data: { item: { id: `${identity}-${index}`, name, facility: "zhujiang" } },
     });
     expect(response.status()).toBe(201);
   }
 
   await openSettingsView(page, "房间管理");
-  const cards = page.locator(".settings-room-card").filter({ hasText: prefix });
-  const roomNames = cards.locator(".settings-room-header strong");
-  await expect(roomNames).toHaveText([`${prefix}1`, `${prefix}2`, `${prefix}10`]);
-  await cards
-    .filter({ has: page.getByText(`${prefix}10`, { exact: true }) })
+  const matchingNames = /^(猴检疫间|豚鼠饲养间[67]|兔饲养间(?:8|9|10))$/;
+  const roomNames = page.locator(".settings-room-header strong").filter({ hasText: matchingNames });
+  await expect(roomNames).toHaveText(["猴检疫间", "豚鼠饲养间6", "豚鼠饲养间7", "兔饲养间8", "兔饲养间9"]);
+  await page
+    .locator(".settings-room-card")
+    .filter({ has: page.getByText("兔饲养间8", { exact: true }) })
     .getByRole("button", { name: "编辑房间" })
     .click();
   const dialog = page.getByRole("dialog", { name: "编辑饲养间" });
-  await dialog.getByLabel("饲养间名称", { exact: true }).fill(`${prefix}0`);
+  await dialog.getByLabel("饲养间名称", { exact: true }).fill("兔饲养间10");
   await dialog.getByRole("button", { name: "保存饲养间" }).click();
   await expect(dialog).toBeHidden();
-  const updatedNames = [0, 1, 2].map((number) => `${prefix}${number}`);
+  const updatedNames = ["猴检疫间", "豚鼠饲养间6", "豚鼠饲养间7", "兔饲养间9", "兔饲养间10"];
   await expect(roomNames).toHaveText(updatedNames);
 
   await page.getByRole("menuitem", { name: /笼位管理/ }).click();
   await page.getByRole("combobox", { name: "设施" }).click();
   const dropdown = page.locator(".ant-select-dropdown").filter({ visible: true });
-  await dropdown.getByText("生物岛设施", { exact: true }).click();
+  await dropdown.getByText("珠江新城设施", { exact: true }).click();
   await page.getByRole("combobox", { name: "房间", exact: true }).click();
-  await expect(dropdown.locator(".ant-select-item-option-content").filter({ hasText: prefix })).toHaveText(
+  await expect(dropdown.locator(".ant-select-item-option-content").filter({ hasText: matchingNames })).toHaveText(
     updatedNames,
   );
 });
