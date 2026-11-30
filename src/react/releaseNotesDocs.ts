@@ -3,6 +3,17 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.32.12",
+    build: "293",
+    releasedAt: "2026-11-30",
+    title: "笼位自由编号",
+    items: [
+      "新建笼架时可以按实际位置逐格填写编号，例如 `07`、`B-14` 或 `2`。同一笼架内每个编号必填且唯一，房间图会显示填写的编号。",
+      "扩建采用自由编号的笼架时，已有位置和编号保留，只需填写新增位置的编号。",
+      "「饲养间与笼架」列表和「笼位管理」的饲养间选项都按房间名称排序。名称里的数字按自然顺序排列，如 2 排在 10 前面。",
+    ],
+  },
+  {
     version: "1.32.11",
     build: "292",
     releasedAt: "2026-11-30",
