@@ -57,6 +57,17 @@ def read_infrastructure_context(conn, batches):
     slots = _payloads(conn, "cage_slots", slot_ids, "rack_id,row_no,col_no,rowid")
     rack_ids.update(item.get("rackId") for item in [*slots, *proposed["slots"]])
     racks = _payloads(conn, "racks", rack_ids, "room_id,index_no,rowid")
+    manual_rack_ids = {item["id"] for item in [*racks, *proposed["racks"]] if item.get("slotNumbering") == "manual"}
+    if manual_rack_ids:
+        # Uniqueness includes positions saved before the current transaction.
+        slots.extend(
+            json.loads(row[0])
+            for row in conn.execute(
+                """SELECT payload FROM cage_slots WHERE rack_id IN (SELECT value FROM json_each(?))
+                   AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY rack_id,row_no,col_no,rowid""",
+                (_ids(manual_rack_ids), _ids(slot_ids)),
+            )
+        )
     room_ids.update(item.get("roomId") for item in [*racks, *proposed["racks"]])
     rooms = _payloads(conn, "rooms", room_ids, "rowid")
     occupancies = []

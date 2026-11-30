@@ -7,6 +7,11 @@ export type RoomDraft = CageRoom & {
   rackCount?: number;
 };
 
+export type RackNumberingDraft = {
+  slotNumberStart?: number;
+  manualCodes?: Record<string, string>;
+};
+
 export function newRoomDraft(): RoomDraft {
   return {
     id: `room-${createClientId()}`,
@@ -41,7 +46,11 @@ export function validRackSize({ rows, cols }: Pick<CageRack, "rows" | "cols">) {
   return [rows, cols, rows * cols].every((value) => Number.isSafeInteger(value) && value >= 1);
 }
 
-export function generateSlots(rack: CageRack, existing: CageSlot[] = []): CageSlot[] {
+export function generateSlots(
+  rack: CageRack,
+  existing: CageSlot[] = [],
+  manualCodes: Record<string, string> = {},
+): CageSlot[] {
   if (!validRackSize(rack)) throw new Error("笼架行数和列数必须为正整数");
   const byPosition = new Map(existing.map((slot) => [slotKey(slot), slot]));
   let nextNumber: bigint | undefined;
@@ -59,13 +68,16 @@ export function generateSlots(rack: CageRack, existing: CageSlot[] = []): CageSl
   const slots: CageSlot[] = [];
   for (let row = 1; row <= rack.rows; row += 1) {
     for (let col = 1; col <= rack.cols; col += 1) {
-      const saved = byPosition.get(slotKey({ row, col }));
+      const key = slotKey({ row, col });
+      const saved = byPosition.get(key);
       if (saved) {
         slots.push(saved);
         continue;
       }
       const slot: CageSlot = { id: `slot-${rack.id}-${row}-${col}`, rackId: rack.id, row, col, status: "empty" };
-      if (nextNumber !== undefined) {
+      if (rack.slotNumbering === "manual") {
+        slot.code = manualCodes[key]?.trim() ?? "";
+      } else if (nextNumber !== undefined) {
         slot.code = String(nextNumber);
         nextNumber += 1n;
       }
@@ -73,6 +85,19 @@ export function generateSlots(rack: CageRack, existing: CageSlot[] = []): CageSl
     }
   }
   return slots;
+}
+
+export function checkManualSlotCodes(slots: CageSlot[]) {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  let missingCount = 0;
+  for (const slot of slots) {
+    const code = slot.code?.trim();
+    if (!code) missingCount += 1;
+    else if (seen.has(code)) duplicates.add(code);
+    else seen.add(code);
+  }
+  return { missingCount, duplicates };
 }
 
 export function slotKey(slot: Pick<CageSlot, "row" | "col">) {

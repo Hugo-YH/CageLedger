@@ -180,7 +180,8 @@ def table_columns(conn, table):
 def repair_missing_cage_slots(conn):
     racks = conn.execute(
         """SELECT id, rows, cols,
-                  CASE WHEN json_valid(payload) THEN json_extract(payload, '$.slotNumberStart') END AS number_start
+                  CASE WHEN json_valid(payload) THEN json_extract(payload, '$.slotNumberStart') END AS number_start,
+                  CASE WHEN json_valid(payload) THEN json_extract(payload, '$.slotNumbering') END AS numbering
            FROM racks"""
     ).fetchall()
     if not racks:
@@ -199,6 +200,8 @@ def repair_missing_cage_slots(conn):
         if rack_id in next_numbers and code.isascii() and code.isdecimal() and len(code) <= 32:
             next_numbers[rack_id] = max(next_numbers[rack_id], int(code) + 1)
     for rack in racks:
+        if rack["numbering"] == "manual":
+            continue
         rows = max(as_int(rack["rows"]) or 0, 0)
         cols = max(as_int(rack["cols"]) or 0, 0)
         next_number = next_numbers.get(rack["id"])

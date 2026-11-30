@@ -9,7 +9,16 @@ import { useDeleteRoom, useSaveInfrastructure } from "../../api/administration";
 import { ConfirmDialog, ModalShell, PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { ListRefreshStatus, ModalPresence } from "../../components/ui";
 import { RackEditor, RoomEditor } from "./components/RoomEditors";
-import { facilityLabel, generateSlots, newRackDraft, newRoomDraft, type RoomDraft, slotKey } from "./model";
+import {
+  checkManualSlotCodes,
+  facilityLabel,
+  generateSlots,
+  newRackDraft,
+  newRoomDraft,
+  type RackNumberingDraft,
+  type RoomDraft,
+  slotKey,
+} from "./model";
 
 type DeleteTarget = { kind: "room" | "rack"; id: string; label: string };
 
@@ -62,15 +71,21 @@ export function RoomsView({ user }: { user: SessionUser }) {
     await save.mutateAsync(exists ? { roomUpdates: [roomDraft] } : { rooms: [roomDraft] });
     feedback.success(exists ? "饲养间已保存" : "饲养间已创建", roomDraft.name);
   }
-  async function persistRack(slotNumberStart?: number) {
+  async function persistRack({ slotNumberStart, manualCodes }: RackNumberingDraft = {}) {
     if (!rackDraft?.roomId) return;
     const existing = rackExisting;
     const room = visibleRooms.find((item) => item.id === rackDraft.roomId);
     if (!room) return;
     if (existing && slotSnapshot?.rackId !== rackDraft.id) throw new Error("笼位尚未加载，请重试后保存");
     const existingSlots = existing ? slotSnapshot!.items : [];
-    const rack = slotNumberStart === undefined ? rackDraft : { ...rackDraft, slotNumberStart };
-    const nextSlots = generateSlots(rack, existingSlots);
+    const rack = { ...rackDraft };
+    if (slotNumberStart !== undefined) rack.slotNumberStart = slotNumberStart;
+    if (manualCodes !== undefined) rack.slotNumbering = "manual";
+    const nextSlots = generateSlots(rack, existingSlots, manualCodes);
+    if (rack.slotNumbering === "manual") {
+      const { missingCount, duplicates } = checkManualSlotCodes(nextSlots);
+      if (missingCount || duplicates.size) throw new Error("请为每个笼位填写不同的编号");
+    }
     const positions = new Set(nextSlots.map(slotKey));
     const oldPositions = new Set(existingSlots.map(slotKey));
     const slotCreates = nextSlots.filter((slot) => !oldPositions.has(slotKey(slot)));
@@ -78,7 +93,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
     const roomRacks = cageRacks.filter((rack) => rack.roomId === room.id);
     await save.mutateAsync(
       existing
-        ? { rackUpdates: [rackDraft], slots: slotCreates, slotDeletes }
+        ? { rackUpdates: [rack], slots: slotCreates, slotDeletes }
         : {
             racks: [rack],
             slots: nextSlots,
@@ -182,6 +197,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
             key={rackDraft.id}
             draft={rackDraft}
             existing={rackExisting}
+            existingSlots={slotSnapshot?.items}
             rooms={visibleRooms}
             pending={save.isPending}
             onChange={setRackDraft}

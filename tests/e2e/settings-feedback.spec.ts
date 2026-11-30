@@ -192,3 +192,69 @@ test("natural number rack slots are saved in row order and shown on the cage map
   await expect(map.getByRole("button", { name: `${name}-01-5，空位`, exact: true })).toBeVisible();
   await expect(map.getByRole("button", { name: `${name}-01-13，空位`, exact: true })).toBeVisible();
 });
+
+test("manual cage numbers retain their positions during creation and expansion", async ({ page }) => {
+  const id = crypto.randomUUID();
+  const name = `自由编号测试 ${id.slice(0, 8)}`;
+  const response = await page.request.post("/api/rooms", { data: { item: { id, name, facility: "bioisland" } } });
+  expect(response.status()).toBe(201);
+  await openSettingsView(page, "房间管理");
+  const room = page.locator(".settings-room-card").filter({ hasText: name });
+  const field = (row: number, col: number) => `第 ${row} 行第 ${col} 列笼位编号`;
+  await room.getByRole("button", { name: "在此房间新增笼架" }).click();
+  const create = page.getByRole("dialog", { name: "新增笼架" });
+  const save = create.getByRole("button", { name: "保存笼架" });
+  await create.getByRole("combobox", { name: "笼位编号规则" }).click();
+  await page.locator(".ant-select-dropdown").filter({ visible: true }).getByText("自由编号", { exact: true }).click();
+  const lastPosition = create.getByLabel(field(6, 10));
+  await lastPosition.scrollIntoViewIfNeeded();
+  await expect(lastPosition).toBeInViewport();
+  await create.getByRole("spinbutton", { name: "行数" }).fill("2");
+  await create.getByRole("spinbutton", { name: "列数" }).fill("2");
+  await expect(save).toBeDisabled();
+  await create.getByLabel(field(1, 1)).fill("07");
+  await create.getByLabel(field(1, 2)).fill("B-14");
+  await create.getByLabel(field(2, 1)).fill("2");
+  await create.getByLabel(field(2, 2)).fill(" 07 ");
+  await expect(create.getByText("请修改重复的笼位编号")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await create.getByLabel(field(2, 2)).fill("A-4");
+  await save.click();
+  await expect(create).toBeHidden();
+
+  const structure = await page.request.get("/api/infrastructure/structure");
+  const rack = ((await structure.json()) as { racks: CageRack[] }).racks.find((item) => item.roomId === id)!;
+  expect(rack.slotNumbering).toBe("manual");
+  const readSlots = async () => {
+    const result = await page.request.get(`/api/infrastructure/racks/${rack.id}/slots`);
+    expect(result.ok()).toBe(true);
+    return ((await result.json()) as { items: CageSlot[] }).items;
+  };
+  const original = await readSlots();
+  expect(original.map(({ row, col, code }) => [row, col, code])).toEqual([
+    [1, 1, "07"],
+    [1, 2, "B-14"],
+    [2, 1, "2"],
+    [2, 2, "A-4"],
+  ]);
+
+  await room.getByRole("button", { name: "编辑", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "编辑笼架" });
+  await edit.getByRole("spinbutton", { name: "列数" }).fill("3");
+  await expect(edit.getByLabel(field(1, 1))).toHaveCount(0);
+  await expect(edit.getByRole("cell", { name: "07", exact: true })).toBeVisible();
+  await edit.getByLabel(field(1, 3)).fill("18");
+  await edit.getByLabel(field(2, 3)).fill("C-9");
+  await edit.getByRole("button", { name: "保存笼架" }).click();
+  await expect(edit).toBeHidden();
+  const expanded = await readSlots();
+  expect(expanded.filter((slot) => slot.col < 3)).toEqual(original);
+  expect(expanded.filter((slot) => slot.col === 3).map((slot) => slot.code)).toEqual(["18", "C-9"]);
+
+  await page.getByRole("menuitem", { name: /笼位管理/ }).click();
+  await chooseCageRoom(page, name);
+  const map = page.getByRole("region", { name: "房间笼架布局" });
+  await map.getByRole("button", { name: new RegExp(`^${name} 01 号笼架`) }).click();
+  await expect(map.getByRole("button", { name: `${name}-01-07，空位`, exact: true })).toBeVisible();
+  await expect(map.getByRole("button", { name: `${name}-01-C-9，空位`, exact: true })).toBeVisible();
+});

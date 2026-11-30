@@ -38,6 +38,7 @@ export interface CageRack {
   rows: number;
   cols: number;
   slotNumberStart?: number;
+  slotNumbering?: "manual";
 }
 
 export interface RackPlacement {

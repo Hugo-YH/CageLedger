@@ -172,6 +172,26 @@ class InfrastructureScopeTests(unittest.TestCase):
             self.assertEqual([tuple(row)[1:] for row in slots], [(1, 1, "10"), (1, 2, "9"), (2, 1, "11"), (2, 2, "12")])
             self.assertEqual(slots[1]["id"], "printed-9")
 
+    def test_manual_rack_keeps_codes_unique_and_leaves_missing_positions_for_manual_entry(self):
+        rack = {"id": "manual", "roomId": "a", "name": "自由编号架", "rows": 1, "cols": 2}
+        slot = {"id": "first", "rackId": "manual", "row": 1, "col": 1, "code": "07"}
+        with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):
+            infra.write_infrastructure({"racks": [{**rack, "slotNumbering": "manual"}], "slots": [slot]}, STAFF)
+            other = {**slot, "id": "second", "col": 2}
+            with self.assertRaisesRegex(ValueError, "不能重复"):
+                infra.write_infrastructure({"slots": [{**other, "code": " 07 "}]}, STAFF)
+            with self.assertRaisesRegex(ValueError, "必须填写编号"):
+                infra.write_infrastructure_entity(
+                    "slots", "POST", "", {**other, "code": " "}, STAFF, {"id_prefix": "slot"}
+                )
+            infra.write_infrastructure({"rackUpdates": [{**rack, "name": "改名后"}]}, STAFF)
+        with self.connect(self.base) as conn:
+            saved = json.loads(conn.execute("SELECT payload FROM racks WHERE id='manual'").fetchone()[0])
+            self.assertEqual((saved["name"], saved["slotNumbering"]), ("改名后", "manual"))
+            repair_missing_cage_slots(conn)
+            slots = list(conn.execute("SELECT row_no, col_no, code FROM cage_slots WHERE rack_id='manual'"))
+            self.assertEqual([tuple(row) for row in slots], [(1, 1, "07")])
+
     def test_scoped_staff_backfill_keeps_trim_fallback_and_unrelated_rows(self):
         with self.connect(self.base) as conn:
             for identity, room in [("target", "\u3000a\t"), ("other", "b")]:

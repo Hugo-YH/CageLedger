@@ -14,6 +14,7 @@ from server_app.domains.state.entity_rules import (
     normalize_entity_batch,
     normalize_entity_payload,
     normalize_id_batch,
+    validate_entity_payload,
     validate_entity_references,
     validate_infrastructure_slot_deletes,
 )
@@ -51,8 +52,11 @@ def _replace(state, collection, item_id, item):
     for index, existing in enumerate(items):
         if existing.get("id") == item_id:
             validate_entity_references(state, collection, item)
-            if collection == "racks" and "slotNumberStart" in existing:
-                item.setdefault("slotNumberStart", existing["slotNumberStart"])
+            if collection == "racks":
+                for key in ("slotNumberStart", "slotNumbering"):
+                    if key in existing:
+                        item.setdefault(key, existing[key])
+                validate_entity_payload(collection, item)
             items[index] = item
             return
     raise LookupError("实体不存在")
@@ -83,6 +87,21 @@ def _invalidate():
     )
 
 
+def _validate_manual_codes(state):
+    seen = {rack["id"]: set() for rack in state["racks"] if rack.get("slotNumbering") == "manual"}
+    for slot in state["slots"]:
+        codes = seen.get(slot.get("rackId"))
+        if codes is None:
+            continue
+        value = slot.get("code")
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("自由编号的笼位必须填写编号")
+        code = value.strip()
+        if code in codes:
+            raise ValueError("同一笼架的笼位编号不能重复")
+        codes.add(code)
+
+
 def write_infrastructure_entity(collection, method, item_id, payload, actor, spec):
     started_at = time.perf_counter()
     status = HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK
@@ -101,6 +120,7 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
         else:
             raise ValueError("Unsupported entity write method")
         validate_state_write_permission(actor, old_state, state)
+        _validate_manual_codes(state)
         events = build_audit_events(actor, old_state, state, updated_at)
         operations = {
             ("rooms", "POST"): insert_room_record,
@@ -156,6 +176,7 @@ def write_infrastructure(payload, actor):
         for item_id in batches["rackDeletes"]:
             _delete(state, "racks", item_id)
         validate_state_write_permission(actor, old_state, state)
+        _validate_manual_codes(state)
         events = build_audit_events(actor, old_state, state, updated_at)
         for item in batches["rooms"]:
             insert_room_record(conn, item)

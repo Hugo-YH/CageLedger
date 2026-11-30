@@ -1,10 +1,11 @@
 import { useId, useState } from "react";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
-import type { CageRack, CageRoom } from "../../../api/contracts";
+import type { CageRack, CageRoom, CageSlot } from "../../../api/contracts";
 import { Alert, Button, Form, Input, Select as AntSelect } from "antd";
 import { ModalShell } from "../../../components/WorkspaceUi";
-import { validRackSize, type RoomDraft } from "../model";
+import { checkManualSlotCodes, generateSlots, validRackSize, type RackNumberingDraft, type RoomDraft } from "../model";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
+import { ManualSlotFields } from "./ManualSlotFields";
 
 const facilityOptions = [
   ["zhujiang", "珠江新城设施"],
@@ -130,6 +131,7 @@ export function RoomEditor({
 export function RackEditor({
   draft,
   existing,
+  existingSlots = [],
   rooms,
   pending,
   onChange,
@@ -138,18 +140,25 @@ export function RackEditor({
 }: {
   draft: CageRack;
   existing: boolean;
+  existingSlots?: CageSlot[];
   rooms: CageRoom[];
   pending: boolean;
   onChange: (draft: CageRack) => void;
   onClose: () => void;
-  onSave: (slotNumberStart?: number) => Promise<unknown>;
+  onSave: (numbering?: RackNumberingDraft) => Promise<unknown>;
 }) {
   const action = useAsyncFormAction("笼架保存失败，请重试");
   const [initial] = useState(() => JSON.stringify(draft));
-  const [slotNumberStart, setSlotNumberStart] = useState<number | null>();
+  const [numbering, setNumbering] = useState(draft.slotNumbering ?? (draft.slotNumberStart ? "sequence" : "grid"));
+  const [slotNumberStart, setSlotNumberStart] = useState<number | null>(1);
+  const [manualCodes, setManualCodes] = useState<Record<string, string>>({});
   const startHelpId = useId();
   const sizeValid = validRackSize(draft);
-  const sequential = !existing && slotNumberStart !== undefined;
+  const sequential = !existing && numbering === "sequence";
+  const manual = numbering === "manual";
+  const manualSlots =
+    manual && sizeValid ? generateSlots({ ...draft, slotNumbering: "manual" }, existingSlots, manualCodes) : [];
+  const { missingCount, duplicates } = checkManualSlotCodes(manualSlots);
   const endNumber = slotNumberStart == null ? null : slotNumberStart + (draft.rows * draft.cols - 1);
   const startError = sequential
     ? slotNumberStart == null || !Number.isSafeInteger(slotNumberStart) || slotNumberStart < 1
@@ -160,7 +169,10 @@ export function RackEditor({
     : "";
   const title = existing ? "编辑笼架" : "新增笼架";
   const busy = pending || action.pending;
-  const confirmLeave = useUnsavedChanges(JSON.stringify(draft) !== initial || sequential, busy);
+  const confirmLeave = useUnsavedChanges(
+    JSON.stringify(draft) !== initial || (!existing && numbering !== "grid") || Object.keys(manualCodes).length > 0,
+    busy,
+  );
   const close = () => {
     if (pending || action.isPending()) return;
     void confirmLeave().then((leave) => {
@@ -222,12 +234,13 @@ export function RackEditor({
           <>
             <Select
               label="笼位编号规则"
-              value={sequential ? "sequence" : "grid"}
+              value={numbering}
               options={[
                 ["grid", "字母＋行号（A1、B1、C1）"],
                 ["sequence", "连续数字（自然序号）"],
+                ["manual", "自由编号"],
               ]}
-              onChange={(value) => setSlotNumberStart(value === "sequence" ? 1 : undefined)}
+              onChange={setNumbering}
             />
             {sequential ? (
               <Form component={false} layout="vertical">
@@ -256,17 +269,35 @@ export function RackEditor({
             ) : null}
           </>
         ) : null}
+        {manual && sizeValid ? (
+          <ManualSlotFields
+            cols={draft.cols}
+            slots={manualSlots}
+            existingSlots={existingSlots}
+            manualCodes={manualCodes}
+            missingCount={missingCount}
+            duplicates={duplicates}
+            onChange={(key, value) => setManualCodes((codes) => ({ ...codes, [key]: value }))}
+          />
+        ) : null}
       </Form>
       <div className="modal-shell-actions">
         <Button disabled={busy} onClick={close}>
           取消
         </Button>
         <Button
-          disabled={busy || !sizeValid || Boolean(startError)}
+          disabled={busy || !sizeValid || Boolean(startError) || missingCount > 0 || duplicates.size > 0}
           loading={busy}
           type="primary"
           onClick={() =>
-            void action.run(() => onSave(sequential ? (slotNumberStart ?? undefined) : undefined), onClose)
+            void action.run(
+              () =>
+                onSave({
+                  slotNumberStart: sequential ? (slotNumberStart ?? undefined) : undefined,
+                  manualCodes: manual ? manualCodes : undefined,
+                }),
+              onClose,
+            )
           }
         >
           保存笼架
