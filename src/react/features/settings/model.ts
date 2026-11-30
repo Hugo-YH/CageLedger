@@ -37,15 +37,45 @@ export function newRackDraft(room: CageRoom, racks: CageRack[]): CageRack {
   };
 }
 
-export function generateSlots(rack: CageRack): CageSlot[] {
+export function validRackSize({ rows, cols }: Pick<CageRack, "rows" | "cols">) {
+  return [rows, cols, rows * cols].every((value) => Number.isSafeInteger(value) && value >= 1);
+}
+
+export function generateSlots(rack: CageRack, existing: CageSlot[] = []): CageSlot[] {
+  if (!validRackSize(rack)) throw new Error("笼架行数和列数必须为正整数");
+  const byPosition = new Map(existing.map((slot) => [slotKey(slot), slot]));
+  let nextNumber: bigint | undefined;
+  const start = rack.slotNumberStart;
+  if (start !== undefined) {
+    if (!Number.isSafeInteger(start) || start < 1) throw new Error("笼位起始序号必须为有效正整数");
+    nextNumber = BigInt(start);
+    for (const { code } of existing) {
+      const digits = typeof code === "string" ? code.trim() : "";
+      if (!/^[0-9]+$/.test(digits)) continue;
+      const number = BigInt(digits);
+      if (number >= nextNumber) nextNumber = number + 1n;
+    }
+  }
   const slots: CageSlot[] = [];
-  for (let row = 1; row <= rack.rows; row += 1)
-    for (let col = 1; col <= rack.cols; col += 1)
-      slots.push({ id: `slot-${rack.id}-${row}-${col}`, rackId: rack.id, row, col, status: "empty" });
+  for (let row = 1; row <= rack.rows; row += 1) {
+    for (let col = 1; col <= rack.cols; col += 1) {
+      const saved = byPosition.get(slotKey({ row, col }));
+      if (saved) {
+        slots.push(saved);
+        continue;
+      }
+      const slot: CageSlot = { id: `slot-${rack.id}-${row}-${col}`, rackId: rack.id, row, col, status: "empty" };
+      if (nextNumber !== undefined) {
+        slot.code = String(nextNumber);
+        nextNumber += 1n;
+      }
+      slots.push(slot);
+    }
+  }
   return slots;
 }
 
-export function slotKey(slot: CageSlot) {
+export function slotKey(slot: Pick<CageSlot, "row" | "col">) {
   return `${slot.row}:${slot.col}`;
 }
 

@@ -51,6 +51,8 @@ def _replace(state, collection, item_id, item):
     for index, existing in enumerate(items):
         if existing.get("id") == item_id:
             validate_entity_references(state, collection, item)
+            if collection == "racks" and "slotNumberStart" in existing:
+                item.setdefault("slotNumberStart", existing["slotNumberStart"])
             items[index] = item
             return
     raise LookupError("实体不存在")

@@ -37,6 +37,7 @@ export interface CageRack {
   index: number;
   rows: number;
   cols: number;
+  slotNumberStart?: number;
 }
 
 export interface RackPlacement {
@@ -58,6 +59,7 @@ export interface CageSlot {
   rackId: string;
   row: number;
   col: number;
+  code?: string;
   status: CageSlotStatus;
 }
 

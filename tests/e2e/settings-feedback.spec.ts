@@ -1,6 +1,7 @@
 import { captureUiAudit } from "./uiAudit";
 import type { Route } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openSettingsView, test } from "./fixtures";
+import type { CageRack, CageSlot } from "../../src/contracts/infrastructure";
+import { chooseCageRoom, ensureTestInfrastructure, expect, openSettingsView, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/app");
@@ -80,6 +81,7 @@ test("infrastructure save and delete failures stay in the open dialog", async ({
   await expect(dialog.getByLabel("饲养间名称", { exact: true })).toHaveValue("未保存的测试房间");
   await captureUiAudit(page, testInfo, "room-editor-error", dialog);
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await page.getByRole("button", { name: "放弃修改并离开", exact: true }).click();
   const rack = page.locator(".settings-rack-row").first();
   await rack.getByRole("button", { name: "删除", exact: true }).click();
   await dialog.getByRole("button", { name: "确认删除" }).click();
@@ -128,4 +130,65 @@ test("room edits and rack expansion persist through the real settings forms with
   const expanded = await readSlots();
   expect(expanded).toHaveLength(3);
   expect(expanded).toEqual(expect.arrayContaining(original));
+});
+
+test("natural number rack slots are saved in row order and shown on the cage map", async ({ page }) => {
+  const id = crypto.randomUUID();
+  const name = `生物岛编号测试 ${id.slice(0, 8)}`;
+  const response = await page.request.post("/api/rooms", { data: { item: { id, name, facility: "bioisland" } } });
+  expect(response.status()).toBe(201);
+  await openSettingsView(page, "房间管理");
+  const room = page.locator(".settings-room-card").filter({ hasText: name });
+  await room.getByRole("button", { name: "在此房间新增笼架" }).click();
+  const create = page.getByRole("dialog", { name: "新增笼架" });
+  const start = create.getByRole("spinbutton", { name: "起始序号" });
+  const save = create.getByRole("button", { name: "保存笼架" });
+  await expect(start).toHaveCount(0);
+  await create.getByRole("spinbutton", { name: "行数" }).fill("3");
+  await create.getByRole("spinbutton", { name: "列数" }).fill("3");
+  await create.getByRole("combobox", { name: "笼位编号规则" }).click();
+  await page.locator(".ant-select-dropdown").filter({ visible: true }).getByText("连续数字（自然序号）").click();
+  await start.fill("0");
+  await expect(save).toBeDisabled();
+  await start.fill("5");
+  await save.click();
+  await expect(create).toBeHidden();
+
+  const structure = await page.request.get("/api/infrastructure/structure");
+  const rack = ((await structure.json()) as { racks: CageRack[] }).racks.find((item) => item.roomId === id)!;
+  expect(rack).toMatchObject({ index: 1, slotNumberStart: 5 });
+  const readSlots = async () => {
+    const response = await page.request.get(`/api/infrastructure/racks/${rack.id}/slots`);
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { items: CageSlot[] }).items;
+  };
+  const original = await readSlots();
+  expect(original.map(({ row, col, code }) => [row, col, code])).toEqual([
+    [1, 1, "5"],
+    [1, 2, "6"],
+    [1, 3, "7"],
+    [2, 1, "8"],
+    [2, 2, "9"],
+    [2, 3, "10"],
+    [3, 1, "11"],
+    [3, 2, "12"],
+    [3, 3, "13"],
+  ]);
+
+  await room.getByRole("button", { name: "编辑", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "编辑笼架" });
+  await edit.getByRole("spinbutton", { name: "列数" }).fill("4");
+  await expect(edit.getByRole("combobox", { name: "笼位编号规则" })).toHaveCount(0);
+  await edit.getByRole("button", { name: "保存笼架" }).click();
+  await expect(edit).toBeHidden();
+  const expanded = await readSlots();
+  expect(expanded.filter((slot) => slot.col <= 3)).toEqual(original);
+  expect(expanded.filter((slot) => slot.col === 4).map((slot) => slot.code)).toEqual(["14", "15", "16"]);
+
+  await page.getByRole("menuitem", { name: /笼位管理/ }).click();
+  await chooseCageRoom(page, name);
+  const map = page.getByRole("region", { name: "房间笼架布局" });
+  await map.getByRole("button", { name: new RegExp(`^${name} 01 号笼架`) }).click();
+  await expect(map.getByRole("button", { name: `${name}-01-5，空位`, exact: true })).toBeVisible();
+  await expect(map.getByRole("button", { name: `${name}-01-13，空位`, exact: true })).toBeVisible();
 });

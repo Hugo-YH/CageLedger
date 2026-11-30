@@ -178,26 +178,46 @@ def table_columns(conn, table):
 
 
 def repair_missing_cage_slots(conn):
-    racks = conn.execute("SELECT id, rows, cols FROM racks").fetchall()
+    racks = conn.execute(
+        """SELECT id, rows, cols,
+                  CASE WHEN json_valid(payload) THEN json_extract(payload, '$.slotNumberStart') END AS number_start
+           FROM racks"""
+    ).fetchall()
     if not racks:
         return
 
-    existing_rows = conn.execute("SELECT rack_id, row_no, col_no FROM cage_slots").fetchall()
-    existing_positions = {(row["rack_id"], int(row["row_no"] or 0), int(row["col_no"] or 0)) for row in existing_rows}
+    next_numbers = {
+        rack["id"]: rack["number_start"]
+        for rack in racks
+        if type(rack["number_start"]) is int and rack["number_start"] > 0
+    }
+    existing_positions = set()
+    for item in conn.execute("SELECT rack_id, row_no, col_no, code FROM cage_slots"):
+        rack_id = item["rack_id"]
+        existing_positions.add((rack_id, int(item["row_no"] or 0), int(item["col_no"] or 0)))
+        code = item["code"].strip() if isinstance(item["code"], str) else ""
+        if rack_id in next_numbers and code.isascii() and code.isdecimal() and len(code) <= 32:
+            next_numbers[rack_id] = max(next_numbers[rack_id], int(code) + 1)
     for rack in racks:
         rows = max(as_int(rack["rows"]) or 0, 0)
         cols = max(as_int(rack["cols"]) or 0, 0)
+        next_number = next_numbers.get(rack["id"])
         for row_no in range(1, rows + 1):
             for col_no in range(1, cols + 1):
                 position = (rack["id"], row_no, col_no)
                 if position in existing_positions:
                     continue
+                if next_number is not None:
+                    code = str(next_number)
+                    next_number += 1
+                else:
+                    code = f"{column_label(col_no)}{row_no}"
                 slot = {
                     "id": slot_id_for_rack(rack["id"], row_no, col_no),
                     "rackId": rack["id"],
                     "row": row_no,
                     "col": col_no,
-                    "code": f"{column_label(col_no)}{row_no}",
+                    "code": code,
                     "status": "empty",
                 }
                 conn.execute(

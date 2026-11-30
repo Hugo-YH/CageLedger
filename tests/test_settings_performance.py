@@ -22,7 +22,7 @@ from server_app.domains.state import infrastructure_commands as infra
 from server_app.domains.state.entity_rules import empty_state
 from server_app.domains.state.persistence import assemble_state
 from server_app.persistence.backfills import backfill_quantity_sheet_staff
-from server_app.persistence.bootstrap import initialize_schema
+from server_app.persistence.bootstrap import initialize_schema, repair_missing_cage_slots
 from server_app.persistence.data_quality import ensure_schema
 from server_app.repositories.audit_storage import read_payload
 from server_app.repositories.infrastructure import insert_rack_record, insert_room_record, insert_slot_record
@@ -147,6 +147,30 @@ class InfrastructureScopeTests(unittest.TestCase):
                 )
         with self.connect(self.base) as conn:
             self.assertEqual(list(conn.iterdump()), before)
+
+    def test_numeric_rack_keeps_its_rule_on_legacy_edit_and_repairs_missing_slots(self):
+        rack = {"id": "numeric", "roomId": "a", "name": "数码架", "rows": 2, "cols": 2}
+        with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):
+            with self.assertRaisesRegex(ValueError, "起始序号"):
+                infra.write_infrastructure({"racks": [{**rack, "slotNumberStart": False}]}, STAFF)
+            infra.write_infrastructure(
+                {
+                    "racks": [{**rack, "slotNumberStart": 5}],
+                    "slots": [{"id": "printed-9", "rackId": "numeric", "row": 1, "col": 2, "code": "9"}],
+                },
+                STAFF,
+            )
+            infra.write_infrastructure({"rackUpdates": [{**rack, "name": "改名后"}]}, STAFF)
+        with self.connect(self.base) as conn:
+            saved = json.loads(conn.execute("SELECT payload FROM racks WHERE id='numeric'").fetchone()[0])
+            self.assertEqual((saved["name"], saved["slotNumberStart"]), ("改名后", 5))
+            repair_missing_cage_slots(conn)
+            repair_missing_cage_slots(conn)
+            slots = conn.execute(
+                "SELECT id, row_no, col_no, code FROM cage_slots WHERE rack_id='numeric' ORDER BY row_no,col_no"
+            ).fetchall()
+            self.assertEqual([tuple(row)[1:] for row in slots], [(1, 1, "10"), (1, 2, "9"), (2, 1, "11"), (2, 2, "12")])
+            self.assertEqual(slots[1]["id"], "printed-9")
 
     def test_scoped_staff_backfill_keeps_trim_fallback_and_unrelated_rows(self):
         with self.connect(self.base) as conn:

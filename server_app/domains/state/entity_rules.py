@@ -117,6 +117,10 @@ def validate_entity_payload(collection, item):
         require_text(item, "rackId", "笼位必须关联笼架")
         if item.get("status", "empty") not in ("empty", "reserved", "active"):
             raise ValueError("笼位状态只能是 empty、reserved 或 active")
+    elif collection == "racks" and "slotNumberStart" in item:
+        start = item["slotNumberStart"]
+        if type(start) is not int or not 1 <= start <= 2**53 - 1:
+            raise ValueError("笼位起始序号必须为有效正整数")
     elif collection == "occupancies" and item.get("status") not in ("reserved", "active", "ended"):
         raise ValueError("占用状态只能是 reserved、active 或 ended")
     elif collection == "placementTasks" and item.get("status") not in ("pending", "reserved", "active", "cancelled"):

@@ -62,14 +62,15 @@ export function RoomsView({ user }: { user: SessionUser }) {
     await save.mutateAsync(exists ? { roomUpdates: [roomDraft] } : { rooms: [roomDraft] });
     feedback.success(exists ? "饲养间已保存" : "饲养间已创建", roomDraft.name);
   }
-  async function persistRack() {
-    if (!rackDraft?.roomId || rackDraft.rows < 1 || rackDraft.cols < 1) return;
+  async function persistRack(slotNumberStart?: number) {
+    if (!rackDraft?.roomId) return;
     const existing = rackExisting;
     const room = visibleRooms.find((item) => item.id === rackDraft.roomId);
     if (!room) return;
-    const nextSlots = generateSlots(rackDraft);
     if (existing && slotSnapshot?.rackId !== rackDraft.id) throw new Error("笼位尚未加载，请重试后保存");
     const existingSlots = existing ? slotSnapshot!.items : [];
+    const rack = slotNumberStart === undefined ? rackDraft : { ...rackDraft, slotNumberStart };
+    const nextSlots = generateSlots(rack, existingSlots);
     const positions = new Set(nextSlots.map(slotKey));
     const oldPositions = new Set(existingSlots.map(slotKey));
     const slotCreates = nextSlots.filter((slot) => !oldPositions.has(slotKey(slot)));
@@ -79,7 +80,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
       existing
         ? { rackUpdates: [rackDraft], slots: slotCreates, slotDeletes }
         : {
-            racks: [rackDraft],
+            racks: [rack],
             slots: nextSlots,
             roomUpdates: [{ ...room, rackCount: roomRacks.length + 1 } as CageRoom],
           },
@@ -180,6 +181,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
           <RackEditor
             key={rackDraft.id}
             draft={rackDraft}
+            existing={rackExisting}
             rooms={visibleRooms}
             pending={save.isPending}
             onChange={setRackDraft}

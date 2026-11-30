@@ -21,7 +21,8 @@ export function currentOccupancyIndex(occupancies: Occupancy[]) {
 }
 
 export function slotPosition(slot: CageSlot) {
-  return `${columnLabel(slot.col)}${slot.row}`;
+  const code = typeof slot.code === "string" ? slot.code.trim() : "";
+  return code || `${columnLabel(slot.col)}${slot.row}`;
 }
 
 export function cageCode(slot: CageSlot, rackIndex = 1, roomName = "") {
