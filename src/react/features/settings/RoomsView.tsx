@@ -3,6 +3,7 @@ import { ActionIcon } from "../../components/ui/ActionIcon";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Empty, Space, Tag, Typography } from "antd";
 
+import { sortRoomsByName } from "../../../domain/rooms";
 import { useInfrastructureStructure, useRackSlots } from "../../api/infrastructure";
 import type { CageRack, CageRoom, CageSlot, InfrastructureStructure, SessionUser } from "../../api/contracts";
 import { useDeleteRoom, useSaveInfrastructure } from "../../api/administration";
@@ -25,6 +26,11 @@ type DeleteTarget = { kind: "room" | "rack"; id: string; label: string };
 export function RoomsView({ user }: { user: SessionUser }) {
   const feedback = useOperationFeedback();
   const query = useInfrastructureStructure();
+  const structure = query.data;
+  const orderedStructure = useMemo(
+    () => structure && { ...structure, rooms: sortRoomsByName(structure.rooms) },
+    [structure],
+  );
   const save = useSaveInfrastructure();
   const removeRoom = useDeleteRoom();
   const [roomDraft, setRoomDraft] = useState<RoomDraft | null>(null);
@@ -57,14 +63,14 @@ export function RoomsView({ user }: { user: SessionUser }) {
         <PageSkeleton label="基础设施" variant="detail" />
       </section>
     );
-  if (!query.data)
+  if (!orderedStructure)
     return (
       <section className="workspace-view">
         <WorkspaceToolbar ariaLabel="饲养间与笼架操作" title="饲养间与笼架" />
         <PageState title="基础设施加载失败" retry={() => query.refetch()} />
       </section>
     );
-  const { rooms: visibleRooms, racks: cageRacks } = query.data;
+  const { rooms: visibleRooms, racks: cageRacks } = orderedStructure;
   async function persistRoom() {
     if (!roomDraft?.name.trim()) return;
     const exists = visibleRooms.some((room) => room.id === roomDraft.id);
@@ -158,7 +164,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
           />
         ) : null}
         <RoomStructureList
-          data={query.data}
+          data={orderedStructure}
           canManageRooms={canManageRooms}
           onEditRoom={editRoom}
           onOpenRack={openRack}

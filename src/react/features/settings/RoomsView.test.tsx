@@ -210,7 +210,7 @@ it("opens a new rack without requesting existing slots", () => {
   expect(screen.getByRole("button", { name: "保存笼架" })).toBeInTheDocument();
 });
 
-it("preserves room/rack order and real slot totals without rendering the list for room or rack draft edits", () => {
+it("sorts rooms by name and retains rack order and slot totals without rerendering for draft edits", () => {
   api.structure.data = {
     rooms: [
       { id: "b", name: "乙房间" },
@@ -237,23 +237,24 @@ it("preserves room/rack order and real slot totals without rendering the list fo
   expect(screen.getByText(/2 间 · 4 架 · 60 笼位/)).toBeInTheDocument();
   const cards = document.querySelectorAll<HTMLElement>(".settings-room-card");
   expect(cards).toHaveLength(2);
-  expect(within(cards[0]).getByText("乙房间")).toBeInTheDocument();
+  expect(within(cards[0]).getByText("甲房间")).toBeInTheDocument();
+  expect(within(cards[1]).getByText("乙房间")).toBeInTheDocument();
   expect(
     within(cards[0])
       .getAllByText(/^笼架 /)
       .map((node) => node.textContent),
-  ).toEqual(["笼架 3", "笼架 2"]);
+  ).toEqual(["笼架 4", "笼架 1"]);
   expect(
     within(cards[1])
       .getAllByText(/^笼架 /)
       .map((node) => node.textContent),
-  ).toEqual(["笼架 4", "笼架 1"]);
-  expect(within(cards[0]).getByText(/10 笼位/)).toBeInTheDocument();
-  expect(within(cards[1]).getByText(/23 笼位/)).toBeInTheDocument();
+  ).toEqual(["笼架 3", "笼架 2"]);
+  expect(within(cards[0]).getByText(/23 笼位/)).toBeInTheDocument();
+  expect(within(cards[1]).getByText(/10 笼位/)).toBeInTheDocument();
   const before = api.listRenders.mock.calls.length;
   fireEvent.click(within(cards[0]).getByRole("button", { name: "编辑房间" }));
   fireEvent.change(screen.getByLabelText("编辑房间名称"), { target: { value: "未保存的新名称" } });
-  expect(screen.getByText("乙房间")).toBeInTheDocument();
+  expect(screen.getByText("甲房间")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "关闭房间编辑" }));
   fireEvent.click(screen.getByRole("button", { name: "新增笼架" }));
   fireEvent.click(screen.getByRole("button", { name: "增加列" }));

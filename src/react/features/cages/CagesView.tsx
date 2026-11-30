@@ -9,6 +9,7 @@ import type { CageRoom, SessionUser } from "../../api/contracts";
 import { cageCode, currentOccupancyIndex } from "../../../domain/cages";
 import { localToday } from "../../../domain/iacucValidity";
 import { arrangeRoomRacks } from "../../../domain/rackLayout";
+import { sortRoomsByName } from "../../../domain/rooms";
 import { BatchSlotEditor, PlacementDrawer, SlotEditor } from "./components/CageWorkspaceComponents";
 import { CageEmpty, CageLoading } from "./components/CageViewPrimitives";
 import { RoomRackLayoutEditor } from "./components/RoomRackLayoutEditor";
@@ -77,12 +78,16 @@ export function CagesView({ user }: { user: SessionUser }) {
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
   const summary = useRooms();
-  const rooms = summary.data?.items || [];
+  const rooms = summary.data?.items;
   const [facility, setFacility] = useState("");
   const [roomId, setRoomId] = useState("");
-  const facilities = [...new Set(rooms.map(roomFacility))];
+  const facilities = [...new Set(rooms?.map(roomFacility))];
   const activeFacility = facilities.includes(facility) ? facility : "";
-  const visibleRooms = activeFacility ? rooms.filter((room) => roomFacility(room) === activeFacility) : rooms;
+  const visibleRooms = useMemo(
+    () =>
+      sortRoomsByName((activeFacility ? rooms?.filter((room) => roomFacility(room) === activeFacility) : rooms) ?? []),
+    [activeFacility, rooms],
+  );
   const selectedRoomId = visibleRooms.some((room) => room.id === roomId) ? roomId : "";
   const selectedRoom = visibleRooms.find((room) => room.id === selectedRoomId);
   const roomQuery = useRoomWorkspace(selectedRoomId, "cages");
@@ -304,10 +309,10 @@ export function CagesView({ user }: { user: SessionUser }) {
   }, [clearRackSelection, data, rackId, selectedRack]);
 
   if (summary.isPending) return <CageLoading />;
-  if (summary.isError && !rooms.length) {
+  if (summary.isError && !rooms?.length) {
     return <PageState title="饲养间加载失败" detail="请重试加载饲养间信息。" retry={() => void summary.refetch()} />;
   }
-  if (!rooms.length) {
+  if (!rooms?.length) {
     return (
       <>
         <WorkspaceToolbar
