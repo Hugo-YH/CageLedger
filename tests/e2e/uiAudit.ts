@@ -1,6 +1,23 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect } from "./fixtures";
 
+export async function expectWorkspaceTableScroll(page: Page) {
+  const table = page.locator("main.workspace .ant-table-content");
+  await expect(table).toBeVisible();
+  await expect
+    .poll(() =>
+      table.evaluate((element) => {
+        const workspace = element.closest("main.workspace")!;
+        const previous = element.scrollLeft;
+        element.scrollLeft = element.scrollWidth;
+        const tableCanScroll = element.scrollLeft > 0;
+        element.scrollLeft = previous;
+        return { workspaceFits: workspace.scrollWidth <= workspace.clientWidth + 1, tableCanScroll };
+      }),
+    )
+    .toEqual({ workspaceFits: true, tableCanScroll: true });
+}
+
 /** Save responsive evidence at the populated/error state exercised by a business test. */
 export async function captureUiAudit(page: Page, testInfo: TestInfo, name: string, target?: Locator) {
   const original = page.viewportSize();

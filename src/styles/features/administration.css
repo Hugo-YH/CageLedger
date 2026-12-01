@@ -310,6 +310,10 @@
   min-width: 0;
 }
 
+[data-feature="administration"] > .settings-workspace-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 [data-feature="administration"] .settings-data-table-card .ant-card-head-wrapper {
   flex-wrap: wrap;
   gap: 8px 16px;

@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, openSettingsView, test } from "./fixtures";
-import { captureUiAudit } from "./uiAudit";
+import { captureUiAudit, expectWorkspaceTableScroll } from "./uiAudit";
 import type { DataQualityFinding, DataQualityScan } from "../../src/contracts/dataQuality";
 
 const scan: DataQualityScan = {
@@ -329,7 +329,7 @@ test("room administrators cannot open or request global archive evidence", async
 });
 
 test("mobile administrators open the archive from system settings", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await login(page);
   await mockArchive(page);
@@ -337,6 +337,7 @@ test("mobile administrators open the archive from system settings", async ({ pag
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await openSettingsView(page, "数据核查");
   await expect(page.getByRole("heading", { name: "数据核查", exact: true })).toBeVisible();
+  await expectWorkspaceTableScroll(page);
   await page.getByRole("button", { name: "查看", exact: true }).first().click();
   await expect(page.getByRole("dialog", { name: "核查留档详情", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("data-quality-dark-mobile.png"), animations: "disabled" });

@@ -1,4 +1,5 @@
 import { expect, openSettingsView, test } from "./fixtures";
+import { expectWorkspaceTableScroll } from "./uiAudit";
 
 test.beforeEach(async ({ page }) => {
   const login = await page.request.post("/api/auth/login", {
@@ -34,18 +35,20 @@ test("imports the application summary from project information and finds PI and 
   expect(status.ok()).toBe(true);
   expect(await status.json()).toEqual(expect.objectContaining({ count: 1, updatedAt: expect.any(String) }));
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await openSettingsView(page, "项目负责人管理");
   await expect(page.getByRole("heading", { name: "项目负责人管理", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "设置验收负责人", exact: true })).toBeVisible();
   await expect(page.getByText("上传 IACUC CSV", { exact: true })).toHaveCount(0);
+  await expectWorkspaceTableScroll(page);
 
-  await page.setViewportSize({ width: 390, height: 844 });
   await openSettingsView(page, "历史台账导入");
   await expect(page.getByRole("heading", { name: "历史台账导入", exact: true })).toBeVisible();
   await expect(page.getByText("导入月汇总 Excel", { exact: true })).toBeVisible();
   await expect(page.getByText("导入欠缴汇算 Excel", { exact: true })).toBeVisible();
   await openSettingsView(page, "操作日志");
   await expect(page.getByRole("heading", { name: "操作日志", exact: true })).toBeVisible();
+  await expectWorkspaceTableScroll(page);
 });
 
 test("turns off assistant usage from settings and restores it", async ({ page }) => {
