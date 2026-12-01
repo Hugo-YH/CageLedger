@@ -96,15 +96,7 @@ export function QuantitySheetEditorForm({
                 format="YYYY-MM"
                 value={draft.month ? dayjs(draft.month) : null}
                 disabledDate={(current) => Boolean(current && current.isAfter(dayjs(todayMonth).endOf("month")))}
-                onChange={(date) => {
-                  const month = date ? date.format("YYYY-MM") : "";
-                  setField("month", month);
-                  setEditorRows((rows) =>
-                    rows.map((row, index) =>
-                      index === 0 ? { ...row, date: `${month}-01`, rawDateInput: `${month}-01` } : row,
-                    ),
-                  );
-                }}
+                onChange={(date) => setField("month", date ? date.format("YYYY-MM") : "")}
               />
               <QuantityFieldError issues={validationIssues} target={{ field: "month" }} />
             </label>
@@ -253,6 +245,7 @@ export function QuantitySheetEditorForm({
       <QuantityEditorPages
         rows={editorRows}
         month={draft.month}
+        defaultFirstDate={mode === "entry" ? (draft.month ? `${draft.month}-01` : "") : undefined}
         animalDetails={animalDetails || validationRowsExpanded}
         showCalculatedPlaceholders={mode === "entry"}
         rowRefs={rowRefs}

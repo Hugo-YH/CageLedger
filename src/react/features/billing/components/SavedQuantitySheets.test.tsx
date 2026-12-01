@@ -90,6 +90,21 @@ vi.mock("../../../components/ui", () => ({
     </button>
   ),
   CommandBar: ({ primaryAction }: { primaryAction: ReactNode }) => <header>{primaryAction}</header>,
+  RowActions: ({
+    ariaLabel,
+    lowFrequencyActions,
+  }: {
+    ariaLabel: string;
+    lowFrequencyActions: Array<{ key: string; label: string; onClick: () => void; disabled?: boolean }>;
+  }) => (
+    <div role="group" aria-label={ariaLabel}>
+      {lowFrequencyActions.map((action) => (
+        <button key={action.key} type="button" disabled={action.disabled} onClick={action.onClick}>
+          {action.label}
+        </button>
+      ))}
+    </div>
+  ),
   DataTable: ({
     columns,
     dataSource,
@@ -97,8 +112,8 @@ vi.mock("../../../components/ui", () => ({
     columns: Array<{ key?: string; render?: (value: unknown, item: QuantitySheet, index: number) => ReactNode }>;
     dataSource: QuantitySheet[];
   }) => {
-    state.tableRender();
-    const actions = columns.find((column) => column.key === "actions");
+    state.tableRender(columns);
+    const actions = columns.find((column) => column.key === "actions" || column.key === "mobileActions");
     return (
       <div data-testid="quantity-table">
         {dataSource.map((item, index) => (
@@ -111,6 +126,27 @@ vi.mock("../../../components/ui", () => ({
   },
   ModalPresence: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+
+it("puts the IACUC before the month and routes mobile edits through the compact action column", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  const onEdit = vi.fn();
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SavedQuantitySheets onEdit={onEdit} />
+      </QueryClientProvider>,
+    );
+    const columns = state.tableRender.mock.lastCall?.[0] as Array<{ key: string; width?: number }>;
+    expect(columns.slice(0, 3).map((column) => column.key)).toEqual(["selection", "iacuc", "month"]);
+    expect(columns.at(-1)).toMatchObject({ key: "mobileActions", width: 68 });
+    const menu = screen.getByRole("group", { name: "Z2026001更多操作" });
+    fireEvent.click(within(menu).getByRole("button", { name: "编辑" }));
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith("sheet-1");
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("SavedQuantitySheets PDF progress", () => {
   beforeEach(() => {

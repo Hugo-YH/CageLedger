@@ -13,6 +13,7 @@ const QUANTITY_VISIBLE_ROWS = 16;
 export const QuantityEditorPages = memo(function QuantityEditorPages({
   rows,
   month,
+  defaultFirstDate,
   animalDetails,
   showCalculatedPlaceholders,
   rowRefs,
@@ -20,6 +21,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
 }: {
   rows: QuantitySheetRow[];
   month: string;
+  defaultFirstDate?: string;
   animalDetails: boolean;
   showCalculatedPlaceholders: boolean;
   rowRefs: React.MutableRefObject<Array<QuantityRowHandle | null>>;
@@ -66,6 +68,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                             }}
                             row={rows[leftIndex]}
                             index={leftIndex}
+                            defaultDate={leftIndex === 0 ? defaultFirstDate : undefined}
                             animalDetails={animalDetails}
                             month={month}
                             shortViewport={shortViewport}

@@ -27,6 +27,7 @@ export const QuantityEntryCells = memo(
     {
       row: QuantitySheetRow;
       index: number;
+      defaultDate?: string;
       animalDetails: boolean;
       month: string;
       shortViewport: boolean;
@@ -34,11 +35,12 @@ export const QuantityEntryCells = memo(
       onChanged: () => void;
     }
   >(function QuantityEntryCells(
-    { row: initial, index, animalDetails, month, shortViewport, showCalculatedPlaceholders, onChanged },
+    { row: initial, index, defaultDate, animalDetails, month, shortViewport, showCalculatedPlaceholders, onChanged },
     ref,
   ) {
     // Animal inputs can unmount while the row draft and live save handle stay intact.
     const [row, setRow] = useState(initial);
+    const [dateEdited, setDateEdited] = useState(false);
     const [validationIssues, setValidationIssues] = useState<QuantitySheetValidationIssue[]>([]);
     const clearValidationIssue = useCallback((field: QuantitySheetValidationIssue["field"]) => {
       setValidationIssues((current) =>
@@ -57,11 +59,13 @@ export const QuantityEntryCells = memo(
     const [datePickerOpen, setDatePickerOpen] = useState(false);
     const datePickerTrigger = useRef<HTMLButtonElement>(null);
     const selectedCalendarDay = useRef<HTMLButtonElement>(null);
-    const calendarDate = row.date >= `${month}-01` && row.date <= monthEnd(month) ? row.date : `${month}-01`;
+    const automaticDate = dateEdited ? undefined : defaultDate;
+    const date = automaticDate ?? row.date;
+    const calendarDate = date >= `${month}-01` && date <= monthEnd(month) ? date : `${month}-01`;
     useImperativeHandle(
       ref,
       () => ({
-        getRow: () => row,
+        getRow: () => (automaticDate === undefined ? row : { ...row, date, rawDateInput: date }),
         setValidationIssues,
         clearValidationIssue,
         setCalculated: (animals, cages) =>
@@ -69,7 +73,7 @@ export const QuantityEntryCells = memo(
             current.animals === animals && current.cages === cages ? current : { animals, cages },
           ),
       }),
-      [row, clearValidationIssue],
+      [row, automaticDate, date, clearValidationIssue],
     );
     const { addedCount, removedCount, animalCount, cageCount } = row;
     useEffect(() => {
@@ -88,8 +92,10 @@ export const QuantityEntryCells = memo(
       }));
     };
     const count = (value: string) => (value === "" ? null : Math.max(Number(value), 0));
-    const setDate = (rawDateInput: string, date = normalizeEditorDate(rawDateInput, month)) =>
+    const setDate = (rawDateInput: string, date = normalizeEditorDate(rawDateInput, month)) => {
+      setDateEdited(true);
       setRow((current) => ({ ...current, rawDateInput, date }));
+    };
     const handleTab = (event: React.KeyboardEvent<HTMLElement>) => {
       if (event.key !== "Tab") return;
       const scope = event.currentTarget.closest(".quantity-entry-wrap");
@@ -119,7 +125,7 @@ export const QuantityEntryCells = memo(
               inputMode="numeric"
               autoComplete="off"
               placeholder=""
-              value={row.rawDateInput || row.date}
+              value={automaticDate ?? (row.rawDateInput || row.date)}
               onChange={(event) => setDate(event.target.value)}
               onKeyDown={handleTab}
               data-quantity-focusable="true"
@@ -127,6 +133,7 @@ export const QuantityEntryCells = memo(
               data-quantity-row={index}
               data-quantity-field="date"
               onBlur={(event) => {
+                if (automaticDate !== undefined) return;
                 const normalized = normalizeEditorDate(event.currentTarget.value, month);
                 if (normalized) setDate(normalized, normalized);
               }}
@@ -147,12 +154,12 @@ export const QuantityEntryCells = memo(
                     headerRender={() => <strong>{month}</strong>}
                     value={dayjs(calendarDate)}
                     validRange={[dayjs(`${month}-01`), dayjs(monthEnd(month))]}
-                    fullCellRender={(date) => {
-                      const value = date.format("YYYY-MM-DD");
+                    fullCellRender={(day) => {
+                      const value = day.format("YYYY-MM-DD");
                       return (
                         <Button
                           size="small"
-                          type={value === row.date ? "primary" : "text"}
+                          type={value === date ? "primary" : "text"}
                           aria-label={value}
                           ref={value === calendarDate ? selectedCalendarDay : undefined}
                           onKeyDown={(event) => {
@@ -164,7 +171,7 @@ export const QuantityEntryCells = memo(
                           }}
                           disabled={value < `${month}-01` || value > monthEnd(month)}
                         >
-                          {date.date()}
+                          {day.date()}
                         </Button>
                       );
                     }}
@@ -187,6 +194,7 @@ export const QuantityEntryCells = memo(
                 icon={<CalendarIcon />}
                 size="small"
                 type="text"
+                disabled={!month}
                 aria-expanded={datePickerOpen}
               />
             </Popover>

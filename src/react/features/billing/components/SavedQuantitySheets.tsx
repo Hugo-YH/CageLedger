@@ -13,7 +13,8 @@ import {
   useDeleteQuantitySheet,
   useQuantitySheetDetail,
 } from "../../../api/quantitySheets";
-import { ActionButton, CommandBar, ModalPresence } from "../../../components/ui";
+import { ActionButton, CommandBar, ModalPresence, RowActions } from "../../../components/ui";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { useSelectionScope } from "../../../hooks/useSelectionScope";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
 import { openQuantitySheetsPrint } from "../../../print/quantitySheets";
@@ -25,6 +26,14 @@ import { QuantityColumnTitle } from "./QuantityColumnTitle";
 import { QuantityPreviewModal } from "./QuantityPreviewModal";
 
 const EMPTY_SHEETS: QuantitySheetListItem[] = [];
+const monthColumn = { key: "month", label: "月份", width: 110 } as const;
+const iacucColumn = { key: "iacuc", label: "IACUC", width: 250 } as const;
+const remainingColumns = [
+  { key: "roomName", label: "房间", width: 140 },
+  { key: "manager", label: "登记人员", width: 130 },
+  { key: "pi", label: "负责人", width: 140 },
+  { key: "updatedAt", label: "更新时间", width: 190 },
+] as const;
 
 export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   onEdit,
@@ -33,6 +42,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   onEdit: (id: string) => void;
   navigationAction?: React.ReactNode;
 }) {
+  const narrow = useMediaQuery("(width < 768px)");
   const { setPage, setPageSize, setSort, filters, setFilters, params, list, data, blocked, loading } =
     useSavedQuantityList();
   const selection = useQuantitySheetSelection();
@@ -79,15 +89,9 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
           />
         ),
       },
-      ...(
-        [
-          { key: "month", label: "月份", width: 110 },
-          { key: "iacuc", label: "IACUC", width: 250 },
-          { key: "roomName", label: "房间", width: 140 },
-          { key: "manager", label: "登记人员", width: 130 },
-          { key: "pi", label: "负责人", width: 140 },
-          { key: "updatedAt", label: "更新时间", width: 190 },
-        ] as const
+      ...(narrow
+        ? [iacucColumn, monthColumn, ...remainingColumns]
+        : [monthColumn, iacucColumn, ...remainingColumns]
       ).map(({ key, label, width }) => ({
         key,
         dataIndex: key,
@@ -124,31 +128,57 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
         },
       })),
       {
-        key: "actions",
+        key: narrow ? "mobileActions" : "actions",
         title: "操作",
         fixed: "right" as const,
-        width: 240,
+        width: narrow ? 68 : 240,
+        className: narrow ? "quantity-saved-compact-action" : undefined,
         align: "right",
-        render: (_, item) => (
-          <Space aria-label={`${item.iacuc}操作`} className="quantity-saved-row-actions" size={8}>
-            <Button color="blue" variant="filled" disabled={blocked} onClick={() => setViewId(item.id)}>
-              预览
-            </Button>
-            <Button type="primary" disabled={blocked} onClick={() => onEdit(item.id)}>
-              编辑
-            </Button>
-            <Button
-              danger
-              disabled={blocked}
-              onClick={() => {
-                setDeleteError("");
-                setDeleteId(item.id);
-              }}
-            >
-              删除
-            </Button>
-          </Space>
-        ),
+        render: (_, item) => {
+          const preview = () => setViewId(item.id);
+          const edit = () => onEdit(item.id);
+          const confirmDelete = () => {
+            setDeleteError("");
+            setDeleteId(item.id);
+          };
+          if (narrow)
+            return (
+              <RowActions
+                ariaLabel={`${item.iacuc}更多操作`}
+                lowFrequencyActions={[
+                  {
+                    key: "preview",
+                    label: "预览",
+                    icon: <ActionIcon name="document" />,
+                    disabled: blocked,
+                    onClick: preview,
+                  },
+                  { key: "edit", label: "编辑", icon: <ActionIcon name="edit" />, disabled: blocked, onClick: edit },
+                  {
+                    key: "delete",
+                    label: "删除",
+                    icon: <ActionIcon name="remove" />,
+                    danger: true,
+                    disabled: blocked,
+                    onClick: confirmDelete,
+                  },
+                ]}
+              />
+            );
+          return (
+            <Space aria-label={`${item.iacuc}操作`} className="quantity-saved-row-actions" size={8}>
+              <Button color="blue" variant="filled" disabled={blocked} onClick={preview}>
+                预览
+              </Button>
+              <Button type="primary" disabled={blocked} onClick={edit}>
+                编辑
+              </Button>
+              <Button danger disabled={blocked} onClick={confirmDelete}>
+                删除
+              </Button>
+            </Space>
+          );
+        },
       },
     ],
     [
@@ -156,6 +186,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
       filters,
       iacucExpiryByCode,
       blocked,
+      narrow,
       onEdit,
       params,
       selectedIds,

@@ -4,6 +4,57 @@ import { ensureTestInfrastructure, expect, openQuantityEntry, openSavedQuantityS
 
 const bulkSheetIds = Array.from({ length: 7 }, (_, index) => `sheet-e2e-quantity-bulk-${index + 1}`);
 
+test("a new quantity sheet keeps its cell values when changing month and saves the new date once", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-11-25T12:00:00Z"));
+  await page.goto("/app");
+  await page.getByLabel("用户名", { exact: true }).fill("admin");
+  await page.getByLabel("密码", { exact: true }).fill("admin123");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
+  await ensureTestInfrastructure(page);
+  await openQuantityEntry(page);
+
+  const firstDate = page.getByRole("textbox", { name: "第 1 行日期", exact: true });
+  const cageCount = page.getByLabel("第 1 行结余笼数", { exact: true });
+  await expect(firstDate).toHaveValue("2026-11-01");
+  await cageCount.fill("6");
+  await page.locator("#quantity-sheet-month").click();
+  await page.locator('.ant-picker-dropdown:visible [title="2026-10"]').click();
+  await expect(firstDate).toHaveValue("2026-10-01");
+  await expect(cageCount).toHaveValue("6");
+
+  await page.getByRole("combobox", { name: "房间号", exact: true }).click();
+  await page.locator(".ant-select-dropdown:visible").getByText("8014", { exact: true }).click();
+  const iacuc = "E2E-NEW-MONTH-SAVE";
+  await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
+  await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E 月份切换负责人");
+  await page.getByRole("button", { name: "保存统计表", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (result) => result.url().endsWith("/api/quantity-sheets") && result.request().method() === "POST",
+    ),
+    dialog.getByRole("button", { name: "确认保存", exact: true }).click(),
+  ]);
+  expect(response.status()).toBe(201);
+  const { item } = await response.json();
+  try {
+    await expect(page.getByRole("status", { name: "上次成功保存的数量统计表" })).toContainText(iacuc);
+    await page.reload();
+    const params = new URLSearchParams({ columnFilters: JSON.stringify({ iacuc: [iacuc] }) });
+    const list = await page.request.get(`/api/quantity-sheets?${params}`);
+    expect((await list.json()).items.map((sheet: { id: string }) => sheet.id)).toEqual([item.id]);
+    const detail = await page.request.get(`/api/quantity-sheets/${item.id}`);
+    expect((await detail.json()).item).toMatchObject({
+      month: "2026-10",
+      rows: [{ date: "2026-10-01", cageCount: 6 }],
+    });
+  } finally {
+    await page.request.delete(`/api/quantity-sheets/${item.id}`);
+  }
+});
+
 test(
   "saved quantity filters remain clickable while the list refreshes",
   compatibilityCase("quantity-refresh"),

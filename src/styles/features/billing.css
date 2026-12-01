@@ -434,6 +434,16 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   width: 64px;
 }
 
+[data-feature="billing"] .quantity-saved-table .quantity-saved-compact-action {
+  padding-inline: 4px;
+}
+
+[data-feature="billing"] .quantity-saved-compact-action .ant-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 4px;
+}
+
 .quantity-saved-pagination {
   margin-top: 4px;
 }

@@ -9,6 +9,86 @@ import { quantitySheetValidationIssues, normalizeQuantitySheet } from "../../../
 
 afterEach(() => cleanup());
 
+it("keeps a new first-row date aligned with the month until the user edits it", () => {
+  const ref = createRef<QuantityRowHandle>();
+  const initial = createQuantityRow("2026-10", true);
+  const changed = vi.fn();
+  const editor = (month: string, defaultDate?: string) => (
+    <table>
+      <tbody>
+        <tr>
+          <QuantityEntryCells
+            ref={ref}
+            row={initial}
+            index={0}
+            month={month}
+            defaultDate={defaultDate}
+            animalDetails
+            shortViewport={false}
+            showCalculatedPlaceholders
+            onChanged={changed}
+          />
+        </tr>
+      </tbody>
+    </table>
+  );
+  const { rerender } = render(editor("2026-10", "2026-10-01"));
+  const date = screen.getByLabelText("第 1 行日期");
+  fireEvent.focus(date);
+  fireEvent.blur(date);
+  fireEvent.change(screen.getByLabelText("第 1 行结余笼数"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("第 1 行结余总数"), { target: { value: "8" } });
+
+  rerender(editor("2026-09", "2026-09-01"));
+  expect(date).toHaveValue("2026-09-01");
+  expect(ref.current?.getRow()).toMatchObject({
+    date: "2026-09-01",
+    rawDateInput: "2026-09-01",
+    cageCount: 3,
+    animalCount: 8,
+  });
+  expect(changed).toHaveBeenCalledTimes(3);
+
+  fireEvent.change(date, { target: { value: "12" } });
+  fireEvent.blur(date);
+  rerender(editor("2026-08", "2026-08-01"));
+  expect(date).toHaveValue("2026-09-12");
+  expect(ref.current?.getRow()).toMatchObject({
+    date: "2026-09-12",
+    rawDateInput: "2026-09-12",
+    cageCount: 3,
+    animalCount: 8,
+  });
+});
+
+it("retains a saved first-row date when the month changes", () => {
+  const ref = createRef<QuantityRowHandle>();
+  const row = { ...createQuantityRow("2026-10", true), cageCount: 4 };
+  const changed = vi.fn();
+  const editor = (month: string) => (
+    <table>
+      <tbody>
+        <tr>
+          <QuantityEntryCells
+            ref={ref}
+            row={row}
+            index={0}
+            month={month}
+            animalDetails={false}
+            shortViewport={false}
+            showCalculatedPlaceholders={false}
+            onChanged={changed}
+          />
+        </tr>
+      </tbody>
+    </table>
+  );
+  const { rerender } = render(editor("2026-10"));
+  rerender(editor("2026-09"));
+  expect(screen.getByLabelText("第 1 行日期")).toHaveValue("2026-10-01");
+  expect(ref.current?.getRow()).toEqual(row);
+});
+
 it("keeps date and transfer edits local while only numeric changes notify balance propagation", () => {
   const ref = createRef<QuantityRowHandle>();
   const changed = vi.fn();
