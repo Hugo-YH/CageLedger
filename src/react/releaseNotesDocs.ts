@@ -3,6 +3,17 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.32.14",
+    build: "295",
+    releasedAt: "2026-12-01",
+    title: "接收与打印状态",
+    items: [
+      "「接收列表」支持勾选批次后撤回接收。入驻饲养批次以「已打印」状态回到待接收批次列表，直接取材批次恢复为「待接收」。",
+      "「待接收批次」支持撤回打印标记，批次恢复为「未打印」，原笼卡和二维码继续有效。",
+      "撤回前会检查批次版本和关联记录。已有合格证接收登记、检疫关联或笼位预留、入驻时，系统会提示具体原因并保留原记录。",
+    ],
+  },
+  {
     version: "1.32.13",
     build: "294",
     releasedAt: "2026-12-01",
