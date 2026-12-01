@@ -300,6 +300,23 @@
   padding-block: var(--space-1);
 }
 
+[data-feature="cages"] .cage-room-filters,
+[data-feature="cages"] .cage-room-filter-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+[data-feature="cages"] .cage-room-filters {
+  flex-wrap: wrap;
+}
+
+[data-feature="cages"] .cage-room-filter-field > :is(label, h3) {
+  flex: none;
+  white-space: nowrap;
+}
+
 [data-feature="cages"] .cage-facility-select {
   inline-size: clamp(128px, 16vw, 156px);
 }
@@ -717,6 +734,27 @@
 }
 
 @media (width < 768px) {
+  [data-feature="cages"] .cage-room-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    flex: 1 1 352px;
+  }
+
+  [data-feature="cages"] .cage-room-filter-field :is(.cage-facility-select, .cage-room-select) {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .cage-room-filter-popup.ant-select-dropdown {
+    min-inline-size: min(192px, calc(100vw - 32px));
+  }
+
+  .cage-room-filter-popup .ant-select-item-option-content {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   [data-feature="cages"] .cage-room-map-frame .cage-room-map-scroll {
     scroll-padding-block-start: 64px;
   }
@@ -726,5 +764,13 @@
   [data-feature="cages"] .cage-room-zoom button {
     min-inline-size: 44px;
     min-block-size: 44px;
+  }
+}
+
+@media (width <= 360px) {
+  [data-feature="cages"] .cage-room-filter-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
   }
 }

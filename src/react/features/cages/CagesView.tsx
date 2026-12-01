@@ -5,7 +5,7 @@ import { ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Empty, Flex, Select, Tooltip, Typography, theme } from "antd";
 
 import { useRooms, useRoomWorkspace } from "../../api/infrastructure";
-import type { CageRoom, SessionUser } from "../../api/contracts";
+import type { CageRoom } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
 import { cageCode, currentOccupancyIndex } from "../../../domain/cages";
 import { localToday } from "../../../domain/iacucValidity";
@@ -13,7 +13,6 @@ import { arrangeRoomRacks } from "../../../domain/rackLayout";
 import { sortRoomsByName } from "../../../domain/rooms";
 import { BatchSlotEditor, PlacementDrawer, SlotEditor } from "./components/CageWorkspaceComponents";
 import { CageEmpty, CageLoading } from "./components/CageViewPrimitives";
-import { RoomRackLayoutEditor } from "./components/RoomRackLayoutEditor";
 import { RoomRackLegend, RoomRackMap } from "./components/RoomRackMap";
 import { RoomRackDetails } from "./components/RoomRackDetails";
 import { roomProjectColors } from "./components/roomProjectColors";
@@ -26,6 +25,7 @@ import { useSelectionScope } from "../../hooks/useSelectionScope";
 const zoomLevels = [1, 2, 3];
 const detailZoomLevel = zoomLevels.length - 1;
 const facilityLabels: Record<string, string> = { zhujiang: "珠江新城设施", bioisland: "生物岛设施" };
+const filterSelectClasses = { popup: { root: "cage-room-filter-popup" } };
 
 function roomFacility(room: CageRoom) {
   const facility = room.facility?.trim() || "zhujiang";
@@ -75,7 +75,7 @@ function animateRoomMap(board: Element, before: DOMRect, timing: KeyframeAnimati
   );
 }
 
-export function CagesView({ user, target }: { user: SessionUser; target?: AssistantTarget }) {
+export function CagesView({ target }: { target?: AssistantTarget }) {
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
   const summary = useRooms();
@@ -112,7 +112,6 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [locatedTaskId, setLocatedTaskId] = useState("");
   const [tasksOpen, setTasksOpen] = useState(false);
-  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
   const [reservationError, setReservationError] = useState("");
   const appliedTarget = useRef<AssistantTarget>(undefined);
   const slots = useMemo(
@@ -132,7 +131,6 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
     [racks, data?.rackLayout],
   );
   const today = localToday();
-  const canEditLayout = user.role === "admin" || (user.role === "room_admin" && user.roomIds.includes(selectedRoomId));
   const selectedSlotIdSet = useMemo(() => new Set(selectedSlotIds), [selectedSlotIds]);
   const selectedSlots = useMemo(
     () => slots.filter((slot) => selectedSlotIdSet.has(slot.id)),
@@ -261,7 +259,6 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
     setSelectedTaskId("");
     setLocatedTaskId("");
     setTasksOpen(false);
-    setLayoutEditorOpen(false);
     if (!id) setBatchMode(false);
   }
 
@@ -514,34 +511,39 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
             className="cage-room-workbench cage-room-panel"
             title={
               <Flex className="cage-room-heading" align="center" gap={8} wrap>
-                <Flex align="center" gap={8}>
-                  <label htmlFor="cages-facility-select">设施</label>
-                  <Select
-                    aria-label="设施"
-                    className="cage-facility-select"
-                    id="cages-facility-select"
-                    options={[
-                      { label: "全部设施", value: "" },
-                      ...facilities.map((value) => ({ label: facilityLabels[value] || value, value })),
-                    ]}
-                    value={activeFacility}
-                    onChange={changeFacility}
-                  />
-                </Flex>
-                <Flex align="center" gap={8}>
-                  <h3 className="cage-room-panel-title">饲养间</h3>
-                  <Select
-                    aria-label="房间"
-                    className="cage-room-select"
-                    id="cages-room-select"
-                    options={[
-                      { label: "请选择饲养间", value: "" },
-                      ...visibleRooms.map((room) => ({ label: room.name, value: room.id })),
-                    ]}
-                    value={selectedRoomId}
-                    onChange={changeRoom}
-                  />
-                </Flex>
+                <div className="cage-room-filters">
+                  <div className="cage-room-filter-field">
+                    <label htmlFor="cages-facility-select">设施</label>
+                    <Select
+                      aria-label="设施"
+                      className="cage-facility-select"
+                      classNames={filterSelectClasses}
+                      id="cages-facility-select"
+                      options={[
+                        { label: "全部设施", value: "" },
+                        ...facilities.map((value) => ({ label: facilityLabels[value] || value, value })),
+                      ]}
+                      value={activeFacility}
+                      onChange={changeFacility}
+                    />
+                  </div>
+                  <div className="cage-room-filter-field">
+                    <h3 className="cage-room-panel-title">饲养间</h3>
+                    <Select
+                      aria-label="房间"
+                      className="cage-room-select"
+                      classNames={filterSelectClasses}
+                      id="cages-room-select"
+                      placement="bottomRight"
+                      options={[
+                        { label: "请选择", value: "" },
+                        ...visibleRooms.map((room) => ({ label: room.name, value: room.id })),
+                      ]}
+                      value={selectedRoomId}
+                      onChange={changeRoom}
+                    />
+                  </div>
+                </div>
                 {data ? (
                   <Flex align="center" gap={4}>
                     <Typography.Text type="secondary">{racks.length} 个笼架</Typography.Text>
@@ -555,15 +557,8 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
                 <ListRefreshStatus active={roomQuery.isFetching && Boolean(data)} />
               </Flex>
             }
-            extra={
-              canEditLayout && racks.length ? (
-                <ActionButton icon={<ActionIcon name="edit" />} onClick={() => setLayoutEditorOpen(true)}>
-                  编辑布局
-                </ActionButton>
-              ) : null
-            }
             styles={{
-              header: { paddingInline: token.padding, flexWrap: "wrap", gap: token.paddingXS },
+              header: { paddingInline: token.padding },
               body: { padding: token.padding },
             }}
           >
@@ -654,20 +649,6 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
           </Card>
         </Flex>
       </div>
-      <ModalPresence>
-        {layoutEditorOpen && canEditLayout && data ? (
-          <RoomRackLayoutEditor
-            key={selectedRoomId}
-            roomId={selectedRoomId}
-            roomName={selectedRoom?.name || ""}
-            updatedAt={data.rackLayout?.updatedAt || ""}
-            layout={placements}
-            mapData={mapData}
-            rackId={selectedRack?.id || racks[0]?.id || ""}
-            onClose={() => setLayoutEditorOpen(false)}
-          />
-        ) : null}
-      </ModalPresence>
       <ModalPresence>
         {selectedSlot && selectedRack && !selectedTaskId ? (
           <SlotEditor

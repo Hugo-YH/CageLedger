@@ -107,7 +107,8 @@
     },
     "src/styles/features/cages.css": {
       "owner": "cages",
-      "status": "complete"
+      "status": "complete",
+      "scopeRoots": [".cage-room-filter-popup"]
     },
     "src/styles/features/workflow.css": {
       "owner": "workflow",

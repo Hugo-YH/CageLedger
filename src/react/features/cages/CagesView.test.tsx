@@ -3,7 +3,7 @@ import type * as Antd from "antd";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { CageRack, CageSlot, PlacementTask, SessionUser } from "../../api/contracts";
+import type { CageRack, CageSlot, PlacementTask } from "../../api/contracts";
 import type { CommandBarProps } from "../../components/ui/CommandBar";
 import type { ModalShell } from "../../components/WorkspaceUi";
 import type * as CageWorkspaceComponents from "./components/CageWorkspaceComponents";
@@ -21,16 +21,6 @@ vi.mock("../../hooks/useOperationFeedback", () => ({ useOperationFeedback: () =>
 vi.mock("../../hooks/useUnsavedChanges", () => ({ useUnsavedChanges: () => () => Promise.resolve(true) }));
 
 const { reserve, save, info } = vi.hoisted(() => ({ reserve: vi.fn(), save: vi.fn(), info: vi.fn() }));
-const user: SessionUser = {
-  id: "admin",
-  username: "admin",
-  displayName: "系统管理员",
-  phone: "",
-  active: true,
-  role: "admin",
-  roomIds: [],
-  updatedAt: "",
-};
 const rooms = [
   { id: "room-1", name: "房间一" },
   { id: "room-2", name: "房间二", facility: "bioisland" },
@@ -205,7 +195,7 @@ function changeRoom(value: string) {
 }
 
 function renderRoom() {
-  render(<CagesView user={user} />);
+  render(<CagesView />);
   changeRoom("room-1");
 }
 
@@ -235,10 +225,10 @@ describe("cage workspace selection scope", () => {
   });
 
   it("opens the room and slot indicated by a query result without changing the record", () => {
-    const view = render(<CagesView user={user} target={{ view: "cages", roomId: "room-1", slotId: "slot-1" }} />);
+    const view = render(<CagesView target={{ view: "cages", roomId: "room-1", slotId: "slot-1" }} />);
     expect(screen.getByRole("combobox", { name: "房间" })).toHaveValue("room-1");
     expect(screen.getByRole("dialog", { name: "编辑 slot-1" })).toBeInTheDocument();
-    view.rerender(<CagesView user={user} target={{ view: "cages", roomId: "room-2", slotId: "slot-4" }} />);
+    view.rerender(<CagesView target={{ view: "cages", roomId: "room-2", slotId: "slot-4" }} />);
     expect(screen.getByRole("combobox", { name: "房间" })).toHaveValue("room-2");
     expect(screen.getByRole("dialog", { name: "编辑 slot-4" })).toBeInTheDocument();
     expect(reserve).not.toHaveBeenCalled();
@@ -246,7 +236,7 @@ describe("cage workspace selection scope", () => {
   });
 
   it("filters authorized rooms by facility and keeps the current room when clearing the filter", () => {
-    render(<CagesView user={user} />);
+    render(<CagesView />);
     const facility = screen.getByRole("combobox", { name: "设施" });
     const room = screen.getByRole("combobox", { name: "房间" });
     expect(facility).toHaveValue("");

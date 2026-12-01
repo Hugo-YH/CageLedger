@@ -1,9 +1,10 @@
 import type { RoomWorkspace } from "../../src/contracts/infrastructure";
-import { chooseCageRoom, expect, selectAntOptionByKeyboard, test } from "./fixtures";
+import type { Locator } from "@playwright/test";
+import { chooseCageRoom, expect, openSettingsView, selectAntOptionByKeyboard, test } from "./fixtures";
 import { captureUiAudit } from "./uiAudit";
 
 const roomId = "room-e2e-rack-layout";
-const roomName = "E2E 布局房间";
+const roomName = "E2E 笼架布局测试房间（长名称）";
 const roomPath = `/api/infrastructure/rooms/${roomId}`;
 const rackIds = ["rack-layout-a", "rack-layout-b"];
 const occupiedSlots = [
@@ -11,6 +12,22 @@ const occupiedSlots = [
   { rack: 1, col: 1, iacuc: "z2026001", endDate: "2020-01-01" },
   { rack: 1, col: 2, iacuc: "Z2026002", endDate: "" },
 ];
+
+async function expectFiltersShareRow(header: Locator) {
+  const facilities = header.locator(".cage-facility-select");
+  const rooms = header.locator(".cage-room-select");
+  await expect(facilities).toBeVisible();
+  await expect(rooms).toBeVisible();
+  const facilityBox = (await facilities.boundingBox())!;
+  const roomBox = (await rooms.boundingBox())!;
+  expect(facilityBox.y).toBeCloseTo(roomBox.y, 0);
+  expect(facilityBox.x + facilityBox.width).toBeLessThan(roomBox.x);
+  expect(facilityBox.height).toBe(40);
+  expect(roomBox.height).toBe(40);
+  expect(await header.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await header.evaluate(() => innerWidth),
+  );
+}
 
 test.afterEach(async ({ page }) => {
   for (const { rack, col } of occupiedSlots) await page.request.delete(`/api/occupancies/rack-layout-${rack}-${col}`);
@@ -67,6 +84,10 @@ test("room map keeps project colors across racks and saves the edited floor plan
   const empty = workbench.getByText("请选择饲养间查看笼架", { exact: true });
   await expect(empty).toBeVisible();
   await expect(header.locator(".cage-facility-select").getByTitle("全部设施", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expectFiltersShareRow(header);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectFiltersShareRow(header);
   await header.getByRole("combobox", { name: "设施", exact: true }).click();
   await page
     .locator(".ant-select-dropdown")
@@ -77,7 +98,21 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await expect(empty).toBeVisible();
   const map = page.getByRole("region", { name: "房间笼架布局" });
   await expect(map).toHaveCount(0);
-  await chooseCageRoom(page, roomName);
+  await header.getByRole("combobox", { name: "房间", exact: true }).click();
+  const roomPopup = page.locator(".cage-room-filter-popup:visible");
+  const roomOption = roomPopup.getByText(roomName, { exact: true });
+  await expect(roomOption).toBeVisible();
+  await expect(roomPopup).toBeInViewport({ ratio: 1 });
+  expect(await roomOption.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await roomOption.click();
+  await expect(map).toBeVisible();
+  await expectFiltersShareRow(header);
+  await expect(workbench.getByRole("button", { name: "编辑布局", exact: true })).toHaveCount(0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: testInfo.outputPath("cage-room-filters-mobile.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
   const firstRack = map.getByRole("button", { name: /^测试笼架 1/ });
   const secondRack = map.getByRole("button", { name: /^测试笼架 2/ });
   const zoom = page.getByRole("button", { name: "恢复房间图比例", exact: true });
@@ -324,12 +359,14 @@ test("room map keeps project colors across racks and saves the edited floor plan
     await zoom.click();
   }
 
-  await firstRack.click();
-  await zoom.click();
-  const edit = page.getByRole("button", { name: "编辑布局" });
+  await openSettingsView(page, "房间管理");
+  const roomCard = page.locator(".settings-room-card").filter({ has: page.getByText(roomName, { exact: true }) });
+  const edit = roomCard.getByRole("button", { name: "编辑布局", exact: true });
   await edit.click();
   const dialog = page.getByRole("dialog", { name: "编辑笼架布局" });
   const editedRack = dialog.getByRole("button", { name: /^测试笼架 1/ });
+  await expect(dialog.getByRole("button", { name: "关闭", exact: true })).toBeFocused();
+  await editedRack.click();
   const position = dialog.getByRole("status");
   await expect(position).toHaveText(/第 9 列 · 第 9 行 · 0°/);
   const gridStep = await dialog
@@ -351,7 +388,6 @@ test("room map keeps project colors across racks and saves the edited floor plan
   expect(previewGutter).toBeGreaterThanOrEqual(0);
   expect(previewGutter).toBeLessThanOrEqual(12);
   const moveRight = dialog.getByRole("button", { name: "右移一格" });
-  await expect(dialog.getByRole("button", { name: "关闭", exact: true })).toBeFocused();
   await editedRack.focus();
   await expect(editedRack).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -381,7 +417,7 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await expect(edit).toBeFocused();
   const editedLayout = (await readLayout())!;
   expect(editedLayout.placements).toContainEqual({ rackId: rackIds[0], column: 2.875, row: 1, rotation: 90 });
-  await page.reload();
+  await page.getByRole("menuitem", { name: /笼位管理/ }).click();
   await chooseCageRoom(page, roomName);
   await expect(firstRack).toHaveAttribute("data-rotation", "90");
   await expect(secondRack).toBeVisible();
@@ -440,6 +476,7 @@ test("room map keeps project colors across racks and saves the edited floor plan
 });
 
 test("stacked wide racks stay close in the 300% view and can be moved by half an old grid step", async ({ page }) => {
+  const desktop = page.viewportSize()!;
   await page.emulateMedia({ reducedMotion: "reduce" });
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
@@ -473,12 +510,22 @@ test("stacked wide racks stay close in the 300% view and can be moved by half an
   expect(initialGap).toBeGreaterThanOrEqual(0);
   expect(initialGap).toBeLessThan(72);
 
-  await page.getByRole("button", { name: "编辑布局" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSettingsView(page, "房间管理");
+  const roomCard = page.locator(".settings-room-card").filter({ has: page.getByText(roomName, { exact: true }) });
+  const edit = roomCard.getByRole("button", { name: "编辑布局", exact: true });
+  await edit.click();
   const dialog = page.getByRole("dialog", { name: "编辑笼架布局" });
   await dialog.getByRole("button", { name: /^测试笼架 2/ }).click();
   await dialog.getByRole("button", { name: "上移一格" }).click();
   await dialog.getByRole("button", { name: "保存布局" }).click();
   await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await page.setViewportSize(desktop);
+  await page.getByRole("menuitem", { name: /笼位管理/ }).click();
+  await chooseCageRoom(page, roomName);
+  await page.getByRole("button", { name: /^测试笼架 1/ }).click();
+  await expect(page.getByRole("button", { name: "恢复房间图比例" })).toHaveText("300%");
   await expect.poll(rackGap).toBeLessThan(44);
   const fineGap = await rackGap();
   expect(fineGap).toBeGreaterThanOrEqual(0);

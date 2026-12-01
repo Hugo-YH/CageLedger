@@ -9,6 +9,7 @@ import type { CageRack, CageRoom, CageSlot, InfrastructureStructure, SessionUser
 import { useDeleteRoom, useSaveInfrastructure } from "../../api/administration";
 import { ConfirmDialog, ModalShell, PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { ListRefreshStatus, ModalPresence } from "../../components/ui";
+import { RoomRackLayoutEditor } from "../cages/components/RoomRackLayoutEditor";
 import { RackEditor, RoomEditor } from "./components/RoomEditors";
 import {
   checkManualSlotCodes,
@@ -23,6 +24,10 @@ import {
 
 type DeleteTarget = { kind: "room" | "rack"; id: string; label: string };
 
+function canEditLayout(user: SessionUser, roomId: string) {
+  return user.role === "admin" || (user.role === "room_admin" && user.roomIds.includes(roomId));
+}
+
 export function RoomsView({ user }: { user: SessionUser }) {
   const feedback = useOperationFeedback();
   const query = useInfrastructureStructure();
@@ -35,6 +40,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
   const removeRoom = useDeleteRoom();
   const [roomDraft, setRoomDraft] = useState<RoomDraft | null>(null);
   const [rackDraft, setRackDraft] = useState<CageRack | null>(null);
+  const [layoutRoomId, setLayoutRoomId] = useState("");
   const [rackExisting, setRackExisting] = useState(false);
   const [slotSnapshot, setSlotSnapshot] = useState<{ rackId: string; items: CageSlot[] } | null>(null);
   const rackSlots = useRackSlots(rackExisting ? rackDraft?.id || "" : "");
@@ -71,6 +77,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
       </section>
     );
   const { rooms: visibleRooms, racks: cageRacks } = orderedStructure;
+  const layoutRoom = visibleRooms.find((room) => room.id === layoutRoomId && canEditLayout(user, room.id));
   async function persistRoom() {
     if (!roomDraft?.name.trim()) return;
     const exists = visibleRooms.some((room) => room.id === roomDraft.id);
@@ -165,8 +172,9 @@ export function RoomsView({ user }: { user: SessionUser }) {
         ) : null}
         <RoomStructureList
           data={orderedStructure}
-          canManageRooms={canManageRooms}
+          user={user}
           onEditRoom={editRoom}
+          onEditLayout={setLayoutRoomId}
           onOpenRack={openRack}
           onDelete={setDeleteTarget}
         />
@@ -213,6 +221,11 @@ export function RoomsView({ user }: { user: SessionUser }) {
         ) : null}
       </ModalPresence>
       <ModalPresence>
+        {layoutRoom ? (
+          <RoomRackLayoutEditor key={layoutRoom.id} room={layoutRoom} onClose={() => setLayoutRoomId("")} />
+        ) : null}
+      </ModalPresence>
+      <ModalPresence>
         {deleteTarget ? (
           <ConfirmDialog
             key={deleteTarget.id}
@@ -232,17 +245,20 @@ export function RoomsView({ user }: { user: SessionUser }) {
 
 const RoomStructureList = memo(function RoomStructureList({
   data,
-  canManageRooms,
+  user,
   onEditRoom,
+  onEditLayout,
   onOpenRack,
   onDelete,
 }: {
   data: InfrastructureStructure;
-  canManageRooms: boolean;
+  user: SessionUser;
   onEditRoom: (room: CageRoom) => void;
+  onEditLayout: (roomId: string) => void;
   onOpenRack: (rack: CageRack, existing: boolean) => void;
   onDelete: (target: DeleteTarget) => void;
 }) {
+  const canManageRooms = user.role === "admin";
   const { rooms: visibleRooms, racks: cageRacks, roomSummaries, rackSummaries } = data;
   const racksByRoom = useMemo(() => {
     const groups = new Map<string, CageRack[]>();
@@ -285,8 +301,13 @@ const RoomStructureList = memo(function RoomStructureList({
                       {room.roomManager || "未设置"}
                     </Typography.Paragraph>
                   </div>
-                  <Space>
+                  <Space wrap>
                     {canManageRooms ? <Button onClick={() => onEditRoom(room)}>编辑房间</Button> : null}
+                    {roomRacks.length > 0 && canEditLayout(user, room.id) ? (
+                      <Button icon={<ActionIcon name="edit" />} onClick={() => onEditLayout(room.id)}>
+                        编辑布局
+                      </Button>
+                    ) : null}
                     {canManageRooms && visibleRooms.length > 1 ? (
                       <Button
                         danger

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { CageRack } from "../../api/contracts";
+import type { CageRack, CageRoom } from "../../api/contracts";
 import type { CommandBarProps } from "../../components/ui/CommandBar";
 import { RoomsView } from "./RoomsView";
 
@@ -49,6 +49,14 @@ vi.mock("../../api/infrastructure", () => ({
 vi.mock("../../api/administration", () => ({
   useSaveInfrastructure: () => ({ isPending: false, mutateAsync: api.save }),
   useDeleteRoom: () => ({ isPending: false, mutateAsync: vi.fn() }),
+}));
+vi.mock("../cages/components/RoomRackLayoutEditor", () => ({
+  RoomRackLayoutEditor: ({ room, onClose }: { room: CageRoom; onClose: () => void }) => (
+    <div role="dialog" aria-label="编辑笼架布局">
+      {room.name}
+      <button onClick={onClose}>关闭布局</button>
+    </div>
+  ),
 }));
 vi.mock("./components/RoomEditors", () => ({
   RoomEditor: ({
@@ -272,4 +280,27 @@ it("updates changed structure and permission controls instead of retaining a mem
   expect(screen.queryByRole("button", { name: "编辑房间" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "新增饲养间" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "编辑" })).toBeInTheDocument();
+});
+
+it("opens layout editing for the authorized room card when it has racks", () => {
+  api.structure.data = {
+    ...initialStructure,
+    rooms: [...initialStructure.rooms, { id: "another", name: "另一饲养间" }, { id: "empty", name: "空饲养间" }],
+    racks: [
+      ...initialStructure.racks,
+      { id: "another-rack", roomId: "another", name: "另一笼架", index: 1, rows: 1, cols: 1 },
+    ],
+  };
+  const view = render(<RoomsView user={user} />);
+  expect(screen.getAllByRole("button", { name: "编辑布局" })).toHaveLength(2);
+  expect(screen.queryByRole("dialog", { name: "编辑笼架布局" })).not.toBeInTheDocument();
+
+  view.rerender(<RoomsView user={{ ...user, role: "room_admin", roomIds: ["another", "empty"] }} />);
+  const buttons = screen.getAllByRole("button", { name: "编辑布局" });
+  expect(buttons).toHaveLength(1);
+  fireEvent.click(buttons[0]);
+  const dialog = screen.getByRole("dialog", { name: "编辑笼架布局" });
+  expect(dialog).toHaveTextContent("另一饲养间");
+  fireEvent.click(within(dialog).getByRole("button", { name: "关闭布局" }));
+  expect(dialog).not.toBeInTheDocument();
 });
