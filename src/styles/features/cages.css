@@ -408,31 +408,35 @@
     calc((var(--rack-map-view-height) - 2px) / var(--rack-map-rows))
   );
   --rack-layout-unit: calc(clamp(26px, var(--rack-grid-fit), 104px) * var(--rack-map-zoom));
-  --rack-grid-size: var(--rack-layout-unit);
+  --rack-layout-inline-unit: var(--rack-layout-unit);
+  --rack-layout-block-unit: var(--rack-layout-unit);
+  --rack-grid-size: var(--rack-layout-inline-unit) var(--rack-layout-block-unit);
   --rack-grid-stroke: color-mix(in srgb, var(--line) var(--rack-grid-strength, 36%), transparent);
   --rack-grid-line: linear-gradient(to right, var(--rack-grid-stroke) 1px, transparent 1px);
   --rack-grid-row: linear-gradient(to bottom, var(--rack-grid-stroke) 1px, transparent 1px);
 
   position: relative;
-  inline-size: calc(var(--rack-map-columns) * var(--rack-layout-unit));
-  block-size: calc(var(--rack-map-rows) * var(--rack-layout-unit));
+  inline-size: calc(var(--rack-map-columns) * var(--rack-layout-inline-unit));
+  block-size: calc(var(--rack-map-rows) * var(--rack-layout-block-unit));
   margin-inline: auto;
   overflow: hidden;
   background-image: var(--rack-grid-line), var(--rack-grid-row);
-  background-size: var(--rack-grid-size) var(--rack-grid-size);
+  background-size: var(--rack-grid-size);
 }
 
 [data-feature="cages"] .cage-room-map[data-editable="true"] {
   --rack-layout-unit: clamp(32px, var(--rack-grid-fit), 64px);
-  --rack-grid-size: calc(var(--rack-layout-unit) / var(--rack-map-grid-divisions));
 }
 
 [data-feature="cages"] .cage-room-map[data-details="true"] {
-  --rack-layout-unit: max(
-    calc(clamp(26px, var(--rack-grid-fit), 104px) * var(--rack-map-zoom)),
-    calc(var(--rack-detail-columns-per-unit) * 118px + 12px),
-    calc(var(--rack-detail-rows-per-unit) * 126px + 22px)
-  );
+  --rack-layout-inline-unit: calc(var(--rack-detail-columns-per-unit) * 118px + 12px);
+  --rack-layout-block-unit: calc(var(--rack-detail-rows-per-unit) * 126px + 22px);
+}
+
+[data-feature="cages"] .cage-room-map:is([data-editable="true"], [data-details="true"]) {
+  --rack-grid-size: calc(var(--rack-layout-inline-unit) / var(--rack-map-grid-divisions))
+    calc(var(--rack-layout-block-unit) / var(--rack-map-grid-divisions));
+  --rack-grid-strength: 22%;
 }
 
 [data-feature="cages"] .cage-room-rack {
@@ -446,16 +450,16 @@
   --rack-cell-size: max(
     1px,
     min(
-      var(--rack-cell-cap, calc(var(--rack-footprint-columns) * var(--rack-layout-unit))),
+      var(--rack-cell-cap, calc(var(--rack-footprint-columns) * var(--rack-layout-inline-unit))),
       calc(
         (
-            var(--rack-footprint-columns) * var(--rack-layout-unit) - var(--rack-inline-chrome) -
+            var(--rack-footprint-columns) * var(--rack-layout-inline-unit) - var(--rack-inline-chrome) -
               var(--rack-column-gaps)
           ) /
           var(--rack-slot-columns)
       ),
       calc(
-        (var(--rack-footprint-rows) * var(--rack-layout-unit) - var(--rack-block-chrome) - var(--rack-row-gaps)) /
+        (var(--rack-footprint-rows) * var(--rack-layout-block-unit) - var(--rack-block-chrome) - var(--rack-row-gaps)) /
           var(--rack-slot-rows)
       )
     )
@@ -705,10 +709,6 @@
 
 [data-feature="cages"] :is(.cage-room-slot, .cage-map-key i)[data-cage-status="overdue"] {
   border-color: var(--danger);
-}
-
-[data-feature="cages"].cage-room-layout-editor {
-  --rack-grid-strength: 32%;
 }
 
 [data-feature="cages"].cage-room-layout-editor .cage-room-map-scroll {

@@ -1,7 +1,8 @@
 import type { CageRack, RackPlacement } from "../contracts/infrastructure";
 
 const maxGridSize = 256;
-export const rackLayoutGridDivisions = 4;
+const rackFootprintDivisions = 4;
+export const rackLayoutGridDivisions = 8;
 
 type RackSize = Pick<CageRack, "cols" | "rows">;
 type RackSizes = ReadonlyMap<string, RackSize>;
@@ -16,8 +17,8 @@ export function rackFootprint(rotation: RackPlacement["rotation"], rack?: RackSi
     const height = Math.max(4, Math.floor(rack.rows * scale + 0.5));
     // Allow one alignment step for the side padding and two for the header.
     const cell = Math.min((width - 1) / rack.cols, (height - 2) / rack.rows);
-    columns = Math.max(5, Math.min(width, Math.ceil(1 + cell * rack.cols))) / rackLayoutGridDivisions;
-    rows = Math.max(4, Math.min(height, Math.ceil(2 + cell * rack.rows))) / rackLayoutGridDivisions;
+    columns = Math.max(5, Math.min(width, Math.ceil(1 + cell * rack.cols))) / rackFootprintDivisions;
+    rows = Math.max(4, Math.min(height, Math.ceil(2 + cell * rack.rows))) / rackFootprintDivisions;
   }
   return rotation === 90 ? { columns: rows, rows: columns } : { columns, rows };
 }

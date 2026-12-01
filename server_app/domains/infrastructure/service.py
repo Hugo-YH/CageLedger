@@ -11,7 +11,8 @@ from server_app.shared.concurrency import StaleWriteError, begin_write
 from . import repository as repo
 
 RACK_LAYOUT_LIMIT = 256
-RACK_LAYOUT_GRID_DIVISIONS = 4
+RACK_LAYOUT_GRID_DIVISIONS = 8
+RACK_FOOTPRINT_DIVISIONS = 4
 
 
 def authorized_ids(actor):
@@ -110,6 +111,8 @@ def _rack_footprint(size, rotation):
         cell = min((width - 1) / cols, (height - 2) / rows)
         width = max(5, min(width, ceil(1 + cell * cols)))
         height = max(4, min(height, ceil(2 + cell * rows)))
+    steps_per_division = RACK_LAYOUT_GRID_DIVISIONS // RACK_FOOTPRINT_DIVISIONS
+    width, height = width * steps_per_division, height * steps_per_division
     return (height, width) if rotation == 90 else (width, height)
 
 
@@ -139,7 +142,7 @@ def _rack_layout_placements(placements, rack_sizes):
         grid_column = column * RACK_LAYOUT_GRID_DIVISIONS
         grid_row = row * RACK_LAYOUT_GRID_DIVISIONS
         if grid_column % 1 or grid_row % 1:
-            raise ValueError("笼架坐标须对齐布局网格（0.25 的倍数）")
+            raise ValueError("笼架坐标须对齐布局网格（0.125 的倍数）")
         rows = range(int(grid_row), int(grid_row) + height)
         # One bit per alignment cell keeps collision checks bounded even on large layouts.
         mask = ((1 << width) - 1) << int(grid_column)

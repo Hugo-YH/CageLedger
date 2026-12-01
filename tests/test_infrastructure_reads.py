@@ -258,6 +258,7 @@ class InfrastructureReadTests(unittest.TestCase):
         other = {"rackId": "other", "column": 3, "row": 1, "rotation": 90}
         for placements in (
             [PLACEMENT, {**other, "column": 1}],
+            [PLACEMENT, {**other, "column": 1.125}],
             [{**PLACEMENT, "rotation": 90}, {**other, "column": 1.75, "row": 1}],
             [PLACEMENT, {**PLACEMENT, "column": 4}],
             [{**PLACEMENT, "rackId": "rack2"}],
@@ -265,6 +266,7 @@ class InfrastructureReadTests(unittest.TestCase):
             [{**other, "row": 253}],
             [{**PLACEMENT, "column": -1}],
             [{**PLACEMENT, "column": 0.1}],
+            [{**PLACEMENT, "column": 0.0625}],
             [{**PLACEMENT, "column": 254.875}],
             [{**PLACEMENT, "row": True}],
             [{**PLACEMENT, "rotation": False}],
@@ -276,7 +278,7 @@ class InfrastructureReadTests(unittest.TestCase):
                 )
         self.assertEqual(service.room_workspace(self.conn, ADMIN, "r1", view="cages")["rackLayout"], EMPTY_LAYOUT)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
-        valid = [PLACEMENT, {**other, "column": 1.25}]
+        valid = [PLACEMENT, {**other, "column": 1.375}]
         saved, status = self.put_layout("r1", ADMIN, {"placements": valid, "expectedUpdatedAt": ""})
         self.assertEqual((saved["placements"], status), (valid, 200))
         self.assertEqual(service.room_workspace(self.conn, ADMIN, "r1", view="cages")["rackLayout"], saved)

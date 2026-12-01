@@ -202,13 +202,14 @@ export function RoomRackMap({
     if (!active || active.pointer !== event.pointerId) return;
     const dx = event.clientX - active.x;
     const dy = event.clientY - active.y;
-    if (!dropTarget.current && Math.hypot(dx, dy) < 5) return;
     const candidate = {
       ...active.placement,
       column:
         active.placement.column + Math.round((dx / active.unitX) * rackLayoutGridDivisions) / rackLayoutGridDivisions,
       row: active.placement.row + Math.round((dy / active.unitY) * rackLayoutGridDivisions) / rackLayoutGridDivisions,
     };
+    if (!dropTarget.current && candidate.column === active.placement.column && candidate.row === active.placement.row)
+      return;
     dropTarget.current = candidate;
     setDragTarget(candidate);
   }

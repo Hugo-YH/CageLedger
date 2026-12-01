@@ -331,7 +331,7 @@ test("room map keeps project colors across racks and saves the edited floor plan
   const dialog = page.getByRole("dialog", { name: "编辑笼架布局" });
   const editedRack = dialog.getByRole("button", { name: /^测试笼架 1/ });
   const position = dialog.getByRole("status");
-  await expect(position).toHaveText(/第 5 列 · 第 5 行 · 0°/);
+  await expect(position).toHaveText(/第 9 列 · 第 9 行 · 0°/);
   const gridStep = await dialog
     .locator(".cage-room-map")
     .evaluate((board) => parseFloat(getComputedStyle(board).backgroundSize));
@@ -355,11 +355,11 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await editedRack.focus();
   await expect(editedRack).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(position).toHaveText(/第 6 列 · 第 5 行 · 0°/);
-  for (let step = 0; step < 7; step += 1) await moveRight.click();
+  await expect(position).toHaveText(/第 10 列 · 第 9 行 · 0°/);
+  for (let step = 0; step < 15; step += 1) await moveRight.click();
   await moveRight.click();
   await expect(dialog.getByText(/与其他笼架重叠/)).toBeVisible();
-  await expect(position).toHaveText(/第 13 列 · 第 5 行 · 0°/);
+  await expect(position).toHaveText(/第 25 列 · 第 9 行 · 0°/);
 
   const footprint = (await editedRack.boundingBox())!;
   const x = footprint.x + footprint.width / 2;
@@ -371,16 +371,16 @@ test("room map keeps project colors across racks and saves the edited floor plan
   expect(drop.width).toBeCloseTo(footprint.width, 0);
   expect(drop.height).toBeCloseTo(footprint.height, 0);
   await page.mouse.up();
-  await expect(position).toHaveText(/第 12 列 · 第 5 行 · 0°/);
+  await expect(position).toHaveText(/第 24 列 · 第 9 行 · 0°/);
   await dialog.getByRole("button", { name: "旋转 90°" }).click();
-  await expect(position).toHaveText(/第 12 列 · 第 5 行 · 90°/);
+  await expect(position).toHaveText(/第 24 列 · 第 9 行 · 90°/);
   const rotatedBounds = (await editedRack.boundingBox())!;
   expect(rotatedBounds.width).toBeLessThan(rotatedBounds.height);
   await dialog.getByRole("button", { name: "保存布局" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(edit).toBeFocused();
   const editedLayout = (await readLayout())!;
-  expect(editedLayout.placements).toContainEqual({ rackId: rackIds[0], column: 2.75, row: 1, rotation: 90 });
+  expect(editedLayout.placements).toContainEqual({ rackId: rackIds[0], column: 2.875, row: 1, rotation: 90 });
   await page.reload();
   await chooseCageRoom(page, roomName);
   await expect(firstRack).toHaveAttribute("data-rotation", "90");
@@ -437,4 +437,57 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await page.emulateMedia({ reducedMotion: "reduce" });
   await zoom.click();
   expect(await map.locator(".cage-room-map").evaluate((board) => board.getAnimations().length)).toBe(0);
+});
+
+test("stacked wide racks stay close in the 300% view and can be moved by half an old grid step", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
+  expect(login.ok()).toBe(true);
+  const room = await page.request.post("/api/rooms", { data: { item: { id: roomId, name: roomName } } });
+  expect(room.ok()).toBe(true);
+  for (const [index, id] of rackIds.entries()) {
+    const rack = await page.request.post("/api/racks", {
+      data: { item: { id, roomId, name: `测试笼架 ${index + 1}`, index: index + 1, rows: 2, cols: 6 } },
+    });
+    expect(rack.ok()).toBe(true);
+  }
+  const placements = [
+    { rackId: rackIds[0], column: 1, row: 1, rotation: 0 },
+    { rackId: rackIds[1], column: 1, row: 2.5, rotation: 0 },
+  ];
+  const saved = await page.request.put(`${roomPath}/rack-layout`, { data: { placements, expectedUpdatedAt: "" } });
+  expect(saved.ok()).toBe(true);
+
+  await page.goto("/app");
+  await page.getByRole("menuitem", { name: /笼位管理/ }).click();
+  await chooseCageRoom(page, roomName);
+  await page.getByRole("button", { name: /^测试笼架 1/ }).click();
+  await expect(page.getByRole("button", { name: "恢复房间图比例" })).toHaveText("300%");
+  const map = page.getByRole("region", { name: "房间笼架布局" });
+  const rackGap = () =>
+    map.evaluate((region) => {
+      const [upper, lower] = region.querySelectorAll(".cage-room-rack-detail");
+      return lower.getBoundingClientRect().top - upper.getBoundingClientRect().bottom;
+    });
+  const initialGap = await rackGap();
+  expect(initialGap).toBeGreaterThanOrEqual(0);
+  expect(initialGap).toBeLessThan(72);
+
+  await page.getByRole("button", { name: "编辑布局" }).click();
+  const dialog = page.getByRole("dialog", { name: "编辑笼架布局" });
+  await dialog.getByRole("button", { name: /^测试笼架 2/ }).click();
+  await dialog.getByRole("button", { name: "上移一格" }).click();
+  await dialog.getByRole("button", { name: "保存布局" }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(rackGap).toBeLessThan(44);
+  const fineGap = await rackGap();
+  expect(fineGap).toBeGreaterThanOrEqual(0);
+  expect(initialGap - fineGap).toBeGreaterThan(20);
+
+  const response = await page.request.get(`${roomPath}?view=cages`);
+  expect(response.ok()).toBe(true);
+  expect(((await response.json()) as RoomWorkspace).rackLayout?.placements).toEqual([
+    placements[0],
+    { ...placements[1], row: 2.375 },
+  ]);
 });
