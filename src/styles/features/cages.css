@@ -734,6 +734,10 @@
 }
 
 @media (width < 768px) {
+  [data-feature="cages"] .cage-room-heading > [data-ui="list-refresh"][data-active="false"] {
+    position: absolute;
+  }
+
   [data-feature="cages"] .cage-room-filters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

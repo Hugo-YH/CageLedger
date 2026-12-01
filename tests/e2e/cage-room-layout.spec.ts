@@ -107,6 +107,11 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await roomOption.click();
   await expect(map).toBeVisible();
   await expectFiltersShareRow(header);
+  await expect(header.getByText("2 个笼架", { exact: true })).toBeHidden();
+  await expect(header.getByRole("button", { name: "房间图操作说明", exact: true })).toHaveCount(0);
+  const filters = header.locator(".cage-room-filters");
+  const heading = header.locator(".cage-room-heading");
+  expect((await heading.boundingBox())!.height - (await filters.boundingBox())!.height).toBeLessThanOrEqual(8);
   await expect(workbench.getByRole("button", { name: "编辑布局", exact: true })).toHaveCount(0);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -144,6 +149,10 @@ test("room map keeps project colors across racks and saves the edited floor plan
   const help = header.getByRole("button", { name: "房间图操作说明", exact: true });
   await help.press("Enter");
   await expect(page.getByText("点击笼架查看详情。", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText("点击笼架查看详情。", { exact: true })).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await help.press("Enter");
   await help.press("Escape");
   await expect(help).toHaveAttribute("aria-expanded", "false");
   const toolbarBox = (await toolbar.boundingBox())!;

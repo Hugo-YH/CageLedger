@@ -20,6 +20,7 @@ import { PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { ActionButton, HelpPopover, ListRefreshStatus, ModalPresence } from "../../components/ui";
 import { useReservePlacement } from "../../api/cages";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
 
 const zoomLevels = [1, 2, 3];
@@ -78,6 +79,7 @@ function animateRoomMap(board: Element, before: DOMRect, timing: KeyframeAnimati
 export function CagesView({ target }: { target?: AssistantTarget }) {
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
+  const mobile = useMediaQuery("(width < 768px)");
   const summary = useRooms();
   const rooms = summary.data?.items;
   const [facility, setFacility] = useState("");
@@ -544,7 +546,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                     />
                   </div>
                 </div>
-                {data ? (
+                {data && !mobile ? (
                   <Flex align="center" gap={4}>
                     <Typography.Text type="secondary">{racks.length} 个笼架</Typography.Text>
                     {racks.length ? (
