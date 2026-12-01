@@ -1,24 +1,17 @@
 import { ActionIcon } from "./ActionIcon";
 import { ExclamationCircleOutlined, MoreOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Space, Spin, Typography } from "antd";
-import { useRef, type ReactElement, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useCommandBarSticky } from "../../hooks/useCommandBarSticky";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { HelpPopover } from "./HelpPopover";
-import { MobilePageActions } from "./MobilePageActions";
+import { MobilePageActions, type MobilePageAction } from "./MobilePageActions";
 
-export type LowFrequencyAction = {
-  key: string;
-  label: ReactNode;
-  icon: ReactElement;
+export type LowFrequencyAction = Omit<MobilePageAction, "onClick"> & {
   onClick: () => void;
-  disabled?: boolean;
-  loading?: boolean;
-  danger?: boolean;
 };
 
-export type ResponsiveAction = Omit<LowFrequencyAction, "onClick"> & {
-  onClick: (trigger: HTMLElement) => void;
+export type ResponsiveAction = MobilePageAction & {
   pressed?: boolean;
 };
 

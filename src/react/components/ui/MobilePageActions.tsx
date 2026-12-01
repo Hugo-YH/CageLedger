@@ -1,10 +1,19 @@
 import { MoreOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Spin } from "antd";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { ResponsiveAction } from "./CommandBar";
 
-export function MobilePageActions({ actions, label }: { actions: ResponsiveAction[]; label: string }) {
+export type MobilePageAction = {
+  key: string;
+  label: ReactNode;
+  icon: ReactElement;
+  onClick: (trigger: HTMLElement) => void;
+  disabled?: boolean;
+  loading?: boolean;
+  danger?: boolean;
+};
+
+export function MobilePageActions({ actions, label }: { actions: MobilePageAction[]; label: string }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);

@@ -8,6 +8,7 @@ import type { IntakeBatchListItem, IntakeBatchStatus, IntakeListParams } from ".
 import { useIntakeFilterOptions } from "../../../api/intake";
 import { FilterableColumnTitle } from "../../../components/FilterableTableHeader";
 import { CommandBar, DataTable } from "../../../components/ui";
+import type { ResponsiveAction } from "../../../components/ui/CommandBar";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import {
   intakeStatusLabel,
@@ -125,6 +126,43 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems]);
   const revertingItems = selectedItems.filter((item) => item.status === "printed" && !isDirectSampling(item));
   const actionPending = preparingPrint || markingPrinted || markingReceived || revertingPrint;
+  const actionBlocked = loading || actionPending;
+  const selectionBlocked = actionBlocked || selectingAll;
+  const responsiveActions: ResponsiveAction[] = [
+    {
+      key: "export-summary",
+      label: "导出汇总",
+      icon: <ActionIcon name="download" />,
+      onClick: () => setSummaryOpen(true),
+    },
+    {
+      key: "statistics",
+      label: "统计",
+      icon: <BarChartOutlined aria-hidden />,
+      disabled: selectionBlocked || !selectedItems.length,
+      onClick: () => setStatisticsSnapshot(selectedItems.map(intakeBatchSummary)),
+    },
+    selectedItems.length > 0 && {
+      key: "mark-printed",
+      label: "标记已打印",
+      icon: <ActionIcon name="print" />,
+      disabled:
+        actionBlocked ||
+        !selectedItems.some(
+          (item) => !isDirectSampling(item) && (item.status === "pending_print" || item.status === "draft"),
+        ),
+      loading: markingPrinted,
+      onClick: () => onMarkPrinted(selectedItems),
+    },
+    revertingItems.length > 0 && {
+      key: "revert-print",
+      label: "撤回打印",
+      icon: <ActionIcon name="undo" />,
+      disabled: selectionBlocked,
+      loading: revertingPrint,
+      onClick: () => onRevertPrint(revertingItems),
+    },
+  ].filter((action) => action !== false);
   const columns: TableProps<IntakeBatchListItem>["columns"] = [
     {
       key: "selection",
@@ -268,55 +306,12 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           onClear: onClearSelection,
           pending: selectingAll || actionPending,
         }}
-        responsiveActions={[
-          {
-            key: "export-summary",
-            label: "导出汇总",
-            icon: <ActionIcon name="download" />,
-            onClick: () => setSummaryOpen(true),
-          },
-          {
-            key: "statistics",
-            label: "统计",
-            icon: <BarChartOutlined aria-hidden />,
-            disabled: loading || selectingAll || actionPending || !selectedItems.length,
-            onClick: () => setStatisticsSnapshot(selectedItems.map(intakeBatchSummary)),
-          },
-          ...(selectedItems.length
-            ? [
-                {
-                  key: "mark-printed",
-                  label: "标记已打印",
-                  icon: <ActionIcon name="print" />,
-                  disabled:
-                    loading ||
-                    actionPending ||
-                    !selectedItems.some(
-                      (item) => !isDirectSampling(item) && (item.status === "pending_print" || item.status === "draft"),
-                    ),
-                  loading: markingPrinted,
-                  onClick: () => onMarkPrinted(selectedItems),
-                },
-              ]
-            : []),
-          ...(revertingItems.length
-            ? [
-                {
-                  key: "revert-print",
-                  label: "撤回打印",
-                  icon: <ActionIcon name="undo" />,
-                  disabled: loading || selectingAll || actionPending,
-                  loading: revertingPrint,
-                  onClick: () => onRevertPrint(revertingItems),
-                },
-              ]
-            : []),
-        ]}
+        responsiveActions={responsiveActions}
         actions={
           selectedItems.length ? (
             <Button
               icon={<ActionIcon name="reserve" />}
-              disabled={loading || actionPending || !selectedItems.some(canConfirmIntakeReceipt)}
+              disabled={actionBlocked || !selectedItems.some(canConfirmIntakeReceipt)}
               loading={markingReceived}
               onClick={() => onReceive(selectedItems)}
             >
@@ -329,7 +324,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             <Button
               icon={<ActionIcon name="print" />}
               aria-describedby={printDisabledReason ? "intake-print-disabled-reason" : undefined}
-              disabled={loading || selectingAll || actionPending || Boolean(printDisabledReason)}
+              disabled={selectionBlocked || Boolean(printDisabledReason)}
               loading={preparingPrint || markingPrinted}
               type="primary"
               onClick={() => onPrint(selectedItems)}
@@ -397,9 +392,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   );
 });
 
-function normalizeBatchNumberSearch(text: string) {
-  return text.replace(/（/g, "(").replace(/）/g, ")");
-}
+const normalizeBatchNumberSearch = (text: string) => text.replace(/（/g, "(").replace(/）/g, ")");
 
 function IntakeColumnTitle({
   column,
