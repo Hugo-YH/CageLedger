@@ -143,6 +143,43 @@ class AssistantQueryTests(unittest.TestCase):
         )
         self.assertEqual(rooms["rows"], [{"racks": 1}])
 
+    def test_upgrade_indexes_available_slots_using_structured_occupancy_status(self):
+        index = "idx_occupancies_current_structured_slot"
+        request = {
+            "dataset": "slots",
+            "select": ["id"],
+            "filters": [{"field": "available", "op": "eq", "value": True}],
+        }
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute(f"DROP INDEX {index}")
+            conn.executemany(
+                "INSERT INTO occupancies(id,slot_id,status,payload) VALUES (?,?,?,?)",
+                [
+                    ("legacy-ended", "slot-5", "ended", '{"status":"active"}'),
+                    ("legacy-reserved", "slot-7", "reserved", '{"status":"ended"}'),
+                ],
+            )
+            conn.commit()
+            before = self.query(**request)
+            self.assertEqual(before["rows"], [{"id": "slot-5"}])
+
+            with patch("server_app.persistence.bootstrap.ensure_seed_images"):
+                initialize_schema(conn)
+                initialize_schema(conn)
+            conn.commit()
+
+            compiled = query.Query(request)
+            plan = [
+                row[3]
+                for row in conn.execute(
+                    f"EXPLAIN QUERY PLAN SELECT {compiled.projection} FROM ({compiled.spec.source}) {compiled.sql_suffix}",
+                    compiled.params,
+                )
+            ]
+            self.assertTrue(any(f"{index} (slot_id=?)" in step for step in plan), plan)
+            self.assertEqual(self.query(**request), before)
+
     def test_cross_module_receipt_to_quarantine_uses_optional_source_ids(self):
         receipt = {"id": "arrival", "actualReceiptDate": "2026-11-02", "cardCount": 2}
         sources = [
