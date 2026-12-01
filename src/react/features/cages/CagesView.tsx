@@ -170,6 +170,32 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
   const scopeOperations = useLatestRequest();
   const selectedTask = tasks.find((task) => task.id === selectedTaskId);
   const selectedCount = batchMode ? selectedSlotIds.length : Number(Boolean(selectedSlot));
+  const hasSelection = selectedCount > 0;
+  const clearRackSelection = useCallback(() => {
+    scopeOperations.invalidate();
+    setReservationError("");
+    setSelectedSlotId("");
+    setSelectedSlotIds([]);
+    setBatchEditorOpen(false);
+  }, [scopeOperations, setBatchEditorOpen, setReservationError, setSelectedSlotId, setSelectedSlotIds]);
+
+  const changeRack = useCallback(
+    (id: string) => {
+      if (id === rackId) return;
+      if (hasSelection) void feedback.message.info("范围已变化，已清空选择");
+      clearRackSelection();
+      setRackId(id);
+    },
+    [clearRackSelection, feedback, hasSelection, rackId, setRackId],
+  );
+  const selectRoomMapSlot = useCallback(
+    (slot: (typeof slots)[number]) => {
+      changeRack(slot.rackId);
+      setRackDetailsOpen(false);
+      selectSlot(slot);
+    },
+    [changeRack, selectSlot, setRackDetailsOpen],
+  );
 
   useLayoutEffect(() => {
     const transition = mapTransition.current;
@@ -222,13 +248,6 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
     setZoomLevel(level);
   }
 
-  function changeRack(id: string) {
-    if (id === rackId) return;
-    if (selectedCount) void feedback.message.info("范围已变化，已清空选择");
-    clearRackSelection();
-    setRackId(id);
-  }
-
   function changeRoom(id: string) {
     setRoomId(id);
     if (id === selectedRoomId) return;
@@ -270,14 +289,6 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
     (trigger?.isConnected ? trigger : roomMap.current)?.focus();
     rackDetailsTrigger.current = null;
   }, []);
-
-  const clearRackSelection = useCallback(() => {
-    scopeOperations.invalidate();
-    setReservationError("");
-    setSelectedSlotId("");
-    setSelectedSlotIds([]);
-    setBatchEditorOpen(false);
-  }, [scopeOperations, setBatchEditorOpen, setReservationError, setSelectedSlotId, setSelectedSlotIds]);
 
   function clearSelection() {
     clearRackSelection();
@@ -578,11 +589,7 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
                           : undefined
                       }
                       onSelect={showRackDetails}
-                      onSelectSlot={(slot) => {
-                        changeRack(slot.rackId);
-                        setRackDetailsOpen(false);
-                        selectSlot(slot);
-                      }}
+                      onSelectSlot={selectRoomMapSlot}
                       selectedSlotIds={batchMode ? selectedSlotIdSet : new Set(selectedSlotId ? [selectedSlotId] : [])}
                       onOverview={(id) => navigateRoomMap(0, id ? { rackId: id, focus: true } : undefined)}
                       onZoomGesture={(direction, pointer) => {
