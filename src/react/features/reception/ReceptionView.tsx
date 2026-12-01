@@ -26,6 +26,8 @@ import { CellText } from "../../components/ui/CellText";
 import { ProjectPeopleCopyButton, ProjectPeopleCopyProvider } from "../../components/ProjectPeopleCopyButton";
 import { formatPersonNames } from "../../../domain/personNames";
 import { abbreviateSupplier, normalizeIntakeOrderIdentifiers } from "../../../domain/intake";
+import { ApiError } from "../../api/client";
+import { useRevertIntakeBatchStatus } from "../../api/intake";
 import { queryKeys } from "../../api/queryKeys";
 import { useSession } from "../../api/session";
 import {
@@ -35,7 +37,7 @@ import {
   useReceptions,
 } from "../../api/reception";
 import { FilterableColumnTitle } from "../../components/FilterableTableHeader";
-import { PageSkeleton, PageState } from "../../components/WorkspaceUi";
+import { ConfirmDialog, PageSkeleton, PageState } from "../../components/WorkspaceUi";
 import { ActionIcon, CommandBar, DataTable, EmptyState, Modal, ModalPresence } from "../../components/ui";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -76,8 +78,10 @@ export function ReceptionView() {
   const [exportRequest, setExportRequest] = useState<ReceptionExportRequest | null>(null);
   const [certificateTarget, setCertificateTarget] = useState<{ record: ReceptionRecord; file?: File } | null>(null);
   const [certificateSource, setCertificateSource] = useState<ReceptionRecord | null>(null);
+  const [receiptReversal, setReceiptReversal] = useState<ReceptionRecord[] | null>(null);
+  const revertStatus = useRevertIntakeBatchStatus();
   const session = useSession();
-  const certificateCanWrite =
+  const canWriteReception =
     session.data?.user?.active !== false && ["admin", "room_admin"].includes(session.data?.user?.role ?? "");
   const params: ReceptionListParams = { limit, offset, sortKey, sortDir, columnFilters };
   const query = useReceptions(params);
@@ -115,6 +119,26 @@ export function ReceptionView() {
       return next;
     });
     setOffset(0);
+  }
+
+  async function confirmReceiptRevert() {
+    if (!receiptReversal) return;
+    try {
+      const { items: reverted } = await revertStatus.mutateAsync({
+        action: "receipt",
+        items: receiptReversal.map((item) => ({ id: item.batchId, updatedAt: item.updatedAt })),
+      });
+      clearSelection();
+      const remaining = Math.max(page.total - reverted.length, 1);
+      setOffset((current) => Math.min(current, Math.floor((remaining - 1) / limit) * limit));
+      feedback.success("已撤回接收", `共 ${reverted.length} 个批次已退回待接收批次列表。`);
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+        clearSelection();
+        void query.refetch();
+      }
+      throw error;
+    }
   }
 
   const columns: TableProps<ReceptionRecord>["columns"] = [
@@ -241,8 +265,8 @@ export function ReceptionView() {
         const confirmed = item.registrationStatus === "confirmed";
         const needsReview = item.registrationStatus === "stale";
         const hasCertificate = Boolean(item.certificateCount || item.registrationUpdatedAt || confirmed || needsReview);
-        const primaryAction = certificateCanWrite && !hasCertificate;
-        const awaitingConfirmation = certificateCanWrite && hasCertificate && !confirmed && !needsReview;
+        const primaryAction = canWriteReception && !hasCertificate;
+        const awaitingConfirmation = canWriteReception && hasCertificate && !confirmed && !needsReview;
         return (
           <Button
             size="small"
@@ -250,7 +274,7 @@ export function ReceptionView() {
             color={
               primaryAction
                 ? "primary"
-                : needsReview && certificateCanWrite
+                : needsReview && canWriteReception
                   ? "orange"
                   : awaitingConfirmation
                     ? "primary"
@@ -259,14 +283,14 @@ export function ReceptionView() {
             variant={primaryAction ? "solid" : awaitingConfirmation ? "outlined" : "filled"}
             disabled={retained.blocked}
             onClick={() => {
-              if (hasCertificate || !certificateCanWrite) {
+              if (hasCertificate || !canWriteReception) {
                 setCertificateTarget({ record: item });
               } else {
                 setCertificateSource(item);
               }
             }}
           >
-            {!certificateCanWrite
+            {!canWriteReception
               ? "查看合格证"
               : needsReview
                 ? "重新核对"
@@ -292,9 +316,19 @@ export function ReceptionView() {
             共 {page.total} 个批次 · 每次最多选择 {selectionLimit} 个
           </Typography.Text>
         }
-        selection={{ count: selected.length, onClear: clearSelection }}
+        selection={{ count: selected.length, onClear: clearSelection, pending: revertStatus.isPending }}
         actions={
           <Space wrap>
+            {canWriteReception && selected.length ? (
+              <Button
+                icon={<ActionIcon name="undo" />}
+                disabled={selectionBlocked || revertStatus.isPending}
+                loading={revertStatus.isPending}
+                onClick={() => setReceiptReversal(selected)}
+              >
+                撤回接收
+              </Button>
+            ) : null}
             {Object.keys(columnFilters).length ? (
               <Button
                 icon={<ActionIcon name="clear" />}
@@ -422,7 +456,7 @@ export function ReceptionView() {
             key={`source-${certificateSource.batchId}`}
             onClose={() => setCertificateSource(null)}
             onFile={(file) => {
-              if (retained.blocked || !certificateCanWrite) return false;
+              if (retained.blocked || !canWriteReception) return false;
               setCertificateTarget({ record: certificateSource, file });
               setCertificateSource(null);
               return true;
@@ -438,6 +472,18 @@ export function ReceptionView() {
               clearSelection();
               setCertificateTarget(null);
             }}
+          />
+        ) : null}
+      </ModalPresence>
+      <ModalPresence>
+        {receiptReversal ? (
+          <ConfirmDialog
+            title="撤回接收"
+            message={`将 ${receiptReversal.length} 个批次退回待接收批次列表。饲养批次保留已打印状态，直接取材批次恢复为待接收。`}
+            confirmLabel="确认撤回"
+            pending={revertStatus.isPending}
+            onCancel={() => setReceiptReversal(null)}
+            onConfirm={confirmReceiptRevert}
           />
         ) : null}
       </ModalPresence>

@@ -245,6 +245,7 @@ export function IntakeView({
               markingPrinted={actions.markingPrinted}
               preparingPrint={printer.preparing}
               markingReceived={actions.markingReceived}
+              revertingPrint={actions.revertingPrint}
               printDisabledReason={roomsReady ? selectedPrintPlan.disabledReason : "房间信息尚未就绪，请等待或重试。"}
               page={page.page}
               pageSize={page.pageSize}
@@ -259,6 +260,7 @@ export function IntakeView({
               onPrint={(targets) => printer.requestPrint(targets)}
               onMarkPrinted={(targets) => void actions.markPrinted(targets)}
               onReceive={actions.beginReceive}
+              onRevertPrint={actions.beginPrintRevert}
               onEdit={(item) => discardThen(() => editor.edit(item))}
               onDelete={actions.setDeleteTarget}
               onPage={page.setPage}

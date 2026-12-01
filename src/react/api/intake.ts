@@ -273,6 +273,42 @@ export function useConfirmIntakeBatchesReceipt() {
   });
 }
 
+export function useRevertIntakeBatchStatus() {
+  const client = useQueryClient();
+  return useMutation({
+    retry: 0,
+    mutationFn: ({
+      action,
+      items,
+    }: {
+      action: "receipt" | "print";
+      items: readonly Pick<IntakeBatch, "id" | "updatedAt">[];
+    }) =>
+      requestJson<{ items: IntakeBatch[] }>("/api/intake-batches/revert-status", {
+        method: "POST",
+        body: JSON.stringify({
+          action,
+          ids: items.map((item) => item.id),
+          expectedVersions: Object.fromEntries(items.map((item) => [item.id, item.updatedAt])),
+        }),
+      }),
+    onSuccess: (_result, { action }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.intakeRoot }),
+        client.invalidateQueries({ queryKey: ["filter-options", "intake-batches"] }),
+        client.invalidateQueries({ queryKey: queryKeys.auditEventsRoot }),
+        client.invalidateQueries({ queryKey: queryKeys.dashboardOverviewRoot }),
+        ...(action === "receipt"
+          ? [
+              client.invalidateQueries({ queryKey: queryKeys.receptionRoot }),
+              client.invalidateQueries({ queryKey: queryKeys.quarantine }),
+              client.invalidateQueries({ queryKey: queryKeys.infrastructureRoomsRoot }),
+            ]
+          : []),
+      ]),
+  });
+}
+
 export async function aiParseIntakeMessage(
   rawMessage: string,
   roomNames: string[],

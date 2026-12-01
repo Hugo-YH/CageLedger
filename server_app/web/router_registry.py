@@ -25,6 +25,7 @@ from server_app.web.intake_ai import (
 )
 from server_app.web.intake_reads import intake_print_data_handler
 from server_app.web.intake_recognition_merge import intake_recognition_preview_handler
+from server_app.web.intake_status import revert_intake_status_handler
 from server_app.web.intake_strain import intake_strain_standardize_handler
 from server_app.web.response import JsonResponse
 from server_app.web.route_registration import register_domain_routes
@@ -97,6 +98,7 @@ API_ROUTER.add("POST", r"/api/iacuc-index/lookup", iacuc_lookup_handler)
 API_ROUTER.add("POST", r"/api/intake/ai-parse", intake_ai_parse_handler)
 API_ROUTER.add("POST", r"/api/intake/recognition-uploads", intake_recognition_upload_handler)
 API_ROUTER.add("POST", r"/api/intake-batches/print-data", intake_print_data_handler)
+API_ROUTER.add("POST", r"/api/intake-batches/revert-status", revert_intake_status_handler)
 API_ROUTER.add("POST", r"/api/intake-batches/recognition-preview", intake_recognition_preview_handler)
 API_ROUTER.add("GET", r"/api/receptions", read_reception)
 API_ROUTER.add("GET", r"/api/receptions/filter-options", read_reception)

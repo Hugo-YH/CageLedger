@@ -235,6 +235,96 @@ class DirectSamplingIntakePersistenceTests(unittest.TestCase):
             "expectedVersions": {identity: item["updatedAt"] for identity, item in batches.items()},
         }
 
+    def revert_status(self, action, batches, actor=None):
+        return intake_commands.persist_intake_batch_status_reversal(
+            {
+                "action": action,
+                "ids": list(batches),
+                "expectedVersions": {identity: batch["updatedAt"] for identity, batch in batches.items()},
+            },
+            actor or self.actor,
+        )
+
+    def test_revert_both_receipt_purposes_and_print_without_replacing_cards(self):
+        original = self.bulk_receipt_batches()
+        composition.persist_intake_receipt_confirmations(self.bulk_receipt_body(original), self.actor)
+        received = self.stored_batches()
+        result = self.revert_status("receipt", received)
+        reverted = self.stored_batches()
+        self.assertEqual({item["id"]: item for item in result["items"]}, reverted)
+        for identity, batch in reverted.items():
+            expected = {**original[identity], "updatedAt": batch["updatedAt"], "receipts": []}
+            self.assertEqual(batch, expected)
+            self.assertNotEqual(batch["updatedAt"], received[identity]["updatedAt"])
+
+        housing = reverted["housing-1"]
+        result = self.revert_status("print", {"housing-1": housing})
+        unprinted = self.stored_batches()["housing-1"]
+        self.assertEqual(unprinted, {**housing, "status": "pending_print", "updatedAt": result["updatedAt"]})
+        with self.connect() as conn:
+            audit_row = conn.execute(
+                "SELECT id FROM audit_events WHERE action='intake_batch.print_reverted'"
+            ).fetchone()
+            audit = json.loads(read_payload(conn, audit_row["id"]))
+            self.assertEqual((audit["before"], audit["after"]), (housing, unprinted))
+
+    def test_revert_rejects_stale_and_registered_batches_as_a_unit(self):
+        before = self.bulk_receipt_batches()
+        composition.persist_intake_receipt_confirmations(self.bulk_receipt_body(before), self.actor)
+        received = self.stored_batches()
+        unchanged = self.database_snapshot()
+        stale = {**received, "housing-1": {**received["housing-1"], "updatedAt": "stale"}}
+        with self.assertRaises(StaleWriteError):
+            self.revert_status("receipt", stale)
+        self.assertEqual(self.database_snapshot(), unchanged)
+
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO reception_registrations VALUES (?, ?, ?, ?, ?, ?)",
+                ("reg-1", "housing-1", "register-version", received["housing-1"]["updatedAt"], 4, "{}"),
+            )
+        unchanged = self.database_snapshot()
+        with self.assertRaisesRegex(ValueError, "合格证接收登记"):
+            self.revert_status("receipt", received)
+        self.assertEqual(self.database_snapshot(), unchanged)
+        with self.connect() as conn:
+            conn.execute("DELETE FROM reception_registrations WHERE id='reg-1'")
+            quarantine = {"id": "q1", "name": "检疫 1", "sources": [{"intakeId": "housing-1"}]}
+            conn.execute("INSERT INTO quarantine_batches VALUES (?, ?, ?)", ("q1", json.dumps(quarantine), "q-v1"))
+        unchanged = self.database_snapshot()
+        with self.assertRaisesRegex(ValueError, "已关联检疫批次"):
+            self.revert_status("receipt", received)
+        self.assertEqual(self.database_snapshot(), unchanged)
+
+    def test_revert_final_counted_receipt_keeps_earlier_receipt_and_its_tasks(self):
+        self.bulk_receipt_batches()
+        with self.connect() as conn:
+            conn.execute('INSERT INTO rooms(id,name,payload) VALUES (\'r1\',\'8101\',\'{"id":"r1","name":"8101"}\')')
+        first = composition.persist_intake_receipt_confirmation(
+            "housing-1", {"actualReceiptDate": "2026-11-01", "cardCount": 1}, self.actor
+        )
+        final = composition.persist_intake_receipt_confirmation(
+            "housing-1", {"actualReceiptDate": "2026-11-02", "cardCount": 2}, self.actor
+        )
+        self.assertEqual(final["batch"]["status"], "received")
+        task = final["tasks"][0]
+        with self.connect() as conn:
+            intake_commands.upsert_placement_task_repository(conn, {**task, "status": "reserved"})
+        unchanged = self.database_snapshot()
+        with self.assertRaisesRegex(ValueError, "已有预留"):
+            self.revert_status("receipt", {"housing-1": final["batch"]})
+        self.assertEqual(self.database_snapshot(), unchanged)
+        with self.connect() as conn:
+            intake_commands.upsert_placement_task_repository(conn, task)
+        self.revert_status("receipt", {"housing-1": final["batch"]})
+        reverted = self.stored_batches()["housing-1"]
+        self.assertEqual(reverted, {**first["batch"], "updatedAt": reverted["updatedAt"]})
+        with self.connect() as conn:
+            ids = {row["id"] for row in conn.execute("SELECT id FROM placement_tasks")}
+            self.assertEqual(ids, {item["id"] for item in first["tasks"]})
+        with self.assertRaisesRegex(ValueError, "已有接收"):
+            self.revert_status("print", {"housing-1": reverted})
+
     def test_bulk_actual_dates_save_and_audit_both_purposes_without_other_business_changes(self):
         before_batches = self.bulk_receipt_batches()
         before_database = self.database_snapshot()
@@ -382,6 +472,9 @@ class DirectSamplingIntakePersistenceTests(unittest.TestCase):
         for identity, batch in self.stored_batches().items():
             self.assertEqual(batch["receipts"], batches[identity]["receipts"])
             self.assertEqual(batch["status"], "received")
+        self.revert_status("receipt", self.stored_batches())
+        for identity, batch in self.stored_batches().items():
+            self.assertEqual(batch["receipts"], batches[identity]["receipts"])
 
     def many_direct_batches(self):
         batches = {

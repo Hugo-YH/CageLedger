@@ -17,12 +17,17 @@ from server_app.domains.intake.duplicates import (
     confirm_duplicate_identifiers,
     duplicate_confirmation_event,
 )
+from server_app.domains.intake.purpose import is_direct_sampling
 from server_app.domains.intake.recognition_evidence import sanitize_evidence
 from server_app.domains.intake.recognition_images import ImageWriteSession
 from server_app.domains.intake.recognition_merge import confirmed_merge
 from server_app.domains.intake.recognition_reconciliation import append_round, confirmed_supplement, preview
 from server_app.domains.intake.recognition_uploads import acknowledge_saved_images, request_images
+from server_app.domains.intake.service import intake_receipt_total
+from server_app.domains.quarantine.workflow import intake_links
+from server_app.domains.reception.certificate_repository import registration_summaries
 from server_app.domains.state.audit_diff import build_audit_events, validate_state_write_permission
+from server_app.domains.state.entity_mutations import intake_batch_activity
 from server_app.repositories.entities import (
     delete_intake_batch as delete_intake_batch_repository,
 )
@@ -36,7 +41,7 @@ from server_app.repositories.entities import (
     upsert_placement_task as upsert_placement_task_repository,
 )
 from server_app.repositories.intake_transactions import read_intake_context, reserved_card_qr_ids
-from server_app.shared import clean_text, new_id
+from server_app.shared import as_int, clean_text, new_id
 from server_app.shared.concurrency import begin_write, require_current_version, require_exact_version
 
 
@@ -312,6 +317,145 @@ def intake_batch_action_ids(body):
     return ids
 
 
+def require_intake_batch_versions(batch_ids, batches, versions, message):
+    if (
+        not isinstance(versions, dict)
+        or set(versions) != set(batch_ids)
+        or any(not isinstance(value, str) for value in versions.values())
+    ):
+        raise ValueError("请提供所选批次的完整版本")
+    for batch_id in batch_ids:
+        require_exact_version(batches[batch_id].get("updatedAt"), versions[batch_id], message)
+
+
+def _revert_receipt(batch, tasks, occupancies):
+    if occupancies or any(
+        task.get("status") != "pending" or task.get("reservedOccupancyId") or task.get("actualMoveInDate")
+        for task in tasks
+    ):
+        raise ValueError("已有预留、入驻或占用记录，请先处理相关记录")
+
+    receipts = batch.get("receipts") or []
+    if not isinstance(receipts, list) or any(not isinstance(item, dict) for item in receipts):
+        raise ValueError("接收明细格式异常，请先核对现有记录")
+    canceled = set()
+    if receipts:
+        last = receipts[-1]
+        last_count = as_int(last.get("cardCount")) or 0
+        added_on_receipt = last.get("confirmedAt") == batch.get("updatedAt")
+        final_count = as_int(batch.get("finalCardCount")) or 0
+        # A legacy card-count confirmation can finish a batch after earlier partial receipts.
+        # Only the last confirmation and its own pending tasks should be undone.
+        if final_count > 0 and intake_receipt_total(batch, as_int) >= final_count:
+            if (
+                not added_on_receipt
+                or last_count <= 0
+                or not last.get("id")
+                or any(not task.get("sourceReceiptId") for task in tasks)
+            ):
+                raise ValueError("已有完整的分次接收记录，无法确定本次需要撤回的接收明细")
+            canceled = {task["id"] for task in tasks if task.get("sourceReceiptId") == last["id"]}
+            batch["receipts"] = receipts[:-1]
+            batch["confirmedCardCount"] = intake_receipt_total(batch, as_int)
+            batch["remainingCardCount"] = max(final_count - batch["confirmedCardCount"], 0)
+        elif added_on_receipt and "cardCount" not in last:
+            # Current bulk marking only appends a date, and may reuse a previous receipt date.
+            batch["receipts"] = receipts[:-1]
+    batch["status"] = "pending_receipt" if is_direct_sampling(batch) else "printed"
+    return canceled
+
+
+def persist_intake_batch_status_reversal(body, actor):
+    started_at = time.perf_counter()
+    action = body.get("action")
+    if action not in ("receipt", "print"):
+        raise ValueError("请选择撤回接收或撤回打印")
+    batch_ids = intake_batch_action_ids(body)
+    receipt = action == "receipt"
+    required_status = "received" if receipt else "printed"
+    label = "撤回接收" if receipt else "撤回打印"
+    with connect_db() as conn:
+        begin_write(conn)
+        old_state = read_intake_context(conn, batch_ids)
+        originals = {batch["id"]: batch for batch in old_state["intakeBatches"]}
+        if any(batch_id not in originals for batch_id in batch_ids):
+            raise LookupError("所选批次不存在，请刷新列表")
+        require_intake_batch_versions(
+            batch_ids, originals, body.get("expectedVersions"), f"所选批次已更新，请刷新列表后重新{label}"
+        )
+        registrations = registration_summaries(conn, batch_ids) if receipt else {}
+        quarantine = intake_links(conn, batch_ids) if receipt else {}
+        updated_at = datetime.now(UTC).isoformat()
+        batches = []
+        canceled = set()
+        for batch_id in batch_ids:
+            batch = dict(originals[batch_id])
+            name = batch.get("batchNo") or batch_id
+            if batch.get("status") != required_status:
+                raise ValueError(f"批次 {name} 当前状态不支持{label}")
+            tasks, occupancies = intake_batch_activity(old_state, batch_id)
+            try:
+                if receipt:
+                    if batch_id in registrations:
+                        raise ValueError("已有合格证接收登记")
+                    if batch_id in quarantine:
+                        raise ValueError("已关联检疫批次")
+                    canceled.update(_revert_receipt(batch, tasks, occupancies))
+                else:
+                    if (
+                        is_direct_sampling(batch)
+                        or batch.get("receipts")
+                        or (as_int(batch.get("confirmedCardCount")) or 0) > 0
+                        or tasks
+                        or occupancies
+                    ):
+                        raise ValueError("已有接收或关联业务记录，或该批次无需打印")
+                    batch["status"] = "pending_print"
+            except ValueError as exc:
+                raise ValueError(f"批次 {name} 无法{label}，{exc}") from exc
+            batch["updatedAt"] = updated_at
+            batches.append(batch)
+
+        deleted_tasks = [task for task in old_state["placementTasks"] if task["id"] in canceled]
+        state = {
+            **old_state,
+            "intakeBatches": batches,
+            "placementTasks": [task for task in old_state["placementTasks"] if task["id"] not in canceled],
+        }
+        validate_state_write_permission(actor, old_state, state)
+        for batch in batches:
+            upsert_intake_batch_repository(conn, batch)
+        for task in deleted_tasks:
+            delete_placement_task_repository(conn, task["id"])
+        events = [
+            audit_event(
+                actor,
+                f"intake_batch.{action}_reverted",
+                "intake_batch",
+                batch["id"],
+                f"{actor['displayName']} {label}批次 {batch.get('batchNo') or batch['id']}",
+                [],
+                updated_at,
+                originals[batch["id"]],
+                batch,
+            )
+            for batch in batches
+        ]
+        events.extend(build_audit_events(actor, {"placementTasks": deleted_tasks}, {}, updated_at, limit=None))
+        write_audit_events(conn, events)
+        conn.commit()
+    invalidate_data_cache("assembled_state")
+    invalidate_data_cache_prefixes(
+        "bootstrap_summary::",
+        "billing_occupancies::",
+        "intake_batches::",
+        "placement_tasks::",
+        "dashboard_overview::",
+    )
+    log_perf("intake_batch.revert_status", started_at, action=action, batches=len(batches))
+    return {"items": batches, "updatedAt": updated_at, "auditLogs": merge_audit_logs([], events)}
+
+
 def persist_intake_batches_mark_printed(body, actor, ports):
     started_at = time.perf_counter()
     batch_ids = intake_batch_action_ids(body)
@@ -385,19 +529,9 @@ def persist_intake_receipt_confirmations(body, actor, ports):
         if missing_ids:
             raise LookupError("待接收批次不存在")
         if "expectedVersions" in body:
-            versions = body["expectedVersions"]
-            if (
-                not isinstance(versions, dict)
-                or set(versions) != set(batch_ids)
-                or any(not isinstance(value, str) for value in versions.values())
-            ):
-                raise ValueError("请提供所选批次的完整版本")
-            for batch_id in batch_ids:
-                require_exact_version(
-                    batches_by_id[batch_id].get("updatedAt"),
-                    versions[batch_id],
-                    "所选批次已更新，请刷新列表后重新确认接收",
-                )
+            require_intake_batch_versions(
+                batch_ids, batches_by_id, body["expectedVersions"], "所选批次已更新，请刷新列表后重新确认接收"
+            )
         batches = [
             batches_by_id[batch_id]
             for batch_id in batch_ids

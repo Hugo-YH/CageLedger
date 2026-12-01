@@ -2,7 +2,12 @@ import { useState } from "react";
 import type { IntakeBatchListItem } from "../../../api/contracts";
 import type { IntakePrintBatch } from "../../../../contracts/intake";
 import { ApiError } from "../../../api/client";
-import { useConfirmIntakeBatchesReceipt, useDeleteIntakeBatch, useMarkIntakeBatchesPrinted } from "../../../api/intake";
+import {
+  useConfirmIntakeBatchesReceipt,
+  useDeleteIntakeBatch,
+  useMarkIntakeBatchesPrinted,
+  useRevertIntakeBatchStatus,
+} from "../../../api/intake";
 import { canConfirmIntakeReceipt, isDirectSampling } from "../../../../domain/intake";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import type { useIntakeSelection } from "./useIntakeSelection";
@@ -12,12 +17,14 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
   const remove = useDeleteIntakeBatch();
   const markBatchesPrinted = useMarkIntakeBatchesPrinted();
   const confirmBatchesReceipt = useConfirmIntakeBatchesReceipt();
+  const revertStatus = useRevertIntakeBatchStatus();
   const [bulkNotice, setBulkNotice] = useState("");
   const [bulkNoticeKind, setBulkNoticeKind] = useState<"success" | "error" | "info">("info");
   const [markingPrinted, setMarkingPrinted] = useState(false);
   const [markingReceived, setMarkingReceived] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<IntakeBatchListItem | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<{ items: IntakeBatchListItem[]; skipped: number } | null>(null);
+  const [pendingPrintRevert, setPendingPrintRevert] = useState<IntakeBatchListItem[] | null>(null);
   const [receiptError, setReceiptError] = useState("");
   const [receiptNeedsReselect, setReceiptNeedsReselect] = useState(false);
   function showBulkNotice(message: string, kind: "success" | "error" | "info" = "info") {
@@ -105,6 +112,21 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     }
     setPendingReceipt(null);
   }
+  async function confirmPrintRevert() {
+    if (!pendingPrintRevert) return;
+    setBulkNotice("");
+    try {
+      const response = await revertStatus.mutateAsync({ action: "print", items: pendingPrintRevert });
+      selection.remove(response.items.map((item) => item.id));
+      feedback.success("已撤回打印标记", `共 ${response.items.length} 个批次恢复为未打印。`);
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+        selection.clear();
+        void refresh();
+      }
+      throw error;
+    }
+  }
   async function confirmDelete() {
     if (!deleteTarget) return;
     await remove.mutateAsync(deleteTarget.id);
@@ -117,7 +139,9 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     showBulkNotice,
     markingPrinted,
     markingReceived,
+    revertingPrint: revertStatus.isPending,
     pendingReceipt,
+    pendingPrintRevert,
     receiptError,
     receiptNeedsReselect,
     deleteTarget,
@@ -125,12 +149,16 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     remove,
     markPrinted,
     beginReceive,
+    beginPrintRevert: setPendingPrintRevert,
+    cancelPrintRevert: () => setPendingPrintRevert(null),
+    confirmPrintRevert,
     receive,
     closeReceipt,
     confirmDelete,
     clearScope: () => {
       setDeleteTarget(null);
       setPendingReceipt(null);
+      setPendingPrintRevert(null);
     },
     resetReceipt: () => setPendingReceipt(null),
   };

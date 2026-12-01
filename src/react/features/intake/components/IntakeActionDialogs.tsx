@@ -1,5 +1,5 @@
 import { ActionButton, ModalPresence } from "../../../components/ui";
-import { ModalShell } from "../../../components/WorkspaceUi";
+import { ConfirmDialog, ModalShell } from "../../../components/WorkspaceUi";
 import type { useIntakeBatchActions } from "../hooks/useIntakeBatchActions";
 import type { useIntakePrintActions } from "../hooks/useIntakePrintActions";
 import type { useIntakeRecognitionMerge } from "../hooks/useIntakeRecognitionMerge";
@@ -54,6 +54,18 @@ export function IntakeActionDialogs({
               </ActionButton>
             </div>
           </ModalShell>
+        ) : null}
+      </ModalPresence>
+      <ModalPresence>
+        {actions.pendingPrintRevert ? (
+          <ConfirmDialog
+            title="撤回打印"
+            message={`将 ${actions.pendingPrintRevert.length} 个已打印批次恢复为未打印，原笼卡和二维码保留。`}
+            confirmLabel="确认撤回"
+            pending={actions.revertingPrint}
+            onCancel={actions.cancelPrintRevert}
+            onConfirm={actions.confirmPrintRevert}
+          />
         ) : null}
       </ModalPresence>
       <ModalPresence>

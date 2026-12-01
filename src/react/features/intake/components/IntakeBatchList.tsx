@@ -34,6 +34,7 @@ type IntakeBatchListProps = {
   markingPrinted: boolean;
   preparingPrint?: boolean;
   markingReceived: boolean;
+  revertingPrint: boolean;
   printDisabledReason: string;
   page: number;
   pageSize: number;
@@ -48,6 +49,7 @@ type IntakeBatchListProps = {
   onPrint: (items: IntakeBatchListItem[]) => void;
   onMarkPrinted: (items: IntakeBatchListItem[]) => void;
   onReceive: (items: IntakeBatchListItem[]) => void;
+  onRevertPrint: (items: IntakeBatchListItem[]) => void;
   onEdit: (item: IntakeBatchListItem) => void;
   onDelete: (item: IntakeBatchListItem) => void;
   onPage: (page: number) => void;
@@ -72,6 +74,7 @@ export function IntakeBatchList(props: IntakeBatchListProps) {
       onPrint: (items: IntakeBatchListItem[]) => latest.current.onPrint(items),
       onMarkPrinted: (items: IntakeBatchListItem[]) => latest.current.onMarkPrinted(items),
       onReceive: (items: IntakeBatchListItem[]) => latest.current.onReceive(items),
+      onRevertPrint: (items: IntakeBatchListItem[]) => latest.current.onRevertPrint(items),
       onEdit: (item: IntakeBatchListItem) => latest.current.onEdit(item),
       onDelete: (item: IntakeBatchListItem) => latest.current.onDelete(item),
       onPage: (page: number) => latest.current.onPage(page),
@@ -94,6 +97,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   markingPrinted,
   preparingPrint = false,
   markingReceived,
+  revertingPrint,
   printDisabledReason,
   page,
   pageSize,
@@ -108,12 +112,15 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   onPrint,
   onMarkPrinted,
   onReceive,
+  onRevertPrint,
   onEdit,
   onDelete,
   onPage,
   onPageSize,
 }: IntakeBatchListProps) {
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems]);
+  const revertingItems = selectedItems.filter((item) => item.status === "printed" && !isDirectSampling(item));
+  const actionPending = preparingPrint || markingPrinted || markingReceived || revertingPrint;
   const columns: TableProps<IntakeBatchListItem>["columns"] = [
     {
       key: "selection",
@@ -255,24 +262,19 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         selection={{
           count: selectedItems.length,
           onClear: onClearSelection,
-          pending: selectingAll || preparingPrint || markingPrinted || markingReceived,
+          pending: selectingAll || actionPending,
         }}
         actions={
           <>
             <IntakeSummaryExport />
-            <IntakeStatistics
-              selectedItems={selectedItems}
-              disabled={loading || selectingAll || preparingPrint || markingPrinted || markingReceived}
-            />
+            <IntakeStatistics selectedItems={selectedItems} disabled={loading || selectingAll || actionPending} />
             {selectedItems.length ? (
               <>
                 <Button
                   icon={<ActionIcon name="print" />}
                   disabled={
                     loading ||
-                    preparingPrint ||
-                    markingPrinted ||
-                    markingReceived ||
+                    actionPending ||
                     !selectedItems.some(
                       (item) => !isDirectSampling(item) && (item.status === "pending_print" || item.status === "draft"),
                     )
@@ -282,15 +284,19 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
                 >
                   标记已打印
                 </Button>
+                {revertingItems.length ? (
+                  <Button
+                    icon={<ActionIcon name="undo" />}
+                    disabled={loading || selectingAll || actionPending}
+                    loading={revertingPrint}
+                    onClick={() => onRevertPrint(revertingItems)}
+                  >
+                    撤回打印
+                  </Button>
+                ) : null}
                 <Button
                   icon={<ActionIcon name="reserve" />}
-                  disabled={
-                    loading ||
-                    preparingPrint ||
-                    markingPrinted ||
-                    markingReceived ||
-                    !selectedItems.some(canConfirmIntakeReceipt)
-                  }
+                  disabled={loading || actionPending || !selectedItems.some(canConfirmIntakeReceipt)}
                   loading={markingReceived}
                   onClick={() => onReceive(selectedItems)}
                 >
@@ -305,14 +311,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             <Button
               icon={<ActionIcon name="print" />}
               aria-describedby={printDisabledReason ? "intake-print-disabled-reason" : undefined}
-              disabled={
-                loading ||
-                selectingAll ||
-                preparingPrint ||
-                markingPrinted ||
-                markingReceived ||
-                Boolean(printDisabledReason)
-              }
+              disabled={loading || selectingAll || actionPending || Boolean(printDisabledReason)}
               loading={preparingPrint || markingPrinted}
               type="primary"
               onClick={() => onPrint(selectedItems)}

@@ -353,6 +353,7 @@ Gitea 条件读取缓存仅属于单个串行 Client 的仓库／凭据实例，
 | `POST`   | `/api/intake-batches/{id}/confirm-receipt` | `{ actualReceiptDate, cardCount }`                       | 批次、接收记录、任务和审计              |
 | `POST`   | `/api/intake-batches/mark-printed`         | `{ ids }`                                                | 批量标记为已打印                        |
 | `POST`   | `/api/intake-batches/confirm-receipt`      | `{ ids }`                                                | 批量标记已接收，保留历史明细与任务      |
+| `POST`   | `/api/intake-batches/revert-status`        | `{ action, ids, expectedVersions }`                      | `{ items, updatedAt, auditLogs }`       |
 | `POST`   | `/api/quantity-sheets/print-data`          | `{ ids }`                                                | 批量读取打印所需的完整统计表            |
 | `GET`    | `/api/placement-tasks`                     | 分页和状态筛选                                           | 分页任务                                |
 | `POST`   | `/api/placement-tasks/{id}/reserve`        | `{ slotId }`                                             | `{ task, occupancy, affectedSlots? }`   |
@@ -364,6 +365,8 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 待接收列表、跨页全选及列头候选统一传入 `status=pending`，在计数、分页及候选统计前排除 `status=received` 的批次。该范围与列筛选叠加，打开状态筛选也继续排除已接收批次。省略 `status` 或传 `status=all` 可读取全部状态，`status=received` 仍可单独查询已接收批次。日期区间接收汇总独立取数，包含已接收批次。
 
 当前接收页面调用批量标记接口，仅将已打印批次标为已接收并记录审计，不创建分次接收明细或待进驻任务。单条兼容接口仍按实际日期和张数保存接收明细及任务。核查历史数据时区分这两种口径，不要求批量标记的批次具有分次明细，也不将未使用的历史确认／剩余计数字段直接判为接收数据丢失。
+
+撤回接口要求提交所选 ID 的完整版本集合。 `action: "receipt"` 将入驻饲养批次退回 `printed`，将直接取材批次退回 `pending_receipt`。撤回移除本次确认新增的日期，保留先前记录。若最后一次分次接收确认可核实且相关任务仍未预留或入驻，则同步撤回该次明细及其待进驻任务。已有合格证接收登记、检疫关联、预留、入驻或占用时拒绝撤回。 `action: "print"` 将尚无接收或关联业务记录的已打印批次恢复为 `pending_print`，保留原笼卡及二维码。任一批次校验未通过时整批拒绝，过期版本返回 409。
 
 批次 `POST`／`PUT` 可选携带 `checkDuplicates: true`。新页面的保存、编辑及打印前自动保存均启用该参数；服务端在原写事务及权限、版本校验内分别比较采购单号和批次号，任一非空编号匹配即提醒。比较忽略首尾空白、字母大小写和批次号中英文括号差异，编辑排除当前ID，查询覆盖全部已保存状态，不受列表筛选与分页影响。未带该参数的旧客户端保留原保存行为，不增加唯一约束。
 

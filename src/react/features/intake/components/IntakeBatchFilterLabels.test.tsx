@@ -82,6 +82,7 @@ it("searches batch numbers across bracket styles and applies the original comple
         bulkNoticeKind="info"
         markingPrinted={false}
         markingReceived={false}
+        revertingPrint={false}
         printDisabledReason=""
         page={1}
         pageSize={10}
@@ -95,6 +96,7 @@ it("searches batch numbers across bracket styles and applies the original comple
         onPrint={vi.fn()}
         onMarkPrinted={vi.fn()}
         onReceive={vi.fn()}
+        onRevertPrint={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
         onPage={vi.fn()}
