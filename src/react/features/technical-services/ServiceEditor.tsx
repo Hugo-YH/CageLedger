@@ -307,7 +307,7 @@ export function ServiceEditor({
                   ]}
                 />
               </Form.Item>
-              <Form.Item label="技术服务项目" htmlFor="service-item" required>
+              <Form.Item className="technical-service-wide-field" label="技术服务项目" htmlFor="service-item" required>
                 <Select
                   id="service-item"
                   showSearch={{ optionFilterProp: "label" }}
@@ -319,7 +319,7 @@ export function ServiceEditor({
                   options={(catalog.data?.items || []).map((item) => ({ value: item.id, label: item.name }))}
                 />
               </Form.Item>
-              <Form.Item label="收费标准" htmlFor="service-unit-price">
+              <Form.Item className="technical-service-wide-field" label="收费标准" htmlFor="service-unit-price">
                 <ReadOnlyInput
                   id="service-unit-price"
                   value={selected ? `${price.toFixed(2)} 元／${selected.unit}` : ""}

@@ -481,6 +481,26 @@
   .settings-room-header {
     flex-wrap: wrap;
   }
+
+  [data-feature="administration"] .settings-rooms-card {
+    border: 0;
+    background: transparent;
+  }
+
+  [data-feature="administration"] .settings-rooms-card > .ant-card-head {
+    min-height: 0;
+    margin-bottom: var(--space-2);
+    padding: 0;
+    border: 0;
+  }
+
+  [data-feature="administration"] .settings-rooms-card > .ant-card-body {
+    padding: 0;
+  }
+
+  [data-feature="administration"] .settings-room-header {
+    gap: var(--space-2);
+  }
 }
 
 .room-list {
@@ -926,11 +946,17 @@
 }
 
 @container system-status (width <= 480px) {
-  .system-pulse-strip {
+  .system-history-summary {
     grid-template-columns: 1fr;
   }
 
-  .system-history-summary {
+  .system-refresh-time {
+    white-space: normal;
+  }
+}
+
+@container system-status (width < 320px) {
+  .system-pulse-strip {
     grid-template-columns: 1fr;
   }
 
@@ -942,15 +968,15 @@
   .system-pulse-tile:first-child {
     border-top: 0;
   }
-
-  .system-refresh-time {
-    white-space: normal;
-  }
 }
 
 @media (width < 768px) {
   [data-ui="system-status-page"] {
     gap: 12px;
+  }
+
+  .system-pulse-tile {
+    padding: var(--space-3);
   }
 }
 
@@ -985,6 +1011,14 @@
   word-break: break-word;
 }
 
+[data-feature="administration"].system-features-page .system-feature-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  cursor: pointer;
+}
+
 @media (width < 768px), (height < 500px) {
   [data-feature="administration"].data-quality-page .ant-btn,
   .app-modal-root.data-quality-detail-modal .ant-btn {
@@ -997,9 +1031,6 @@
   }
 
   [data-feature="administration"].system-features-page .system-feature-label {
-    display: inline-flex;
-    align-items: center;
     min-height: 44px;
-    cursor: pointer;
   }
 }

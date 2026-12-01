@@ -235,7 +235,7 @@ export function QuarantineView({
               }
               ariaLabel={`${title}列表操作`}
               filters={
-                <>
+                <div className="quarantine-filter-grid quarantine-batch-filter-grid">
                   <Select
                     aria-label="批次状态筛选"
                     value={batchState}
@@ -258,7 +258,7 @@ export function QuarantineView({
                       setPage(1);
                     }}
                   />
-                </>
+                </div>
               }
               primaryAction={
                 !isReports && (

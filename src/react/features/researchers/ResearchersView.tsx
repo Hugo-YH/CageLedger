@@ -87,7 +87,7 @@ export function ResearchersView({ user }: { user: SessionUser }) {
                 setPage(1);
               }}
             />
-            <Typography.Text type="secondary">
+            <Typography.Text className="researchers-access-note" type="secondary">
               {canEdit ? "管理员可导入和编辑联系方式" : "当前账号可检索、查看人员资料"}
             </Typography.Text>
           </Space>

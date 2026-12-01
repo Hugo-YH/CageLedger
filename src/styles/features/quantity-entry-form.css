@@ -347,8 +347,26 @@
 }
 
 @media (width < 768px) {
+  .react-quantity-layout .quantity-entry-panel {
+    padding: 12px;
+  }
+
+  .react-quantity-layout .quantity-sheet-fields {
+    gap: 12px;
+  }
+
+  .react-quantity-layout .quantity-ant-field {
+    gap: var(--space-1);
+  }
+
   .react-quantity-layout .quantity-field-group-basic,
   .react-quantity-layout .quantity-field-group-project {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (360px <= width < 768px) {
+  .react-quantity-layout .quantity-field-group-basic {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

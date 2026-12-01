@@ -202,7 +202,7 @@ function DashboardContent({
   ];
 
   return (
-    <section className="workspace-view dashboard-view ant-dashboard-view">
+    <section className="workspace-view dashboard-view ant-dashboard-view" data-feature="dashboard">
       <CommandBar
         title="实验动物笼位管理与计费系统"
         description="接收、饲养与结算的运营概览，数据来自笼卡管理、数量统计表与项目负责人结算。"
@@ -237,7 +237,7 @@ function DashboardContent({
           />
         ) : null}
         <Card className="ant-dashboard-section" size="small" title="待办任务">
-          <Row gutter={[0, 12]}>
+          <Row gutter={[0, { xs: 0, sm: 0, md: 12 }]}>
             {tasks.map((task) => {
               const shown = visible(task.view);
               const isAmount = task.kind === "amount";
@@ -622,6 +622,7 @@ function DashboardSkeleton() {
       aria-busy="true"
       aria-label="运营总览正在加载"
       className="workspace-view dashboard-view ant-dashboard-view"
+      data-feature="dashboard"
       data-ui="page-skeleton"
       role="status"
     >
@@ -642,7 +643,7 @@ function DashboardSkeleton() {
           size="small"
           title={<Skeleton.Input active size="small" style={{ width: 72 }} />}
         >
-          <Row gutter={[0, 12]}>
+          <Row gutter={[0, { xs: 0, sm: 0, md: 12 }]}>
             {Array.from({ length: 3 }, (_, index) => (
               <Col key={index} lg={8} md={12} sm={12} xs={24}>
                 <div className="ant-dashboard-task dashboard-skeleton-task">

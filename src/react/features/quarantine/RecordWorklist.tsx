@@ -61,9 +61,10 @@ export function RecordWorklist({
           </>
         }
         filters={
-          <>
+          <div className="quarantine-filter-grid">
             <Input.Search
               aria-label="搜索检测记录"
+              className="quarantine-filter-wide"
               placeholder={reports ? "报告号、批次、供应商或课题组" : "批次、供应商或课题组"}
               allowClear
               onSearch={(value) => set("search", value)}
@@ -95,6 +96,7 @@ export function RecordWorklist({
             )}
             <DatePicker.RangePicker
               aria-label="检测日期范围"
+              className="quarantine-filter-wide"
               onChange={(value) => {
                 setFilters((current) => ({
                   ...current,
@@ -104,7 +106,7 @@ export function RecordWorklist({
                 setPage(1);
               }}
             />
-          </>
+          </div>
         }
         primaryAction={
           !reports && (

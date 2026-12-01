@@ -33,8 +33,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .researchers-workspace .researchers-list-card > .ant-card-body {
+    padding: var(--space-3);
+  }
+
+  .researchers-workspace .researchers-filters {
+    margin-bottom: var(--space-2);
+  }
+
   .researchers-workspace .researchers-filters > .ant-space-item {
     width: 100%;
+  }
+
+  .researchers-workspace .researchers-filters > .ant-space-item:has(> .researchers-access-note) {
+    display: none;
   }
 
   .researchers-workspace .researchers-filters .ant-select,

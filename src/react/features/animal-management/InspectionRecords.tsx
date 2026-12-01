@@ -106,11 +106,6 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
         >
           <WorkspaceToolbar
             title="巡检记录"
-            actions={
-              <Button icon={<ActionIcon name="back" />} onClick={() => navigate("animal-inspection-entry")}>
-                返回巡检录入
-              </Button>
-            }
             ariaLabel="巡检记录操作"
             context={refreshStatus}
             filters={filters}

@@ -472,6 +472,7 @@ test("service pages use the billing workspace style across desktop and mobile la
     [1440, 900],
     [1180, 900],
     [760, 900],
+    [390, 844],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });

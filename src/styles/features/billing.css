@@ -1344,6 +1344,39 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 }
 
 @media (width < 768px) {
+  .react-quantity-layout .quantity-saved-panel {
+    padding: 12px;
+  }
+
+  [data-feature="billing"] .ledger-section,
+  [data-feature="billing"] .monthly-billing-summary-layout,
+  [data-feature="billing"] .monthly-billing-summary-card .ant-card-body {
+    gap: 12px;
+  }
+
+  [data-feature="billing"] .monthly-summary-permission {
+    display: none;
+  }
+
+  [data-feature="billing"] .monthly-summary-form {
+    inline-size: 100%;
+  }
+
+  [data-feature="billing"] .monthly-summary-form .ant-form-item {
+    min-inline-size: 0;
+  }
+
+  [data-feature="billing"] .monthly-summary-form .ant-form-item-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  [data-feature="billing"] .monthly-summary-form .ant-form-item-label {
+    padding: 0;
+  }
+
   [data-feature="billing"] .ledger-toolbar {
     flex-direction: column;
     align-items: stretch;

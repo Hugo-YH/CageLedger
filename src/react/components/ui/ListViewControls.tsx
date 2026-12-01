@@ -35,7 +35,7 @@ export function ListViewControls({
   const applied = Object.entries(filters).filter(([, values]) => values.length);
   return (
     <Flex align="center" justify="space-between" gap={12} wrap className="app-list-view-controls">
-      <Flex align="center" gap={8} wrap aria-label="已应用筛选">
+      <Flex align="center" gap={8} wrap aria-label="已应用筛选" data-applied-filters={Boolean(applied.length)}>
         <Typography.Text type="secondary">{applied.length ? "当前筛选" : "全部结果 · 点击列标题筛选"}</Typography.Text>
         {applied.map(([key, values]) => (
           <Tag

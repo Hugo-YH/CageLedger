@@ -1,0 +1,10 @@
+@media (width < 768px) {
+  [data-feature="dashboard"] .ant-dashboard-task {
+    min-height: 52px;
+    padding: 8px 12px;
+  }
+
+  [data-feature="dashboard"] .ant-dashboard-task-action {
+    display: none;
+  }
+}

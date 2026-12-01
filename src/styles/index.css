@@ -12,6 +12,7 @@
 @import url("./components.css");
 @import url("./features/modal.css");
 @import url("./features/antd-system.css");
+@import url("./features/dashboard.css");
 @import url("./features/intake.css");
 @import url("./features/reception.css");
 @import url("./features/billing.css");

@@ -178,8 +178,36 @@
 }
 
 @media (width <= 767px) {
+  .technical-service-layout,
+  .technical-service-editor {
+    gap: 12px;
+  }
+
+  .technical-service-form-panel {
+    gap: var(--space-4);
+  }
+
+  .technical-service-layout :is(.technical-service-form-panel, .technical-service-list-panel).panel {
+    padding: 12px;
+  }
+
   .technical-service-fields {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .technical-service-fields > .ant-form-item {
+    margin-block-end: 12px;
+  }
+
+  .technical-service-fields .technical-service-wide-field {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (360px <= width < 768px) {
+  .technical-service-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
   }
 }
 

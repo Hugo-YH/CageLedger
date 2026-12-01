@@ -20,10 +20,6 @@
   .workspace {
     padding: 16px 16px calc(92px + env(safe-area-inset-bottom));
   }
-
-  .workspace-view {
-    gap: 24px;
-  }
 }
 
 .quantity-save-confirm-note .icon {
@@ -250,6 +246,13 @@ h3 {
   display: grid;
   gap: 16px;
   min-width: 0;
+}
+
+@media (width < 768px) {
+  .workspace-view,
+  .workspace-body {
+    gap: 12px;
+  }
 }
 
 .workspace-kicker {

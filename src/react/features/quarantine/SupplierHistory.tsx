@@ -35,7 +35,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
         title="供应商历史"
         ariaLabel="供应商历史查询"
         filters={
-          <>
+          <div className="quarantine-filter-grid">
             <Input.Search
               aria-label="查询供应商"
               placeholder="供应商"
@@ -53,6 +53,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
             />
             <DatePicker.RangePicker
               aria-label="供应商历史日期范围"
+              className="quarantine-filter-wide"
               onChange={(v) => {
                 setFilters((current) => ({
                   ...current,
@@ -91,7 +92,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
               ]}
               onChange={(v) => set("result", v ?? "")}
             />
-          </>
+          </div>
         }
       />
       <Alert

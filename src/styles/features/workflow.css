@@ -144,6 +144,10 @@
 }
 
 @media (width < 768px) {
+  [data-feature="workflow"] .workflow-list {
+    gap: var(--space-2);
+  }
+
   [data-feature="workflow"] .ant-table-wrapper {
     overflow-x: auto;
   }

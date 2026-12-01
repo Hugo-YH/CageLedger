@@ -237,8 +237,16 @@
   margin-top: var(--space-4);
 }
 
-@media (width <= 760px) {
+@media (width < 768px) {
   [data-feature="feedback"] .feedback-integration {
     justify-content: flex-start;
+  }
+
+  [data-feature="feedback"] .feedback-card > .ant-card-body {
+    padding: var(--space-3);
+  }
+
+  [data-feature="feedback"] .feedback-title-cell .ant-btn-link {
+    min-height: 44px;
   }
 }

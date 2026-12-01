@@ -112,7 +112,29 @@
 }
 
 [data-ui="mobile-page"] .inspection-context-grid {
+  display: grid;
   grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+[data-ui="mobile-page"] :is(.inspection-room-picker, .inspection-list-filters) {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 8px;
+}
+
+[data-ui="mobile-page"] :is(.inspection-room-picker, .inspection-list-filters) > .ant-form-item {
+  min-width: 0;
+  margin: 0;
+}
+
+[data-ui="mobile-page"] .inspection-room-select {
+  width: 100%;
+}
+
+[data-ui="mobile-page"] :is(.inspection-context-panel, .inspection-list-panel) > .ant-card-body {
+  padding: 12px;
 }
 
 [data-ui="mobile-page"] .inspection-module-picker {

@@ -4,6 +4,7 @@ import { PageSkeleton } from "../../components/PageSkeleton";
 import { CommandBar, HelpPopover, ListRefreshStatus } from "../../components/ui";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useState } from "react";
 import { Alert, Button, DatePicker, Select, Space, Table, Tag } from "antd";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
@@ -25,6 +26,7 @@ export function QuarantinePool({
   onNew: () => void;
   onOpen: (id: string) => void;
 }) {
+  const isMobile = useMediaQuery("(width < 768px)");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [state, setState] = useState("pending");
@@ -46,11 +48,13 @@ export function QuarantinePool({
         sticky="selection"
         context={
           <>
-            <HelpPopover label="检疫批次说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-              登记覆盖来源、跟踪检测进展并确认整批检疫完成。
-            </HelpPopover>
+            {!isMobile && (
+              <HelpPopover label="检疫批次说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+                登记覆盖来源、跟踪检测进展并确认整批检疫完成。
+              </HelpPopover>
+            )}
             <Space size={4}>
-              <span>待检疫动物</span>
+              {!isMobile && <span>待检疫动物</span>}
               <HelpPopover label="待检疫动物说明">
                 接收后自动进入待检疫池。勾选本次覆盖的动物建立检疫批次，再从中登记实际抽样；确认完成后，未直接采样的覆盖动物也统一标记已检疫。
               </HelpPopover>
@@ -59,9 +63,10 @@ export function QuarantinePool({
         }
         selection={{ count: selected.length, onClear: () => setSelected([]) }}
         filters={
-          <>
+          <div className="quarantine-filter-grid">
             <Select
               aria-label="检疫池范围"
+              className="quarantine-filter-wide"
               value={state}
               options={[
                 { value: "pending", label: "待检疫" },
@@ -74,6 +79,7 @@ export function QuarantinePool({
             />
             <DatePicker
               aria-label="检疫池接收起始日期"
+              placeholder={isMobile ? "接收起始日期" : undefined}
               value={from ? dayjs(from) : null}
               onChange={(v) => {
                 setFrom(v?.format("YYYY-MM-DD") ?? "");
@@ -82,13 +88,14 @@ export function QuarantinePool({
             />
             <DatePicker
               aria-label="检疫池接收结束日期"
+              placeholder={isMobile ? "接收结束日期" : undefined}
               value={to ? dayjs(to) : null}
               onChange={(v) => {
                 setTo(v?.format("YYYY-MM-DD") ?? "");
                 setPage(1);
               }}
             />
-          </>
+          </div>
         }
         lowFrequencyActions={
           selected.length > 0

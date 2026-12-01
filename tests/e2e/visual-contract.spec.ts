@@ -80,6 +80,21 @@ test("quantity workspace keeps its desktop and mobile layout contract", async ({
   await expect(page.locator(".quantity-entry-wrap")).toHaveCSS("overflow-x", "auto");
   await attachViewport(page, testInfo, "quantity-760");
 
+  const month = editor.locator('label[for="quantity-sheet-month"]');
+  const room = editor.locator('label[for="quantity-sheet-room"]');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const monthBox = (await month.boundingBox())!;
+    const roomBox = (await room.boundingBox())!;
+    if (width === 390) {
+      expect(monthBox.y).toBeCloseTo(roomBox.y, 0);
+      expect(monthBox.x + monthBox.width).toBeLessThan(roomBox.x);
+    } else {
+      expect(monthBox.y + monthBox.height).toBeLessThan(roomBox.y);
+    }
+    await attachViewport(page, testInfo, `quantity-${width}`);
+  }
+
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.getByRole("button", { name: "保存统计表", exact: true })).toBeVisible();
   await attachViewport(page, testInfo, "quantity-landscape");
@@ -124,6 +139,7 @@ test("system status remains usable across supported viewports", async ({ page },
     { name: "1280", width: 1280, height: 900 },
     { name: "1180", width: 1180, height: 820 },
     { name: "760", width: 760, height: 900 },
+    { name: "390", width: 390, height: 844 },
     { name: "landscape", width: 844, height: 390 },
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -132,7 +148,7 @@ test("system status remains usable across supported viewports", async ({ page },
     const containerWidth = await page
       .locator('[data-ui="system-status-page"]')
       .evaluate((element) => element.clientWidth);
-    const columns = containerWidth <= 480 ? 1 : containerWidth <= 720 ? 2 : containerWidth <= 1120 ? 3 : 6;
+    const columns = containerWidth < 320 ? 1 : containerWidth <= 720 ? 2 : containerWidth <= 1120 ? 3 : 6;
     await expect
       .poll(() => pulse.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length))
       .toBe(columns);

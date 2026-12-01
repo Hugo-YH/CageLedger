@@ -166,12 +166,14 @@ export function IntakeEntryPanel({
           </Col>
           <Col lg={6} md={8} xs={24}>
             <Card className="intake-print-card" size="small" type="inner">
-              <Typography.Text strong>
-                {directSampling ? "直接取材" : `${draft.finalCardCount || 0} 张笼卡`}
-              </Typography.Text>
-              <Typography.Text ellipsis type="secondary">
-                {draft.batchNo || "尚未识别批次"}
-              </Typography.Text>
+              <div className="intake-print-summary">
+                <Typography.Text strong>
+                  {directSampling ? "直接取材" : `${draft.finalCardCount || 0} 张笼卡`}
+                </Typography.Text>
+                <Typography.Text ellipsis type="secondary">
+                  {draft.batchNo || "尚未识别批次"}
+                </Typography.Text>
+              </div>
               {directSampling ? (
                 <Typography.Text type="secondary">无需打印笼卡，到货后可直接确认接收。</Typography.Text>
               ) : (
@@ -192,7 +194,7 @@ export function IntakeEntryPanel({
         <Divider />
         <Form component={false} layout="vertical" requiredMark>
           <Row gutter={[16, 16]}>
-            <Col md={directSampling ? 24 : 12} xs={24}>
+            <Col xs={directSampling ? 24 : 12}>
               <Form.Item
                 label="接收用途"
                 required
@@ -211,7 +213,7 @@ export function IntakeEntryPanel({
               </Form.Item>
             </Col>
             {!directSampling && (
-              <Col md={12} xs={24}>
+              <Col xs={12}>
                 <Form.Item
                   label="房间"
                   required
@@ -275,7 +277,7 @@ export function IntakeEntryPanel({
             </Col>
           </Row>
           <Row gutter={[16, 16]}>
-            <Col lg={4} md={12} xs={24}>
+            <Col lg={4} xs={12}>
               <Form.Item label="物种">
                 <Select
                   aria-label="物种"
@@ -285,7 +287,7 @@ export function IntakeEntryPanel({
                 />
               </Form.Item>
             </Col>
-            <Col lg={5} md={12} xs={24}>
+            <Col lg={5} xs={12}>
               <Field
                 label="品系"
                 value={draft.strainStandard}
@@ -299,7 +301,7 @@ export function IntakeEntryPanel({
                 onChange={(value) => onUpdate("specification", value)}
               />
             </Col>
-            <Col lg={5} md={12} xs={24}>
+            <Col lg={5} xs={12}>
               <Form.Item label="性别">
                 <Select
                   aria-label="性别"
@@ -309,7 +311,7 @@ export function IntakeEntryPanel({
                 />
               </Form.Item>
             </Col>
-            <Col lg={5} md={12} xs={24}>
+            <Col lg={5} xs={12}>
               <Field
                 label="数量（只）"
                 error={fieldErrors.quantity}
@@ -381,7 +383,7 @@ export function IntakeEntryPanel({
           </Row>
           <Row gutter={[16, 16]}>
             {!directSampling && (
-              <Col lg={12} md={12} xs={24}>
+              <Col xs={12}>
                 <Field
                   label="打印张数"
                   type="number"
@@ -390,7 +392,7 @@ export function IntakeEntryPanel({
                 />
               </Col>
             )}
-            <Col lg={directSampling ? 24 : 12} md={directSampling ? 24 : 12} xs={24}>
+            <Col xs={directSampling ? 24 : 12}>
               <Form.Item
                 label="状态"
                 extra={

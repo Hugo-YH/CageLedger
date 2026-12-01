@@ -89,6 +89,19 @@
 }
 
 @media (width < 768px) {
+  .reception-workspace .reception-list-card > .ant-card-body {
+    padding: 8px 0 12px;
+  }
+
+  .reception-workspace .reception-page-summary {
+    display: none;
+  }
+
+  .reception-workspace .reception-list-pagination {
+    justify-content: flex-end;
+    padding-inline: 12px;
+  }
+
   .reception-workspace .reception-certificate-layout,
   .reception-workspace .reception-certificate-fields {
     grid-template-columns: minmax(0, 1fr);

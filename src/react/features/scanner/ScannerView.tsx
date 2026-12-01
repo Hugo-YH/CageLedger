@@ -130,13 +130,13 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
             }}
           >
             <Form component={false} layout="vertical">
-              <Flex align="flex-end" gap={12} wrap>
+              <Flex align="flex-end" className="scanner-query-controls" gap={12} wrap>
                 <Form.Item className="scanner-code-field" label="笼卡识别码" htmlFor={inputId}>
                   <Input
                     id={inputId}
                     ref={inputRef}
                     allowClear
-                    placeholder="输入 4 位识别码或粘贴笼卡链接"
+                    placeholder={isMobile ? "4 位识别码或笼卡链接" : "输入 4 位识别码或粘贴笼卡链接"}
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
                   />
@@ -171,13 +171,13 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
             />
           ) : result.data ? (
             <CageCardResult item={result.data} />
-          ) : (
+          ) : !isMobile ? (
             <Empty
               className="scanner-empty"
               description="输入识别码或启动摄像头开始查询"
               image={Empty.PRESENTED_IMAGE_SIMPLE}
             />
-          )}
+          ) : null}
         </div>
       </Card>
     </>

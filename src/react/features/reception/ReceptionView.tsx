@@ -39,6 +39,7 @@ import {
 import { FilterableColumnTitle } from "../../components/FilterableTableHeader";
 import { ConfirmDialog, PageSkeleton, PageState } from "../../components/WorkspaceUi";
 import { ActionIcon, CommandBar, DataTable, EmptyState, Modal, ModalPresence } from "../../components/ui";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
@@ -66,6 +67,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 export function ReceptionView() {
+  const isMobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const { message } = feedback;
   const [offset, setOffset] = useState(0);
@@ -310,10 +312,10 @@ export function ReceptionView() {
       <CommandBar
         ariaLabel="接收列表操作"
         title="接收列表"
-        description="仅展示已接收批次。项目和负责人按 IACUC 匹配动物实验申请汇总表；导出预填内容需要人工核对。"
+        description={`仅展示已接收批次${isMobile ? `，每次最多选择 ${selectionLimit} 个` : ""}。项目和负责人按 IACUC 匹配动物实验申请汇总表；导出预填内容需要人工核对。`}
         context={
           <Typography.Text type="secondary">
-            共 {page.total} 个批次 · 每次最多选择 {selectionLimit} 个
+            共 {page.total} 个批次{!isMobile ? ` · 每次最多选择 ${selectionLimit} 个` : ""}
           </Typography.Text>
         }
         selection={{ count: selected.length, onClear: clearSelection, pending: revertStatus.isPending }}
@@ -430,8 +432,8 @@ export function ReceptionView() {
                     />
                   </ProjectPeopleCopyProvider>
                 </div>
-                <Flex align="center" gap={12} justify="space-between" wrap>
-                  <Typography.Text type="secondary">
+                <Flex align="center" className="reception-list-pagination" gap={12} justify="space-between" wrap>
+                  <Typography.Text className="reception-page-summary" type="secondary">
                     共 {page.total} 个批次，已选择 {selected.length} 个
                   </Typography.Text>
                   <Pagination

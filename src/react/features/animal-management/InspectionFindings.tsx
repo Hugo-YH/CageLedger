@@ -47,7 +47,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
           }}
         />
       </Form.Item>
-      {refreshStatus}
+      {!isMobile && refreshStatus}
     </Form>
   );
   if (isMobile) {
@@ -63,6 +63,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
           <WorkspaceToolbar
             title="异常处置"
             ariaLabel="异常处置"
+            context={refreshStatus}
             filters={filters}
             actions={
               <Button icon={<ActionIcon name="back" />} onClick={() => navigate("animal-inspection-entry")}>

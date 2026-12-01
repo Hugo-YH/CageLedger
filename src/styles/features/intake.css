@@ -68,6 +68,12 @@
   align-content: start;
 }
 
+[data-feature="intake"] .intake-print-summary {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
 [data-feature="intake"] .intake-notice,
 [data-feature="intake"] .scanner-alert {
   margin: 0;
@@ -108,6 +114,24 @@
 }
 
 @media (width < 768px) {
+  [data-feature="intake"] .intake-layout {
+    gap: 12px;
+  }
+
+  [data-feature="intake"] :is(.intake-entry-card, .scanner-card) > .ant-card-body {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  [data-feature="intake"] .intake-batch-list-card > .ant-card-body {
+    gap: 8px;
+    padding: 8px 0 12px;
+  }
+
+  [data-feature="intake"] .intake-batch-list-card > .ant-card-body > :is(.intake-bulk-feedback, .ant-typography) {
+    margin-inline: 12px;
+  }
+
   [data-feature="intake"] .intake-entry-card .ant-card-head,
   [data-feature="intake"] .intake-batch-list-card .ant-card-head,
   [data-feature="intake"] .scanner-card .ant-card-head {
@@ -120,9 +144,12 @@
   }
 
   [data-feature="intake"] .intake-list-pagination {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
+    justify-content: flex-end;
+    padding-inline: 12px;
+  }
+
+  [data-feature="intake"] .intake-list-pagination > .ant-typography {
+    display: none;
   }
 
   [data-feature="intake"] .intake-pagination-scroll {
@@ -132,20 +159,26 @@
   }
 
   [data-feature="intake"] .intake-print-card .ant-card-body {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
+    gap: 8px;
   }
 
-  [data-feature="intake"] .intake-print-card .ant-btn {
+  [data-feature="intake"] .intake-print-card .ant-card-body > .ant-typography {
     grid-column: 1 / -1;
   }
 
-  [data-feature="intake"] .scanner-query-form .ant-flex {
-    align-items: stretch;
+  [data-feature="intake"] .intake-print-summary {
+    gap: 4px;
   }
 
-  [data-feature="intake"] .scanner-query-form .ant-btn {
-    width: 100%;
+  [data-feature="intake"] .intake-recognition-actions {
+    column-gap: 6px;
+  }
+
+  [data-feature="intake"] .scanner-query-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 

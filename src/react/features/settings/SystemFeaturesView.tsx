@@ -164,22 +164,23 @@ export function SystemFeaturesView() {
         <Flex gap={12} vertical>
           {SYSTEM_FEATURE_KEYS.map((key) => {
             const feature = featureDetails[key];
+            const controlId = `system-feature-${key}`;
+            const descriptionId = `${controlId}-description`;
             return (
               <Card key={key} size="small">
                 <Flex align="center" gap={16} justify="space-between">
-                  <Flex gap={4} vertical>
-                    <Typography.Text strong>
-                      <label className="system-feature-label" htmlFor={`system-feature-${key}`}>
-                        {feature.name}
-                      </label>
+                  <label className="system-feature-label" htmlFor={controlId}>
+                    <Typography.Text strong>{feature.name}</Typography.Text>
+                    <Typography.Text id={descriptionId} type="secondary">
+                      {feature.description}
                     </Typography.Text>
-                    <Typography.Text type="secondary">{feature.description}</Typography.Text>
-                  </Flex>
+                  </label>
                   <Switch
                     aria-label={feature.name}
+                    aria-describedby={descriptionId}
                     checked={currentDraft[key]}
                     disabled={save.isPending}
-                    id={`system-feature-${key}`}
+                    id={controlId}
                     onChange={(checked) =>
                       setDraft((previous) => ({ ...(previous ?? DEFAULT_SYSTEM_FEATURE_FLAGS), [key]: checked }))
                     }

@@ -239,7 +239,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   );
 
   return (
-    <section className="ledger-section" aria-label="结算流程列表">
+    <section className="ledger-section workflow-list" aria-label="结算流程列表">
       <CommandBar
         title="单据跟踪"
         className="app-command-bar-list"

@@ -10,6 +10,7 @@
     "src/styles/components.css",
     "src/styles/features/modal.css",
     "src/styles/features/antd-system.css",
+    "src/styles/features/dashboard.css",
     "src/styles/features/intake.css",
     "src/styles/features/reception.css",
     "src/styles/features/billing.css",
@@ -71,6 +72,11 @@
     "src/styles/features/antd-system.css": {
       "owner": "antd-theme",
       "status": "complete"
+    },
+    "src/styles/features/dashboard.css": {
+      "owner": "dashboard",
+      "status": "complete",
+      "scopeRoots": ["[data-feature=\"dashboard\"]"]
     },
     "src/styles/features/reception.css": {
       "owner": "reception",
