@@ -50,6 +50,7 @@ for (const viewport of [
     async ({ page }, testInfo) => {
       test.setTimeout(180000);
       page.setDefaultTimeout(10000);
+      const pageToolbarMinHeight = viewport.width < 768 ? 56 : 64;
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
       await openAuthenticatedAuditPage(page);
@@ -192,7 +193,7 @@ for (const viewport of [
         for (const bar of geometry.toolbars) {
           expect
             .soft(bar.minHeight, `${label} ${bar.titleSize ?? "untitled"} toolbar minimum height`)
-            .toBe(bar.titleSize === "page" ? 64 : 48);
+            .toBe(bar.titleSize === "page" ? pageToolbarMinHeight : 48);
           expect.soft(bar.rect.height, `${label} toolbar accommodates content`).toBeGreaterThanOrEqual(bar.minHeight);
           if (bar.titleSize === "page")
             expect

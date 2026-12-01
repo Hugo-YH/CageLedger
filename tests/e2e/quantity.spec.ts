@@ -158,7 +158,9 @@ test(
     await expect(registrar).toHaveAttribute("readonly", "");
     await expect(registrar).toBeEnabled();
     await registrar.focus();
-    await registrar.press("ControlOrMeta+A");
+    await expect(registrar).toBeFocused();
+    // WebKit on Linux does not select native read-only input text with Ctrl+A.
+    await registrar.click({ clickCount: 3 });
     expect(await registrar.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([
       0,
       "系统管理员".length,
