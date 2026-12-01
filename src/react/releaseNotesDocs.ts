@@ -3,6 +3,17 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.32.13",
+    build: "294",
+    releasedAt: "2026-12-01",
+    title: "笼位图",
+    items: [
+      "布局网格步长减半。拖动、方向键和移动按钮都能更细地调整笼架位置，已有布局继续有效。",
+      "300% 视图分别计算横向和纵向的尺寸，减少宽矮笼架上下排列时的空白。",
+      "「饲养间与笼架」列表和「笼位管理」的饲养间选项都优先按名称末尾的数字排序。例如豚鼠饲养间 6、7 排在兔饲养间 8、9 前面，无编号的房间显示在编号房间之前。",
+    ],
+  },
+  {
     version: "1.32.12",
     build: "293",
     releasedAt: "2026-11-30",
