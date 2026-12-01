@@ -1,6 +1,10 @@
 """Platform API registrations, preserving existing matchers and handlers."""
 
 ROUTE_GROUPS = {
+    "assistant_query": [
+        {"method": "GET", "paths": ("/api/assistant/catalog",), "delegate": "assistant_query"},
+        {"method": "POST", "paths": ("/api/assistant/query", "/api/assistant/ask"), "delegate": "assistant_query"},
+    ],
     "researchers": [
         {
             "method": "GET",

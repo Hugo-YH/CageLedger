@@ -216,6 +216,17 @@ describe("cage workspace selection scope", () => {
     vi.resetAllMocks();
   });
 
+  it("opens the room and slot indicated by a query result without changing the record", () => {
+    const view = render(<CagesView user={user} target={{ view: "cages", roomId: "room-1", slotId: "slot-1" }} />);
+    expect(screen.getByRole("combobox", { name: "房间" })).toHaveValue("room-1");
+    expect(screen.getByRole("dialog", { name: "编辑 slot-1" })).toBeInTheDocument();
+    view.rerender(<CagesView user={user} target={{ view: "cages", roomId: "room-2", slotId: "slot-4" }} />);
+    expect(screen.getByRole("combobox", { name: "房间" })).toHaveValue("room-2");
+    expect(screen.getByRole("dialog", { name: "编辑 slot-4" })).toBeInTheDocument();
+    expect(reserve).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("filters authorized rooms by facility and keeps the current room when clearing the filter", () => {
     render(<CagesView user={user} />);
     const facility = screen.getByRole("combobox", { name: "设施" });

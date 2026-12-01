@@ -5,6 +5,7 @@ from urllib.parse import unquote
 from server_app.repositories.filter_options import route_column_filter_options
 from server_app.web import (
     animal_inspection,
+    assistant_query,
     data_quality,
     feedback,
     infrastructure,
@@ -20,6 +21,7 @@ from server_app.web.route_specs import ROUTE_GROUPS
 from server_app.web.router import HANDLED
 
 DELEGATES = {
+    "assistant_query": assistant_query.handle,
     "infrastructure": infrastructure.handle,
     "system_features": system_features.handle,
     "data_quality": data_quality.handle,

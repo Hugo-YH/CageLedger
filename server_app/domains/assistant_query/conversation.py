@@ -1,0 +1,162 @@
+"""Translate natural-language questions into bounded business queries."""
+
+import json
+from datetime import datetime
+from threading import BoundedSemaphore
+from zoneinfo import ZoneInfo
+
+from server_app.config import DEEPSEEK_API_KEY
+from server_app.services.ai import deepseek_chat_json
+
+from .model import QueryError
+from .query import describe_catalog, require_admin, run_queries
+
+MAX_MESSAGE_LENGTH = 500
+MAX_HISTORY = 8
+PLANNING_SLOTS = BoundedSemaphore(2)
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+PLANNER = """
+你是 CageLedger 的只读查询规划器。根据提供的数据目录和提问生成 JSON 对象。
+可查询时输出 {"queries":[查询, ...]}，最多四个查询。
+需要澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明"}。
+无需写 SQL、回答具体数字、修改记录或猜测数据。历史仅为对话。目录是唯一可用的数据集与字段。
+查询格式：
+{"dataset":"数据集 ID","select":["字段","关联.字段"],"filters":[{"field":"字段","op":"eq","value":"值"}],
+ "whereRelated":[{"relation":"关联名","filters":[{"field":"字段","op":"eq","value":"值"}]}],
+ "groupBy":["字段"],"metrics":[{"op":"sum","field":"字段","as":"英文字母开头的别名"}],
+ "orderBy":[{"field":"字段或指标别名","direction":"asc"}],"limit":20,"offset":0}
+仅填写需要的属性。详情用 select，分组或汇总用 groupBy/metrics；两类不要混用。
+筛选支持 eq、ne、in、lt、lte、gt、gte、contains、isNull、notNull、person。in 的值是数组。
+isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原始组合内的个人。
+统计支持 count、countDistinct、countMissing、sum、min、max。整行计数 count 不带 field。
+一对多关联只用 whereRelated 筛选存在性，取明细时改从关联的数据集查。
+业务口径：
+- 当前在养从 occupancies 的 active 状态查。用 pi 匹配项目负责人，按完整 pi 分组以保留共同
+  负责人范围。动物只数取 animalCount，计数保留在用笼位。对于只数总查询，使用三个指标：
+  {"op":"sum","field":"animalCount","as":"recordedAnimals"}、
+  {"op":"countDistinct","field":"slotId","as":"activeCages"}、
+  {"op":"countMissing","field":"animalCount","as":"missingCages"}。
+  如有缺项可另查询 isNull 的笼位。预留和历史占用不计入。数量统计表仅用于指定日期的台账结余。
+- 找空笼位用 slots 的 available 等于 true。待进驻用 placement_tasks，筛 pending 或 reserved。
+- 饲养费使用 feeding_fee_monthly，必须明确月份，过去 N 个月默认最近 N 个完整自然月。
+  按 pi 筛选后逐月返回月份、完整 pi、产生饲养费、单位支持、应缴金额、状态与来源。
+  需要合计时增加独立查询，按完整 pi 分组，并分别用 grossTotal、supportTotal、payableTotal
+  对三个金额求和。共同负责人金额按组合单列。询问实际已缴金额时选择单据跟踪的数据。
+- 人名敬称可剥离，姓名精确匹配，遇到已知同名或只查个人的共同负责人组合时用 IACUC
+  或完整负责人组合澄清。不要用名单索引推测历史财务归属。
+"""
+
+
+class AssistantModelError(RuntimeError):
+    """The configured model could not produce a readable query plan."""
+
+
+class AssistantUnavailable(AssistantModelError):
+    """Natural-language planning is unavailable or busy."""
+
+
+def _text(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_LENGTH:
+        raise QueryError(f"每条消息需为 1 至 {MAX_MESSAGE_LENGTH} 个字符")
+    return value.strip()
+
+
+def _question(body):
+    if not isinstance(body, dict) or body.keys() - {"question", "history"}:
+        raise QueryError("助手请求格式无效")
+    question = _text(body.get("question"))
+    history = body.get("history", [])
+    if not isinstance(history, list) or len(history) > MAX_HISTORY:
+        raise QueryError("最多可提供 8 条上下文消息")
+    previous_questions = []
+    for item in history:
+        if (
+            not isinstance(item, dict)
+            or item.keys() != {"role", "content"}
+            or item["role"] not in ("user", "assistant")
+        ):
+            raise QueryError("助手上下文格式无效")
+        content = _text(item["content"])
+        # Only questions go to the model. Assistant answers can contain business data.
+        if item["role"] == "user":
+            previous_questions.append(content)
+    return question, previous_questions
+
+
+def _plan(actor, question, history):
+    if not DEEPSEEK_API_KEY:
+        raise AssistantUnavailable("尚未配置 DeepSeek，暂时无法解析自然语言问题")
+    if not PLANNING_SLOTS.acquire(blocking=False):
+        raise AssistantUnavailable("助手当前繁忙，请稍后重试")
+    try:
+        prompt = {
+            "date": datetime.now(SHANGHAI).date().isoformat(),
+            "catalog": describe_catalog(actor),
+            "previousQuestions": history,
+            "question": question,
+        }
+        plan, _usage = deepseek_chat_json(
+            PLANNER, json.dumps(prompt, ensure_ascii=False, separators=(",", ":")), sensitive_input=True
+        )
+        return plan
+    except (ValueError, OSError) as exc:
+        raise AssistantModelError("暂时无法从模型取得查询，请稍后重试") from exc
+    finally:
+        PLANNING_SLOTS.release()
+
+
+def _answer(results):
+    for result in results:
+        rows = result["rows"]
+        if len(rows) != 1 or result["nextOffset"] is not None:
+            continue
+        if (
+            result["dataset"] == "occupancies"
+            and all(type(rows[0].get(key)) in (int, float) for key in ("activeCages", "missingCages"))
+            and (rows[0].get("recordedAnimals") is None or type(rows[0]["recordedAnimals"]) in (int, float))
+        ):
+            row = rows[0]
+            if not row["activeCages"]:
+                return "没有查到符合条件的在用笼位。"
+            if row.get("recordedAnimals") is None:
+                return f"查到 {row['activeCages']} 个在用笼位，动物只数尚未登记。"
+            summary = f"系统登记 {row['recordedAnimals']} 只动物，分布在 {row['activeCages']} 个在用笼位。"
+            if row.get("pi"):
+                summary = f"负责人 {row['pi']}。{summary}"
+            return summary + (f"其中 {row['missingCages']} 个笼位未填只数。" if row["missingCages"] else "")
+        if (
+            result["dataset"] == "feeding_fee_monthly"
+            and {"grossTotal", "supportTotal", "payableTotal"} <= rows[0].keys()
+        ):
+            row = rows[0]
+            if all(type(row[key]) in (int, float) for key in ("grossTotal", "supportTotal", "payableTotal")):
+                return (
+                    f"产生饲养费 ¥{row['grossTotal']:,.2f}，"
+                    f"单位支持 ¥{row['supportTotal']:,.2f}，应缴 ¥{row['payableTotal']:,.2f}。"
+                )
+            return "金额有缺项，请查看逐月状态和账单来源。"
+    if not any(result["rows"] for result in results):
+        return "没有查到符合条件的记录。"
+    return "查询结果如下。"
+
+
+def ask(actor, body, *, refresh_actor=None, database_path=None):
+    require_admin(actor)
+    question, history = _question(body)
+    plan = _plan(actor, question, history)
+    if not isinstance(plan, dict):
+        raise AssistantModelError("模型返回的查询格式无效")
+    if refresh_actor is not None:
+        current = refresh_actor()
+        require_admin(current)
+        if current["id"] != actor["id"]:
+            raise PermissionError("会话已变更，请重新发起查询")
+        actor = current
+    requests = plan.get("queries")
+    if requests in (None, []):
+        clarification = plan.get("clarification")
+        if not isinstance(clarification, str) or not clarification.strip() or len(clarification) > MAX_MESSAGE_LENGTH:
+            raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
+        return {"answer": clarification.strip(), "results": []}
+    results = run_queries(actor, requests, database_path=database_path)
+    return {"answer": _answer(results), "results": results}

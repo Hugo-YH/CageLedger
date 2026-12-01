@@ -72,16 +72,20 @@ function showEventNote(event: BillingWorkflowEvent) {
 
 export function WorkflowDetailModal({
   target,
+  workflowId,
   recordable = false,
   onCancel,
   onRecord,
 }: {
-  target: BillingWorkflow | null;
+  target?: BillingWorkflow | null;
+  workflowId?: string;
   recordable?: boolean;
   onCancel: () => void;
   onRecord?: (workflow: BillingWorkflow) => void;
 }) {
-  const detail = useWorkflowDetail(target?.id || "");
+  const id = target?.id ?? workflowId ?? "";
+  const detail = useWorkflowDetail(id);
+  const workflow = target ?? detail.data?.workflow;
   return (
     <Modal
       footer={
@@ -92,12 +96,12 @@ export function WorkflowDetailModal({
         ) : null
       }
       rootClassName="app-modal-root workflow-detail-modal"
-      open={Boolean(target)}
-      title={`结算流程详情 · ${target?.month ?? ""} ${formatPersonNames(target?.pi)}`}
+      open={Boolean(id)}
+      title={workflow ? `结算流程详情 · ${workflow.month} ${formatPersonNames(workflow.pi)}` : "结算流程详情"}
       width={840}
       onCancel={onCancel}
     >
-      {target ? (
+      {id ? (
         <>
           {detail.isPending ? <PageSkeleton embedded label="流程详情" variant="detail" rows={4} /> : null}
           <QueryFeedback
@@ -107,7 +111,7 @@ export function WorkflowDetailModal({
             errorText={`流程详情加载失败：${detail.error?.message || "请重试"}`}
             retry={() => void detail.refetch()}
           />
-          {detail.data && !detail.isError ? <WorkflowDetailContent key={target.id} target={detail.data} /> : null}
+          {detail.data && !detail.isError ? <WorkflowDetailContent key={id} target={detail.data} /> : null}
         </>
       ) : null}
     </Modal>

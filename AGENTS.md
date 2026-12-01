@@ -64,6 +64,7 @@ React 19 / TypeScript / Vite，服务端状态由 TanStack Query 管理，列表
 - 开发只使用默认分支 `main`、下一大版本分支 `beta` 和预发布整合分支 `rc`。当前版本修复及小功能直接在 `main` 开发、提交和推送，不另建临时开发分支。具体分工见 [分支策略](docs/contracts/branching.md)。
 - 页面通过 typed hooks 访问服务端；TanStack Query 管业务数据，UI reducer 只管显示偏好，高频表单草稿留在局部。业务写入精确失效查询键。
 - handler 管鉴权与响应，领域 service 管事务、校验、审计与缓存，repository 管 SQL 和兼容读写。新增业务进入 `server_app/domains/`，不扩大历史兼容层。
+- 新增或修改业务数据时维护 [业务数据助手查询契约](docs/contracts/assistant-query.md) 与查询目录，登记可查字段、业务口径、权限、稳定关联和定位 ID。复用领域服务提供只读查询。
 - 不直接修改 SQLite、WAL 和运行时 JSON；不手工编辑 `data/`、`web-dist/`、`dist/`、`node_modules/`。测试使用隔离数据，不能仅凭 localhost 判断数据可丢弃。
 - 不删除旧字段、payload 或兼容迁移，除非任务明确包含迁移方案；schema 迁移保持幂等和旧库回填。
 - UI 使用 Ant Design 组件与唯一主题定义，视觉尺度、对比度及响应式规则见 `docs/contracts/antd-design-language.md`。布局以 `src/styles/style-ownership.json` 登记的唯一来源为准，`src/styles.css` 仅作导入入口。

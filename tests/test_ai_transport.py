@@ -78,6 +78,19 @@ class AiTransportTests(unittest.TestCase):
                 ai.deepseek_chat_json("rules", "text")
         self.assertTrue(stream.closed)
 
+    def test_sensitive_assistant_question_is_not_echoed_in_upstream_failure(self):
+        prompt = "张三教授过去三个月的费用"
+        stream = io.BytesIO(prompt.encode())
+        error = HTTPError("http://example.invalid", 400, "error", {}, stream)
+        with (
+            patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+            patch.object(ai, "urlopen", side_effect=error),
+            self.assertRaisesRegex(ValueError, "AI 查询接口返回 HTTP 400") as caught,
+        ):
+            ai.deepseek_chat_json("rules", prompt, sensitive_input=True)
+        self.assertNotIn(prompt, str(caught.exception))
+        self.assertTrue(stream.closed)
+
     def test_large_valid_response_below_limit_is_accepted(self):
         payload = {"choices": [{"message": {"content": '{"ok": true}'}}], "padding": "x" * (2 * 1024 * 1024)}
         stream = io.BytesIO(json.dumps(payload).encode())

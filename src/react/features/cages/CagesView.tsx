@@ -1,11 +1,12 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Empty, Flex, Select, Tooltip, Typography, theme } from "antd";
 
 import { useRooms, useRoomWorkspace } from "../../api/infrastructure";
 import type { CageRoom, SessionUser } from "../../api/contracts";
+import type { AssistantTarget } from "../../../contracts/assistant";
 import { cageCode, currentOccupancyIndex } from "../../../domain/cages";
 import { localToday } from "../../../domain/iacucValidity";
 import { arrangeRoomRacks } from "../../../domain/rackLayout";
@@ -74,13 +75,13 @@ function animateRoomMap(board: Element, before: DOMRect, timing: KeyframeAnimati
   );
 }
 
-export function CagesView({ user }: { user: SessionUser }) {
+export function CagesView({ user, target }: { user: SessionUser; target?: AssistantTarget }) {
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
   const summary = useRooms();
   const rooms = summary.data?.items;
   const [facility, setFacility] = useState("");
-  const [roomId, setRoomId] = useState("");
+  const [roomId, setRoomId] = useState(target?.roomId ?? "");
   const facilities = [...new Set(rooms?.map(roomFacility))];
   const activeFacility = facilities.includes(facility) ? facility : "";
   const visibleRooms = useMemo(
@@ -109,9 +110,11 @@ export function CagesView({ user }: { user: SessionUser }) {
   const [batchMode, setBatchMode] = useState(false);
   const [batchEditorOpen, setBatchEditorOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState("");
+  const [locatedTaskId, setLocatedTaskId] = useState("");
   const [tasksOpen, setTasksOpen] = useState(false);
   const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
   const [reservationError, setReservationError] = useState("");
+  const appliedTarget = useRef<AssistantTarget>(undefined);
   const slots = useMemo(
     () => (data?.slots || []).filter((slot) => slot.rackId === selectedRack?.id),
     [data?.slots, selectedRack?.id],
@@ -237,6 +240,7 @@ export function CagesView({ user }: { user: SessionUser }) {
     mapAnimation.current = null;
     setZoomLevel(0);
     setSelectedTaskId("");
+    setLocatedTaskId("");
     setTasksOpen(false);
     setLayoutEditorOpen(false);
     if (!id) setBatchMode(false);
@@ -308,6 +312,45 @@ export function CagesView({ user }: { user: SessionUser }) {
     }
   }, [clearRackSelection, data, rackId, selectedRack]);
 
+  const applyTarget = useEffectEvent((next: AssistantTarget) => {
+    const targetRoomId = next.roomId;
+    if (!targetRoomId || !rooms?.some((room) => room.id === targetRoomId)) {
+      appliedTarget.current = next;
+      void feedback.message.warning("该饲养间当前不可用，请重新查询。");
+      return;
+    }
+    if (selectedRoomId !== targetRoomId) {
+      setFacility("");
+      changeRoom(targetRoomId);
+      return;
+    }
+    if (!data) return;
+    appliedTarget.current = next;
+    clearSelection();
+    setBatchMode(false);
+    setLocatedTaskId("");
+    setRackDetailsOpen(false);
+
+    if (next.taskId && tasks.some((task) => task.id === next.taskId)) {
+      setLocatedTaskId(next.taskId);
+      setTasksOpen(true);
+      return;
+    }
+    const slot = next.slotId ? data.slots.find((item) => item.id === next.slotId) : undefined;
+    const rack = racks.find((item) => item.id === (slot?.rackId ?? next.rackId));
+    if (rack) showRackDetails(rack.id);
+    if (slot && rack) {
+      setRackId(rack.id);
+      setSelectedSlotId(slot.id);
+    }
+    if ((next.taskId && !slot) || (next.slotId && !slot) || (next.rackId && !rack))
+      void feedback.message.info("该记录当前不可用，已打开对应饲养间。");
+  });
+
+  useEffect(() => {
+    if (target?.roomId && rooms && appliedTarget.current !== target) applyTarget(target);
+  }, [target, rooms, selectedRoomId, data]);
+
   if (summary.isPending) return <CageLoading />;
   if (summary.isError && !rooms?.length) {
     return <PageState title="饲养间加载失败" detail="请重试加载饲养间信息。" retry={() => void summary.refetch()} />;
@@ -352,7 +395,14 @@ export function CagesView({ user }: { user: SessionUser }) {
         }}
         actions={
           <>
-            <ActionButton icon={<ActionIcon name="select" />} disabled={!data} onClick={() => setTasksOpen(true)}>
+            <ActionButton
+              icon={<ActionIcon name="select" />}
+              disabled={!data}
+              onClick={() => {
+                setLocatedTaskId("");
+                setTasksOpen(true);
+              }}
+            >
               待进驻 {data ? tasks.length : ""}
             </ActionButton>
             {selectedTask ? (
@@ -654,7 +704,7 @@ export function CagesView({ user }: { user: SessionUser }) {
           <PlacementDrawer
             key={selectedRoomId}
             tasks={tasks}
-            selectedTaskId={selectedTaskId}
+            selectedTaskId={locatedTaskId || selectedTaskId}
             roomId={selectedRoomId}
             onSelect={(task) => {
               clearSelection();

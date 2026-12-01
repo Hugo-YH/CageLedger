@@ -1,0 +1,277 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from server_app.domains.assistant_query import conversation, query
+from server_app.domains.assistant_query.catalog import TABLE_DISPOSITIONS
+from server_app.domains.assistant_query.model import QueryError, QueryLimitError
+from server_app.domains.state.entity_rules import empty_state
+from server_app.domains.state.persistence import write_normalized_state
+from server_app.persistence.bootstrap import initialize_schema
+from server_app.web.handler_support import HandlerSupportMixin
+from server_app.web.router_registry import API_ROUTER
+
+ADMIN = {"id": "admin", "role": "admin", "active": True}
+ROOM_ADMIN = {"id": "room-admin", "role": "room_admin", "active": True}
+CURRENT_ANIMALS = {
+    "dataset": "occupancies",
+    "filters": [{"field": "status", "op": "eq", "value": "active"}, {"field": "pi", "op": "person", "value": "张三"}],
+    "groupBy": ["pi"],
+    "metrics": [
+        {"op": "sum", "field": "animalCount", "as": "recordedAnimals"},
+        {"op": "countDistinct", "field": "slotId", "as": "activeCages"},
+        {"op": "countMissing", "field": "animalCount", "as": "missingCages"},
+    ],
+}
+
+
+class AssistantQueryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.db = Path(temporary.name) / "assistant.sqlite"
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.row_factory = sqlite3.Row
+            with patch("server_app.persistence.bootstrap.ensure_seed_images"):
+                initialize_schema(conn)
+            state = empty_state()
+            state.update(
+                rooms=[{"id": "room", "name": "饲养间 1"}, {"id": "other-room", "name": "饲养间 2"}],
+                racks=[{"id": "rack", "roomId": "room", "name": "架 1", "index": 1, "rows": 1, "cols": 7}],
+                slots=[
+                    {"id": f"slot-{col}", "rackId": "rack", "row": 1, "col": col, "status": status}
+                    for col, status in enumerate(
+                        ["active", "active", "active", "reserved", "empty", "active", "empty"], start=1
+                    )
+                ],
+                occupancies=[
+                    {
+                        "id": f"occupancy-{index}",
+                        "slotId": f"slot-{index}",
+                        "roomId": "room",
+                        "rackId": "rack",
+                        "status": status,
+                        "pi": pi,
+                        "animalCount": count,
+                        "species": "mouse",
+                        "iacuc": "IACUC-1",
+                        "startDate": "2026-11-01",
+                        "notes": "PRIVATE_ROW_NOTE",
+                    }
+                    for index, (status, pi, count) in enumerate(
+                        [
+                            ("active", "张三", 12),
+                            ("active", "张三", None),
+                            ("active", "张三", 0),
+                            ("reserved", "张三", 80),
+                            ("ended", "张三", 90),
+                            ("active", "张三丰", 100),
+                        ],
+                        start=1,
+                    )
+                ],
+                placementTasks=[
+                    {"id": f"task-{status}", "targetRoomId": "room", "status": status, "animalCount": 10}
+                    for status in ("active", "pending", "reserved", "cancelled")
+                ],
+            )
+            write_normalized_state(conn, state, "2026-11-30")
+            conn.commit()
+
+    def query(self, **request):
+        return query.query_data(ADMIN, request, database_path=self.db)
+
+    def test_catalog_tracks_every_table_and_all_projections_can_execute(self):
+        with closing(sqlite3.connect(self.db)) as conn:
+            tables = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                if not row[0].startswith("sqlite_")
+            }
+        self.assertEqual(tables, set(TABLE_DISPOSITIONS))
+        for name, dataset in query.DATASETS.items():
+            if not dataset.source:
+                continue
+            with self.subTest(dataset=name):
+                fields = list(dataset.fields)
+                for offset in range(0, len(fields), 16):
+                    selected = fields[offset : offset + 16]
+                    result = self.query(dataset=name, select=selected, limit=1)
+                    self.assertEqual([column["key"] for column in result["columns"]], selected)
+                self.assertTrue(set(dataset.key).issubset(dataset.fields))
+                for key, relation in dataset.relations.items():
+                    remote = query.DATASETS[relation.dataset]
+                    self.assertTrue(set(relation.local).issubset(dataset.fields), key)
+                    self.assertTrue(set(relation.remote).issubset(remote.fields), key)
+
+    def test_current_animals_distinguishes_zero_missing_and_reserved(self):
+        self.assertEqual(
+            self.query(**CURRENT_ANIMALS)["rows"],
+            [{"pi": "张三", "recordedAnimals": 12, "activeCages": 3, "missingCages": 1}],
+        )
+        filters = [
+            *CURRENT_ANIMALS["filters"],
+            {"field": "animalCount", "op": "isNull"},
+        ]
+        result = self.query(dataset="occupancies", select=["slotId", "animalCount", "room.name"], filters=filters)
+        self.assertEqual(result["rows"], [{"slotId": "slot-2", "animalCount": None, "room.name": "饲养间 1"}])
+        self.assertEqual(result["targets"], [{"view": "cages", "roomId": "room", "rackId": "rack", "slotId": "slot-2"}])
+
+    def test_empty_slots_placement_tasks_and_exists_preserve_base_grain(self):
+        matches = [{"field": "available", "op": "eq", "value": True}]
+        first = self.query(dataset="slots", select=["id", "rack.name"], filters=matches, limit=1)
+        second = self.query(dataset="slots", select=["id", "rack.name"], filters=matches, offset=first["nextOffset"])
+        self.assertEqual(first["rows"], [{"id": "slot-5", "rack.name": "架 1"}])
+        self.assertEqual(second["rows"], [{"id": "slot-7", "rack.name": "架 1"}])
+        pending = self.query(
+            dataset="placement_tasks",
+            select=["status", "room.name"],
+            filters=[{"field": "status", "op": "in", "value": ["pending", "reserved"]}],
+        )
+        self.assertEqual(
+            pending["rows"], [{"status": status, "room.name": "饲养间 1"} for status in ("pending", "reserved")]
+        )
+        rooms = self.query(
+            dataset="racks",
+            whereRelated=[{"relation": "slots", "filters": matches}],
+            metrics=[{"op": "count", "as": "racks"}],
+        )
+        self.assertEqual(rooms["rows"], [{"racks": 1}])
+
+    def test_cross_module_receipt_to_quarantine_uses_optional_source_ids(self):
+        receipt = {"id": "arrival", "actualReceiptDate": "2026-11-02", "cardCount": 2}
+        sources = [
+            {"id": "source-a", "intakeId": "arrival-batch"},
+            {"id": "source-b", "intakeId": "arrival-batch"},
+            {"id": "manual-source", "supplier": "手工来源"},
+        ]
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.execute(
+                """INSERT INTO intake_batches(id, batch_no, status, updated_at, payload)
+                   VALUES ('arrival-batch', 'ARR-1', 'received', ?, ?)""",
+                ("2026-11-02", json.dumps({"receipts": [receipt]})),
+            )
+            conn.execute(
+                "INSERT INTO quarantine_batches(id,payload,updated_at) VALUES ('quarantine-1',?,?)",
+                (json.dumps({"sources": sources, "batchNo": "Q-1"}), "2026-11-03"),
+            )
+            conn.commit()
+        only_arrived = self.query(
+            dataset="quarantine_batches",
+            whereRelated=[
+                {"relation": "sources", "filters": [{"field": "batch.id", "op": "eq", "value": "arrival-batch"}]}
+            ],
+            metrics=[{"op": "count", "as": "batchCount"}],
+        )
+        self.assertEqual(only_arrived["rows"], [{"batchCount": 1}])
+        self.assertEqual(
+            self.query(dataset="quarantine_sources", select=["id", "batch.batchNo", "quarantineBatch.batchNo"])["rows"],
+            [
+                {"id": "manual-source", "batch.batchNo": None, "quarantineBatch.batchNo": "Q-1"},
+                {"id": "source-a", "batch.batchNo": "ARR-1", "quarantineBatch.batchNo": "Q-1"},
+                {"id": "source-b", "batch.batchNo": "ARR-1", "quarantineBatch.batchNo": "Q-1"},
+            ],
+        )
+        self.assertEqual(
+            self.query(dataset="intake_receipts", select=["receiptDate", "batch.batchNo"])["rows"],
+            [{"receiptDate": "2026-11-02", "batch.batchNo": "ARR-1"}],
+        )
+
+    def test_admin_only_and_rejects_unregistered_fields_and_underbounded_queries(self):
+        for actor in (None, ROOM_ADMIN, {**ADMIN, "active": False}):
+            with self.subTest(actor=actor):
+                with self.assertRaises(PermissionError):
+                    query.describe_catalog(actor)
+                with self.assertRaises(PermissionError):
+                    query.query_data(actor, {"dataset": "rooms"}, database_path=self.db)
+        for request in (
+            {"dataset": "sessions"},
+            {"dataset": "rooms", "sql": "SELECT *"},
+            {"dataset": "rooms", "select": ["payload"]},
+            {"dataset": "racks", "select": ["slots.id"]},
+            {"dataset": "rooms", "limit": 101},
+            {"dataset": "billing_workflows", "select": ["id", "users.password_hash"]},
+            {"dataset": "feeding_fee_monthly", "select": ["grossAmount"]},
+        ):
+            with self.subTest(request=request), self.assertRaises(QueryError):
+                self.query(**request)
+        literal = self.query(dataset="rooms", filters=[{"field": "name", "op": "eq", "value": "' OR 1=1 --"}])
+        self.assertEqual(literal["rows"], [])
+
+    def test_result_size_and_deadline_are_bounded(self):
+        with patch.object(query, "MAX_RESULT_BYTES", 10), self.assertRaises(QueryLimitError):
+            self.query(dataset="rooms", select=["id", "name"])
+        with patch.object(query, "QUERY_SECONDS", 0), self.assertRaises(QueryLimitError):
+            self.query(dataset="rooms", select=["id", "name"])
+
+    def test_ask_translates_and_reads_in_place_without_database_or_result_upload(self):
+        before = self.db.read_bytes()
+        with (
+            patch.object(conversation, "DEEPSEEK_API_KEY", "test-configured"),
+            patch.object(
+                conversation, "deepseek_chat_json", return_value=({"queries": [CURRENT_ANIMALS]}, {})
+            ) as planner,
+        ):
+            answer = conversation.ask(
+                ADMIN,
+                {
+                    "question": "张三现在养了几只？",
+                    "history": [
+                        {"role": "user", "content": "看看当前在养情况"},
+                        {"role": "assistant", "content": "PRIVATE_ASSISTANT_ANSWER"},
+                    ],
+                },
+                database_path=self.db,
+            )
+        outbound = json.loads(planner.call_args.args[1])
+        self.assertEqual(outbound["previousQuestions"], ["看看当前在养情况"])
+        self.assertNotIn("PRIVATE_ASSISTANT_ANSWER", planner.call_args.args[1])
+        self.assertNotIn("PRIVATE_ROW_NOTE", planner.call_args.args[1])
+        self.assertTrue(planner.call_args.kwargs["sensitive_input"])
+        self.assertIn("12 只", answer["answer"])
+        self.assertIn("1 个笼位未填只数", answer["answer"])
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_assistant_can_clarify_and_cannot_read_after_admin_is_revoked(self):
+        with patch.object(conversation, "_plan", return_value={"clarification": "请补充伦理编号"}):
+            self.assertEqual(
+                conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db),
+                {"answer": "请补充伦理编号", "results": []},
+            )
+            with self.assertRaises(PermissionError):
+                conversation.ask(ADMIN, {"question": "张三养了多少"}, refresh_actor=lambda: ROOM_ADMIN)
+        with patch.object(conversation, "DEEPSEEK_API_KEY", ""):
+            with self.assertRaises(conversation.AssistantUnavailable):
+                conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db)
+
+    def test_registered_routes_gate_admin_and_return_real_read_only_ask_result(self):
+        handler = HandlerSupportMixin()
+        handler.path = "/api/assistant/ask"
+        handler.headers = {}
+        handler.require_user = Mock(return_value=ROOM_ADMIN)
+        handler.current_user = Mock()
+        handler.read_json_body = Mock()
+        handler.send_json = Mock()
+        for method, path in (
+            ("GET", "/api/assistant/catalog"),
+            ("POST", "/api/assistant/query"),
+            ("POST", "/api/assistant/ask"),
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(API_ROUTER.handle(method, path, handler))
+                self.assertEqual(handler.send_json.call_args.args[1], 403)
+        handler.read_json_body.assert_not_called()
+
+        handler.require_user.return_value = handler.current_user.return_value = ADMIN
+        handler.read_json_body.return_value = {"question": "张三目前养了几只？"}
+        with (
+            patch.object(conversation, "_plan", return_value={"queries": [CURRENT_ANIMALS]}),
+            patch.object(query, "DB_PATH", self.db),
+        ):
+            self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/ask", handler))
+        self.assertIn("12 只", handler.send_json.call_args.args[0]["answer"])
+        self.assertEqual(handler.send_json.call_count, 4)

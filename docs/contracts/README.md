@@ -16,6 +16,7 @@
 
 - [前端状态](frontend-state.md)：服务端查询、UI 偏好、局部草稿与写后缓存。
 - [API 契约](api-contracts.md)：请求、响应、错误与接口兼容。
+- [业务数据助手查询契约](assistant-query.md) 说明业务目录、关联、权限、现有计算和查询结果。
 - [写入安全](write-safety.md)：权限、事务、业务归属、幂等、审计与迁移。
 - [共享性能](shared-performance.md)：目标读模型、分页、投影、缓存及资源预算。
 

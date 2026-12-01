@@ -27,6 +27,7 @@ import { Button, Layout, Menu, Tooltip, Typography, type MenuProps } from "antd"
 import { lazy, memo, Suspense, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import type { SessionUser } from "../../api/contracts";
+import type { AssistantTarget } from "../../../contracts/assistant";
 import { useSystemInfo } from "../../api/administration";
 import { useSystemFeatures } from "../../api/systemFeatures";
 import { SystemFeatureVisibilityContext, useViewVisibility } from "../../state/systemFeatureVisibility";
@@ -57,6 +58,9 @@ const ReceptionView = lazy(() =>
 );
 const ScannerView = lazy(() => import("../scanner/ScannerView").then((module) => ({ default: module.ScannerView })));
 const CagesView = lazy(() => import("../cages/CagesView").then((module) => ({ default: module.CagesView })));
+const AssistantDrawer = lazy(() =>
+  import("../assistant/AssistantDrawer").then((module) => ({ default: module.AssistantDrawer })),
+);
 const loadDashboardView = () => import("../dashboard/DashboardView");
 const DashboardView = lazy(() => loadDashboardView().then((module) => ({ default: module.DashboardView })));
 const MobileNavigation = lazy(() =>
@@ -174,6 +178,7 @@ function Workspace({ user }: { user: SessionUser }) {
   const documentNavigationPending = useRef(false);
   const systemInfo = useSystemInfo();
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const [assistantTarget, setAssistantTarget] = useState<AssistantTarget>();
   const isMobileLayout = useIsMobileLayout();
   const [lastWorkView, setLastWorkView] = useState<WorkspaceView>(
     ui.activeView === "feedback" ? "dashboard" : ui.activeView,
@@ -195,13 +200,15 @@ function Workspace({ user }: { user: SessionUser }) {
   ];
 
   const guardedNavigate = useCallback(
-    async (view: WorkspaceView) => {
-      if (!visible(view)) return;
+    async (view: WorkspaceView, target?: AssistantTarget) => {
+      if (!visible(view)) return false;
+      if ((view !== ui.activeView || target) && navigationGuard.current && !(await navigationGuard.current()))
+        return false;
+      if (view !== ui.activeView || target) setAssistantTarget(target);
       if (view === ui.activeView) {
         setMobileNavigationOpen(false);
-        return;
+        return true;
       }
-      if (navigationGuard.current && !(await navigationGuard.current())) return;
       saveScroll(ui.activeView);
       if (view !== "feedback") setLastWorkView(view);
       if (view === "dashboard") preloadDashboard();
@@ -209,10 +216,19 @@ function Workspace({ user }: { user: SessionUser }) {
       dispatch({ type: "navigate", view });
       dispatch({ type: "set-settings", expanded: false });
       setMobileNavigationOpen(false);
+      return true;
     },
     [visible, ui.activeView, navigationGuard, saveScroll, dispatch],
   );
   const navigate = useCallback((view: WorkspaceView) => void guardedNavigate(view), [guardedNavigate]);
+  const canLocate = useCallback(
+    (target: AssistantTarget) => isWorkspaceView(target.view) && visible(target.view),
+    [visible],
+  );
+  const locate = useCallback(
+    async (target: AssistantTarget) => isWorkspaceView(target.view) && guardedNavigate(target.view, { ...target }),
+    [guardedNavigate],
+  );
 
   function openProjectHome() {
     void guardedDocumentNavigation(() => window.location.assign("/"));
@@ -407,7 +423,13 @@ function Workspace({ user }: { user: SessionUser }) {
       </Layout.Sider>
       <Layout className="ant-workspace-layout">
         <Layout.Content className="workspace ant-workspace" data-ui="workspace">
-          <ActiveWorkspaceView view={ui.activeView} user={user} navigate={navigate} feedbackPage={lastWorkView} />
+          <ActiveWorkspaceView
+            view={ui.activeView}
+            user={user}
+            navigate={navigate}
+            feedbackPage={lastWorkView}
+            assistantTarget={assistantTarget}
+          />
           <footer className="workspace-footer ant-workspace-footer">
             <span>
               CageLedger {APP_VERSION}
@@ -433,6 +455,11 @@ function Workspace({ user }: { user: SessionUser }) {
           />
         </Suspense>
       ) : null}
+      {user.role === "admin" ? (
+        <Suspense fallback={null}>
+          <AssistantDrawer mobile={isMobileLayout} canLocate={canLocate} locate={locate} />
+        </Suspense>
+      ) : null}
       <ReleaseAnnouncementGate key={user.id} actorId={user.id} />
     </Layout>
   );
@@ -444,15 +471,19 @@ const ActiveWorkspaceView = memo(function ActiveWorkspaceView({
   user,
   navigate,
   feedbackPage,
+  assistantTarget,
 }: {
   view: WorkspaceView;
   user: SessionUser;
   navigate: (view: WorkspaceView) => void;
   feedbackPage: WorkspaceView;
+  assistantTarget?: AssistantTarget;
 }) {
   return (
     <WorkspaceErrorBoundary resetKey={view}>
-      <Suspense fallback={<WorkspaceLoading />}>{renderActiveView(view, user, navigate, feedbackPage)}</Suspense>
+      <Suspense fallback={<WorkspaceLoading />}>
+        {renderActiveView(view, user, navigate, feedbackPage, assistantTarget)}
+      </Suspense>
     </WorkspaceErrorBoundary>
   );
 });
@@ -466,6 +497,7 @@ function renderActiveView(
   user: SessionUser,
   navigate: (view: WorkspaceView) => void,
   feedbackPage: WorkspaceView,
+  assistantTarget?: AssistantTarget,
 ) {
   if (
     view === "quarantine-batches" ||
@@ -479,7 +511,7 @@ function renderActiveView(
   if (view === "intake-batches") return <IntakeView mode="batches" user={user} navigate={navigate} />;
   if (view === "reception-list") return <ReceptionView />;
   if (view === "cage-card-scanner") return <ScannerView navigate={navigate} />;
-  if (view === "cages") return <CagesView user={user} />;
+  if (view === "cages") return <CagesView user={user} target={assistantTarget} />;
   if (view === "animal-inspection-entry") return <AnimalManagementView mode="entry" user={user} navigate={navigate} />;
   if (view === "animal-inspection-findings")
     return <AnimalManagementView mode="findings" user={user} navigate={navigate} />;
@@ -510,7 +542,7 @@ function renderActiveView(
   if (view === "billing-settlement") return <BillingView mode="settlement" user={user} navigate={navigate} />;
   if (view === "billing-monthly-summary" && (user.role === "admin" || user.billingLockAllowed))
     return <BillingView mode="monthly-summary" user={user} navigate={navigate} />;
-  if (view === "workflow-center") return <WorkflowCenterView user={user} />;
+  if (view === "workflow-center") return <WorkflowCenterView user={user} target={assistantTarget} />;
   if (view === "feedback") return <FeedbackView user={user} page={feedbackPage} />;
   if (view === "researchers") return <ResearchersView user={user} />;
   if (view === "rooms") return <RoomsView user={user} />;

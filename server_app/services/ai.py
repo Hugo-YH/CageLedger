@@ -62,7 +62,12 @@ def _ssl_context():
 
 @log_operation("ai_request", component="ai")
 def deepseek_chat_json(
-    system_prompt: str, user_prompt: str, *, image_urls: list[str] | None = None, model: str | None = None
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    image_urls: list[str] | None = None,
+    model: str | None = None,
+    sensitive_input: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Send a chat request and return the parsed JSON object and token usage."""
     if not DEEPSEEK_API_KEY:
@@ -108,6 +113,8 @@ def deepseek_chat_json(
             if image_urls:
                 # Provider errors may echo input; do not expose screenshots or their text.
                 raise ValueError(f"图片识别接口返回 HTTP {exc.code}，请核对图片识别模型配置或稍后重试。") from exc
+            if sensitive_input:
+                raise ValueError(f"AI 查询接口返回 HTTP {exc.code}，请稍后重试。") from exc
             detail = _safe_error_detail(_read_bounded(exc).decode("utf-8", errors="replace"))
             raise ValueError(f"DeepSeek 接口返回错误：HTTP {exc.code} {detail}") from exc
     except URLError as exc:

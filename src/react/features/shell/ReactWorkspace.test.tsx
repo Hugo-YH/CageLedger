@@ -116,8 +116,10 @@ it("still navigates through the current callback and restores account-scoped lis
 
 it("updates business permissions when the current account changes", async () => {
   const view = render(workspace());
+  expect(await screen.findByRole("button", { name: "打开 CageLedger 助手" })).toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "打开技术服务" }));
   await screen.findByText("允许导出");
   view.rerender(workspace({ ...user, role: "room_admin", billingLockAllowed: false }));
   expect(await screen.findByText("禁止导出")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "打开 CageLedger 助手" })).not.toBeInTheDocument();
 });
