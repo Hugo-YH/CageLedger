@@ -68,7 +68,7 @@ test("intake workspace remains operable at the mobile breakpoint", async ({ page
   await expect(page.getByRole("button", { name: "保存统计表", exact: true })).toBeVisible();
 });
 
-test("mobile navigation keeps submenus and account actions reachable", async ({ page }) => {
+test("mobile navigation keeps keyboard actions, submenus and account actions reachable", async ({ page }) => {
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 430, height: 932 },
@@ -78,16 +78,37 @@ test("mobile navigation keeps submenus and account actions reachable", async ({ 
     await page.getByLabel("用户名", { exact: true }).fill("admin");
     await page.getByLabel("密码", { exact: true }).fill("admin123");
     await page.getByRole("button", { name: "登录", exact: true }).click();
+    await page.getByRole("tab", { name: "总览", exact: true }).click();
     await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
     const workspaceBounds = await page.locator(".ant-workspace").boundingBox();
     expect(workspaceBounds?.width).toBe(viewport.width);
     await expect(page.locator(".workspace-view")).toHaveJSProperty("scrollWidth", viewport.width - 32);
 
-    await page.getByRole("tab", { name: "更多", exact: true }).click();
-    await expect(page.locator(".ant-mobile-navigation-sheet")).toBeVisible();
-    await expect(page.getByText("预约消息识别", { exact: true })).toBeVisible();
+    const more = page.getByRole("tab", { name: "更多", exact: true });
+    const sheet = page.getByRole("dialog", { name: "全部功能", exact: true });
+    const close = sheet.getByRole("button", { name: "关闭", exact: true });
+    await page.getByRole("tab", { name: "总览", exact: true }).focus();
+    await page.keyboard.press("End");
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(sheet.getByRole("button", { name: "退出登录", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(page.locator(".ant-mobile-navigation-sheet")).toBeHidden();
+    await expect(sheet).toBeHidden();
+    await expect(more).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(sheet.getByRole("button", { name: "主页", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(sheet.getByRole("button", { name: "预约消息识别", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "接收笼卡", exact: true })).toBeVisible();
+    await expect(more).toBeFocused();
 
     const settingsMenu = await openSettingsNavigation(page);
     await expect(settingsMenu).toBeVisible();

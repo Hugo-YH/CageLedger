@@ -1159,6 +1159,30 @@ h3 {
   border-top: 0;
 }
 
+[data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-link-row .adm-list-item-content-main {
+  padding-block: 0;
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-link {
+  padding-inline: 0;
+  font: inherit;
+  text-align: start;
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-link > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-link-label {
+  flex: 1;
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-link > span > .anticon:last-child {
+  color: var(--adm-color-light);
+}
+
 [data-ui="mobile-navigation-sheet"] .ant-mobile-settings-group,
 [data-ui="mobile-navigation-sheet"] .ant-mobile-settings-entry {
   display: flex;
@@ -1383,6 +1407,20 @@ h3 {
 
 .ant-mobile-tabbar {
   display: none;
+}
+
+.ant-mobile-tab-control {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ant-mobile-tab-control:focus-visible,
+[data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-link:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .ant-mobile-navigation-sheet {

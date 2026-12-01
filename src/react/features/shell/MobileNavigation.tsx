@@ -13,6 +13,7 @@ import {
   MessageOutlined,
   QrcodeOutlined,
   ReloadOutlined,
+  RightOutlined,
   RobotOutlined,
   ShopOutlined,
   TableOutlined,
@@ -20,8 +21,18 @@ import {
   UnorderedListOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
-import { Button as MobileButton, List, Popup, TabBar } from "antd-mobile";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Button as MobileButton, List, Popup, TabBar, type ButtonRef } from "antd-mobile";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import type { SessionUser } from "../../api/contracts";
 import type { WorkspaceView } from "../../state/ui";
@@ -54,6 +65,13 @@ const billingIcon: Record<string, ReactNode> = {
   refresh: <ReloadOutlined />,
 };
 
+const MOBILE_TABS = [
+  { key: "dashboard", label: "总览", view: "dashboard", icon: <DashboardOutlined aria-hidden /> },
+  { key: "cages", label: "笼位", view: "cages", icon: <AppstoreOutlined aria-hidden /> },
+  { key: "animal", label: "动物", view: "animal-inspection-entry", icon: <AuditOutlined aria-hidden /> },
+  { key: "more", label: "更多", view: null, icon: <AppstoreOutlined aria-hidden /> },
+] as const;
+
 export function MobileNavigation({
   activeView,
   open,
@@ -80,23 +98,62 @@ export function MobileNavigation({
   const reducedMotion = useMobileMotion();
   const visible = useViewVisibility();
   const activeKey = mobileKey(activeView);
+  const tabs = MOBILE_TABS.filter(({ view }) => view === null || visible(view));
+  const [focusedTab, setFocusedTab] = useState<string>();
+  const tabStop = tabs.some(({ key }) => key === focusedTab) ? focusedTab : activeKey === "none" ? "more" : activeKey;
+  const sheetId = useId();
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const focusedSheet = useRef(false);
+
+  const focusCloseButton = useCallback(
+    (button: ButtonRef | null) => {
+      if (!open || !button?.nativeElement || focusedSheet.current) return;
+      focusedSheet.current = true;
+      button.nativeElement.focus({ preventScroll: true });
+    },
+    [open],
+  );
+
+  useLayoutEffect(() => {
+    if (open || !focusedSheet.current) return;
+    focusedSheet.current = false;
+    moreButton.current?.focus({ preventScroll: true });
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+    const handleSheetKeyboard = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Tab" && sheet.current?.contains(document.activeElement)) {
+        wrapSheetFocus(event, sheet.current);
+        return;
+      }
+      if (event.key !== "Escape") return;
+      const activeDialog = document.activeElement?.closest('[role="dialog"]');
+      if (activeDialog && activeDialog !== sheet.current) return;
+      event.preventDefault();
+      onClose();
     };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
+    window.addEventListener("keydown", handleSheetKeyboard);
+    return () => window.removeEventListener("keydown", handleSheetKeyboard);
   }, [onClose, open]);
 
   return (
     <>
-      <div className="ant-mobile-tabbar" aria-label="移动端主导航" data-ui="mobile-navigation" role="tablist">
+      <div
+        className="ant-mobile-tabbar"
+        aria-label="移动端主导航"
+        data-ui="mobile-navigation"
+        role="tablist"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(undefined);
+        }}
+      >
         <TabBar
           activeKey={activeKey}
           onChange={(key) => {
-            const destination = mobileTabDestination(key);
+            const destination = tabs.find((tab) => tab.key === key)?.view;
             if (destination) {
               onNavigate(destination);
               return;
@@ -104,22 +161,29 @@ export function MobileNavigation({
             onOpen();
           }}
         >
-          <TabBar.Item
-            icon={<DashboardOutlined />}
-            key="dashboard"
-            title={mobileTabTitle("总览", activeKey === "dashboard")}
-          />
-          {visible("cages") ? (
+          {tabs.map(({ key, label, icon }) => (
             <TabBar.Item
-              icon={<AppstoreOutlined />}
-              key="cages"
-              title={mobileTabTitle("笼位", activeKey === "cages")}
+              icon={icon}
+              key={key}
+              title={
+                <button
+                  aria-controls={key === "more" && open ? sheetId : undefined}
+                  aria-expanded={key === "more" ? open : undefined}
+                  aria-haspopup={key === "more" ? "dialog" : undefined}
+                  aria-selected={activeKey === key}
+                  className="ant-mobile-tab-control"
+                  onFocus={() => setFocusedTab(key)}
+                  onKeyDown={moveTabFocus}
+                  ref={key === "more" ? moreButton : undefined}
+                  role="tab"
+                  tabIndex={key === tabStop ? 0 : -1}
+                  type="button"
+                >
+                  {label}
+                </button>
+              }
             />
-          ) : null}
-          {visible("animal-inspection-entry") ? (
-            <TabBar.Item icon={<AuditOutlined />} key="animal" title={mobileTabTitle("动物", activeKey === "animal")} />
-          ) : null}
-          <TabBar.Item icon={<AppstoreOutlined />} key="more" title={mobileTabTitle("更多", false)} />
+          ))}
         </TabBar>
       </div>
       <Popup
@@ -133,21 +197,28 @@ export function MobileNavigation({
         onClose={onClose}
         onMaskClick={onClose}
       >
-        <div className="ant-mobile-navigation-sheet" data-ui="mobile-navigation-sheet">
+        <div
+          aria-label="全部功能"
+          aria-modal={open}
+          className="ant-mobile-navigation-sheet"
+          data-ui="mobile-navigation-sheet"
+          id={sheetId}
+          inert={!open}
+          ref={sheet}
+          role="dialog"
+        >
           <div className="ant-mobile-sheet-head">
             <div>
               <strong>全部功能</strong>
               <span className="ant-mobile-sheet-subtitle">按业务分组快速切换</span>
             </div>
-            <MobileButton fill="none" onClick={onClose} size="mini">
+            <MobileButton fill="none" onClick={onClose} ref={focusCloseButton} size="mini">
               关闭
             </MobileButton>
           </div>
           <div className="ant-mobile-sheet-scroll">
             <List header="项目门户">
-              <List.Item arrow prefix={<HomeOutlined />} onClick={onOpenProjectHome}>
-                主页
-              </List.Item>
+              <SheetLink icon={<HomeOutlined />} label="主页" onClick={onOpenProjectHome} />
             </List>
             {visible("intake-entry") ? (
               <List header="笼卡管理">
@@ -328,19 +399,48 @@ function MenuItem({
   view: WorkspaceView;
   onNavigate: (view: WorkspaceView) => void;
 }) {
+  return <SheetLink icon={icon} label={label} onClick={() => onNavigate(view)} />;
+}
+
+function SheetLink({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
-    <List.Item arrow prefix={icon} onClick={() => onNavigate(view)}>
-      {label}
+    <List.Item className="ant-mobile-sheet-link-row">
+      <MobileButton block className="ant-mobile-sheet-link" fill="none" onClick={onClick}>
+        <span aria-hidden="true">{icon}</span>
+        <span className="ant-mobile-sheet-link-label">{label}</span>
+        <RightOutlined aria-hidden />
+      </MobileButton>
     </List.Item>
   );
 }
 
-function mobileTabTitle(label: string, active: boolean) {
-  return (
-    <span aria-label={label} aria-selected={active} role="tab">
-      {label}
-    </span>
+function moveTabFocus(event: ReactKeyboardEvent<HTMLButtonElement>) {
+  const tabList = event.currentTarget.closest('[role="tablist"]');
+  if (!tabList) return;
+  const tabs = Array.from(tabList.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+  const index = tabs.indexOf(event.currentTarget);
+  if (index < 0) return;
+  const nextByKey: Record<string, number> = {
+    ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+    ArrowRight: (index + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+  };
+  const next = tabs[nextByKey[event.key]];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+}
+
+function wrapSheetFocus(event: KeyboardEvent, sheet: HTMLDivElement) {
+  const buttons = Array.from(sheet.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")).filter(
+    (button) => !button.closest("[hidden]"),
   );
+  const first = buttons.at(0);
+  const last = buttons.at(-1);
+  if (event.target !== (event.shiftKey ? first : last)) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first)?.focus();
 }
 
 function mobileKey(view: WorkspaceView) {
@@ -352,13 +452,4 @@ function mobileKey(view: WorkspaceView) {
 
 function isAnimalManagementView(view: WorkspaceView) {
   return view.startsWith("animal-inspection-");
-}
-
-function mobileTabDestination(key: string): WorkspaceView | null {
-  const destinations: Record<string, WorkspaceView> = {
-    dashboard: "dashboard",
-    cages: "cages",
-    animal: "animal-inspection-entry",
-  };
-  return destinations[key] ?? null;
 }
