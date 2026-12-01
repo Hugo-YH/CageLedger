@@ -3,7 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { FeedbackCreateDrawer, FeedbackDetailDrawer } from "./FeedbackView";
 import { ApiError } from "../../api/client";
+import { AntdProvider } from "../../components/ui";
 import { clearDiagnostics, recordDiagnosticError } from "../../diagnostics/collector";
+import { UiProvider } from "../../state/ui";
 
 const operationFeedback = vi.hoisted(() => ({
   success: vi.fn(),
@@ -96,7 +98,13 @@ function detail(id: string) {
 }
 
 function drawer(key: string, created = vi.fn()) {
-  return <FeedbackCreateDrawer key={key} build="210" open page="cages" onClose={vi.fn()} onCreated={created} />;
+  return (
+    <UiProvider>
+      <AntdProvider>
+        <FeedbackCreateDrawer key={key} build="210" open page="cages" onClose={vi.fn()} onCreated={created} />
+      </AntdProvider>
+    </UiProvider>
+  );
 }
 
 function fillDraft() {

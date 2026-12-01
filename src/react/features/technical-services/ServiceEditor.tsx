@@ -1,6 +1,6 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../domain/personNames";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Typography } from "antd";
 
 import type { IacucIndexItem } from "../../../contracts/administration";
@@ -10,7 +10,14 @@ import { createClientId } from "../../../domain/id";
 import { useServiceCatalog, useServiceMutation } from "../../api/technicalServices";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { ActionIcon, CommandBar, DataTable, DateInput, ReadOnlyInput } from "../../components/ui";
+import {
+  ActionIcon,
+  CommandBar,
+  DataTable,
+  DateInput,
+  ReadOnlyInput,
+  type LowFrequencyAction,
+} from "../../components/ui";
 import { useQuantityIacuc } from "../billing/hooks/useQuantityIacuc";
 import { ServiceTotals } from "./ServiceTotals";
 import { serviceRowErrors } from "./serviceValidation";
@@ -48,7 +55,7 @@ export function ServiceEditor({
   onCancel,
   toolbarActions,
 }: {
-  toolbarActions?: ReactNode;
+  toolbarActions?: LowFrequencyAction[];
   initial?: TechnicalServiceSheet;
   onSaved?: () => void;
   onCancel?: () => void;
@@ -70,6 +77,7 @@ export function ServiceEditor({
   }, [reducedMotion]);
   const catalog = useServiceCatalog();
   const mutation = useServiceMutation();
+  const editorDisabled = Boolean(initial?.protected) || mutation.isPending;
   const saving = useRef(false);
   const [baseline, setBaseline] = useState(() => JSON.stringify(draft));
   useUnsavedChanges(JSON.stringify(draft) !== baseline, mutation.isPending);
@@ -182,7 +190,7 @@ export function ServiceEditor({
     <div ref={editorRef} className="technical-service-editor-shell">
       <Form
         className="technical-service-editor"
-        disabled={Boolean(initial?.protected) || mutation.isPending}
+        disabled={editorDisabled}
         layout="vertical"
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
@@ -197,14 +205,14 @@ export function ServiceEditor({
           ariaLabel="技术服务明细录入操作"
           sticky={!initial}
           actions={
-            <>
-              {toolbarActions}
-              {onCancel ? (
-                <Button icon={<ActionIcon name="back" />} disabled={false} onClick={onCancel}>
-                  取消
-                </Button>
-              ) : null}
-            </>
+            onCancel ? (
+              <Button icon={<ActionIcon name="back" />} disabled={false} onClick={onCancel}>
+                取消
+              </Button>
+            ) : null
+          }
+          responsiveActions={
+            editorDisabled ? toolbarActions?.map((action) => ({ ...action, disabled: true })) : toolbarActions
           }
           primaryAction={
             <Button

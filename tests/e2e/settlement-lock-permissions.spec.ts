@@ -109,11 +109,29 @@ for (const [layout, viewport] of [
           contentType: "image/png",
         });
         await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
-        await page.getByRole("button", { name: "汇总导出", exact: true }).click();
+        if (layout === "mobile") {
+          await page.getByRole("button", { name: "本页操作", exact: true }).click();
+          await page.getByRole("menuitem", { name: "汇总导出", exact: true }).click();
+        } else {
+          await page.getByRole("button", { name: "汇总导出", exact: true }).click();
+        }
         await expect(page.getByRole("heading", { name: "汇总导出", exact: true })).toBeVisible();
       }
     }
     await login(page, ordinary);
+    await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
+    await expect(page.getByRole("heading", { name: "已保存技术服务明细", exact: true })).toBeVisible();
+    if (layout === "mobile") {
+      const actions = page.getByRole("button", { name: "本页操作", exact: true });
+      await actions.click();
+      const menu = page.getByRole("menu", { name: "已保存技术服务明细操作", exact: true });
+      await expect(menu.getByRole("menuitem", { name: "单据跟踪", exact: true })).toBeVisible();
+      await expect(menu.getByRole("menuitem", { name: "汇总导出", exact: true })).toHaveCount(0);
+      await actions.click();
+    } else {
+      const toolbar = page.getByRole("group", { name: "已保存技术服务明细操作", exact: true });
+      await expect(toolbar.getByRole("button", { name: "汇总导出", exact: true })).toHaveCount(0);
+    }
     const navigation = await openSettlementNavigation(page);
     await expect(navigation.getByText("汇总导出", { exact: true })).toHaveCount(0);
     const denied = await page.request.post("/api/billing-monthly-summary/export", { data: { month } });

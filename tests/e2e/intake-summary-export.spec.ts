@@ -119,11 +119,16 @@ test("reception notes export Word by inclusive dates without selecting or changi
     await expect(modal).toBeHidden();
     await expect(trigger).toBeFocused();
     await page.setViewportSize({ width: 390, height: 844 });
-    await trigger.click();
+    const mobileTrigger = page.getByRole("button", { name: "本页操作", exact: true });
+    await expect(trigger).toHaveCount(0);
+    await mobileTrigger.click();
+    await page.getByRole("menuitem", { name: "导出汇总", exact: true }).click();
     await expect(modal.getByRole("button", { name: "导出 Word", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    await expect(modal).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
+    await expect(mobileTrigger).toBeFocused();
   } finally {
     for (const id of ids) await page.request.delete(`/api/intake-batches/${id}`);
   }

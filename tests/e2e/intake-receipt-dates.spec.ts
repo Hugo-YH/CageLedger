@@ -186,23 +186,29 @@ test("a mistaken reception and print mark can both be undone from their lists", 
     await page.getByRole("dialog", { name: "确认实际接收日期" }).getByRole("button", { name: "确认已接收" }).click();
     await expect(pendingRow).toHaveCount(0);
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    const pageActions = page.getByRole("button", { name: "本页操作", exact: true });
     await openNavigationEntry(page, "接收管理", "接收列表");
     const reception = page.getByRole("region", { name: "接收批次列表" });
     const receivedRow = reception.getByRole("row").filter({ hasText: id });
     await expect(receivedRow.getByText("2026-12-01", { exact: true })).toBeVisible();
     await receivedRow.getByRole("checkbox", { name: `选择 ${id}` }).check();
-    await page.getByRole("button", { name: "撤回接收", exact: true }).click();
+    await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toBeEnabled();
+    await pageActions.click();
+    await page.getByRole("menuitem", { name: "撤回接收", exact: true }).click();
     await page.getByRole("dialog", { name: "撤回接收" }).getByRole("button", { name: "确认撤回" }).click();
     await expect(receivedRow).toHaveCount(0);
 
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
     await expect(pendingRow.getByText("已打印", { exact: true })).toBeVisible();
     await pendingRow.getByRole("checkbox", { name: `选择 ${id}` }).check();
-    await page.getByRole("button", { name: "撤回打印", exact: true }).click();
+    await pageActions.click();
+    await page.getByRole("menuitem", { name: "撤回打印", exact: true }).click();
     const printReversal = page.getByRole("dialog", { name: "撤回打印" });
     await printReversal.getByRole("button", { name: "取消", exact: true }).click();
     await expect(pendingRow.getByText("已打印", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "撤回打印", exact: true }).click();
+    await pageActions.click();
+    await page.getByRole("menuitem", { name: "撤回打印", exact: true }).click();
     await printReversal.getByRole("button", { name: "确认撤回" }).click();
     await expect(pendingRow.getByText("未打印", { exact: true })).toBeVisible();
 

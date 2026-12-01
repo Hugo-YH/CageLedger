@@ -137,7 +137,15 @@ vi.mock("../../components/WorkspaceUi", () => ({
       {retry ? <button onClick={retry}>重新加载</button> : null}
     </div>
   ),
-  WorkspaceToolbar: ({ context, filters, actions, primaryAction, selection, ariaLabel }: CommandBarProps) => (
+  WorkspaceToolbar: ({
+    context,
+    filters,
+    actions,
+    primaryAction,
+    responsiveActions,
+    selection,
+    ariaLabel,
+  }: CommandBarProps) => (
     <>
       <div>{filters}</div>
       <div aria-label={ariaLabel} role="group">
@@ -146,6 +154,16 @@ vi.mock("../../components/WorkspaceUi", () => ({
         <button disabled={!selection?.count && !selection?.pending} onClick={selection?.onClear}>
           清空选择
         </button>
+        {responsiveActions?.map(({ key, label, disabled, loading, pressed, onClick }) => (
+          <button
+            key={key}
+            aria-pressed={pressed}
+            disabled={disabled || loading}
+            onClick={(event) => onClick(event.currentTarget)}
+          >
+            {label}
+          </button>
+        ))}
         {actions}
         {primaryAction}
       </div>

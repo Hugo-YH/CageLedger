@@ -213,6 +213,14 @@
       "breakpoints": ["desktop", "760px"],
       "status": "complete"
     },
+    "mobile-page-actions": {
+      "root": "[data-ui='mobile-page-actions']",
+      "owner": "src/styles/components.css",
+      "allowedPrefixes": ["[data-ui='mobile-page-actions']", ".app-mobile-page-actions-"],
+      "portalRoots": [".app-mobile-page-actions-menu"],
+      "breakpoints": ["760px", "landscape"],
+      "status": "complete"
+    },
     "data-table": {
       "root": "[data-ui='data-table']",
       "owner": "src/styles/components.css",

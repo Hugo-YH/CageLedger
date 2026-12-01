@@ -80,6 +80,13 @@ test(
     }
 
     await page.setViewportSize({ width: 760, height: 900 });
+    await expect(toolbar.getByRole("button", { name: "新建空白检疫批次", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "本页操作", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "新建空白检疫批次", exact: true })).toBeEnabled();
+    await page.getByRole("menuitem", { name: "清空选择", exact: true }).click();
+    await expect(toolbar).toContainText("已选 0 项");
+    await page.getByRole("row").filter({ hasText: "工具栏来源-31" }).getByRole("checkbox").check();
+    await expect(toolbar).toContainText("已选 1 项");
     const poolHelp = page.getByRole("button", { name: "待检疫动物说明", exact: true });
     await expect(poolHelp).toHaveCSS("height", "44px");
     await expect(poolHelp).toHaveCSS("width", "44px");

@@ -19,6 +19,15 @@ for (const viewport of [
     // The toolbar now appears before its independently loaded form metadata.
     await expect(page.locator("#quantity-sheet-entry-form")).toBeVisible();
     await expect(toolbar.getByRole("button", { name: "保存统计表", exact: true })).toBeEnabled();
+    if (viewport.width < 768) {
+      await expect(toolbar.getByRole("button", { name: "新建", exact: true })).toHaveCount(0);
+      const pageActions = page.getByRole("button", { name: "本页操作", exact: true });
+      await expect(pageActions).toHaveCount(1);
+      await pageActions.click();
+      await expect(page.getByRole("menuitem", { name: "新建", exact: true })).toBeVisible();
+      await pageActions.click();
+      await expect(page.getByRole("menuitem", { name: "新建", exact: true })).toBeHidden();
+    }
     const scroll = async (top: number) =>
       toolbar.evaluate((element, offset) => {
         let owner = element.parentElement;

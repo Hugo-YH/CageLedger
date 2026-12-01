@@ -147,18 +147,24 @@ function SystemStatusToolbar({
         }
         title="系统状态"
         actions={
-          <>
-            {onBack ? (
-              <Button icon={<ActionIcon name="back" />} onClick={onBack}>
-                返回房间管理
-              </Button>
-            ) : null}
-            {isAdmin ? (
-              <Button icon={<ActionIcon name="refresh" />} loading={updateLoading} onClick={onCheckUpdate}>
-                检查更新
-              </Button>
-            ) : null}
-          </>
+          onBack ? (
+            <Button icon={<ActionIcon name="back" />} onClick={onBack}>
+              返回房间管理
+            </Button>
+          ) : null
+        }
+        responsiveActions={
+          isAdmin
+            ? [
+                {
+                  key: "check-update",
+                  label: "检查更新",
+                  icon: <ActionIcon name="refresh" />,
+                  loading: updateLoading,
+                  onClick: onCheckUpdate,
+                },
+              ]
+            : []
         }
         lowFrequencyActions={[
           {

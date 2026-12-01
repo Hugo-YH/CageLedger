@@ -84,14 +84,10 @@ export function QuantitySheetView({
             </div>
           </Tooltip>
         }
-        actions={
-          <>
-            {navigationAction}
-            <ActionButton icon={<ActionIcon name="create" />} onClick={startNew}>
-              新建
-            </ActionButton>
-          </>
-        }
+        actions={navigationAction}
+        responsiveActions={[
+          { key: "new-quantity-sheet", icon: <ActionIcon name="create" />, label: "新建", onClick: startNew },
+        ]}
         primaryAction={
           <Tooltip content={saveHint(editorRows, animalDetails)}>
             <AsyncActionButton

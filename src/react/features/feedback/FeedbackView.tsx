@@ -178,23 +178,25 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
               ) : null}
             </>
           }
-          actions={
-            <>
-              {user.role === "admin" ? (
-                <Button icon={<ActionIcon name="import" />} onClick={() => setImportOpen(true)}>
-                  导入历史工单
-                </Button>
-              ) : null}
-              <Button
-                aria-label="刷新"
-                icon={<ReloadOutlined aria-hidden="true" />}
-                loading={list.isFetching}
-                onClick={() => void refreshFeedback()}
-              >
-                刷新
-              </Button>
-            </>
-          }
+          responsiveActions={[
+            ...(user.role === "admin"
+              ? [
+                  {
+                    key: "import",
+                    label: "导入历史工单",
+                    icon: <ActionIcon name="import" />,
+                    onClick: () => setImportOpen(true),
+                  },
+                ]
+              : []),
+            {
+              key: "refresh",
+              label: "刷新",
+              icon: <ReloadOutlined aria-hidden="true" />,
+              loading: list.isFetching,
+              onClick: () => void refreshFeedback(),
+            },
+          ]}
           primaryAction={
             <Button
               aria-label="提交反馈"

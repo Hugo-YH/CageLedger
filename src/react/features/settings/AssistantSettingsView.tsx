@@ -110,23 +110,27 @@ export function AssistantSettingsView() {
             {settings.data.item.enabled ? (canUse ? "当前账号已获授权" : "当前账号未获授权") : "助手已停用"}
           </Typography.Text>
         }
-        actions={
-          <Space wrap>
-            <ActionButton
-              icon={<ActionIcon name="refresh" />}
-              loading={refreshing}
-              disabled={save.isPending}
-              onClick={() => void refresh()}
-            >
-              刷新
-            </ActionButton>
-            {dirty ? (
-              <ActionButton disabled={save.isPending} icon={<ActionIcon name="undo" />} onClick={discardChanges}>
-                放弃修改
-              </ActionButton>
-            ) : null}
-          </Space>
-        }
+        responsiveActions={[
+          {
+            key: "refresh",
+            label: "刷新",
+            icon: <ActionIcon name="refresh" />,
+            loading: refreshing,
+            disabled: save.isPending,
+            onClick: () => void refresh(),
+          },
+          ...(dirty
+            ? [
+                {
+                  key: "discard",
+                  label: "放弃修改",
+                  icon: <ActionIcon name="undo" />,
+                  disabled: save.isPending,
+                  onClick: discardChanges,
+                },
+              ]
+            : []),
+        ]}
         primaryAction={
           <ActionButton
             tone="primary"

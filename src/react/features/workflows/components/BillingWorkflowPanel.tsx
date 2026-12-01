@@ -283,6 +283,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             ? { count: selectedLockable.length, onClear: clearSelection, pending: batchLocking }
             : undefined
         }
+        responsiveActions={[]}
         sticky="selection"
         primaryAction={
           user.billingLockAllowed && selectedLockable.length ? (

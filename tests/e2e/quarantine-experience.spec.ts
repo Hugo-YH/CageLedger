@@ -113,7 +113,13 @@ for (const viewport of [
     await login(page);
     const { batchId, batchName } = await seed(page, "parasite");
     await openRecord(page, batchName, "parasite");
-    await page.getByRole("button", { name: "下载汇总PDF", exact: true }).click();
+    const desktopTrigger = page.getByRole("button", { name: "下载汇总PDF", exact: true });
+    const trigger = viewport.width < 768 ? page.getByRole("button", { name: "本页操作", exact: true }) : desktopTrigger;
+    await trigger.click();
+    if (viewport.width < 768) {
+      await expect(desktopTrigger).toHaveCount(0);
+      await page.getByRole("menuitem", { name: "下载汇总PDF", exact: true }).click();
+    }
     const dialog = page.getByRole("dialog", { name: "导出检测汇总报告" });
     expect(
       await dialog.evaluate((element) => ({
@@ -152,7 +158,7 @@ for (const viewport of [
     expect(invalid.status()).toBe(400);
     await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("button", { name: "下载汇总PDF", exact: true })).toBeFocused();
+    await expect(trigger).toBeFocused();
   });
 }
 

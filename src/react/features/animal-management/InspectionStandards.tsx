@@ -87,6 +87,7 @@ export function InspectionStandards({
       <CommandBar
         ariaLabel="巡检标准操作"
         title="巡检标准目录"
+        responsiveActions={isAdmin ? [] : undefined}
         actions={
           <Button icon={<ActionIcon name="back" />} onClick={() => navigate("animal-inspection-entry")}>
             返回巡检录入

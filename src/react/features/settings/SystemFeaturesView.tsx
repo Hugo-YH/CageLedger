@@ -1,5 +1,5 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { Alert, Card, Flex, Space, Switch, Typography } from "antd";
+import { Alert, Card, Flex, Switch, Typography } from "antd";
 import { useEffect, useState } from "react";
 
 import {
@@ -111,22 +111,26 @@ export function SystemFeaturesView() {
             已启用 {enabledCount} / {SYSTEM_FEATURE_KEYS.length} 个功能
           </Typography.Text>
         }
-        actions={
-          <Space wrap>
-            <ActionButton
-              icon={<ActionIcon name="refresh" />}
-              loading={features.isFetching}
-              onClick={() => void refresh()}
-            >
-              刷新
-            </ActionButton>
-            {dirty ? (
-              <ActionButton icon={<ActionIcon name="undo" />} disabled={save.isPending} onClick={discardChanges}>
-                放弃修改
-              </ActionButton>
-            ) : null}
-          </Space>
-        }
+        responsiveActions={[
+          {
+            key: "refresh",
+            label: "刷新",
+            icon: <ActionIcon name="refresh" />,
+            loading: features.isFetching,
+            onClick: () => void refresh(),
+          },
+          ...(dirty
+            ? [
+                {
+                  key: "discard",
+                  label: "放弃修改",
+                  icon: <ActionIcon name="undo" />,
+                  disabled: save.isPending,
+                  onClick: discardChanges,
+                },
+              ]
+            : []),
+        ]}
         primaryAction={
           <ActionButton
             icon={<ActionIcon name="save" />}

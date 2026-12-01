@@ -351,7 +351,15 @@ for (const viewport of [
     );
     await login(page);
     await openFeedback(page);
-    await page.getByRole("button", { name: "导入历史工单", exact: true }).click();
+    const importButton = page.getByRole("button", { name: "导入历史工单", exact: true });
+    if (viewport.width < 768) {
+      await expect(page.getByRole("button", { name: "提交反馈", exact: true })).toBeVisible();
+      await expect(importButton).toHaveCount(0);
+      await page.getByRole("button", { name: "本页操作", exact: true }).click();
+      await page.getByRole("menuitem", { name: "导入历史工单", exact: true }).click();
+    } else {
+      await importButton.click();
+    }
     const drawer = page.getByRole("dialog", { name: "导入 Gitea 历史工单", exact: true });
     await expect(drawer.getByRole("checkbox", { name: "选择工单 #1", exact: true })).toBeVisible();
     const styles = await drawer.evaluate((node) => {

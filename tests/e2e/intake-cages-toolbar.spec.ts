@@ -21,7 +21,8 @@ test.afterEach(async ({ page }) => {
 
 async function captureToolbar(page: Page, testInfo: TestInfo, name: string, toolbar: Locator) {
   await toolbar.scrollIntoViewIfNeeded();
-  const button = toolbar.getByRole("button").first();
+  const localButton = toolbar.locator("button:enabled").first();
+  const button = (await localButton.count()) ? localButton : page.getByRole("button", { name: "本页操作" });
   await button.focus();
   await expect(button).toBeFocused();
   await button.hover();
@@ -119,6 +120,8 @@ for (const viewport of [
   { width: 1440, height: 900 },
   { width: 1180, height: 900 },
   { width: 760, height: 900 },
+  { width: 390, height: 844 },
+  { width: 670, height: 390 },
   { width: 844, height: 390 },
 ]) {
   test(`intake and cage toolbars keep actions and scoped selection available at ${viewport.width}`, async ({
@@ -133,6 +136,13 @@ for (const viewport of [
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
     await ensureTestInfrastructure(page);
+    const mobile = viewport.width < 768;
+    const pageActions = page.getByRole("button", { name: "本页操作", exact: true });
+    const action = async (toolbar: Locator, name: string | RegExp) => {
+      if (!mobile) return toolbar.getByRole("button", { name, exact: true });
+      if ((await pageActions.getAttribute("aria-expanded")) === "false") await pageActions.click();
+      return page.getByRole("menuitem", { name, exact: true });
+    };
     const batchId = `toolbar-intake-${viewport.width}`;
     const batchNo = `工具栏验证-${viewport.width}`;
     expect(
@@ -191,7 +201,7 @@ for (const viewport of [
     const batches = page.getByRole("group", { name: "待接收批次批量操作", exact: true });
     await expectPageHeadingAlignment(batches);
     await captureToolbar(page, testInfo, "intake-selection", batches);
-    await batches.getByRole("button", { name: "清空选择", exact: true }).click();
+    await (await action(batches, "清空选择")).click();
     await expect(batches).toContainText("已选 0 项");
     await expect(batches).toHaveCSS("position", "relative");
 
@@ -203,7 +213,7 @@ for (const viewport of [
         })
       ).ok(),
     ).toBe(true);
-    if (viewport.width <= 760) {
+    if (mobile) {
       await page.getByRole("tab", { name: "更多", exact: true }).click();
       await page.locator(".ant-mobile-navigation-sheet").getByText("笼位管理", { exact: true }).last().click();
     } else await page.getByRole("menuitem", { name: /笼位管理/ }).click();
@@ -214,12 +224,35 @@ for (const viewport of [
     const secondRack = roomMap.getByRole("button", { name: /^工具栏第二笼架/ });
     const firstSlot = roomMap.getByRole("button", { name: /8014-01-A1/ });
     const zoom = page.getByRole("button", { name: "恢复房间图比例", exact: true });
-    await cages.getByRole("button", { name: "多选录入", exact: true }).click();
-    const selectAll = cages.getByRole("button", { name: "全选当前", exact: true });
-    await expect(selectAll).toBeDisabled();
+    if (mobile) {
+      if (viewport.width === 390) {
+        await page.emulateMedia({ colorScheme: "dark" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      }
+      await expect(pageActions).toHaveCount(1);
+      await expect(cages.getByRole("button")).toHaveCount(0);
+      await expect(pageActions).toHaveCSS("min-block-size", "44px");
+      await pageActions.focus();
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu", { name: "笼位图操作", exact: true });
+      await expect(menu.getByRole("menuitem", { name: /待进驻/ })).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("menuitem", { name: "多选录入", exact: true })).toBeFocused();
+      if (viewport.width === 390) {
+        await page.screenshot({ path: testInfo.outputPath("cages-menu-dark.png"), animations: "disabled" });
+      }
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(pageActions).toBeFocused();
+    } else {
+      await expect(pageActions).toHaveCount(0);
+    }
+    await (await action(cages, "多选录入")).click();
+    await expect(await action(cages, "全选当前")).toBeDisabled();
+    if (mobile) await page.keyboard.press("Escape");
     await expect(firstSlot).toBeHidden();
     await firstRack.click();
-    await selectAll.click();
+    await (await action(cages, "全选当前")).click();
     await expect(cages).toContainText("已选 2 项");
     await captureToolbar(page, testInfo, "cages-selection", cages);
     await cages.getByRole("button", { name: "批量编辑", exact: true }).click();
@@ -232,20 +265,21 @@ for (const viewport of [
     await expect(cages).toContainText("已选 0 项");
     await expect(cages.getByRole("button", { name: "批量编辑", exact: true })).toBeDisabled();
     await zoom.click();
-    await cages.getByRole("button", { name: /待进驻/ }).click();
+    await (await action(cages, /待进驻/)).click();
     await page
       .getByRole("dialog", { name: "待进驻动物", exact: true })
       .getByRole("button", { name: "选择空笼位", exact: true })
       .click();
     await expect(cages.getByRole("button", { name: "确认预留", exact: true })).toBeDisabled();
-    await expect(cages.getByRole("button", { name: "取消预留", exact: true })).toBeEnabled();
+    await expect(await action(cages, "取消预留")).toBeEnabled();
+    if (mobile) await page.keyboard.press("Escape");
     await expect(cages).not.toContainText("正在处理");
     await expect(firstSlot).toBeHidden();
     await firstRack.click();
     await page.getByRole("button", { name: /8014-01-A1/ }).click();
     await expect(cages.getByRole("button", { name: "确认预留", exact: true })).toBeEnabled();
     await captureToolbar(page, testInfo, "cages-reservation", cages);
-    await cages.getByRole("button", { name: "清空选择", exact: true }).click();
+    await (await action(cages, "清空选择")).click();
     await expect(cages.getByRole("button", { name: "确认预留", exact: true })).toHaveCount(0);
     if (viewport.width === 1440) {
       const room = async () => {

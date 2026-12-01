@@ -3,7 +3,9 @@ import { ExclamationCircleOutlined, MoreOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Space, Spin, Typography } from "antd";
 import { useRef, type ReactElement, type ReactNode } from "react";
 import { useCommandBarSticky } from "../../hooks/useCommandBarSticky";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { HelpPopover } from "./HelpPopover";
+import { MobilePageActions } from "./MobilePageActions";
 
 export type LowFrequencyAction = {
   key: string;
@@ -13,6 +15,11 @@ export type LowFrequencyAction = {
   disabled?: boolean;
   loading?: boolean;
   danger?: boolean;
+};
+
+export type ResponsiveAction = Omit<LowFrequencyAction, "onClick"> & {
+  onClick: (trigger: HTMLElement) => void;
+  pressed?: boolean;
 };
 
 export type CommandBarProps = {
@@ -25,6 +32,7 @@ export type CommandBarProps = {
   actions?: ReactNode;
   primaryAction?: ReactNode;
   lowFrequencyActions?: LowFrequencyAction[];
+  responsiveActions?: ResponsiveAction[];
   selection?: { count: number; onClear: () => void; pending?: boolean; description?: string; pendingText?: string };
   className?: string;
   ariaLabel?: string;
@@ -41,12 +49,29 @@ export function CommandBar({
   actions,
   primaryAction,
   lowFrequencyActions = [],
+  responsiveActions,
   selection,
   className = "",
   ariaLabel = "工作区操作",
   sticky = false,
 }: CommandBarProps) {
   const moreActionsRef = useRef<HTMLButtonElement>(null);
+  const mobile = useMediaQuery("(width < 768px)");
+  const usePageMenu = mobile && responsiveActions !== undefined;
+  const clearAction = selection
+    ? {
+        key: "clear-selection",
+        label: "清空选择",
+        icon: <ActionIcon name="clear" />,
+        disabled: !selection.count && !selection.pending,
+        onClick: selection.onClear,
+      }
+    : null;
+  const mobileActions = usePageMenu
+    ? [...responsiveActions, ...(clearAction ? [clearAction] : []), ...lowFrequencyActions]
+    : [];
+  const inlineResponsiveActions = usePageMenu ? [] : (responsiveActions ?? []);
+  const inlineMoreActions = usePageMenu ? [] : lowFrequencyActions;
   const stickyRequested = sticky === "selection" ? Boolean(selection?.count || selection?.pending) : sticky;
   const ref = useCommandBarSticky(stickyRequested);
   const filterContent = filters ? (
@@ -55,7 +80,13 @@ export function CommandBar({
     </div>
   ) : null;
   const barContent =
-    title || context || actions || primaryAction || selection || lowFrequencyActions.length ? (
+    title ||
+    context ||
+    actions ||
+    primaryAction ||
+    selection ||
+    inlineMoreActions.length ||
+    inlineResponsiveActions.length ? (
       <div
         ref={ref}
         aria-label={ariaLabel}
@@ -93,30 +124,40 @@ export function CommandBar({
           ) : null}
         </div>
         <Space className="app-command-bar-actions" size={8} wrap>
-          {selection ? (
-            <Button
-              icon={<ActionIcon name="clear" />}
-              disabled={!selection.count && !selection.pending}
-              onClick={selection.onClear}
-            >
-              清空选择
+          {clearAction && !usePageMenu ? (
+            <Button icon={clearAction.icon} disabled={clearAction.disabled} onClick={clearAction.onClick}>
+              {clearAction.label}
             </Button>
           ) : null}
-          {actions}
-          {lowFrequencyActions.length === 1 ? (
+          {inlineResponsiveActions.map((action) => (
             <Button
-              danger={lowFrequencyActions[0].danger}
-              disabled={lowFrequencyActions[0].disabled || lowFrequencyActions[0].loading}
-              icon={lowFrequencyActions[0].icon}
-              loading={lowFrequencyActions[0].loading}
-              onClick={lowFrequencyActions[0].onClick}
+              aria-busy={action.loading}
+              aria-pressed={action.pressed}
+              danger={action.danger}
+              disabled={action.disabled}
+              icon={action.icon}
+              key={action.key}
+              loading={action.loading}
+              onClick={(event) => action.onClick(event.currentTarget)}
             >
-              {lowFrequencyActions[0].label}
+              {action.label}
             </Button>
-          ) : lowFrequencyActions.length > 1 ? (
+          ))}
+          {actions}
+          {inlineMoreActions.length === 1 ? (
+            <Button
+              danger={inlineMoreActions[0].danger}
+              disabled={inlineMoreActions[0].disabled || inlineMoreActions[0].loading}
+              icon={inlineMoreActions[0].icon}
+              loading={inlineMoreActions[0].loading}
+              onClick={inlineMoreActions[0].onClick}
+            >
+              {inlineMoreActions[0].label}
+            </Button>
+          ) : inlineMoreActions.length > 1 ? (
             <Dropdown
               menu={{
-                items: lowFrequencyActions.map((action) => ({
+                items: inlineMoreActions.map((action) => ({
                   key: action.key,
                   danger: action.danger,
                   disabled: action.disabled || action.loading,
@@ -125,7 +166,7 @@ export function CommandBar({
                 })),
                 onClick: ({ key }) => {
                   moreActionsRef.current?.focus();
-                  lowFrequencyActions.find((action) => action.key === String(key))?.onClick();
+                  inlineMoreActions.find((action) => action.key === String(key))?.onClick();
                 },
               }}
               trigger={["click"]}
@@ -152,6 +193,7 @@ export function CommandBar({
           {barContent}
         </>
       )}
+      {mobileActions.length ? <MobilePageActions actions={mobileActions} label={ariaLabel} /> : null}
     </>
   );
 }

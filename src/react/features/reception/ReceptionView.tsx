@@ -317,38 +317,40 @@ export function ReceptionView() {
           </Typography.Text>
         }
         selection={{ count: selected.length, onClear: clearSelection, pending: revertStatus.isPending }}
+        responsiveActions={[
+          ...(canWriteReception && selected.length
+            ? [
+                {
+                  key: "revert-receipt",
+                  label: "撤回接收",
+                  icon: <ActionIcon name="undo" />,
+                  disabled: selectionBlocked || revertStatus.isPending,
+                  loading: revertStatus.isPending,
+                  onClick: () => setReceiptReversal(selected),
+                },
+              ]
+            : []),
+          {
+            key: "refresh",
+            label: "刷新",
+            icon: <ActionIcon name="refresh" />,
+            loading: query.isFetching,
+            onClick: () => void query.refetch(),
+          },
+        ]}
         actions={
-          <Space wrap>
-            {canWriteReception && selected.length ? (
-              <Button
-                icon={<ActionIcon name="undo" />}
-                disabled={selectionBlocked || revertStatus.isPending}
-                loading={revertStatus.isPending}
-                onClick={() => setReceiptReversal(selected)}
-              >
-                撤回接收
-              </Button>
-            ) : null}
-            {Object.keys(columnFilters).length ? (
-              <Button
-                icon={<ActionIcon name="clear" />}
-                onClick={() => {
-                  clearSelection();
-                  setColumnFilters({});
-                  setOffset(0);
-                }}
-              >
-                清空筛选
-              </Button>
-            ) : null}
+          Object.keys(columnFilters).length ? (
             <Button
-              icon={<ActionIcon name="refresh" />}
-              loading={query.isFetching}
-              onClick={() => void query.refetch()}
+              icon={<ActionIcon name="clear" />}
+              onClick={() => {
+                clearSelection();
+                setColumnFilters({});
+                setOffset(0);
+              }}
             >
-              刷新
+              清空筛选
             </Button>
-          </Space>
+          ) : null
         }
         primaryAction={
           <Button

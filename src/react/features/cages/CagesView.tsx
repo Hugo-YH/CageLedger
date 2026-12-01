@@ -404,53 +404,54 @@ export function CagesView({ user, target }: { user: SessionUser; target?: Assist
           onClear: clearSelection,
           pending: reserve.isPending,
         }}
-        actions={
-          <>
-            <ActionButton
-              icon={<ActionIcon name="select" />}
-              disabled={!data}
-              onClick={() => {
-                setLocatedTaskId("");
-                setTasksOpen(true);
-              }}
-            >
-              待进驻 {data ? tasks.length : ""}
-            </ActionButton>
-            {selectedTask ? (
-              <ActionButton icon={<ActionIcon name="undo" />} onClick={clearSelection}>
-                取消预留
-              </ActionButton>
-            ) : (
-              <ActionButton
-                icon={<ActionIcon name={batchMode ? "clear" : "select"} />}
-                aria-pressed={batchMode}
-                disabled={!data}
-                onClick={() => {
+        responsiveActions={[
+          {
+            key: "placement-tasks",
+            label: data ? `待进驻 ${tasks.length}` : "待进驻",
+            icon: <ActionIcon name="select" />,
+            disabled: !data,
+            onClick: () => {
+              setLocatedTaskId("");
+              setTasksOpen(true);
+            },
+          },
+          selectedTask
+            ? {
+                key: "cancel-reservation",
+                label: "取消预留",
+                icon: <ActionIcon name="undo" />,
+                onClick: clearSelection,
+              }
+            : {
+                key: "batch-mode",
+                label: batchMode ? "退出多选" : "多选录入",
+                icon: <ActionIcon name={batchMode ? "clear" : "select"} />,
+                pressed: batchMode,
+                disabled: !data,
+                onClick: () => {
                   clearSelection();
                   setBatchMode((value) => !value);
                   if (!batchMode) {
                     setRackId("");
                     setRackDetailsOpen(false);
                   }
-                }}
-              >
-                {batchMode ? "退出多选" : "多选录入"}
-              </ActionButton>
-            )}
-            {batchMode ? (
-              <Button
-                icon={<ActionIcon name="select" />}
-                disabled={!slots.length || roomQuery.isFetching}
-                onClick={(event) => {
-                  showRackDetails(undefined, event.currentTarget);
-                  setSelectedSlotIds(slots.map((slot) => slot.id));
-                }}
-              >
-                全选当前
-              </Button>
-            ) : null}
-          </>
-        }
+                },
+              },
+          ...(batchMode
+            ? [
+                {
+                  key: "select-rack",
+                  label: "全选当前",
+                  icon: <ActionIcon name="select" />,
+                  disabled: !slots.length || roomQuery.isFetching,
+                  onClick: (trigger: HTMLElement) => {
+                    showRackDetails(undefined, trigger);
+                    setSelectedSlotIds(slots.map((slot) => slot.id));
+                  },
+                },
+              ]
+            : []),
+        ]}
         primaryAction={
           selectedTask ? (
             <ActionButton

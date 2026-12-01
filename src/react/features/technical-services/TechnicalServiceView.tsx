@@ -1,13 +1,13 @@
 import { useMemo } from "react";
 import { AuditOutlined, FileExcelOutlined } from "@ant-design/icons";
-import { Button, ConfigProvider, Space } from "antd";
+import { ConfigProvider } from "antd";
 
 import { createTheme } from "../../../theme/visual-system.mjs";
 import type { WorkspaceView } from "../../state/ui";
 import { useUiState } from "../../state/ui";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { CommandBar } from "../../components/ui";
+import { CommandBar, type LowFrequencyAction } from "../../components/ui";
 import { SavedServices } from "./SavedServices";
 import { ServiceEditor } from "./ServiceEditor";
 
@@ -34,20 +34,21 @@ export function TechnicalServiceView({
     return theme;
   }, [themeMode, touch]);
   const title = mode === "entry" ? "录入技术服务明细" : "已保存技术服务明细";
-  const actions = (
-    <Space wrap>
-      {visible("workflow-center") ? (
-        <Button icon={<AuditOutlined aria-hidden />} onClick={() => navigate("workflow-center")}>
-          单据跟踪
-        </Button>
-      ) : null}
-      {canExport && visible("billing-monthly-summary") ? (
-        <Button icon={<FileExcelOutlined aria-hidden />} onClick={() => navigate("billing-monthly-summary")}>
-          汇总导出
-        </Button>
-      ) : null}
-    </Space>
-  );
+  const actions: LowFrequencyAction[] = [];
+  if (visible("workflow-center"))
+    actions.push({
+      key: "service-workflow-center",
+      label: "单据跟踪",
+      icon: <AuditOutlined aria-hidden />,
+      onClick: () => navigate("workflow-center"),
+    });
+  if (canExport && visible("billing-monthly-summary"))
+    actions.push({
+      key: "service-monthly-summary",
+      label: "汇总导出",
+      icon: <FileExcelOutlined aria-hidden />,
+      onClick: () => navigate("billing-monthly-summary"),
+    });
   return (
     <ConfigProvider theme={serviceTheme}>
       <section
@@ -64,7 +65,7 @@ export function TechnicalServiceView({
                 title={title}
                 description="技术服务费独立计费，与饲养费共用单据跟踪及汇总导出。"
                 ariaLabel={`${title}操作`}
-                actions={actions}
+                responsiveActions={actions}
               />
               <SavedServices />
             </>

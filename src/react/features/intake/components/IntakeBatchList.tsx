@@ -1,4 +1,5 @@
 import { formatPersonNames } from "../../../../domain/personNames";
+import { BarChartOutlined } from "@ant-design/icons";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { Alert, Button, Card, Checkbox, Flex, Pagination, Space, Tag, Typography, type TableProps } from "antd";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import {
 } from "../../../../domain/intake";
 import { IntakeSummaryExport } from "./IntakeSummaryExport";
 import { IntakeStatistics } from "./IntakeStatistics";
+import { intakeBatchSummary } from "../intakeBatchSummary";
 import { CellText } from "../../../components/ui/CellText";
 import { IntakeStatusTag } from "./IntakeStatusTag";
 import { ProjectPeopleCopyButton, ProjectPeopleCopyProvider } from "../../../components/ProjectPeopleCopyButton";
@@ -118,6 +120,8 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   onPage,
   onPageSize,
 }: IntakeBatchListProps) {
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [statisticsSnapshot, setStatisticsSnapshot] = useState<IntakeBatchListItem[] | null>(null);
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems]);
   const revertingItems = selectedItems.filter((item) => item.status === "printed" && !isDirectSampling(item));
   const actionPending = preparingPrint || markingPrinted || markingReceived || revertingPrint;
@@ -264,47 +268,61 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           onClear: onClearSelection,
           pending: selectingAll || actionPending,
         }}
-        actions={
-          <>
-            <IntakeSummaryExport />
-            <IntakeStatistics selectedItems={selectedItems} disabled={loading || selectingAll || actionPending} />
-            {selectedItems.length ? (
-              <>
-                <Button
-                  icon={<ActionIcon name="print" />}
-                  disabled={
+        responsiveActions={[
+          {
+            key: "export-summary",
+            label: "导出汇总",
+            icon: <ActionIcon name="download" />,
+            onClick: () => setSummaryOpen(true),
+          },
+          {
+            key: "statistics",
+            label: "统计",
+            icon: <BarChartOutlined aria-hidden />,
+            disabled: loading || selectingAll || actionPending || !selectedItems.length,
+            onClick: () => setStatisticsSnapshot(selectedItems.map(intakeBatchSummary)),
+          },
+          ...(selectedItems.length
+            ? [
+                {
+                  key: "mark-printed",
+                  label: "标记已打印",
+                  icon: <ActionIcon name="print" />,
+                  disabled:
                     loading ||
                     actionPending ||
                     !selectedItems.some(
                       (item) => !isDirectSampling(item) && (item.status === "pending_print" || item.status === "draft"),
-                    )
-                  }
-                  loading={markingPrinted}
-                  onClick={() => onMarkPrinted(selectedItems)}
-                >
-                  标记已打印
-                </Button>
-                {revertingItems.length ? (
-                  <Button
-                    icon={<ActionIcon name="undo" />}
-                    disabled={loading || selectingAll || actionPending}
-                    loading={revertingPrint}
-                    onClick={() => onRevertPrint(revertingItems)}
-                  >
-                    撤回打印
-                  </Button>
-                ) : null}
-                <Button
-                  icon={<ActionIcon name="reserve" />}
-                  disabled={loading || actionPending || !selectedItems.some(canConfirmIntakeReceipt)}
-                  loading={markingReceived}
-                  onClick={() => onReceive(selectedItems)}
-                >
-                  标记已接收
-                </Button>
-              </>
-            ) : null}
-          </>
+                    ),
+                  loading: markingPrinted,
+                  onClick: () => onMarkPrinted(selectedItems),
+                },
+              ]
+            : []),
+          ...(revertingItems.length
+            ? [
+                {
+                  key: "revert-print",
+                  label: "撤回打印",
+                  icon: <ActionIcon name="undo" />,
+                  disabled: loading || selectingAll || actionPending,
+                  loading: revertingPrint,
+                  onClick: () => onRevertPrint(revertingItems),
+                },
+              ]
+            : []),
+        ]}
+        actions={
+          selectedItems.length ? (
+            <Button
+              icon={<ActionIcon name="reserve" />}
+              disabled={loading || actionPending || !selectedItems.some(canConfirmIntakeReceipt)}
+              loading={markingReceived}
+              onClick={() => onReceive(selectedItems)}
+            >
+              标记已接收
+            </Button>
+          ) : null
         }
         primaryAction={
           selectedItems.length ? (
@@ -321,6 +339,8 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           ) : null
         }
       />
+      <IntakeSummaryExport open={summaryOpen} onClose={() => setSummaryOpen(false)} />
+      <IntakeStatistics snapshot={statisticsSnapshot} onClose={() => setStatisticsSnapshot(null)} />
       <Card className="intake-batch-list-card">
         {bulkNotice ? (
           <Alert

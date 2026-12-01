@@ -48,6 +48,7 @@ export function QuarantineView({
   const [batchEditor, setBatchEditor] = useState<QuarantineBatch | "new" | null>(null);
   const [editor, setEditor] = useState<QuarantineTest | null>(null);
   const [testId, setTestId] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
   const [recordActions, setRecordActions] = useState<HTMLDivElement | null>(null);
   const [recordPrimary, setRecordPrimary] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState(isBatchManagement ? "pool" : isReports ? "reports" : "batches");
@@ -95,6 +96,7 @@ export function QuarantineView({
   function openBatch(value: string, recordId = "") {
     setBatchId(value);
     setTestId(recordId);
+    setExportOpen(false);
     setEditor(null);
     setPendingNewRecord(false);
     setPendingMethod(null);
@@ -382,6 +384,15 @@ export function QuarantineView({
                   <CommandBar
                     title={`${isBatchManagement || isReports ? title : currentTypeTitle} · ${detail.data.item.name}`}
                     ariaLabel="检疫批次详情操作"
+                    responsiveActions={[
+                      {
+                        key: "download-summary",
+                        label: "下载汇总PDF",
+                        icon: <ActionIcon name="download" />,
+                        disabled: !detail.data.tests.length,
+                        onClick: () => setExportOpen(true),
+                      },
+                    ]}
                     context={
                       <Space orientation="vertical" size={0}>
                         {(!isBatchManagement || Boolean(testId)) && selected && (
@@ -407,7 +418,6 @@ export function QuarantineView({
                     }
                     actions={
                       <>
-                        <BatchReportExport batchId={batchId} disabled={!detail.data.tests.length} />
                         <Button icon={<ActionIcon name="back" />} onClick={() => openBatch("")}>
                           返回列表
                         </Button>
@@ -453,6 +463,7 @@ export function QuarantineView({
                       ) : undefined
                     }
                   />
+                  <BatchReportExport batchId={batchId} open={exportOpen} onClose={() => setExportOpen(false)} />
                   <BatchOverview
                     detail={detail.data}
                     compact={!isBatchManagement || Boolean(testId)}

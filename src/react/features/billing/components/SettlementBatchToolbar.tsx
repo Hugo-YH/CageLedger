@@ -82,17 +82,6 @@ export function SettlementBatchToolbar({
       actions={
         <>
           {navigationAction}
-          <Button icon={<DownloadOutlined aria-hidden />} loading={pdfExporting} disabled={empty} onClick={onExportPdf}>
-            {selectedCount > 1 ? "批量导出 PDF" : "导出 PDF"}
-          </Button>
-          <Button
-            icon={<FileTextOutlined aria-hidden />}
-            loading={xlsxExporting}
-            disabled={empty}
-            onClick={onExportXlsx}
-          >
-            {selectedCount > 1 ? "批量导出 Excel" : "导出 Excel"}
-          </Button>
           <Tooltip title={selectedCount && !withdrawableCount ? "所选结算项没有可撤回的流程或无撤回权限" : undefined}>
             <span>
               <Button
@@ -108,6 +97,24 @@ export function SettlementBatchToolbar({
           </Tooltip>
         </>
       }
+      responsiveActions={[
+        {
+          key: "export-settlement-pdf",
+          icon: <DownloadOutlined aria-hidden />,
+          label: selectedCount > 1 ? "批量导出 PDF" : "导出 PDF",
+          loading: pdfExporting,
+          disabled: empty,
+          onClick: onExportPdf,
+        },
+        {
+          key: "export-settlement-xlsx",
+          icon: <FileTextOutlined aria-hidden />,
+          label: selectedCount > 1 ? "批量导出 Excel" : "导出 Excel",
+          loading: xlsxExporting,
+          disabled: empty,
+          onClick: onExportXlsx,
+        },
+      ]}
       primaryAction={
         <Tooltip title={allSelectedNonInitiative ? "所选结算项均已发起或已登记" : undefined}>
           <span>

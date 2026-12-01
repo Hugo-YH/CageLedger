@@ -20,29 +20,16 @@ import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { Modal, ModalPresence } from "../../../components/ui";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { copyTextToClipboard } from "../../../utils/clipboard";
-import { intakeBatchSummary } from "../intakeBatchSummary";
 
 export function IntakeStatistics({
-  selectedItems,
-  disabled,
+  snapshot,
+  onClose,
 }: {
-  selectedItems: IntakeBatchListItem[];
-  disabled: boolean;
+  snapshot: IntakeBatchListItem[] | null;
+  onClose: () => void;
 }) {
-  const [snapshot, setSnapshot] = useState<IntakeBatchListItem[] | null>(null);
   return (
-    <>
-      <Button
-        icon={<BarChartOutlined aria-hidden />}
-        disabled={disabled || !selectedItems.length}
-        onClick={() => setSnapshot(selectedItems.map(intakeBatchSummary))}
-      >
-        统计
-      </Button>
-      <ModalPresence>
-        {snapshot ? <IntakeStatisticsModal items={snapshot} onClose={() => setSnapshot(null)} /> : null}
-      </ModalPresence>
-    </>
+    <ModalPresence>{snapshot ? <IntakeStatisticsModal items={snapshot} onClose={onClose} /> : null}</ModalPresence>
   );
 }
 

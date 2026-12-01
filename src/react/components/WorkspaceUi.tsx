@@ -21,6 +21,7 @@ export function WorkspaceToolbar({
     toolbar ||
     context ||
     props.actions ||
+    props.responsiveActions?.length ||
     props.primaryAction ||
     props.lowFrequencyActions?.length ||
     props.selection ||

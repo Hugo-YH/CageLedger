@@ -41,6 +41,7 @@ export function QuarantinePool({
     <>
       <CommandBar
         title="检疫批次"
+        responsiveActions={[]}
         ariaLabel="待检疫列表操作"
         sticky="selection"
         context={

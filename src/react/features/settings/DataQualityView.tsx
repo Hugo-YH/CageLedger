@@ -112,19 +112,19 @@ export function DataQualityView() {
           title="数据核查"
           ariaLabel="数据核查"
           description="展示核查当时的历史关联留档，不代表持续监控或完整业务核查。刷新只重新读取留档。"
-          actions={
-            <ActionButton
-              icon={<ActionIcon name="refresh" />}
-              loading={scans.isFetching || latest.isFetching || list.isFetching}
-              onClick={() => {
+          responsiveActions={[
+            {
+              key: "refresh",
+              label: "刷新",
+              icon: <ActionIcon name="refresh" />,
+              loading: scans.isFetching || latest.isFetching || list.isFetching,
+              onClick: () => {
                 void scans.refetch();
                 if (scanId) void list.refetch();
                 else void latest.refetch();
-              }}
-            >
-              刷新
-            </ActionButton>
-          }
+              },
+            },
+          ]}
         />
         {!scanId && (latest.isPending || latest.isFetching) ? (
           <PageSkeleton label="核查问题" variant="table" />

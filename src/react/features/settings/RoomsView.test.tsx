@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { CageRack } from "../../api/contracts";
+import type { CommandBarProps } from "../../components/ui/CommandBar";
 import { RoomsView } from "./RoomsView";
 
 const operationFeedback = vi.hoisted(() => ({
@@ -93,17 +94,14 @@ vi.mock("../../components/WorkspaceUi", () => ({
       <button onClick={retry}>重新加载</button>
     </div>
   ),
-  WorkspaceToolbar: ({
-    title,
-    actions,
-    primaryAction,
-  }: {
-    title: string;
-    actions?: ReactNode;
-    primaryAction?: ReactNode;
-  }) => (
+  WorkspaceToolbar: ({ title, actions, primaryAction, responsiveActions }: CommandBarProps) => (
     <header>
       {title}
+      {responsiveActions?.map(({ key, label, disabled, loading, onClick }) => (
+        <button key={key} disabled={disabled || loading} onClick={(event) => onClick(event.currentTarget)}>
+          {label}
+        </button>
+      ))}
       {actions}
       {primaryAction}
     </header>

@@ -4,7 +4,6 @@ import { Alert, Button } from "antd";
 import type { IntakeBatch, SessionUser } from "../../api/contracts";
 import { useRooms } from "../../api/infrastructure";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { ActionButton } from "../../components/ui";
 import { AsyncActionButton, PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
 import { isDirectSampling } from "../../../domain/intake";
@@ -197,15 +196,15 @@ export function IntakeView({
               ariaLabel="笼卡录入操作"
               sticky
               title={isDirectSampling(editor.draft) ? "直接取材预约" : editor.editing ? "编辑接收笼卡" : "接收笼卡"}
-              actions={
-                <ActionButton
-                  icon={<ActionIcon name="create" />}
-                  disabled={editorBusy}
-                  onClick={() => discardThen(editor.startNew)}
-                >
-                  新建批次
-                </ActionButton>
-              }
+              responsiveActions={[
+                {
+                  key: "new-batch",
+                  label: "新建批次",
+                  icon: <ActionIcon name="create" />,
+                  disabled: editorBusy,
+                  onClick: () => discardThen(editor.startNew),
+                },
+              ]}
               primaryAction={
                 <AsyncActionButton
                   icon={<ActionIcon name="save" />}

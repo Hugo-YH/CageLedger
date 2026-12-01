@@ -1488,6 +1488,10 @@ h3 {
     box-sizing: border-box;
     padding: 16px;
   }
+
+  body:has([data-ui="mobile-page-actions"]) .ant-workspace {
+    padding-block-end: 76px;
+  }
 }
 
 @media (width < 768px) {

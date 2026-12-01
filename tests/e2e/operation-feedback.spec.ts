@@ -22,7 +22,12 @@ for (const [width, height] of [
       await openSettingsView(page, "业务入口设置");
       const feature = page.getByRole("switch", { name: "检疫管理", exact: true });
       await feature.click();
-      await page.getByRole("button", { name: "刷新", exact: true }).click();
+      if (width < 768) {
+        await page.getByRole("button", { name: "本页操作", exact: true }).click();
+        await page.getByRole("menuitem", { name: "刷新", exact: true }).click();
+      } else {
+        await page.getByRole("button", { name: "刷新", exact: true }).click();
+      }
       const message = page.getByText("已刷新服务器配置，未覆盖当前未保存的修改。", { exact: true });
       await expect(message).toHaveCount(1);
       const messageBox = await message.boundingBox();

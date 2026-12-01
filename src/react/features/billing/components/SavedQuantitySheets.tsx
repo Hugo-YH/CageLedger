@@ -244,19 +244,17 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
                   : `共 ${total} 条`}
           </Tag>
         }
-        actions={
-          <>
-            {navigationAction}
-            <ActionButton
-              icon={<ActionIcon name="print" />}
-              disabled={!selected.length || blocked || selectingAll || printPending}
-              loading={printPending}
-              onClick={() => void printSelected()}
-            >
-              {printPending ? "正在准备打印…" : "打印数量统计表"}
-            </ActionButton>
-          </>
-        }
+        actions={navigationAction}
+        responsiveActions={[
+          {
+            key: "print-quantity-sheets",
+            icon: <ActionIcon name="print" />,
+            label: printPending ? "正在准备打印…" : "打印数量统计表",
+            disabled: !selected.length || blocked || selectingAll || printPending,
+            loading: printPending,
+            onClick: () => void printSelected(),
+          },
+        ]}
         primaryAction={
           <ActionButton
             icon={<ActionIcon name="download" />}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -35,12 +35,12 @@ afterEach(() => {
 
 it("keeps download failure in the export form and replaces it with one operation result after retry", async () => {
   download.mockRejectedValueOnce(new Error("报告暂时不可用")).mockResolvedValueOnce("检疫报告.pdf");
-  render(<BatchReportExport batchId="batch" disabled={false} />);
-  fireEvent.click(screen.getByRole("button", { name: "下载汇总PDF" }));
-  fireEvent.click(screen.getAllByRole("button", { name: "下载汇总PDF" })[1]);
+  render(<BatchReportExport batchId="batch" open onClose={vi.fn()} />);
+  const downloadButton = within(screen.getByRole("dialog")).getByRole("button", { name: "下载汇总PDF" });
+  fireEvent.click(downloadButton);
   await screen.findByText("报告暂时不可用");
   expect(feedback.success).not.toHaveBeenCalled();
-  fireEvent.click(screen.getAllByRole("button", { name: "下载汇总PDF" })[1]);
+  fireEvent.click(downloadButton);
   await waitFor(() => expect(feedback.success).toHaveBeenCalledWith("检疫汇总 PDF 已生成，下载已开始", "检疫报告.pdf"));
   expect(feedback.success).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("报告暂时不可用")).not.toBeInTheDocument();

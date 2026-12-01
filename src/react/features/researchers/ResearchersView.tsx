@@ -40,17 +40,15 @@ export function ResearchersView({ user }: { user: SessionUser }) {
         title="实验人员目录"
         ariaLabel="实验人员目录"
         description="独立实验人员通讯录。账号用于识别同一人员，与系统登录账号独立；同名、同手机号的不同账号分别保留。"
-        actions={
-          <Button
-            aria-label="刷新"
-            aria-busy={list.isFetching}
-            icon={<ReloadOutlined aria-hidden />}
-            loading={list.isFetching}
-            onClick={() => void list.refetch()}
-          >
-            刷新
-          </Button>
-        }
+        responsiveActions={[
+          {
+            key: "refresh",
+            label: "刷新",
+            icon: <ReloadOutlined aria-hidden />,
+            loading: list.isFetching,
+            onClick: () => void list.refetch(),
+          },
+        ]}
         primaryAction={
           canEdit ? (
             <Button type="primary" icon={<UploadOutlined aria-hidden />} onClick={() => setImportOpen(true)}>

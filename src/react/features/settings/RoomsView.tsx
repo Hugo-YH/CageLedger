@@ -127,15 +127,15 @@ export function RoomsView({ user }: { user: SessionUser }) {
       <WorkspaceToolbar
         ariaLabel="饲养间与笼架操作"
         title="饲养间与笼架"
-        actions={
-          <Button
-            icon={<ActionIcon name="create" />}
-            disabled={!visibleRooms.length}
-            onClick={() => openRack(newRackDraft(visibleRooms[0], cageRacks), false)}
-          >
-            新增笼架
-          </Button>
-        }
+        responsiveActions={[
+          {
+            key: "create-rack",
+            label: "新增笼架",
+            icon: <ActionIcon name="create" />,
+            disabled: !visibleRooms.length,
+            onClick: () => openRack(newRackDraft(visibleRooms[0], cageRacks), false),
+          },
+        ]}
         primaryAction={
           canManageRooms ? (
             <Button icon={<ActionIcon name="create" />} type="primary" onClick={() => setRoomDraft(newRoomDraft())}>
