@@ -734,6 +734,50 @@
 }
 
 @media (width < 768px) {
+  [data-feature="cages"].cage-workspace:has(.cage-room-map-frame) {
+    display: flex;
+    flex-direction: column;
+    min-block-size: var(--mobile-workspace-height);
+  }
+
+  [data-feature="cages"].cage-workspace:has(.cage-room-map-frame)
+    :is(
+      .cage-workspace-body,
+      .cage-room-content,
+      .cage-room-workbench,
+      .cage-room-body,
+      .cage-room-map-content,
+      .cage-room-map-frame
+    ) {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  [data-feature="cages"] .cage-room-map-stage:has(.cage-room-map-frame) {
+    flex: 1 0 auto;
+    min-block-size: 160px;
+  }
+
+  [data-feature="cages"] .cage-room-map-base:has(.cage-room-map-frame) {
+    align-self: stretch;
+    container-type: size;
+  }
+
+  [data-feature="cages"].cage-workspace .cage-room-map-frame .cage-room-map-scroll {
+    --rack-map-view-height: 100cqh;
+
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    block-size: var(--rack-map-view-height);
+  }
+
+  [data-feature="cages"].cage-workspace .cage-room-map {
+    flex: none;
+    margin-block: auto;
+  }
+
   [data-feature="cages"] .cage-room-heading > [data-ui="list-refresh"][data-active="false"] {
     position: absolute;
   }

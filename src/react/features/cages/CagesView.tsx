@@ -491,7 +491,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
         />
       ) : null}
       <div className="workspace-body cage-workspace-body">
-        <Flex vertical gap={16}>
+        <Flex className="cage-room-content" vertical gap={16}>
           {reservationError ? <Alert role="alert" type="error" showIcon title={reservationError} /> : null}
           {roomQuery.isError && data ? (
             <Alert
@@ -511,6 +511,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
           ) : null}
           <Card
             className="cage-room-workbench cage-room-panel"
+            classNames={{ body: "cage-room-body" }}
             title={
               <Flex className="cage-room-heading" align="center" gap={8} wrap>
                 <div className="cage-room-filters">
@@ -575,7 +576,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                 retry={() => void roomQuery.refetch()}
               />
             ) : (
-              <Flex vertical gap={12}>
+              <Flex className="cage-room-map-content" vertical gap={12}>
                 <div className="cage-room-map-stage">
                   <div className="cage-room-map-base">
                     <RoomRackMap

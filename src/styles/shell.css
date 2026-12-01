@@ -1462,8 +1462,10 @@ h3 {
 
 @media (width < 768px) {
   .ant-shell {
+    --mobile-navigation-space: calc(56px + env(safe-area-inset-bottom));
+
     display: block;
-    padding-bottom: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: var(--mobile-navigation-space);
   }
 }
 
@@ -1483,14 +1485,20 @@ h3 {
 
 @media (width < 768px) {
   .ant-workspace {
+    --mobile-workspace-padding: 16px;
+    --mobile-workspace-bottom-padding: var(--mobile-workspace-padding);
+    --mobile-workspace-height: calc(
+      100dvh - var(--mobile-navigation-space) - var(--mobile-workspace-padding) - var(--mobile-workspace-bottom-padding)
+    );
+
     width: 100%;
     min-width: 100%;
     box-sizing: border-box;
-    padding: 16px;
+    padding: var(--mobile-workspace-padding) var(--mobile-workspace-padding) var(--mobile-workspace-bottom-padding);
   }
 
   body:has([data-ui="mobile-page-actions"]) .ant-workspace {
-    padding-block-end: 76px;
+    --mobile-workspace-bottom-padding: 76px;
   }
 }
 

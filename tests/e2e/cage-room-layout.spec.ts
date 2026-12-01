@@ -113,6 +113,18 @@ test("room map keeps project colors across racks and saves the edited floor plan
   const heading = header.locator(".cage-room-heading");
   expect((await heading.boundingBox())!.height - (await filters.boundingBox())!.height).toBeLessThanOrEqual(8);
   await expect(workbench.getByRole("button", { name: "编辑布局", exact: true })).toHaveCount(0);
+  const mobileMap = (await map.boundingBox())!;
+  const mobileCard = (await workbench.boundingBox())!;
+  const pageActions = (await page.getByRole("button", { name: "本页操作", exact: true }).boundingBox())!;
+  const assistant = (await page.getByRole("button", { name: "打开 CageLedger 助手", exact: true }).boundingBox())!;
+  expect(mobileMap.height).toBeGreaterThan(844 / 2);
+  expect(mobileCard.width - mobileMap.width).toBeCloseTo(34, 0);
+  expect(mobileCard.y + mobileCard.height).toBeLessThan(Math.min(pageActions.y, assistant.y));
+  expect(pageActions.y - mobileCard.y - mobileCard.height).toBeLessThanOrEqual(24);
+  await testInfo.attach("mobile-room-map-geometry", {
+    body: JSON.stringify({ map: mobileMap, card: mobileCard, pageActions, assistant }),
+    contentType: "application/json",
+  });
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({ path: testInfo.outputPath("cage-room-filters-mobile.png"), animations: "disabled" });
@@ -176,6 +188,8 @@ test("room map keeps project colors across racks and saves the edited floor plan
     [1440, 900],
     [1180, 900],
     [760, 900],
+    [390, 844],
+    [670, 390],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
@@ -189,6 +203,10 @@ test("room map keeps project colors across racks and saves the edited floor plan
     await expect(firstSlot.getByText("甲负责人 乙实验员", { exact: true })).toBeVisible();
     await expect(firstSlot.getByText("小鼠", { exact: true })).toBeVisible();
     await expect(firstSlot.getByText("3 只", { exact: true })).toBeVisible();
+    if (width === 390) {
+      expect(await map.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath("cage-room-map-mobile-zoom.png"), animations: "disabled" });
+    }
     if (height < 500) {
       await page.screenshot({ path: testInfo.outputPath("room-map-detail-landscape.png"), animations: "disabled" });
     }

@@ -182,12 +182,12 @@ function Workspace({ user }: { user: SessionUser }) {
   const logout = useLogout();
   const navigationGuard = useNavigationGuard();
   const documentNavigationPending = useRef(false);
-  const systemInfo = useSystemInfo();
+  const isMobileLayout = useIsMobileLayout();
+  const systemInfo = useSystemInfo(!isMobileLayout);
   const assistantSettings = useAssistantSettings({ enabled: role === "admin" });
   const canUseAssistant = role === "admin" && !assistantSettings.isError && assistantSettings.data?.canUse === true;
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [assistantTarget, setAssistantTarget] = useState<AssistantTarget>();
-  const isMobileLayout = useIsMobileLayout();
   const [lastWorkView, setLastWorkView] = useState<WorkspaceView>(
     ui.activeView === "feedback" ? "dashboard" : ui.activeView,
   );
@@ -429,13 +429,15 @@ function Workspace({ user }: { user: SessionUser }) {
             feedbackPage={lastWorkView}
             assistantTarget={assistantTarget}
           />
-          <footer className="workspace-footer ant-workspace-footer">
-            <span>
-              CageLedger {APP_VERSION}
-              {systemInfo.data?.build ? `（Build ${systemInfo.data.build}）` : ""}
-            </span>
-            <span>中山大学中山眼科中心 · 实验动物中心</span>
-          </footer>
+          {isMobileLayout ? null : (
+            <footer className="workspace-footer ant-workspace-footer">
+              <span>
+                CageLedger {APP_VERSION}
+                {systemInfo.data?.build ? `（Build ${systemInfo.data.build}）` : ""}
+              </span>
+              <span>中山大学中山眼科中心 · 实验动物中心</span>
+            </footer>
+          )}
         </Layout.Content>
       </Layout>
       {isMobileLayout ? (

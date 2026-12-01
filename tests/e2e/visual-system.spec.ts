@@ -58,12 +58,14 @@ test("theme, motion and mobile breakpoint changes preserve drafts and usable con
     .getByRole("combobox", { name: "房间号", exact: true })
     .locator("xpath=ancestor::*[contains(@class,'ant-select')][last()]");
   const save = page.getByRole("button", { name: "保存统计表", exact: true });
+  const footer = page.locator(".workspace-footer");
 
   for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: colorScheme === "dark" ? "reduce" : "no-preference" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
     for (const width of [768, 767, 390, 1180]) {
       await page.setViewportSize({ width, height: 900 });
+      await expect(footer).toHaveCount(width < 768 ? 0 : 1);
       await expect(project).toHaveValue("切换主题和屏幕后保留的草稿");
       await expect(project).toHaveCSS("font-size", width < 768 ? "16px" : "14px");
       await expect(room).toHaveCSS("height", width < 768 ? "40px" : "32px");
