@@ -16,6 +16,7 @@ from server_app.shared.money_fields import exact_cents
 from .catalog import DATASETS
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError
+from .settings import require_access, require_admin
 
 DATASETS = {**DATASETS, "feeding_fee_monthly": FEEDING_FEE_DATASET}
 MAX_ROWS = 100
@@ -33,13 +34,8 @@ METRICS = {"sum", "count", "countDistinct", "countMissing", "min", "max"}
 REQUEST_KEYS = {"dataset", "select", "filters", "whereRelated", "groupBy", "metrics", "orderBy", "limit", "offset"}
 
 
-def require_admin(actor):
-    if not isinstance(actor, dict) or not actor.get("id") or actor.get("role") != "admin" or not actor.get("active"):
-        raise PermissionError("仅系统管理员可使用业务数据助手")
-
-
-def describe_catalog(actor):
-    require_admin(actor)
+def describe_catalog(actor, *, database_path=None):
+    authorize_use(actor, database_path=database_path)
     return {
         "datasets": [
             {
@@ -410,10 +406,17 @@ def _open_read_only(database_path):
             raise
 
 
+def authorize_use(actor, *, database_path=None):
+    require_admin(actor)
+    with _open_read_only(database_path or DB_PATH) as (conn, _):
+        require_access(conn, actor)
+
+
 def run_queries(actor, requests, *, database_path=None):
     require_admin(actor)
-    queries = [Query(request) for request in _array(requests, 4, "查询")]
     with _open_read_only(database_path or DB_PATH) as (conn, check_deadline):
+        require_access(conn, actor)
+        queries = [Query(request) for request in _array(requests, 4, "查询")]
         fee_sources = {}
         return [query.execute(conn, check_deadline, fee_sources) for query in queries]
 

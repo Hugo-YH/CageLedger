@@ -30,6 +30,7 @@ from server_app.domains.workflow.payloads import (
     workflow_scope_for_statement,
 )
 from server_app.persistence import SchemaRegistry, SchemaStep, backfills
+from server_app.persistence.assistant_settings import ensure_schema as ensure_assistant_settings
 from server_app.persistence.base_schema import initialize_base_schema
 from server_app.persistence.data_quality import ensure_schema as ensure_data_quality_schema
 from server_app.persistence.indexes import create_performance_indexes
@@ -84,6 +85,7 @@ def initialize_schema(conn):
             SchemaStep("intake-identifier-source-backfill", backfill_intake_identifiers),
             SchemaStep("intake-identifier-groups", ensure_intake_identifier_groups),
             SchemaStep("system-feature-settings", ensure_system_features),
+            SchemaStep("assistant-settings", ensure_assistant_settings),
             SchemaStep("researcher-contacts", ensure_researchers_schema),
             SchemaStep("data-quality-registry", ensure_data_quality_schema),
             SchemaStep("quantity-transfer-links", initialize_quantity_transfer_links),

@@ -9,7 +9,8 @@ from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
 from .model import QueryError
-from .query import describe_catalog, require_admin, run_queries
+from .query import authorize_use, describe_catalog, run_queries
+from .settings import require_admin
 
 MAX_MESSAGE_LENGTH = 500
 MAX_HISTORY = 8
@@ -83,7 +84,7 @@ def _question(body):
     return question, previous_questions
 
 
-def _plan(actor, question, history):
+def _plan(catalog, question, history):
     if not DEEPSEEK_API_KEY:
         raise AssistantUnavailable("尚未配置 DeepSeek，暂时无法解析自然语言问题")
     if not PLANNING_SLOTS.acquire(blocking=False):
@@ -91,7 +92,7 @@ def _plan(actor, question, history):
     try:
         prompt = {
             "date": datetime.now(SHANGHAI).date().isoformat(),
-            "catalog": describe_catalog(actor),
+            "catalog": catalog,
             "previousQuestions": history,
             "question": question,
         }
@@ -143,7 +144,8 @@ def _answer(results):
 def ask(actor, body, *, refresh_actor=None, database_path=None):
     require_admin(actor)
     question, history = _question(body)
-    plan = _plan(actor, question, history)
+    catalog = describe_catalog(actor, database_path=database_path)
+    plan = _plan(catalog, question, history)
     if not isinstance(plan, dict):
         raise AssistantModelError("模型返回的查询格式无效")
     if refresh_actor is not None:
@@ -154,6 +156,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None):
         actor = current
     requests = plan.get("queries")
     if requests in (None, []):
+        authorize_use(actor, database_path=database_path)
         clarification = plan.get("clarification")
         if not isinstance(clarification, str) or not clarification.strip() or len(clarification) > MAX_MESSAGE_LENGTH:
             raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")

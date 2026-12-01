@@ -131,7 +131,7 @@ test("account background refresh failure preserves an expanded editor and retrie
     if (!refreshed) return route.fulfill({ json: { users } });
     pending = route;
   });
-  await openSettingsView(page, "账号管理");
+  await openSettingsView(page, "工作人员管理");
   await page.getByRole("button", { name: /待编辑账号 resilient/ }).click();
   const editor = page.locator(".settings-user-editor");
   await editor.getByLabel("显示姓名", { exact: true }).fill("跨刷新保留的输入");

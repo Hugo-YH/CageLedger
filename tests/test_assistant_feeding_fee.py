@@ -26,6 +26,7 @@ class AssistantFeedingFeeTests(unittest.TestCase):
         self.addCleanup(self.conn.close)
         with patch("server_app.persistence.bootstrap.ensure_seed_images"):
             initialize_schema(self.conn)
+        self.conn.execute("UPDATE users SET id = 'admin' WHERE role = 'admin'")
         insert_room_record(
             self.conn,
             {

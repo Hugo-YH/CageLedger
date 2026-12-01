@@ -29,7 +29,7 @@
 - [数量统计表](/guide/quantity-sheets.md)
 - [饲养费核算](/guide/billing.md)
 - [技术服务费管理](/guide/technical-services.md)
-- [实验人员信息](/guide/researchers.md)
+- [实验人员目录](/guide/researchers.md)
 - [结算与报销](/guide/settlement-and-reimbursement.md)
 - [用户操作手册](/guide/user-manual.md)
 - [常见问题](/guide/faq.md)

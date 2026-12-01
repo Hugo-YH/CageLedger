@@ -125,11 +125,11 @@ test("reception list uses received batches, previews sources and downloads the r
     await page.screenshot({ path: testInfo.outputPath("reception-preview-mobile-390.png"), animations: "disabled" });
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await page.setViewportSize({ width: 1200, height: 900 });
-    await openSettingsView(page, "系统功能");
+    await openSettingsView(page, "业务入口设置");
     const switchControl = page.getByRole("switch", { name: "接收管理", exact: true });
     await switchControl.click();
     await page.getByRole("button", { name: "保存设置", exact: true }).click();
-    await expect(page.getByText("系统功能设置已保存", { exact: true }).last()).toBeVisible();
+    await expect(page.getByText("业务入口设置已保存", { exact: true }).last()).toBeVisible();
     await expect(page.locator(".ant-main-menu").getByRole("menuitem", { name: /接收管理$/ })).toHaveCount(0);
     await expect(page.locator(".ant-main-menu").getByRole("menuitem", { name: /笼卡管理$/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });

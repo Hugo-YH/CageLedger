@@ -18,7 +18,7 @@ test("identity edits own their pending and error state without resetting other d
     writes += 1;
     pending = route;
   });
-  await openSettingsView(page, "数据管理");
+  await openSettingsView(page, "项目负责人管理");
   const first = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "甲", exact: true }) });
   const second = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "乙", exact: true }) });
   await selectAntOptionByKeyboard(page, first.getByRole("combobox"));
@@ -56,7 +56,7 @@ test("index errors offer retry and imports stay single-flight through the refres
     writes += 1;
     pending = route;
   });
-  await openSettingsView(page, "数据管理");
+  await openSettingsView(page, "IACUC 项目信息");
   const index = page.locator(".ant-card").filter({ has: page.getByText("IACUC 索引", { exact: true }) });
   await expect(index.getByText("索引状态加载失败", { exact: true })).toBeVisible();
   await expect(index.getByText("尚未上传索引")).toHaveCount(0);

@@ -1,6 +1,7 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 
 import { APP_VERSION } from "../../src/react/version";
+import { SETTINGS_NAVIGATION_GROUPS } from "../../src/react/features/shell/workspaceNavigation";
 import { isFirefoxScrollAdvisory, type BrowserConsoleRecord } from "../../src/test/browserConsoleDiagnostic";
 
 export { expect };
@@ -79,8 +80,17 @@ export async function ensureTestInfrastructure(page: Page) {
 }
 
 export async function openSettingsView(page: Page, name: string) {
+  const group = SETTINGS_NAVIGATION_GROUPS.find(({ items }) => items.some(({ label }) => label === name));
+  if (!group) throw new Error(`未知的系统设置页面 ${name}`);
   const navigation = await openSettingsNavigation(page);
-  await navigation.getByRole("menuitem", { name: new RegExp(escapeRegExp(name)) }).click();
+  if (await page.evaluate(() => window.matchMedia("(max-width: 767px)").matches)) {
+    const toggle = navigation.getByRole("button", { name: group.label, exact: true });
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await navigation.getByRole("button", { name, exact: true }).click();
+    return;
+  }
+  await expandDesktopNavigationGroup(page, navigation.getByRole("menuitem", { name: group.label, exact: true }));
+  await navigation.getByRole("menuitem", { name: new RegExp(`${escapeRegExp(name)}$`) }).click();
 }
 
 function escapeRegExp(value: string) {
@@ -139,18 +149,23 @@ async function openNavigationGroup(page: Page, label: string, desktopSelector: s
     await expect(navigation).toBeVisible();
     return navigation;
   }
-  if ((await desktopGroup.getAttribute("aria-expanded")) !== "true") await desktopGroup.click();
-  const submenuId = await desktopGroup.getAttribute("aria-controls");
+  await expandDesktopNavigationGroup(page, desktopGroup);
+  return page.locator(".ant-main-menu");
+}
+
+async function expandDesktopNavigationGroup(page: Page, group: Locator) {
+  if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
+  const submenuId = await group.getAttribute("aria-controls");
   if (submenuId) {
-    await expect(desktopGroup).toHaveAttribute("aria-expanded", "true");
+    await expect(group).toHaveAttribute("aria-expanded", "true");
     const submenu = page.locator(`[id="${submenuId}"]`);
     await expect(submenu).toBeVisible();
     await expect(submenu).not.toHaveClass(/ant-motion-collapse-(?:enter|appear)(?:\s|-|$)/);
   }
-  return page.locator(".ant-main-menu");
 }
 
 export async function openNavigationEntry(page: Page, group: string, label: string) {
+  if (group === "系统设置") return openSettingsView(page, label);
   const useMobileNavigation = await page.evaluate(() => window.matchMedia("(max-width: 767px)").matches);
   if (useMobileNavigation) {
     if (group === "动物管理") {

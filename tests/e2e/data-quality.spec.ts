@@ -324,6 +324,7 @@ test("room administrators cannot open or request global archive evidence", async
   await page.request.post("/api/auth/login", { data: { username: "data-quality-room", password: "e2e-password" } });
   await page.goto("/app");
   await page.getByRole("menuitem", { name: /系统设置/ }).click();
+  await expect(page.getByRole("menuitem", { name: "数据维护", exact: true })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: /数据核查/ })).toHaveCount(0);
 });
 

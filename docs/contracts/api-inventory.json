@@ -18,7 +18,8 @@
     "inspection": "登录；巡检领域的角色、房间和记录归属规则按原服务校验",
     "own_feedback": "登录；上传本人原反馈或本人补充，服务端复核可见性与归属",
     "settlement_view": "登录；技术服务候选仅在 role=admin 或 room_admin 时合并",
-    "settlement_summary_export": "系统管理员或具有 billingLockAllowed 授权的账号"
+    "settlement_summary_export": "系统管理员或具有 billingLockAllowed 授权的账号",
+    "assistant_use": "有效系统管理员；助手已启用且当前账号符合使用范围"
   },
   "protections": {
     "system_feature_write": {
@@ -335,6 +336,13 @@
       "transaction": "模型只接收提问和业务目录；实际数据使用站内只读事务查询",
       "audit": "不新增业务审计",
       "effects": "remote_read"
+    },
+    "assistant_settings_write": {
+      "version": "expectedUpdatedAt 必填，首次保存为 null，冲突 409",
+      "idempotency": "无变化直接返回当前配置",
+      "transaction": "独立配置和授权名单在同一写事务校验、保存并记录审计",
+      "audit": "assistant_settings.updated 记录操作人及策略前后值",
+      "effects": "metadata_write"
     }
   },
   "routingSurface": {
@@ -349,7 +357,7 @@
     "server_app/web/technical_services.py": "1e1366584826fbba027c0317fb6824ae648586fc26cbac1226407c30c6e20610",
     "server_app/web/data_quality.py": "1358fd2965baae6e913f6dfd94ab8007f64a6ea23906add4b8bbb5aef1d8aa4c",
     "server_app/web/system_features.py": "841504e28e9a794d88cd9bb2c6bfa01c12458f15f71aab9db6ec6d1d5069ec89",
-    "server_app/web/assistant_query.py": "6598dfac32ab88474d8db681f6c2408231de12402d248e4080277b660e4dc1b9",
+    "server_app/web/assistant_query.py": "f744c337306aadfac5e2e200b1f26bcac0683a3878f891ed08ff0397a0db0f50",
     "server_app/web/researchers.py": "cc45c24c07570828ac4a8404c9e4b555fb0197e09c5ee80f73d66ee75864a8ff",
     "server_app/web/feedback.py": "25cff663192a7f47c55ea8e6908f991b56019fd35de94fcec4e92a4d050768f9",
     "server_app/web/quarantine.py": "ac857408fe4643bcdbaec6f9a87ee483581df9c65d981bed1067051feef33f85",
@@ -362,7 +370,7 @@
     "server_app/repositories/filter_options.py": "b5a05b279918d936dd7f9c99816a2f123da4fd0cb5e68199f137c2f270901774",
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "server_app/web/route_definitions/operations.py": "9512452503f76f374d4742e17cb6bb28e9012cafacc0ffe8b19441b502c65502",
-    "server_app/web/route_definitions/platform.py": "f9705725655e7316eb0c775c03f1b0993b1ac431018a30166de56faacdde1a8a",
+    "server_app/web/route_definitions/platform.py": "c7f0c78b1f6e1f32ea59a785400d2cc9aafae48c6a63bf1660f9c0326873c43e",
     "server_app/web/route_definitions/settlement.py": "6204780e4c4b085d94dc6168f670793f7f284da27dc6eab540c1fce3b83d22ed",
     "server_app/web/route_definitions/support.py": "da3848715fadefeec17cce2ade3a3824dde449e7ab68221620a7e29927f4c5ba"
   },
@@ -396,8 +404,8 @@
     {
       "id": "assistant_query",
       "title": "业务数据助手",
-      "permission": "admin",
-      "clients": ["src/react/api/assistant.ts"],
+      "permission": "assistant_use",
+      "clients": ["src/react/api/assistant.ts", "src/react/api/assistantSettings.ts"],
       "lifecycle": "supported",
       "endpoints": [
         {
@@ -423,6 +431,24 @@
           "request": "{question,history?}",
           "response": "{answer,results}；模型不可用时返回503或502",
           "protection": "assistant_planning"
+        },
+        {
+          "method": "GET",
+          "path": "/api/assistant/settings",
+          "purpose": "读取助手授权规则、当前账号有效使用资格和文本模型配置状态",
+          "request": "无",
+          "response": "{item:{enabled,accessMode,allowedUserIds,updatedAt},canUse,model:{configured,name}}",
+          "permission": "admin",
+          "protection": "read"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/assistant/settings",
+          "purpose": "设置全局启用和全部或指定管理员授权范围",
+          "request": "{enabled,accessMode,allowedUserIds,expectedUpdatedAt}",
+          "response": "{item,canUse,model}；版本冲突 409",
+          "permission": "admin",
+          "protection": "assistant_settings_write"
         }
       ]
     },

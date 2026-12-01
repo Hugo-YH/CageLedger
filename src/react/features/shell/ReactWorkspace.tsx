@@ -16,6 +16,7 @@ import {
   MenuUnfoldOutlined,
   QrcodeOutlined,
   ReloadOutlined,
+  RobotOutlined,
   SettingOutlined,
   ShopOutlined,
   TableOutlined,
@@ -29,6 +30,7 @@ import { lazy, memo, Suspense, type ReactNode, useCallback, useContext, useEffec
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
 import { useSystemInfo } from "../../api/administration";
+import { useAssistantSettings } from "../../api/assistantSettings";
 import { useSystemFeatures } from "../../api/systemFeatures";
 import { SystemFeatureVisibilityContext, useViewVisibility } from "../../state/systemFeatureVisibility";
 import { PageSkeleton, PageState } from "../../components/WorkspaceUi";
@@ -43,11 +45,13 @@ import {
   technicalServiceSidebarItems,
   settlementSidebarItems,
   isWorkspaceView,
+  settingsNavigationGroups,
+  type SettingsIcon,
 } from "./workspaceNavigation";
 import { setDiagnosticPage } from "../../diagnostics/collector";
 import { SyringeOutlined } from "../../components/ui/SyringeOutlined";
 import { ReleaseAnnouncementGate } from "./ReleaseAnnouncementGate";
-import { isViewVisible } from "../../state/workspaceViews";
+import { canOpenWorkspaceView, isViewVisible } from "../../state/workspaceViews";
 
 const QuarantineView = lazy(() =>
   import("../quarantine/QuarantineView").then((module) => ({ default: module.QuarantineView })),
@@ -79,11 +83,20 @@ const WorkflowCenterView = lazy(() =>
 const RoomsView = lazy(() => import("../settings/RoomsView").then((module) => ({ default: module.RoomsView })));
 const UsersView = lazy(() => import("../settings/UsersView").then((module) => ({ default: module.UsersView })));
 const DataView = lazy(() => import("../settings/DataView").then((module) => ({ default: module.DataView })));
+const HistoricalLedgerImportView = lazy(() =>
+  import("../settings/DataView").then((module) => ({ default: module.HistoricalLedgerImportView })),
+);
+const PrincipalIdentitiesView = lazy(() =>
+  import("../settings/PrincipalIdentitiesView").then((module) => ({ default: module.PrincipalIdentitiesView })),
+);
 const DataQualityView = lazy(() =>
   import("../settings/DataQualityView").then((module) => ({ default: module.DataQualityView })),
 );
 const SystemFeaturesView = lazy(() =>
   import("../settings/SystemFeaturesView").then((module) => ({ default: module.SystemFeaturesView })),
+);
+const AssistantSettingsView = lazy(() =>
+  import("../settings/AssistantSettingsView").then((module) => ({ default: module.AssistantSettingsView })),
 );
 const LogsView = lazy(() => import("../settings/LogsView").then((module) => ({ default: module.LogsView })));
 const SystemView = lazy(() => import("../settings/SystemView").then((module) => ({ default: module.SystemView })));
@@ -94,21 +107,9 @@ const ResearchersView = lazy(() =>
   import("../researchers/ResearchersView").then((module) => ({ default: module.ResearchersView })),
 );
 
-type NavIcon =
-  | "tag"
-  | "grid"
-  | "calculator"
-  | "refresh"
-  | "book"
-  | "clipboard"
-  | "building"
-  | "info"
-  | "database"
-  | "users"
-  | "feedback";
+type NavIcon = SettingsIcon | "calculator" | "refresh";
 
 const iconFor: Record<NavIcon, ReactNode> = {
-  tag: <TagsOutlined />,
   grid: <AppstoreOutlined />,
   calculator: <CalculatorOutlined />,
   refresh: <ReloadOutlined />,
@@ -118,7 +119,7 @@ const iconFor: Record<NavIcon, ReactNode> = {
   info: <InfoCircleOutlined />,
   database: <DatabaseOutlined />,
   users: <TeamOutlined />,
-  feedback: <MessageOutlined />,
+  assistant: <RobotOutlined />,
 };
 
 function preloadDashboard() {
@@ -154,21 +155,26 @@ function WorkspaceInitialView({ user }: { user: SessionUser }) {
   const dispatch = useUiDispatch();
   const visible = useViewVisibility();
   const [ready, setReady] = useState(false);
+  const allowed = canOpenWorkspaceView(ui.activeView, user);
   useEffect(() => {
-    if (ready) return;
-    if (!visible(ui.activeView)) {
+    if (!allowed || (!ready && !visible(ui.activeView))) {
       persistWorkspaceView("dashboard");
       dispatch({ type: "navigate", view: "dashboard" });
     }
-    setReady(true);
-  }, [ready, visible, ui.activeView, dispatch]);
+    if (!ready) setReady(true);
+  }, [allowed, ready, visible, ui.activeView, dispatch]);
   // Later config refreshes hide entries without unmounting an open form or losing its draft.
-  return ready ? <Workspace user={user} /> : <PageSkeleton label="工作台" variant="form" />;
+  return ready && allowed ? <Workspace user={user} /> : <PageSkeleton label="工作台" variant="form" />;
 }
 
 function Workspace({ user }: { user: SessionUser }) {
   const featureVisibility = useContext(SystemFeatureVisibilityContext);
-  const visible = useCallback((view: WorkspaceView) => isViewVisible(view, featureVisibility), [featureVisibility]);
+  const { role, billingLockAllowed } = user;
+  const visible = useCallback(
+    (view: WorkspaceView) =>
+      isViewVisible(view, featureVisibility) && canOpenWorkspaceView(view, { role, billingLockAllowed }),
+    [featureVisibility, role, billingLockAllowed],
+  );
   const ui = useUiState();
   useEffect(() => setDiagnosticPage(ui.activeView), [ui.activeView]);
   const saveScroll = useSaveWorkspaceScroll();
@@ -177,6 +183,8 @@ function Workspace({ user }: { user: SessionUser }) {
   const navigationGuard = useNavigationGuard();
   const documentNavigationPending = useRef(false);
   const systemInfo = useSystemInfo();
+  const assistantSettings = useAssistantSettings({ enabled: role === "admin" });
+  const canUseAssistant = role === "admin" && !assistantSettings.isError && assistantSettings.data?.canUse === true;
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [assistantTarget, setAssistantTarget] = useState<AssistantTarget>();
   const isMobileLayout = useIsMobileLayout();
@@ -184,20 +192,7 @@ function Workspace({ user }: { user: SessionUser }) {
     ui.activeView === "feedback" ? "dashboard" : ui.activeView,
   );
 
-  const settingsViews: Array<[WorkspaceView, string, NavIcon]> = [
-    ["rooms", "房间管理", "building"],
-    ["researchers", "实验人员信息", "users"],
-    ["system", "关于系统", "info"],
-    ...(user.role === "admin"
-      ? ([
-          ["system-features", "系统功能", "grid"],
-          ["data", "数据管理", "database"],
-          ["data-quality", "数据核查", "clipboard"],
-          ["users", "账号管理", "users"],
-        ] as Array<[WorkspaceView, string, NavIcon]>)
-      : []),
-    ["logs", "操作日志", "book"],
-  ];
+  const settingsGroups = settingsNavigationGroups(user);
 
   const guardedNavigate = useCallback(
     async (view: WorkspaceView, target?: AssistantTarget) => {
@@ -336,7 +331,11 @@ function Workspace({ user }: { user: SessionUser }) {
       key: "settings",
       icon: <SettingOutlined />,
       label: "系统设置",
-      children: settingsViews.map(([view, label, icon]) => item(view, label, iconFor[icon])),
+      children: settingsGroups.map((group) => ({
+        key: group.key,
+        label: group.label,
+        children: group.items.map(({ view, label, icon }) => item(view, label, iconFor[icon])),
+      })),
     },
   ].filter((entry) => {
     if (!entry || !("key" in entry)) return true;
@@ -444,7 +443,7 @@ function Workspace({ user }: { user: SessionUser }) {
           <MobileNavigation
             activeView={ui.activeView}
             open={mobileNavigationOpen}
-            settingsViews={settingsViews}
+            settingsGroups={settingsGroups}
             user={user}
             onClose={() => setMobileNavigationOpen(false)}
             onNavigate={navigate}
@@ -455,7 +454,7 @@ function Workspace({ user }: { user: SessionUser }) {
           />
         </Suspense>
       ) : null}
-      {user.role === "admin" ? (
+      {canUseAssistant ? (
         <Suspense fallback={null}>
           <AssistantDrawer mobile={isMobileLayout} canLocate={canLocate} locate={locate} />
         </Suspense>
@@ -545,11 +544,14 @@ function renderActiveView(
   if (view === "workflow-center") return <WorkflowCenterView user={user} target={assistantTarget} />;
   if (view === "feedback") return <FeedbackView user={user} page={feedbackPage} />;
   if (view === "researchers") return <ResearchersView user={user} />;
+  if (view === "principal-identities") return <PrincipalIdentitiesView user={user} />;
   if (view === "rooms") return <RoomsView user={user} />;
   if (view === "users") return <UsersView currentUser={user} />;
   if (view === "data") return <DataView user={user} />;
+  if (view === "historical-ledger-import") return <HistoricalLedgerImportView />;
   if (view === "data-quality" && user.role === "admin") return <DataQualityView />;
   if (view === "system-features" && user.role === "admin") return <SystemFeaturesView />;
+  if (view === "assistant-settings") return <AssistantSettingsView />;
   if (view === "logs") return <LogsView />;
   if (view === "system") return <SystemView user={user} navigate={navigate} />;
   return <DashboardView navigate={navigate} />;

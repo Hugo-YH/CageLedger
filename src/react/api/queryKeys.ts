@@ -1,6 +1,7 @@
 import { individualPeople } from "./personNames";
 
 export const queryKeys = {
+  assistantSettings: ["assistant", "settings"] as const,
   systemFeatures: ["system", "features"] as const,
   dataQualityLatestIssues: (filters: object) => ["data-quality", "latest-issues", filters] as const,
   dataQualityScans: ["data-quality", "scans"] as const,

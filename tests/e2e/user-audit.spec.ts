@@ -12,7 +12,7 @@ test("account create, edit and delete appear in the cached operation log with th
   await expect(page.getByRole("heading", { name: "操作日志", exact: true })).toBeVisible();
 
   const username = `audit-ui-${Date.now()}`;
-  await openSettingsView(page, "账号管理");
+  await openSettingsView(page, "工作人员管理");
   const create = page.locator(".settings-side-panel");
   await create.getByLabel("登录名", { exact: true }).fill(username);
   await create.getByLabel("显示姓名", { exact: true }).fill("审计测试账号");
@@ -28,7 +28,7 @@ test("account create, edit and delete appear in the cached operation log with th
   await openSettingsView(page, "操作日志");
   await expect(page.getByRole("row").filter({ hasText: username }).filter({ hasText: "user.created" })).toBeVisible();
 
-  await openSettingsView(page, "账号管理");
+  await openSettingsView(page, "工作人员管理");
   let editor = page.locator(".settings-user-collapse .ant-collapse-item").filter({ hasText: username });
   await editor.locator(".ant-collapse-header").click();
   await editor.getByLabel("联系电话", { exact: true }).fill("12345");
@@ -47,7 +47,7 @@ test("account create, edit and delete appear in the cached operation log with th
   const updatedLog = page.getByRole("row").filter({ hasText: username }).filter({ hasText: "user.updated" });
   await expect(updatedLog).toContainText("联系电话、重置密码");
 
-  await openSettingsView(page, "账号管理");
+  await openSettingsView(page, "工作人员管理");
   editor = page.locator(".settings-user-collapse .ant-collapse-item").filter({ hasText: username });
   await editor.locator(".ant-collapse-header").click();
   await editor.getByRole("button", { name: "删除账号", exact: true }).click();

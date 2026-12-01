@@ -38,6 +38,7 @@ class AssistantQueryTests(unittest.TestCase):
             conn.row_factory = sqlite3.Row
             with patch("server_app.persistence.bootstrap.ensure_seed_images"):
                 initialize_schema(conn)
+            conn.execute("UPDATE users SET id = ? WHERE role = 'admin'", (ADMIN["id"],))
             state = empty_state()
             state.update(
                 rooms=[{"id": "room", "name": "饲养间 1"}, {"id": "other-room", "name": "饲养间 2"}],
@@ -243,7 +244,9 @@ class AssistantQueryTests(unittest.TestCase):
                 {"answer": "请补充伦理编号", "results": []},
             )
             with self.assertRaises(PermissionError):
-                conversation.ask(ADMIN, {"question": "张三养了多少"}, refresh_actor=lambda: ROOM_ADMIN)
+                conversation.ask(
+                    ADMIN, {"question": "张三养了多少"}, refresh_actor=lambda: ROOM_ADMIN, database_path=self.db
+                )
         with patch.object(conversation, "DEEPSEEK_API_KEY", ""):
             with self.assertRaises(conversation.AssistantUnavailable):
                 conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db)

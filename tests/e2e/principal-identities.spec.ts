@@ -57,7 +57,7 @@ test("principal identities split source names without changing saved personal al
   expect(sourcesBefore.map(({ iacuc, pi }) => ({ iacuc, pi }))).toEqual(sources);
 
   await page.goto("/app");
-  await openSettingsView(page, "数据管理");
+  await openSettingsView(page, "项目负责人管理");
   await page.getByRole("searchbox", { name: "检索项目负责人", exact: true }).fill(prefix);
   const rows = page.getByRole("row").filter({ hasText: prefix });
   await expect(rows).toHaveCount(3);

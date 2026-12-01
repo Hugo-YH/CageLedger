@@ -5,10 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionUser } from "../../api/contracts";
 import { DEFAULT_SYSTEM_FEATURE_FLAGS } from "../../../contracts/systemFeatures";
 import { UiProvider, type WorkspaceView } from "../../state/ui";
+import { persistWorkspaceView } from "../../state/uiStorage";
 import { useWorkspaceMemory } from "../../state/workspaceMemory";
 import { ReactWorkspace } from "./ReactWorkspace";
 
 const metrics = vi.hoisted(() => ({ renders: 0, mounts: 0 }));
+const assistantSettings = vi.hoisted(() => ({ data: undefined as { canUse: boolean } | undefined, isError: false }));
+vi.mock("../../api/assistantSettings", () => ({ useAssistantSettings: () => assistantSettings }));
 vi.mock("../../api/administration", () => ({ useSystemInfo: () => ({ data: { build: 275 } }) }));
 vi.mock("../../api/systemFeatures", () => ({
   useSystemFeatures: () => ({ data: { enabled: DEFAULT_SYSTEM_FEATURE_FLAGS } }),
@@ -55,6 +58,8 @@ const user: SessionUser = {
 
 beforeEach(() => {
   localStorage.clear();
+  assistantSettings.data = { canUse: true };
+  assistantSettings.isError = false;
   metrics.renders = 0;
   metrics.mounts = 0;
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -123,3 +128,28 @@ it("updates business permissions when the current account changes", async () => 
   expect(await screen.findByText("禁止导出")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "打开 CageLedger 助手" })).not.toBeInTheDocument();
 });
+
+it("keeps the assistant launcher hidden until the server allows it and closes it on a read error", async () => {
+  assistantSettings.data = undefined;
+  const view = render(workspace());
+  await screen.findByRole("textbox", { name: "当前草稿" });
+  expect(screen.queryByRole("button", { name: "打开 CageLedger 助手" })).not.toBeInTheDocument();
+
+  assistantSettings.data = { canUse: true };
+  view.rerender(workspace());
+  expect(await screen.findByRole("button", { name: "打开 CageLedger 助手" })).toBeInTheDocument();
+
+  assistantSettings.isError = true;
+  view.rerender(workspace());
+  expect(screen.queryByRole("button", { name: "打开 CageLedger 助手" })).not.toBeInTheDocument();
+});
+
+it.each(["principal-identities", "assistant-settings", "historical-ledger-import"] as const)(
+  "clears a restored administrator-only settings view for a room administrator (%s)",
+  async (view) => {
+    persistWorkspaceView(view);
+    render(workspace({ ...user, role: "room_admin" }));
+    await screen.findByRole("textbox", { name: "当前草稿" });
+    expect(JSON.parse(localStorage.getItem("cageledger.ui.v2") || "{}").activeView).toBe("dashboard");
+  },
+);

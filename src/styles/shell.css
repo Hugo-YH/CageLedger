@@ -1159,6 +1159,27 @@ h3 {
   border-top: 0;
 }
 
+[data-ui="mobile-navigation-sheet"] .ant-mobile-settings-group,
+[data-ui="mobile-navigation-sheet"] .ant-mobile-settings-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 0;
+  text-align: start;
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-settings-group {
+  justify-content: space-between;
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-settings-group[aria-expanded="true"] .anticon {
+  transform: rotate(180deg);
+}
+
+[data-ui="mobile-navigation-sheet"] .ant-mobile-settings-entry {
+  padding-inline-start: 16px;
+}
+
 [data-ui="mobile-navigation-sheet"] .ant-mobile-sheet-actions {
   display: flex;
   gap: 8px;

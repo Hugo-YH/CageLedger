@@ -37,8 +37,8 @@ export function ResearchersView({ user }: { user: SessionUser }) {
   return (
     <section className="workspace-view researchers-workspace" data-feature="researchers">
       <WorkspaceToolbar
-        title="实验人员信息"
-        ariaLabel="实验人员信息"
+        title="实验人员目录"
+        ariaLabel="实验人员目录"
         description="独立实验人员通讯录。账号用于识别同一人员，与系统登录账号独立；同名、同手机号的不同账号分别保留。"
         actions={
           <Button

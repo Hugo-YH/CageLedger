@@ -5,6 +5,7 @@ import {
   CalculatorOutlined,
   DashboardOutlined,
   DatabaseOutlined,
+  DownOutlined,
   EditOutlined,
   HomeOutlined,
   InboxOutlined,
@@ -12,48 +13,38 @@ import {
   MessageOutlined,
   QrcodeOutlined,
   ReloadOutlined,
+  RobotOutlined,
   ShopOutlined,
   TableOutlined,
-  TagsOutlined,
   TeamOutlined,
   UnorderedListOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
 import { Button as MobileButton, List, Popup, TabBar } from "antd-mobile";
-import { useEffect, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import type { SessionUser } from "../../api/contracts";
 import type { WorkspaceView } from "../../state/ui";
-import { billingSidebarItems, technicalServiceSidebarItems, settlementSidebarItems } from "./workspaceNavigation";
+import {
+  billingSidebarItems,
+  technicalServiceSidebarItems,
+  settlementSidebarItems,
+  type SettingsIcon,
+  type SettingsNavigationGroup,
+} from "./workspaceNavigation";
 import { SyringeOutlined } from "../../components/ui/SyringeOutlined";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
 import { useMobileMotion } from "../../hooks/useMobileMotion";
 
-type NavIcon =
-  | "tag"
-  | "grid"
-  | "calculator"
-  | "refresh"
-  | "book"
-  | "clipboard"
-  | "building"
-  | "info"
-  | "database"
-  | "users"
-  | "feedback";
-
-const navIcon: Record<NavIcon, ReactNode> = {
-  tag: <TagsOutlined />,
-  grid: <AppstoreOutlined />,
-  calculator: <CalculatorOutlined />,
-  refresh: <ReloadOutlined />,
-  book: <BookOutlined />,
-  clipboard: <UnorderedListOutlined />,
-  building: <ShopOutlined />,
-  info: <InfoCircleOutlined />,
-  database: <DatabaseOutlined />,
-  users: <TeamOutlined />,
-  feedback: <MessageOutlined />,
+const settingsIcon: Record<SettingsIcon, ReactNode> = {
+  grid: <AppstoreOutlined aria-hidden />,
+  book: <BookOutlined aria-hidden />,
+  clipboard: <UnorderedListOutlined aria-hidden />,
+  building: <ShopOutlined aria-hidden />,
+  info: <InfoCircleOutlined aria-hidden />,
+  database: <DatabaseOutlined aria-hidden />,
+  users: <TeamOutlined aria-hidden />,
+  assistant: <RobotOutlined aria-hidden />,
 };
 
 const billingIcon: Record<string, ReactNode> = {
@@ -66,7 +57,7 @@ const billingIcon: Record<string, ReactNode> = {
 export function MobileNavigation({
   activeView,
   open,
-  settingsViews,
+  settingsGroups,
   user,
   onClose,
   onNavigate,
@@ -77,7 +68,7 @@ export function MobileNavigation({
 }: {
   activeView: WorkspaceView;
   open: boolean;
-  settingsViews: Array<[WorkspaceView, string, NavIcon]>;
+  settingsGroups: SettingsNavigationGroup[];
   user: SessionUser;
   onClose: () => void;
   onNavigate: (view: WorkspaceView) => void;
@@ -255,11 +246,7 @@ export function MobileNavigation({
             <List header="帮助与反馈">
               <MenuItem icon={<MessageOutlined />} label="帮助与反馈" view="feedback" onNavigate={onNavigate} />
             </List>
-            <List header="系统设置">
-              {settingsViews.map(([view, label, icon]) => (
-                <MenuItem key={view} icon={navIcon[icon]} label={label} onNavigate={onNavigate} view={view} />
-              ))}
-            </List>
+            <MobileSettingsNavigation activeView={activeView} groups={settingsGroups} onNavigate={onNavigate} />
           </div>
           <div className="ant-mobile-sheet-actions">
             <MobileButton block fill="outline" onClick={onRefresh}>
@@ -272,6 +259,61 @@ export function MobileNavigation({
         </div>
       </Popup>
     </>
+  );
+}
+
+function MobileSettingsNavigation({
+  activeView,
+  groups,
+  onNavigate,
+}: {
+  activeView: WorkspaceView;
+  groups: SettingsNavigationGroup[];
+  onNavigate: (view: WorkspaceView) => void;
+}) {
+  const [expandedGroup, setExpandedGroup] = useState(
+    () => groups.find((group) => group.items.some((item) => item.view === activeView))?.key,
+  );
+  return (
+    <List header="系统设置">
+      {groups.map(({ key, label, items }) => {
+        const expanded = key === expandedGroup;
+        const panel = `${key}-mobile-panel`;
+        return (
+          <Fragment key={key}>
+            <List.Item>
+              <MobileButton
+                aria-controls={panel}
+                aria-expanded={expanded}
+                block
+                className="ant-mobile-settings-group"
+                fill="none"
+                onClick={() => setExpandedGroup(expanded ? undefined : key)}
+              >
+                {label}
+                <DownOutlined aria-hidden />
+              </MobileButton>
+            </List.Item>
+            <div id={panel} hidden={!expanded}>
+              {items.map(({ view, label, icon }) => (
+                <List.Item key={view}>
+                  <MobileButton
+                    aria-current={activeView === view ? "page" : undefined}
+                    block
+                    className="ant-mobile-settings-entry"
+                    fill="none"
+                    onClick={() => onNavigate(view)}
+                  >
+                    {settingsIcon[icon]}
+                    {label}
+                  </MobileButton>
+                </List.Item>
+              ))}
+            </div>
+          </Fragment>
+        );
+      })}
+    </List>
   );
 }
 

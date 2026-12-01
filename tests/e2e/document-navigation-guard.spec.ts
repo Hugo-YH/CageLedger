@@ -13,7 +13,7 @@ async function login(page: Page) {
 test("home and refresh confirm dirty drafts without clearing preferences on cancellation", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await login(page);
-  await openSettingsView(page, "系统功能");
+  await openSettingsView(page, "业务入口设置");
   await page.getByRole("switch", { name: "检疫管理", exact: true }).click();
   const preferences = await page.evaluate(() => localStorage.getItem("cageledger.ui.v2"));
   const dialog = page.getByRole("dialog", { name: "离开并放弃未保存的修改？" });
@@ -45,7 +45,7 @@ test("home and refresh confirm dirty drafts without clearing preferences on canc
 
 test("data imports block home and refresh while pending and keep errors available for retry", async ({ page }) => {
   await login(page);
-  await openSettingsView(page, "数据管理");
+  await openSettingsView(page, "历史台账导入");
   const preferences = await page.evaluate(() => localStorage.getItem("cageledger.ui.v2"));
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
@@ -78,7 +78,7 @@ test("data imports block home and refresh while pending and keep errors availabl
     ]) {
       await action();
       await expect(page.getByText("正在保存或上传，请完成后再离开", { exact: true }).last()).toBeVisible();
-      await expect(page.getByRole("heading", { name: "数据管理", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "历史台账导入", exact: true })).toBeVisible();
       expect(await page.evaluate(() => localStorage.getItem("cageledger.ui.v2"))).toBe(preferences);
     }
   } finally {

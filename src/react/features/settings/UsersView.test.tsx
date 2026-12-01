@@ -43,7 +43,7 @@ vi.mock("../../components/WorkspaceUi", () => ({
   ConfirmDialog: () => null,
   PageSkeleton: () => <div>账号加载中</div>,
   PageState: () => <div>账号失败</div>,
-  WorkspaceToolbar: () => <h1>账号管理</h1>,
+  WorkspaceToolbar: () => <h1>工作人员管理</h1>,
 }));
 vi.mock("../../components/ui", () => ({
   ListRefreshStatus: () => null,

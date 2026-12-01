@@ -121,7 +121,7 @@ test("account list remains usable when its room directory fails", async ({ page 
   await page.route("**/api/users", (route) => route.fulfill({ json: { users: [session.user, other] } }));
   await page.route("**/api/rooms", (route) => route.fulfill({ status: 403, json: { error: "房间不可用" } }));
   await page.goto("/app");
-  await openSettingsView(page, "账号管理");
+  await openSettingsView(page, "工作人员管理");
   await expect(page.getByRole("heading", { name: "账号列表" })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(session.user.displayName) }).click();
   await expect(page.getByRole("button", { name: "保存联系电话" })).toBeEnabled();

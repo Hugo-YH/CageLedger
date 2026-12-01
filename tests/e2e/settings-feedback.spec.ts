@@ -34,7 +34,7 @@ test("account forms keep their own labels and show create, edit and delete failu
       json: { error: route.request().method() === "DELETE" ? "账号无法删除" : "账号无法保存" },
     }),
   );
-  await openSettingsView(page, "账号管理");
+  await openSettingsView(page, "工作人员管理");
   for (const name of ["甲", "乙"]) await page.getByRole("button", { name: new RegExp(`${name} account-`) }).click();
   const fields = page.locator(".user-fields-react");
   await expect(fields).toHaveCount(3);

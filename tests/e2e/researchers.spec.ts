@@ -48,8 +48,8 @@ test("researcher preview, import retry, stable IDs, contact editing and responsi
   const ownPeopleUrl = `/api/researchers?q=${encodeURIComponent(scope)}`;
   expect((await (await page.request.get(ownPeopleUrl)).json()).page.total).toBe(0);
   await page.goto("/app");
-  await openSettingsView(page, "实验人员信息");
-  await expect(page.getByRole("heading", { name: "实验人员信息", exact: true })).toBeVisible();
+  await openSettingsView(page, "实验人员目录");
+  await expect(page.getByRole("heading", { name: "实验人员目录", exact: true })).toBeVisible();
   const content = spreadsheet([
     [sameName, alphaAccount, "13900000001", "alpha@example.org", "实验人员/课题组A"],
     [sameName, betaAccount, "13900000001", "beta@example.org", "实验人员/课题组B"],
@@ -129,9 +129,8 @@ test("researcher preview, import retry, stable IDs, contact editing and responsi
     await page.screenshot({ path: info.outputPath(`researchers-list-${width}.png`), animations: "disabled" });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("tab", { name: "更多", exact: true }).click();
-  await page.locator(".ant-mobile-navigation-sheet .adm-list-item").filter({ hasText: "实验人员信息" }).click();
-  await expect(page.getByRole("heading", { name: "实验人员信息", exact: true })).toBeVisible();
+  await openSettingsView(page, "实验人员目录");
+  await expect(page.getByRole("heading", { name: "实验人员目录", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   const alpha = people.find((person: { account: string }) => person.account === alphaAccount);
   let releaseDetail!: () => void;
@@ -229,7 +228,7 @@ test("researcher contacts are readable by room administrators while import and e
   expect((await page.request.put(`/api/researchers/${person.id}`, { data: {} })).status()).toBe(403);
   expect((await page.request.get(`/api/researchers/${person.id}`)).ok()).toBe(true);
   await page.goto("/app");
-  await openSettingsView(page, "实验人员信息");
+  await openSettingsView(page, "实验人员目录");
   await expect(page.getByRole("button", { name: "导入 Excel", exact: true })).toHaveCount(0);
   await page.locator(`tr[data-row-key="${person.id}"]`).getByRole("button", { name: "查看", exact: true }).click();
   const detail = page.getByRole("dialog", { name: "实验人员资料", exact: true });
@@ -262,7 +261,7 @@ test("researcher list keeps its card, filters, pagination and fixed actions insi
   });
   expect(imported.ok(), await imported.text()).toBe(true);
   await page.goto("/app");
-  await openSettingsView(page, "实验人员信息");
+  await openSettingsView(page, "实验人员目录");
   const card = page.locator(".researchers-list-card");
   for (const [width, height] of [
     [1440, 900],

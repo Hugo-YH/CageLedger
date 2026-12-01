@@ -140,7 +140,7 @@ export default defineConfig({
             { text: "检疫管理", link: "/guide/quarantine" },
             { text: "笼位与房间", link: "/guide/rooms-and-cages" },
             { text: "动物巡检", link: "/guide/animal-inspection" },
-            { text: "实验人员信息", link: "/guide/researchers" },
+            { text: "实验人员目录", link: "/guide/researchers" },
           ],
         },
         {

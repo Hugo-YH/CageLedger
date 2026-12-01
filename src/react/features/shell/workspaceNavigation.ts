@@ -1,5 +1,72 @@
 import type { WorkspaceView } from "../../state/ui";
+import type { SessionUser } from "../../../contracts/session";
+import { canOpenWorkspaceView } from "../../state/workspaceViews";
 export { isWorkspaceView } from "../../state/workspaceViews";
+
+export type SettingsIcon = "users" | "building" | "database" | "clipboard" | "grid" | "assistant" | "book" | "info";
+
+type SettingsNavigationItem = {
+  view: WorkspaceView;
+  label: string;
+  icon: SettingsIcon;
+};
+
+export type SettingsNavigationGroup = {
+  key: string;
+  label: string;
+  items: SettingsNavigationItem[];
+};
+
+export const SETTINGS_NAVIGATION_GROUPS: SettingsNavigationGroup[] = [
+  {
+    key: "settings-basics",
+    label: "基础资料",
+    items: [
+      { view: "data", label: "IACUC 项目信息", icon: "database" },
+      { view: "rooms", label: "房间管理", icon: "building" },
+    ],
+  },
+  {
+    key: "settings-people",
+    label: "人员与账号",
+    items: [
+      { view: "principal-identities", label: "项目负责人管理", icon: "users" },
+      { view: "researchers", label: "实验人员目录", icon: "users" },
+      { view: "users", label: "工作人员管理", icon: "users" },
+    ],
+  },
+  {
+    key: "settings-features",
+    label: "功能配置",
+    items: [
+      { view: "system-features", label: "业务入口设置", icon: "grid" },
+      { view: "assistant-settings", label: "AI 助手设置", icon: "assistant" },
+    ],
+  },
+  {
+    key: "settings-data",
+    label: "数据维护",
+    items: [
+      { view: "historical-ledger-import", label: "历史台账导入", icon: "database" },
+      { view: "data-quality", label: "数据核查", icon: "clipboard" },
+    ],
+  },
+  {
+    key: "settings-system",
+    label: "系统与日志",
+    items: [
+      { view: "logs", label: "操作日志", icon: "book" },
+      { view: "system", label: "关于系统", icon: "info" },
+    ],
+  },
+];
+
+export function settingsNavigationGroups(user: Pick<SessionUser, "role">): SettingsNavigationGroup[] {
+  return SETTINGS_NAVIGATION_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(({ view }) => canOpenWorkspaceView(view, user)),
+  })).filter((group) => group.items.length > 0);
+}
 
 export type BillingSidebarItem = {
   section?: string;

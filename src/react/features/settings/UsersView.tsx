@@ -34,14 +34,14 @@ export function UsersView({ currentUser }: { currentUser: SessionUser }) {
   if (users.isPending)
     return (
       <section className="workspace-view">
-        <WorkspaceToolbar ariaLabel="账号管理" title="账号管理" />
+        <WorkspaceToolbar ariaLabel="工作人员管理" title="工作人员管理" />
         <PageSkeleton label="账号" variant="table" />
       </section>
     );
   if (users.isError && !users.data)
     return (
       <section className="workspace-view">
-        <WorkspaceToolbar ariaLabel="账号管理" title="账号管理" />
+        <WorkspaceToolbar ariaLabel="工作人员管理" title="工作人员管理" />
         <PageState title="账号信息加载失败" retry={() => void users.refetch()} />
       </section>
     );
@@ -50,7 +50,7 @@ export function UsersView({ currentUser }: { currentUser: SessionUser }) {
   const roomsReady = Boolean(rooms.data) && !rooms.isError;
   return (
     <section className="workspace-view settings-workspace" data-feature="administration">
-      <WorkspaceToolbar ariaLabel="账号管理" title="账号管理" />
+      <WorkspaceToolbar ariaLabel="工作人员管理" title="工作人员管理" />
       <div className="workspace-body settings-workspace-body">
         <ListRefreshStatus active={users.isFetching} />
         {users.isError ? (

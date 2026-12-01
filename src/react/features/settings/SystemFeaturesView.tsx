@@ -64,14 +64,14 @@ export function SystemFeaturesView() {
   if (features.isPending && !features.data) {
     return (
       <section className="workspace-view settings-workspace system-features-page" data-feature="administration">
-        <PageSkeleton label="系统功能" variant="form" />
+        <PageSkeleton label="业务入口设置" variant="form" />
       </section>
     );
   }
   if (features.isError && !features.data) {
     return (
       <section className="workspace-view settings-workspace system-features-page" data-feature="administration">
-        <PageState title="系统功能加载失败" detail="请检查服务连接后重试。" retry={() => void features.refetch()} />
+        <PageState title="业务入口设置加载失败" detail="请检查服务连接后重试。" retry={() => void features.refetch()} />
       </section>
     );
   }
@@ -87,9 +87,9 @@ export function SystemFeaturesView() {
       const response = await save.mutateAsync({ enabled: currentDraft, expectedUpdatedAt: baseline.updatedAt });
       setDraft(response.item.enabled);
       setBaseline(response.item);
-      feedback.success("系统功能设置已保存");
+      feedback.success("业务入口设置已保存");
     } catch (error) {
-      setSaveError(errorMessage(error, "系统功能设置保存失败，请重试。"));
+      setSaveError(errorMessage(error, "业务入口设置保存失败，请重试。"));
     }
   }
   function discardChanges() {
@@ -103,8 +103,8 @@ export function SystemFeaturesView() {
     <section className="workspace-view settings-workspace system-features-page" data-feature="administration">
       {saveError ? <Alert showIcon type="error" title={saveError} /> : null}
       <CommandBar
-        ariaLabel="系统功能设置"
-        title="系统功能"
+        ariaLabel="业务入口设置"
+        title="业务入口设置"
         description="控制业务入口是否显示；关闭入口后，已有记录、历史数据和业务规则仍会保留。"
         context={
           <Typography.Text type="secondary">
@@ -145,7 +145,7 @@ export function SystemFeaturesView() {
           <Alert
             showIcon
             type="error"
-            title="系统功能配置更新失败，当前未保存修改已保留"
+            title="业务入口设置更新失败，当前未保存修改已保留"
             action={
               <ActionButton
                 icon={<ActionIcon name="refresh" />}

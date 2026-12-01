@@ -39,13 +39,8 @@ async function restoreAllFeatures(request: APIRequestContext) {
 }
 
 async function openFeatures(page: Page) {
-  if (await page.evaluate(() => window.matchMedia("(max-width: 767px)").matches)) {
-    await page.getByRole("tab", { name: "更多", exact: true }).click();
-    await page.locator(".ant-mobile-navigation-sheet").getByText("系统功能", { exact: true }).click();
-  } else {
-    await openSettingsView(page, "系统功能");
-  }
-  await expect(page.getByRole("heading", { name: "系统功能", exact: true })).toBeVisible();
+  await openSettingsView(page, "业务入口设置");
+  await expect(page.getByRole("heading", { name: "业务入口设置", exact: true })).toBeVisible();
 }
 
 async function setFeature(page: Page, name: string, checked: boolean) {
@@ -59,7 +54,7 @@ async function saveFeatures(page: Page) {
   );
   await page.getByRole("button", { name: "保存设置", exact: true }).click();
   expect((await saved).ok()).toBe(true);
-  await expect(page.getByText("系统功能设置已保存", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("业务入口设置已保存", { exact: true }).last()).toBeVisible();
 }
 
 async function assertFeatureGroupsHidden(page: Page, info: TestInfo) {
@@ -245,7 +240,8 @@ test.describe("global system feature visibility", () => {
       await regular.getByLabel("密码", { exact: true }).fill("system-features-e2e");
       await regular.getByRole("button", { name: "登录", exact: true }).click();
       await regular.getByRole("menuitem", { name: /系统设置$/ }).click();
-      await expect(regular.getByRole("menuitem", { name: /系统功能$/ })).toHaveCount(0);
+      await expect(regular.getByRole("menuitem", { name: "功能配置", exact: true })).toHaveCount(0);
+      await expect(regular.getByRole("menuitem", { name: /业务入口设置$/ })).toHaveCount(0);
     } finally {
       await api.dispose();
       await context.close();

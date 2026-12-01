@@ -16,6 +16,7 @@ TABLE_DISPOSITIONS: dict[str, str] = {
     "animal_inspections": "inspections",
     "app_settings": "internal: migration and runtime markers",
     "app_state": "internal: legacy aggregate payload",
+    "assistant_settings": "internal: assistant authorization policy",
     "audit_event_payload_blocks": "internal: compressed audit details",
     "audit_events": "audit_events",
     "audit_logs": "internal: legacy audit payload storage",

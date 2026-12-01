@@ -19,10 +19,7 @@ for (const [width, height] of [
     const original = (await (await page.request.get("/api/system/features")).json()).item;
     try {
       await page.goto("/app");
-      if (width < 768) {
-        await page.getByRole("tab", { name: "更多", exact: true }).click();
-        await page.locator(".ant-mobile-navigation-sheet").getByText("系统功能", { exact: true }).click();
-      } else await openSettingsView(page, "系统功能");
+      await openSettingsView(page, "业务入口设置");
       const feature = page.getByRole("switch", { name: "检疫管理", exact: true });
       await feature.click();
       await page.getByRole("button", { name: "刷新", exact: true }).click();
@@ -44,7 +41,7 @@ for (const [width, height] of [
       await page.unroute("**/api/system/features");
       await save.focus();
       await save.press("Enter");
-      const notice = page.locator(".ant-notification-notice").filter({ hasText: "系统功能设置已保存" });
+      const notice = page.locator(".ant-notification-notice").filter({ hasText: "业务入口设置已保存" });
       await expect(notice).toHaveCount(1);
       await expect(notice).toHaveAttribute("role", "status");
       await expect(error).toHaveCount(0);

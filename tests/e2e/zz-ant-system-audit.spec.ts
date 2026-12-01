@@ -4,7 +4,7 @@ import { captureUiAudit } from "./uiAudit";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
-import { expect, openNavigationEntry, test } from "./fixtures";
+import { expect, openNavigationEntry, openSettingsView, test } from "./fixtures";
 
 const entries = [
   ["", "总览"],
@@ -30,8 +30,10 @@ const entries = [
   ["结算管理", "汇总导出"],
   ["", "帮助与反馈"],
   ["系统设置", "房间管理"],
-  ["系统设置", "账号管理"],
-  ["系统设置", "数据管理"],
+  ["系统设置", "工作人员管理"],
+  ["系统设置", "IACUC 项目信息"],
+  ["系统设置", "项目负责人管理"],
+  ["系统设置", "历史台账导入"],
   ["系统设置", "关于系统"],
   ["系统设置", "操作日志"],
 ];
@@ -52,7 +54,9 @@ for (const viewport of [
       await page.emulateMedia({ reducedMotion: "reduce" });
       await openAuthenticatedAuditPage(page);
       for (const [group, label] of entries) {
-        if (viewport.width <= 760) {
+        if (group === "系统设置") {
+          await openSettingsView(page, label);
+        } else if (viewport.width <= 760) {
           if (label === "总览" || label === "笼位管理") {
             await page.getByRole("tab", { name: label === "总览" ? "总览" : "笼位", exact: true }).click();
           } else {

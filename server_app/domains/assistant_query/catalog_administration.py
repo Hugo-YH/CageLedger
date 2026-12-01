@@ -32,7 +32,7 @@ ADMINISTRATION_DATASETS: dict[str, Dataset] = {
             "updatedAt": ("updated_at", "更新时间"),
         },
         key=("pi",),
-        target=("data", {"pi": "pi"}),
+        target=("principal-identities", {"pi": "pi"}),
         description="只含已保存配置。缺少配置时按业务规则使用默认身份与额度。",
     ),
     "researchers": _project(

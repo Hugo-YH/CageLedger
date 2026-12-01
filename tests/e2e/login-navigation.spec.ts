@@ -128,10 +128,10 @@ test("open settlement and settings, then return home and sign out", async ({ pag
   await expect(page.getByRole("button", { name: "导出月度汇总 Excel", exact: true })).toBeVisible();
   await openSettingsView(page, "房间管理");
   await expect(page.getByRole("heading", { name: "饲养间与笼架", exact: true, level: 2 })).toBeVisible();
-  await openSettingsView(page, "账号管理");
-  await expect(page.getByRole("heading", { name: "账号管理", exact: true, level: 2 })).toBeVisible();
-  await openSettingsView(page, "数据管理");
-  await expect(page.getByRole("heading", { name: "数据管理", exact: true, level: 2 })).toBeVisible();
+  await openSettingsView(page, "工作人员管理");
+  await expect(page.getByRole("heading", { name: "工作人员管理", exact: true, level: 2 })).toBeVisible();
+  await openSettingsView(page, "IACUC 项目信息");
+  await expect(page.getByRole("heading", { name: "IACUC 项目信息", exact: true, level: 2 })).toBeVisible();
   await openSettingsView(page, "操作日志");
   await expect(page.getByRole("heading", { name: "操作日志", exact: true, level: 2 })).toBeVisible();
   await openSettingsView(page, "关于系统");
