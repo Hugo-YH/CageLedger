@@ -183,9 +183,9 @@ for (const viewport of [
     await expect(drawer.locator("ul li")).toHaveCount(2);
     await expect(drawer.locator("blockquote")).toHaveText("保留原始记录");
     await expect(drawer.locator("img")).toHaveCount(0);
-    const styles = await drawer.locator(".feedback-markdown").evaluate((element) => {
+    const styles = await drawer.locator('[data-ui="markdown-content"]').evaluate((element) => {
       const style = getComputedStyle(element);
-      const table = element.querySelector(".feedback-markdown-table")!;
+      const table = element.querySelector('[data-ui="markdown-table"]')!;
       const code = element.querySelector("pre")!;
       const body = element.closest(".ant-drawer-body")!;
       return {

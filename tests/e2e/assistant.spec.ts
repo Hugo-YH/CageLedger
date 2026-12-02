@@ -267,9 +267,10 @@ test("mobile assistant clarifies the animal data source and keeps the same princ
   const cageScope = { ...scope, source: "cage_map" as const };
   const clarification: AssistantAnswer = {
     answer: "请选择数据来源。",
+    textFormat: "markdown",
     clarification: {
       title: "按哪个来源统计动物数量？",
-      description: "笼位图统计当前在用笼位的登记只数。数量统计表查看最近保存月份的台账结余。",
+      description: "- **笼位图**　按当前在用笼位的登记只数统计。\n- **数量统计表**　按最近保存的数量统计表结余统计。",
     },
     context: scope,
     followUps: [
@@ -337,6 +338,8 @@ test("mobile assistant clarifies the animal data source and keeps the same princ
   await assistant.getByRole("button", { name: "查询", exact: true }).click();
 
   await expect(assistant.getByRole("heading", { name: "按哪个来源统计动物数量？" })).toBeInViewport();
+  await expect(assistant.getByRole("listitem")).toHaveCount(2);
+  await expect(assistant.locator("strong").filter({ hasText: /^笼位图$/ })).toBeInViewport();
   const cageChoice = assistant.getByRole("button", { name: "按笼位图" });
   const ledgerChoice = assistant.getByRole("button", { name: "按数量统计表" });
   await expect(ledgerChoice).toBeInViewport();

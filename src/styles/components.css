@@ -1322,3 +1322,122 @@
   /* Ant adds this wrapper for modalRender; preserve bounded dialogs' height chain. */
   height: 100%;
 }
+
+[data-ui="markdown-content"] {
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+[data-ui="markdown-content"] :is(p, ul, ol, blockquote, pre, hr),
+[data-ui="markdown-content"] [data-ui="markdown-table"] {
+  margin: 0 0 var(--space-4);
+}
+
+[data-ui="markdown-content"] :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-6) 0 var(--space-2);
+  color: var(--text-strong);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+[data-ui="markdown-content"] h1 {
+  font-size: var(--text-2xl);
+}
+
+[data-ui="markdown-content"] h2 {
+  font-size: var(--text-xl);
+}
+
+[data-ui="markdown-content"] > :first-child {
+  margin-top: 0;
+}
+
+[data-ui="markdown-content"] > :last-child,
+[data-ui="markdown-content"] :is(li, blockquote) > :last-child {
+  margin-bottom: 0;
+}
+
+[data-ui="markdown-content"] :is(ul, ol) {
+  padding-inline-start: var(--space-6);
+}
+
+[data-ui="markdown-content"] li + li {
+  margin-top: var(--space-1);
+}
+
+[data-ui="markdown-content"] li > :is(ul, ol) {
+  margin-block: var(--space-2) 0;
+}
+
+[data-ui="markdown-content"] blockquote {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 3px solid var(--line);
+  color: var(--muted);
+}
+
+[data-ui="markdown-content"] code {
+  padding: 2px var(--space-1);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+}
+
+[data-ui="markdown-content"] pre,
+[data-ui="markdown-content"] [data-ui="markdown-table"] {
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+[data-ui="markdown-content"] pre {
+  padding: var(--space-4);
+  background: var(--surface-soft);
+}
+
+[data-ui="markdown-content"] pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: pre;
+}
+
+[data-ui="markdown-content"] table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+[data-ui="markdown-content"] [data-ui="markdown-table"] :is(th, td) {
+  min-width: 96px;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  text-align: start;
+}
+
+[data-ui="markdown-content"] [data-ui="markdown-table"] th {
+  background: var(--surface-soft);
+  font-weight: 600;
+}
+
+[data-ui="markdown-content"] hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+[data-ui="markdown-content"] a {
+  color: var(--primary);
+}
+
+[data-ui="markdown-content"] [data-ui="markdown-image"] {
+  color: var(--muted);
+}
+
+[data-ui="markdown-content"][data-format="text"] {
+  white-space: pre-wrap;
+}

@@ -59,12 +59,13 @@ def clarify_scope(scope, title, description=None):
 
 def _clarify_source(scope, ledger_date):
     title = "按哪个来源统计动物数量？"
-    ledger = f"数量统计表最近登记于 {ledger_date}。" if ledger_date else "数量统计表有匹配记录，登记结余仍待核对。"
+    ledger = f"最近登记于 {ledger_date}，按表内登记的结余统计。" if ledger_date else "有匹配记录，登记结余仍待核对。"
     return {
         "answer": title,
+        "textFormat": "markdown",
         "clarification": {
             "title": title,
-            "description": "笼位图统计当前在用笼位的登记只数。" + ledger,
+            "description": f"- **笼位图**　按当前在用笼位的登记只数统计。\n- **数量统计表**　{ledger}",
         },
         "results": [],
         "context": scope.payload(),

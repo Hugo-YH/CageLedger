@@ -1,14 +1,12 @@
-import { RobotOutlined, SendOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Flex, FloatButton, Input, Spin, Tag, Typography, theme, type GetRef } from "antd";
+import { ArrowUpOutlined, MessageOutlined, RobotOutlined, StopOutlined } from "@ant-design/icons";
+import { Alert, Button, Flex, FloatButton, Input, Spin, Tag, Typography, theme, type GetRef } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import type {
   AssistantAction,
   AssistantAnswer,
-  AssistantClarification,
   AssistantContext,
   AssistantDialogue,
-  AssistantFollowUp,
   AssistantMessage,
   AssistantQueryResult,
   AssistantRecord,
@@ -17,7 +15,9 @@ import type {
 } from "../../../contracts/assistant";
 import { askAssistant } from "../../api/assistant";
 import { ApiError } from "../../api/client";
+import { MarkdownContent } from "../../components/MarkdownContent";
 import { Drawer } from "../../components/ui/Drawer";
+import { AssistantChoices } from "./AssistantChoices";
 import { AssistantFeedback } from "./AssistantFeedback";
 import { AssistantResults } from "./AssistantResults";
 
@@ -195,7 +195,13 @@ export function AssistantDrawer({
         onClick={() => setOpen(true)}
       />
       <Drawer
-        title="CageLedger 助手"
+        rootClassName="assistant-drawer"
+        title={
+          <Flex align="center" gap={token.marginXS}>
+            <RobotOutlined className="assistant-mark" aria-hidden />
+            CageLedger 助手
+          </Flex>
+        }
         open={open}
         onClose={() => setOpen(false)}
         size={mobile ? "100%" : "min(620px, 100vw)"}
@@ -238,48 +244,61 @@ export function AssistantDrawer({
                   ) : null}
                 </Flex>
               ) : null}
-              <Input.TextArea
-                ref={questionInput}
-                aria-label="业务查询问题"
-                autoSize={{ minRows: mobile ? 1 : 2, maxRows: mobile ? 3 : 5 }}
-                maxLength={QUESTION_LIMIT}
-                value={draft}
-                disabled={Boolean(pending)}
-                placeholder="输入业务查询问题"
-                style={{ fontSize: mobile ? token.fontSizeLG : undefined, minHeight: mobile ? 40 : undefined }}
-                onChange={(event) => setDraft(event.target.value)}
-                onPressEnter={(event) => {
-                  if (event.nativeEvent.isComposing || event.shiftKey) return;
-                  event.preventDefault();
-                  void submit(draft.trim());
-                }}
-              />
-              <Flex justify="end">
+              <div className="assistant-composer">
+                <Input.TextArea
+                  variant="borderless"
+                  ref={questionInput}
+                  aria-label="业务查询问题"
+                  autoSize={{ minRows: 1, maxRows: mobile ? 3 : 5 }}
+                  maxLength={QUESTION_LIMIT}
+                  value={draft}
+                  disabled={Boolean(pending)}
+                  placeholder="输入业务查询问题"
+                  style={{ fontSize: mobile ? token.fontSizeLG : undefined }}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onPressEnter={(event) => {
+                    if (event.nativeEvent.isComposing || event.shiftKey) return;
+                    event.preventDefault();
+                    void submit(draft.trim());
+                  }}
+                />
                 {pending ? (
-                  <Button aria-label="停止查询" style={{ minHeight: mobile ? 44 : undefined }} onClick={stop}>
+                  <Button
+                    aria-label="停止查询"
+                    icon={<StopOutlined aria-hidden />}
+                    style={{ minHeight: mobile ? 44 : undefined }}
+                    onClick={stop}
+                  >
                     停止
                   </Button>
                 ) : (
                   <Button
                     type="primary"
                     htmlType="submit"
-                    icon={<SendOutlined aria-hidden />}
+                    icon={<ArrowUpOutlined aria-hidden />}
                     style={{ minHeight: mobile ? 44 : undefined }}
                     disabled={!draft.trim()}
                   >
                     查询
                   </Button>
                 )}
-              </Flex>
+              </div>
             </Flex>
           </form>
         }
       >
         {!turns.length && !pending && !error ? (
-          <Flex vertical gap={token.marginXS} align="start">
+          <Flex vertical gap={token.marginXS} align="start" className="assistant-prompts">
             <Typography.Text strong>可以这样问</Typography.Text>
             {(currentRoom ? ["这里还有几个空笼位？", "这里有哪些待进驻任务？"] : examples).map((example) => (
-              <Button key={example} type="text" onClick={() => setDraft(example)}>
+              <Button
+                key={example}
+                icon={<MessageOutlined aria-hidden />}
+                onClick={() => {
+                  setDraft(example);
+                  questionInput.current?.focus();
+                }}
+              >
                 {example}
               </Button>
             ))}
@@ -293,6 +312,7 @@ export function AssistantDrawer({
                 room: askedRoom,
                 requestId,
                 answer,
+                textFormat,
                 clarification,
                 summary,
                 results,
@@ -303,26 +323,15 @@ export function AssistantDrawer({
               index,
             ) => (
               <Flex key={index} vertical gap={token.marginSM}>
-                <Typography.Text
-                  strong
-                  style={{
-                    alignSelf: "end",
-                    maxWidth: "90%",
-                    overflowWrap: "anywhere",
-                    whiteSpace: "pre-wrap",
-                    padding: token.paddingXS,
-                    background: token.colorFillTertiary,
-                    borderRadius: token.borderRadiusLG,
-                  }}
-                >
+                <div className="assistant-question">
                   {askedRoom ? <Tag>{askedRoom.name}</Tag> : null}
                   {question}
-                </Typography.Text>
+                </div>
                 <Flex ref={index === turns.length - 1 ? latestAnswer : undefined} vertical gap={token.marginSM}>
                   {answer && !summary && !clarification ? (
-                    <Typography.Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    <MarkdownContent tableLabel="回答表格" plainText={textFormat !== "markdown"}>
                       {answer}
-                    </Typography.Text>
+                    </MarkdownContent>
                   ) : null}
                   <AssistantResults
                     results={results}
@@ -342,6 +351,7 @@ export function AssistantDrawer({
                   />
                   <AssistantChoices
                     clarification={clarification}
+                    textFormat={textFormat}
                     followUps={followUps?.filter((choice) => "question" in choice || context)}
                     mobile={mobile}
                     pending={Boolean(pending)}
@@ -358,9 +368,7 @@ export function AssistantDrawer({
           )}
           {pending ? (
             <Flex vertical gap={token.marginXS}>
-              <Typography.Text strong style={{ textAlign: "end", overflowWrap: "anywhere" }}>
-                {pending}
-              </Typography.Text>
+              <div className="assistant-question">{pending}</div>
               <Flex vertical gap={token.marginXXS} role="status">
                 <Flex align="center" gap={token.marginXS}>
                   <Spin size="small" aria-hidden />
@@ -383,59 +391,5 @@ export function AssistantDrawer({
         </Flex>
       </Drawer>
     </>
-  );
-}
-
-function AssistantChoices({
-  clarification,
-  followUps,
-  mobile,
-  pending,
-  onChoose,
-}: {
-  clarification?: AssistantClarification;
-  followUps?: AssistantFollowUp[];
-  mobile: boolean;
-  pending: boolean;
-  onChoose: (choice: AssistantFollowUp) => void;
-}) {
-  const { token } = theme.useToken();
-  const options = followUps?.length ? (
-    <Flex role="group" aria-label={clarification?.title ?? "继续查询"} wrap gap={token.marginXS}>
-      {followUps.map((choice, index) => (
-        <Button
-          key={index}
-          disabled={pending}
-          style={{
-            minHeight: mobile ? 44 : undefined,
-            height: "auto",
-            whiteSpace: "normal",
-            overflowWrap: "anywhere",
-            maxWidth: "100%",
-          }}
-          onClick={() => onChoose(choice)}
-        >
-          {choice.label}
-        </Button>
-      ))}
-    </Flex>
-  ) : null;
-
-  if (!clarification) return options;
-
-  return (
-    <Card size="small" style={{ minWidth: 0 }}>
-      <Flex vertical gap={token.marginXS}>
-        <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
-          {clarification.title}
-        </Typography.Title>
-        {clarification.description ? (
-          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
-            {clarification.description}
-          </Typography.Text>
-        ) : null}
-        {options}
-      </Flex>
-    </Card>
   );
 }

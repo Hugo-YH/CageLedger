@@ -282,6 +282,7 @@ class AssistantQueryTests(unittest.TestCase):
                 conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db),
                 {
                     "answer": "请补充伦理编号",
+                    "textFormat": "markdown",
                     "clarification": {"title": "请补充伦理编号"},
                     "results": [],
                     "dialogue": {"question": "张三养了多少", "clarification": "请补充伦理编号"},
@@ -455,6 +456,12 @@ class AssistantQueryTests(unittest.TestCase):
                 )
                 self.assertEqual(planner.call_args.args[-1], {"currentRoom": True})
                 self.assertEqual(answer["results"][0]["rows"], [{"free": count}])
+            with patch.object(conversation, "_plan", side_effect=conversation.AssistantUnavailable):
+                local = conversation.ask(
+                    ADMIN, {"question": "这里还有几个空笼位？", "roomId": room}, database_path=self.db
+                )
+                self.assertEqual(local["textFormat"], "markdown")
+                self.assertEqual(local["answer"], f"所选饲养间有 **{count} 个空笼位**。")
         with patch.object(conversation, "_plan", return_value={"queries": [{"dataset": "feeding_fee_monthly"}]}):
             with self.assertRaisesRegex(QueryError, "移除当前饲养间"):
                 conversation.ask(ADMIN, {"question": "算饲养费", "roomId": "room"}, database_path=self.db)
@@ -592,6 +599,9 @@ class AssistantQueryTests(unittest.TestCase):
         ):
             first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
             self.assertIn("2026-11-28", first["clarification"]["description"])
+            self.assertEqual(first["textFormat"], "markdown")
+            self.assertIn("- **笼位图**", first["clarification"]["description"])
+            self.assertIn("- **数量统计表**", first["clarification"]["description"])
             self.assertEqual(
                 first["context"],
                 {"kind": "current_animals", "person": "王小明", "personRole": "pi", "species": "rabbit"},
@@ -810,10 +820,13 @@ class AssistantQueryTests(unittest.TestCase):
                 execute.assert_not_called()
 
     def test_multiple_people_headcount_defers_to_the_model(self):
-        with patch.object(conversation, "_plan", return_value={"clarification": "想分别看，还是看合计？"}) as planner:
+        question = "想看**各组只数**，还是看**合计只数**？"
+        with patch.object(conversation, "_plan", return_value={"clarification": question}) as planner:
             answer = conversation.ask(ADMIN, {"question": "张三和李四有多少只兔子？"}, database_path=self.db)
         planner.assert_called_once()
-        self.assertEqual(answer["answer"], "想分别看，还是看合计？")
+        self.assertEqual(answer["textFormat"], "markdown")
+        self.assertEqual(answer["clarification"]["title"], question)
+        self.assertEqual(answer["answer"], question)
 
     def test_untyped_fee_plan_does_not_treat_an_experiment_owner_as_the_pi(self):
         question = "实验负责人张三上个月饲养费多少？"

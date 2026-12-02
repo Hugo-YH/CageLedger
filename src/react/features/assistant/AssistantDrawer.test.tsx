@@ -93,6 +93,29 @@ it("clears the table when paging detects a change in authorization", async () =>
   expect(ask).toHaveBeenCalledTimes(1);
 });
 
+it("renders formatted replies and keeps questions and unformatted business text literal", async () => {
+  ask
+    .mockResolvedValueOnce({
+      answer: "## 登记数量\n\n已登记 **12 只**。\n\n> 截至 10 月 30 日",
+      textFormat: "markdown",
+      results: [],
+    })
+    .mockResolvedValueOnce({ answer: "负责人 **李老师**", results: [] });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
+  const input = await open();
+  const submit = (value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  };
+  submit("**李老师**组养了多少只？");
+  expect(await screen.findByRole("heading", { name: "登记数量", level: 2 })).toBeVisible();
+  expect(screen.getByText("12 只").tagName).toBe("STRONG");
+  expect(screen.getByText("截至 10 月 30 日").closest("blockquote")).toBeInTheDocument();
+  expect(screen.getByText("**李老师**组养了多少只？")).toBeVisible();
+  submit("负责人是谁？");
+  expect(await screen.findByText("负责人 **李老师**")).toBeVisible();
+});
+
 it("shows structured results and resumes the same conversation after opening a business record", async () => {
   const locate = vi.fn(() => Promise.resolve(true));
   ask.mockResolvedValueOnce(reply).mockResolvedValueOnce({ answer: "这是追问结果。", results: [] });
@@ -218,6 +241,7 @@ it("starts a fee reply at the scoped headline and discloses monthly sources and 
 
     expect(await screen.findByRole("heading", { name: "张三的饲养费" })).toBeVisible();
     expect(screen.getByLabelText("本次查询金额")).toHaveTextContent("应缴饲养费¥30.00已知小计");
+    expect(screen.getByLabelText("本次查询金额")).toHaveAttribute("data-tone", "warning");
     expect(screen.getByText("2026 年 9 月至2026 年 11 月")).toBeVisible();
     expect(screen.getByText("¥40.00")).toBeVisible();
     expect(screen.getAllByText("已知小计 · 2 个月")).toHaveLength(2);

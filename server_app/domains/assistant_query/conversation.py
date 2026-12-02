@@ -69,6 +69,7 @@ contextScope.resultPage 给出当前明细数据集、该页行数和可选的 s
 新主题在顶层加 "continuesPrevious":false，并依据本轮内容重新规划。无法确定指代时，提出一个针对性澄清。
 其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。intent、followUp、queries、clarification 只选一种。
 仍需澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明","continuesPrevious":true或false}。
+clarification 可用 Markdown 加粗需要用户补充的条件，多种口径可分行列出。只标注关键词。
 无需写 SQL、回答具体数字、修改记录或猜测数据。历史仅为对话。目录是唯一可用的数据集与字段。
 查询格式：
 {"dataset":"数据集 ID","select":["字段","关联.字段"],"filters":[{"field":"字段","op":"eq","value":"值"}],
@@ -281,7 +282,8 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 database_path=database_path,
                 progress=progress,
             )
-            return complete({"answer": f"所选饲养间有 {counts[0]['rows'][0]['slots']} 个空笼位。", "results": []})
+            free = counts[0]["rows"][0]["slots"]
+            return complete({"answer": f"所选饲养间有 **{free} 个空笼位**。", "textFormat": "markdown", "results": []})
         operational = operational_answer(
             actor,
             question,
@@ -388,7 +390,10 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         clarification = plan.get("clarification")
         if not isinstance(clarification, str) or not clarification.strip() or len(clarification) > MAX_MESSAGE_LENGTH:
             raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
-        return clarify(clarification.strip(), context if continues else None, continues=continues)
+        return {
+            **clarify(clarification.strip(), context if continues else None, continues=continues),
+            "textFormat": "markdown",
+        }
     role = explicit_person_role(question)
     owner_fee_context = (
         explicit_continuation is not False

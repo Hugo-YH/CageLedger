@@ -126,6 +126,7 @@ export type AssistantClarification = { title: string; description?: string };
 export type AssistantAnswer = {
   requestId?: string;
   answer: string;
+  textFormat?: "markdown";
   results: AssistantQueryResult[];
   clarification?: AssistantClarification;
   summary?: AssistantSummary;

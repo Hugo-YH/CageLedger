@@ -1,4 +1,4 @@
-import { RightOutlined } from "@ant-design/icons";
+import { DatabaseOutlined, RightOutlined } from "@ant-design/icons";
 import { Card, Collapse, Flex, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
@@ -77,25 +77,18 @@ export function AssistantResults({
   );
 }
 
-function Metrics({ values }: { values: Array<{ label: string; value: string; qualifier?: string }> }) {
-  const { token } = theme.useToken();
+type Metric = { label: string; value: string; qualifier?: string; tone?: "primary" | "warning" };
 
+function Metrics({ values }: { values: Metric[] }) {
   return (
-    <dl
-      style={{
-        display: "grid",
-        gap: token.marginXS,
-        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 100px), 1fr))",
-        margin: 0,
-      }}
-    >
-      {values.map(({ label, value, qualifier }) => (
-        <div key={label}>
+    <dl className="assistant-metrics">
+      {values.map(({ label, value, qualifier, tone }) => (
+        <div key={label} data-tone={tone}>
           <dt>
             <Typography.Text type="secondary">{label}</Typography.Text>
           </dt>
-          <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
-            <Typography.Text strong>{value}</Typography.Text>
+          <dd>
+            <strong>{value}</strong>
             {qualifier ? (
               <>
                 <br />
@@ -191,6 +184,7 @@ function FeeGroup({
       label,
       value: amount == null ? "待核实" : yuan.format(amount),
       qualifier: completeTotal == null && amount != null ? `已知小计 · ${knownMonths} 个月` : undefined,
+      tone: completeTotal == null ? ("warning" as const) : undefined,
     };
   });
   const primary = metrics.find(({ key }) => key === primaryMetric) ?? metrics[0];
@@ -222,14 +216,12 @@ function FeeGroup({
           负责人组合 {group.pi}
         </Typography.Text>
       ) : null}
-      <Flex align="baseline" gap={token.marginXS} wrap aria-label="本次查询金额">
-        <Typography.Text>{primary.label}</Typography.Text>
-        <Typography.Text strong style={{ fontSize: token.fontSizeHeading4 }}>
-          {primary.value}
-        </Typography.Text>
-        {primary.qualifier ? <Typography.Text>{primary.qualifier}</Typography.Text> : null}
-      </Flex>
-      {incompleteTotal ? <Typography.Text strong>完整合计待确认。</Typography.Text> : null}
+      <div className="assistant-headline" data-tone={primary.tone ?? "primary"} aria-label="本次查询金额">
+        <span>{primary.label}</span>
+        <strong>{primary.value}</strong>
+        {primary.qualifier ? <span>{primary.qualifier}</span> : null}
+      </div>
+      {incompleteTotal ? <span className="assistant-caveat">完整合计待确认。</span> : null}
       <Metrics values={metrics.filter(({ key }) => key !== primary.key)} />
       {basis}
       <Typography.Text type="secondary">{sources}</Typography.Text>
@@ -264,6 +256,7 @@ function FeeGroup({
                             values={feeMetrics.map(({ key, label }) => ({
                               label,
                               value: row[key] == null ? "未提供" : yuan.format(row[key]),
+                              tone: row[key] == null ? "warning" : undefined,
                             }))}
                           />
                         )}
@@ -305,7 +298,9 @@ function AnimalsSummary({
           <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
             {summary.person}的{ledger ? "动物数量" : "当前在养数量"}
           </Typography.Title>
-          <Typography.Text strong>数据来源 {ledger ? "数量统计表" : "笼位图"}</Typography.Text>
+          <Tag icon={<DatabaseOutlined aria-hidden />} className="assistant-source">
+            数据来源 {ledger ? "数量统计表" : "笼位图"}
+          </Tag>
           <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
             截至 {period.asOf}
             {period.month ? ` · ${monthLabel(period.month)}` : ""}
@@ -336,6 +331,7 @@ function AnimalsSummary({
                     {
                       label: ledger ? "已登记动物结余" : "已登记动物",
                       value: group.recordedAnimals == null ? "未登记" : `${number.format(group.recordedAnimals)} 只`,
+                      tone: group.recordedAnimals == null ? "warning" : "primary",
                     },
                     ...(count == null
                       ? []
@@ -346,14 +342,15 @@ function AnimalsSummary({
                           {
                             label: ledger ? "结余待核对的表" : "未填只数笼位",
                             value: `${number.format(missing)} ${unit}`,
+                            tone: missing > 0 ? ("warning" as const) : undefined,
                           },
                         ]),
                   ]}
                 />
                 {missing ? (
-                  <Typography.Text type="secondary">
+                  <span className="assistant-caveat">
                     {ledger ? "结余待核对的表未计入已登记动物数量。" : "未填只数的笼位未计入已登记动物数量。"}
-                  </Typography.Text>
+                  </span>
                 ) : null}
               </Flex>
             );
