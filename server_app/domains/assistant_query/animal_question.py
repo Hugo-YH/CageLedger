@@ -25,6 +25,7 @@ HEADCOUNT = re.compile(
     r"(?P<animal>[\u3400-\u9fffA-Za-z_ -]{0,24})"
 )
 COUNT_TERM = re.compile(r"(?:多少|几)\s*只\s*([\u3400-\u9fffA-Za-z_ -]{1,24})\s*[，,？?。！!]*$")
+COMBINED_SUBJECT = re.compile(r"[\u3400-\u9fff]{2}(?:和|与|及|同|跟)[\u3400-\u9fff]{2}")
 
 
 def animal_source(text):
@@ -84,9 +85,13 @@ def recognize_headcount(question):
     species = requested_species(term)
     if term and term not in {"动物", "实验动物"} and species is None:
         return None
-    if person.endswith(("房", "室", "区", "中心", "项目", "楼")) or re.search(
-        r"昨天|上月|本月|目前|现在|当前|今天|饲养间|笼位|合计|所有|总共|该组|哪个|全院|我们|全站|这个|那个|这些|上述",
-        person,
+    if (
+        COMBINED_SUBJECT.search(person)
+        or person.endswith(("房", "室", "区", "中心", "项目", "楼"))
+        or re.search(
+            r"昨天|上月|本月|目前|现在|当前|今天|饲养间|笼位|合计|所有|总共|该组|哪个|全院|我们|全站|这个|那个|这些|上述",
+            person,
+        )
     ):
         return None
     if match["unit"] or term or source or explicit_person_role(text) or suffix.endswith(("组", "团队")):

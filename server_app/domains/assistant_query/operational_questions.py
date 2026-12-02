@@ -28,7 +28,9 @@ _GENERIC_FEE_QUESTION = re.compile(
     r"(?:(?:一共|总计)?(?:是|有|为)?多少(?:钱|元)?)?"
     r"|(?:一共|总共)?(?:花了?|用了|支出)多少(?:钱|元))"
 )
-_NAMED_FEE_SOURCE = re.compile(r"饲养费|技术服务|报销|单据|结算单|应缴|应付|到账|实收|实缴|在养|待进驻")
+_NAMED_FEE_SOURCE = re.compile(
+    r"饲养费|技术服务|报销|单据|结算单|冻结账单|数量统计表|应缴|应付|到账|实收|实缴|在养|待进驻"
+)
 _FEE_ROOM_SCOPE = re.compile(r"饲养间|动物房|房间")
 _FEE_FACILITY_SCOPE = re.compile(r"珠江新城|生物岛|设施")
 _TECHNICAL_FEE_QUESTION = ("查技术服务费", "已保存技术服务明细单的金额合计是多少？")
@@ -199,7 +201,7 @@ def _fee_clarification(question):
     return {"answer": answer, "results": [], "followUps": follow_ups}
 
 
-def operational_answer(actor, question, today, *, database_path=None, progress=None):
+def operational_answer(actor, question, today, *, database_path=None, progress=None, clarify_fee=True):
     """Resolve a narrow operational question without using the model."""
     if not isinstance(question, str) or not 0 < len(question) <= 500:
         return None
@@ -210,7 +212,7 @@ def operational_answer(actor, question, today, *, database_path=None, progress=N
             if progress is not None:
                 progress("read_placement_tasks", "读取待进驻任务")
             return _placement_answer(conn, check_deadline, scope, today)
-    if clarification := _fee_clarification(question):
+    if clarify_fee and (clarification := _fee_clarification(question)):
         authorize_use(actor, database_path=database_path)
         return clarification
     return None

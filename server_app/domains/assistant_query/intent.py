@@ -35,6 +35,7 @@ LAST_MONTH = re.compile(r"(?<!上)(上上|上)(?:一?个)?月")
 RELATIVE_YEARS = {"去年": -1, "今年": 0, "明年": 1}
 TO_DATE = re.compile(r"至今|截至(?:今天|今日|现在)|到(?:今天|今日|现在)")
 DAY_TOKEN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*[日号]")
+PERIOD_HINT = re.compile(r"年|月|季|春|夏|秋|冬")
 EXPLICIT_MONTH = r"(?:(?:[0-9]{4}\s*年|去年|今年|明年)\s*)?[0-9]{1,2}\s*月|[0-9]{4}-[0-9]{2}"
 EXPLICIT_PERIOD = rf"(?:{EXPLICIT_MONTH})(?:\s*(?:至|到|[-~～—–、，,]|和|及)\s*(?:{EXPLICIT_MONTH}))*"
 FEE_FOLLOW_UP_PERIOD = re.compile(
@@ -176,6 +177,28 @@ def fee_period(question, today):
     raise Clarification("请告诉我要查哪些月份，例如「过去三个月」「上月」或「本月至今」。")
 
 
+def _planned_fee_period(value, question, today, scope=None):
+    if not isinstance(value, dict) or value.keys() - {"text", "startMonth", "endMonth", "throughToday"}:
+        raise QueryError("模型返回的饲养费期间无效")
+    text = _name(value.get("text"), limit=100)
+    if text not in question or not (PERIOD_HINT.search(text) or MONTH_TOKEN.search(text)):
+        raise Clarification("请确认要查询饲养费的起止月份。")
+    if DAY_TOKEN.search(question):
+        raise Clarification("请指定完整月份。如需核算到今天，请询问「本月至今」。")
+    start, end = (_month_index(value.get(key)) for key in ("startMonth", "endMonth"))
+    current = today.year * 12 + today.month - 1
+    through_today = value.get("throughToday", False)
+    if not isinstance(through_today, bool) or not 0 <= end - start < MAX_MONTHS or end > current:
+        raise QueryError("模型返回的饲养费期间无效")
+    if through_today and not (start == end == current and TO_DATE.search(text)):
+        raise Clarification("请确认是查完整月份还是本月至今。")
+    if FEE_FOLLOW_UP_PERIOD.fullmatch(SHORT_RANGE.sub(r"\1月\2", text)):
+        if scope is not None and (follow_up_scope := _fee_text_follow_up(scope, text, today)) is not None:
+            return follow_up_scope.months, follow_up_scope.cutoff
+        return fee_period(text, today)
+    return tuple(_month_key(index) for index in range(start, end + 1)), today if through_today else None
+
+
 @dataclass(frozen=True)
 class Scope:
     kind: str
@@ -235,15 +258,19 @@ def planned_scope(value, question, history, today):
     value = {field: content for field, content in value.items() if field != "personRole"}
     if role := explicit_person_role(question, _principal_name(_name(value.get("person")))):
         value["personRole"] = role
-    scope = _base_scope(value, ("species",))
+    scope = _base_scope(value, ("species", "period"))
     user_text = "\n".join((*history, question))
     if any(value not in user_text for value in (scope.person, scope.group, scope.iacuc) if value):
         raise Clarification("请确认负责人姓名。如需按项目查询，请同时提供 IACUC 编号。")
     if scope.kind == "feeding_fee":
         if "species" in value:
             raise Clarification("月度饲养费按负责人组合和月份核算。请确认查询范围。")
-        months, cutoff = fee_period(question, today)
+        months, cutoff = (
+            _planned_fee_period(value["period"], question, today) if "period" in value else fee_period(question, today)
+        )
         return replace(scope, months=months, cutoff=cutoff)
+    if "period" in value:
+        raise QueryError("当前在养查询不能指定饲养费期间")
     if MONTH_TOKEN.search(question) or RECENT.search(question) or re.search(r"昨天|上月|上个月|去年", question):
         raise Clarification("当前在养按今天的在用笼位统计。查询历史只数请说明要查看的台账日期。")
     named_animal = count_term(question)
@@ -371,3 +398,20 @@ def text_follow_up(scope, question, *, today=None):
     if (match := PROJECT_ACTION.fullmatch(question)) and is_valid_iacuc_number(match.group(1)):
         return follow_up(scope, {"iacuc": match.group(1)})
     return None
+
+
+def planned_follow_up(scope, value, question, today):
+    if scope is None or not isinstance(value, dict) or len(value) != 1:
+        raise QueryError("缺少可继续查询的范围")
+    key, selection = next(iter(value.items()))
+    if key == "period" and scope.kind == "feeding_fee":
+        months, cutoff = _planned_fee_period(selection, question, today, scope)
+        return replace(scope, months=months, cutoff=cutoff)
+    if key == "species" and scope.kind == "current_animals":
+        species = requested_species(_name(selection, limit=40))
+        if species is None or not any(term in question for term in (*SPECIES_ALIASES[species], species)):
+            raise Clarification("请确认要统计的物种。")
+        return replace(scope, species=species)
+    if key in {"source", "detail", "personRole"}:
+        return follow_up(scope, value)
+    raise QueryError("模型返回的追问操作无效")

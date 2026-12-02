@@ -504,14 +504,122 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(planner.call_count, 2)
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_model_plans_a_standalone_colloquial_fee_period(self):
+        period = {"text": "上个季度", "startMonth": "2026-07", "endMonth": "2026-09"}
+        plan = {"intent": {"kind": "feeding_fee", "person": "张三", "period": period}}
+        actor_lookup = Mock(return_value=ADMIN)
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(conversation, "DEEPSEEK_API_KEY", "test-configured"),
+            patch.object(conversation, "deepseek_chat_json", return_value=(plan, {})) as planner,
+        ):
+            answer = conversation.ask(
+                ADMIN, {"question": "张三上个季度的饲养费？"}, refresh_actor=actor_lookup, database_path=self.db
+            )
+        planner.assert_called_once()
+        actor_lookup.assert_called_once_with()
+        self.assertEqual(answer["summary"]["person"], "张三")
+        self.assertEqual(answer["summary"]["period"]["months"], ["2026-07", "2026-08", "2026-09"])
+
+    def test_model_follow_ups_preserve_local_scope_and_send_only_the_kind(self):
+        fee_context = {
+            "kind": "feeding_fee",
+            "person": "张三",
+            "personRole": "pi",
+            "group": "张三、站内甲",
+            "iacuc": "INTERNAL-31",
+            "months": ["2026-11"],
+        }
+        animal_context = {"kind": "current_animals", "person": "张三", "source": "cage_map", "species": "rabbit"}
+        period = {"text": "上个季度", "startMonth": "2026-07", "endMonth": "2026-09"}
+        cases = (
+            (
+                "那上个季度总费用是多少？",
+                fee_context,
+                {"period": period},
+                {**fee_context, "months": ["2026-07", "2026-08", "2026-09"]},
+            ),
+            (
+                "用表里记下来的结余算吧",
+                animal_context,
+                {"source": "quantity_sheets"},
+                {**animal_context, "source": "quantity_sheets"},
+            ),
+        )
+        history = [
+            {"role": "user", "content": "张三的记录"},
+            {"role": "assistant", "content": "PRIVATE_ASSISTANT_ANSWER"},
+        ]
+        for question, context, change, expected in cases:
+            with (
+                self.subTest(change=change),
+                patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+                patch.object(conversation, "DEEPSEEK_API_KEY", "test-configured"),
+                patch.object(conversation, "deepseek_chat_json", return_value=({"followUp": change}, {})) as planner,
+            ):
+                answer = conversation.ask(
+                    ADMIN, {"question": question, "context": context, "history": history}, database_path=self.db
+                )
+                self.assertEqual(answer["context"], expected)
+                outbound = json.loads(planner.call_args.args[1])
+                self.assertEqual(outbound["contextKind"], context["kind"])
+                self.assertEqual(outbound["previousQuestions"], ["张三的记录"])
+                self.assertEqual(outbound["question"], question)
+                for private in ("INTERNAL-31", "站内甲", "PRIVATE_ASSISTANT_ANSWER", "PRIVATE_ROW_NOTE"):
+                    self.assertNotIn(private, planner.call_args.args[1])
+
+    def test_invalid_or_mixed_model_follow_up_cannot_execute_a_read(self):
+        context = {"kind": "feeding_fee", "person": "张三", "months": ["2026-11"]}
+        period = {"text": "上个季度", "startMonth": "2026-07", "endMonth": "2026-09"}
+        plans = (
+            {"followUp": {"period": {**period, "text": "上半年"}}},
+            {"followUp": {"period": {**period, "endMonth": "2030-09"}}},
+            {"followUp": {"period": period, "person": "李四"}},
+            {"followUp": {"period": period}, "queries": [CURRENT_ANIMALS]},
+        )
+        for plan in plans:
+            with (
+                self.subTest(plan=plan),
+                patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+                patch.object(conversation, "_plan", return_value=plan),
+                patch.object(conversation, "business_answer") as business,
+                patch.object(conversation, "run_queries") as execute,
+            ):
+                try:
+                    answer = conversation.ask(
+                        ADMIN, {"question": "那上个季度呢？", "context": context}, database_path=self.db
+                    )
+                except conversation.AssistantModelError:
+                    pass
+                else:
+                    self.assertEqual(answer["results"], [])
+                    self.assertEqual(answer.get("context", context), context)
+                business.assert_not_called()
+                execute.assert_not_called()
+
+    def test_multiple_people_headcount_defers_to_the_model(self):
+        with patch.object(conversation, "_plan", return_value={"clarification": "想分别看，还是看合计？"}) as planner:
+            answer = conversation.ask(ADMIN, {"question": "张三和李四有多少只兔子？"}, database_path=self.db)
+        planner.assert_called_once()
+        self.assertEqual(answer["answer"], "想分别看，还是看合计？")
+
     def test_untyped_fee_plan_does_not_treat_an_experiment_owner_as_the_pi(self):
         with (
             patch.object(conversation, "_plan", return_value={"queries": [{"dataset": "feeding_fee_monthly"}]}),
             patch.object(conversation, "run_queries") as execute,
         ):
             answer = conversation.ask(ADMIN, {"question": "实验负责人张三上个月饲养费多少？"}, database_path=self.db)
+            continued = conversation.ask(
+                ADMIN,
+                {
+                    "question": "那上个季度呢？",
+                    "context": {"kind": "feeding_fee", "person": "张三", "personRole": "owner", "months": ["2026-11"]},
+                },
+                database_path=self.db,
+            )
         execute.assert_not_called()
         self.assertIn("关联 IACUC", answer["answer"])
+        self.assertIn("关联 IACUC", continued["answer"])
 
     def test_registered_routes_gate_admin_and_return_real_read_only_ask_result(self):
         handler = HandlerSupportMixin()
