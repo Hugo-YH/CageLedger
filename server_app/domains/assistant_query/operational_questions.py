@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from .answers import clarify_scope
-from .query import DATASETS, Query, authorize_use, authorized_snapshot
+from .query import DATASETS, Query, authorize_use, authorized_snapshot, execute_pageable
 from .read_catalog import visible_catalog
 
 _REQUEST_PREFIX = re.compile(r"^(?:(?:请帮我|帮我|请)\s*)?(?:查询|查一下|查看|统计一下|统计|看看|查)?\s*")
@@ -121,6 +121,12 @@ def _room_filter(run, scope):
     return [{"field": "roomId", "op": "eq", "value": rooms[0]["id"]}], label
 
 
+def _present_placement_details(result):
+    for row in result["rows"]:
+        row["status"] = _STATUSES[row["status"]]
+    return {**result, "label": "待进驻任务明细"}
+
+
 def _placement_answer(run, scope, today):
     date_filters, date_label = _date_filters(scope.planned_range, today)
     if date_label is None:
@@ -154,16 +160,15 @@ def _placement_answer(run, scope, today):
         filters=filters,
         select=["room.name", "status", "plannedMoveInDate", "iacuc", "pi", "animalCount"],
         orderBy=[{"field": "plannedMoveInDate", "direction": "asc"}],
+        present=_present_placement_details,
     )
-    for row in details["rows"]:
-        row["status"] = _STATUSES[row["status"]]
     date_note = " 日期范围只统计已登记计划日期的任务。" if date_filters else ""
     return {
         "answer": (
             f"{scope_text}共有 {sum(status_counts.values())} 项待进驻任务（{breakdown}）。"
             f"{animal_text}{missing_text}。{date_note}"
         ),
-        "results": [{**details, "label": "待进驻任务明细"}],
+        "results": [details],
     }
 
 
@@ -202,8 +207,11 @@ def operational_answer(actor, question, today, *, database_path=None, progress=N
         with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
             catalog = visible_catalog(DATASETS, access)
 
-            def run(**request):
-                return Query(request, catalog).execute(conn, check_deadline, {})
+            def run(*, present=None, **request):
+                query = Query(request, catalog)
+                if present is not None:
+                    return execute_pageable(query, conn, check_deadline, {}, access, present=present)
+                return query.execute(conn, check_deadline, {})
 
             if progress is not None:
                 progress("read_placement_tasks", "读取待进驻任务")

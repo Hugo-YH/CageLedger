@@ -17,6 +17,7 @@ from server_app.shared.money_fields import exact_cents
 from .catalog import DATASETS
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError
+from .paging import read_reference, remember_query
 from .read_catalog import bind_read_access, visible_catalog
 from .settings import require_access, require_account
 
@@ -289,6 +290,7 @@ def _ordering(items, fields, output, aggregated, group_names):
 class Query:
     def __init__(self, request, datasets=DATASETS):
         _object(request, REQUEST_KEYS, "查询", ("dataset",))
+        self.request = request
         self.name = _string(request["dataset"], "数据集", 64)
         self.spec = datasets.get(self.name)
         if self.spec is None:
@@ -362,6 +364,7 @@ class Query:
                 raise QueryLimitError("查询结果超过大小限制，请缩小条件或减少结果列")
             rows.append(values)
             targets.append(target)
+        next_offset = self.offset + self.limit
         return {
             "dataset": self.name,
             "label": self.spec.label,
@@ -369,7 +372,7 @@ class Query:
             "columns": columns,
             "rows": rows,
             **({"targets": targets} if self.target else {}),
-            "nextOffset": self.offset + self.limit if has_more else None,
+            "nextOffset": next_offset if has_more and next_offset <= MAX_OFFSET else None,
         }
 
 
@@ -427,6 +430,16 @@ def authorize_use(actor, *, database_path=None):
         pass
 
 
+def execute_pageable(query, conn, check_deadline, fee_sources, access, *, present=None):
+    result = query.execute(conn, check_deadline, fee_sources)
+    if present is not None:
+        result = present(result)
+    if result["nextOffset"] is not None:
+        if token := remember_query(query.request, access, present):
+            result["page"] = {"token": token, "offset": query.offset, "previousOffset": None}
+    return result
+
+
 def run_queries(actor, requests, *, database_path=None, progress=None):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
         catalog = visible_catalog(DATASETS, access)
@@ -435,8 +448,29 @@ def run_queries(actor, requests, *, database_path=None, progress=None):
             labels = "、".join(dict.fromkeys(query.spec.label for query in queries))
             progress("read_business_data", f"读取{labels}记录")
         fee_sources = {}
-        return [query.execute(conn, check_deadline, fee_sources) for query in queries]
+        return [execute_pageable(query, conn, check_deadline, fee_sources, access) for query in queries]
 
 
 def query_data(actor, request, *, database_path=None):
     return run_queries(actor, [request], database_path=database_path)[0]
+
+
+def query_page(actor, body, *, database_path=None):
+    _object(body, {"token", "offset"}, "分页请求", ("token", "offset"))
+    offset = _integer(body["offset"], 0, MAX_OFFSET, "分页偏移")
+    with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
+        reference = read_reference(body["token"], access)
+        request = json.loads(reference.request_json)
+        start, limit = request.get("offset", 0), request.get("limit", DEFAULT_ROWS)
+        if offset < start or (offset - start) % limit:
+            raise QueryError("分页偏移不属于原查询")
+        query = Query({**request, "offset": offset}, visible_catalog(DATASETS, access))
+        result = query.execute(conn, check_deadline, {})
+        if reference.present is not None:
+            result = reference.present(result)
+        result["page"] = {
+            "token": body["token"],
+            "offset": offset,
+            "previousOffset": offset - limit if offset > start else None,
+        }
+        return result

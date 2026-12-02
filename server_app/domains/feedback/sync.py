@@ -49,7 +49,9 @@ def unique_match(items, token):
 def issue_body(feedback):
     user = json.loads(feedback["author"])
     environment = json.loads(feedback["environment"])
-    context = "\n".join(f"- {key}: {value}" for key, value in environment.items() if key != "diagnostics")
+    context = "\n".join(
+        f"- {key}: {value}" for key, value in environment.items() if key in {"appVersion", "build", "page", "browser"}
+    )
     return (
         f"{marker('feedback', feedback['id'])}\n"
         f"CageLedger 反馈 #{feedback['number']}\n\n"

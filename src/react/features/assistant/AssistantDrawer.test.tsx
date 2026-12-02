@@ -3,11 +3,11 @@ import type { DrawerProps } from "antd";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { AssistantAnswer, AssistantContext, AssistantTarget } from "../../../contracts/assistant";
-import { askAssistant } from "../../api/assistant";
+import { askAssistant, loadAssistantPage } from "../../api/assistant";
 import { ApiError } from "../../api/client";
 import { AssistantDrawer } from "./AssistantDrawer";
 
-vi.mock("../../api/assistant", () => ({ askAssistant: vi.fn() }));
+vi.mock("../../api/assistant", () => ({ askAssistant: vi.fn(), loadAssistantPage: vi.fn() }));
 vi.mock("./AssistantFeedback", () => ({ AssistantFeedback: () => null }));
 vi.mock("../../components/ui/Drawer", () => ({
   Drawer: ({ children, extra, footer, open }: DrawerProps) =>
@@ -20,6 +20,7 @@ vi.mock("../../components/ui/Drawer", () => ({
     ) : null,
 }));
 const ask = vi.mocked(askAssistant);
+const loadPage = vi.mocked(loadAssistantPage);
 const destination: AssistantTarget = { view: "cages", roomId: "room-a", slotId: "slot-a" };
 const reply: AssistantAnswer = {
   answer: "以下是系统已登记的查询结果。",
@@ -48,6 +49,7 @@ class ResizeObserverMock {
 
 beforeEach(() => {
   ask.mockReset();
+  loadPage.mockReset();
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
@@ -71,6 +73,25 @@ async function open() {
   fireEvent.click(screen.getByRole("button", { name: "打开 CageLedger 助手" }));
   return await screen.findByRole("textbox", { name: "业务查询问题" });
 }
+
+it("clears the table when paging detects a change in authorization", async () => {
+  ask.mockResolvedValue({
+    ...reply,
+    results: [{ ...reply.results[0], page: { token: "page-token", offset: 0, previousOffset: null }, nextOffset: 1 }],
+  });
+  loadPage.mockRejectedValueOnce(new ApiError("查询数据范围已变化，请重新提问。", 403, {}));
+  render(<AssistantDrawer mobile={false} canLocate={() => true} locate={vi.fn()} />);
+  const question = await open();
+  fireEvent.change(question, { target: { value: "查询饲养费" } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  expect(await screen.findByText("¥2.50")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  expect(await screen.findByText("查询数据范围已变化，请重新提问。")).toBeInTheDocument();
+  expect(screen.queryByText("¥2.50")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "下一页" })).not.toBeInTheDocument();
+  expect(loadPage).toHaveBeenCalledExactlyOnceWith("page-token", 1, expect.any(AbortSignal));
+  expect(ask).toHaveBeenCalledTimes(1);
+});
 
 it("shows structured results and resumes the same conversation after opening a business record", async () => {
   const locate = vi.fn(() => Promise.resolve(true));

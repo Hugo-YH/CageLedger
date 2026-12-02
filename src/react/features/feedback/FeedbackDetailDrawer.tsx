@@ -226,6 +226,14 @@ export function FeedbackDetailDrawer({
             {item.createdBy.name} 提交于 {formatDateTime(item.createdAt)} · 更新于 {formatDateTime(item.updatedAt)}
           </Typography.Text>
           <div className="feedback-meta">
+            {item.environment?.assistantRequestId ? (
+              <span>
+                查询编号{" "}
+                <Typography.Text code copyable>
+                  {item.environment.assistantRequestId}
+                </Typography.Text>
+              </span>
+            ) : null}
             {item.source === "gitea" && item.importMetadata ? (
               <span>
                 历史导入 · {item.importMetadata.importedBy.name} · {formatDateTime(item.importMetadata.importedAt)}

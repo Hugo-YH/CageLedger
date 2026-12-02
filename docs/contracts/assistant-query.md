@@ -40,10 +40,12 @@ DeepSeek 判断本轮是在补齐澄清条件、修改查询还是更换话题�
 
 - `GET /api/assistant/catalog` 返回数据集、字段、类型、关系和查询限制。
 - `POST /api/assistant/query` 以 JSON 指定 `dataset`、`select`、`filters`、`whereRelated`、`groupBy`、`metrics`、`orderBy`、`limit` 和 `offset`。详情用 `select`。汇总用 `groupBy` 和 `metrics`，在分页前计算。默认返回 20 条，最多 100 条。
+- `POST /api/assistant/query/page` 接收 `{token,offset}`。可翻页的结果提供 `page:{token,offset,previousOffset}` 和 `nextOffset`，每张结果表独立翻页。服务器以原筛选、列、排序和每页大小读取翻页时的业务数据，复核账号和有效数据范围。范围变化返回 403，短期分页凭据过期或服务重启后返回 410，均可重新提问。
 - 筛选的运算包括 `eq`、`ne`、`lt`、`lte`、`gt`、`gte`、`in`、`contains`、`isNull`、`notNull` 和 `person`。指标支持 `count`、`countDistinct`、`countMissing`、`sum`、`min` 和 `max`。关联字段使用 `关联.字段`。一对多关联通过 `whereRelated` 判断是否有匹配记录，查询子记录时选用相应子数据集。
-- `POST /api/assistant/ask` 接收 `{question,history?,context?,dialogue?,action?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{answer,results,dialogue}`。标准问题还可返回 `clarification`、`summary`、继续查询用的结构化 `context` 和 `followUps`。`dialogue` 保留当前话题的原问题、最近一次澄清提示和数据集名称。`personRole` 取 `pi` 或 `owner`。`ledgerPeriod` 取上海日期口径的 `YYYY-MM` 或 `YYYY-MM-DD`。结构化 `context`、`action` 和业务结果留在站内。点选一条独立问题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
+- `POST /api/assistant/ask` 接收 `{question,history?,context?,dialogue?,action?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{requestId,answer,results,dialogue}`。标准问题还可返回 `clarification`、`summary`、继续查询用的结构化 `context` 和 `followUps`。`dialogue` 保留当前话题的原问题、最近一次澄清提示和数据集名称。`personRole` 取 `pi` 或 `owner`。`ledgerPeriod` 取上海日期口径的 `YYYY-MM` 或 `YYYY-MM-DD`。结构化 `context`、`action` 和业务结果留在站内。点选一条独立问题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
 - 站内助手使用请求头 `Accept: application/x-ndjson` 接收同一接口的进度流。每行是一个 UTF-8 JSON 事件。后端进入实际阶段时发送 `{type:"progress",stage,label}`，成功后发送 `{type:"answer",answer}` 并结束响应。流开始后发生可报告错误时发送 `{type:"error",status,message}` 并结束响应。流开始前的错误沿用 HTTP 状态码与 JSON 错误体。普通调用继续接收单个 JSON 响应。界面只显示已进入阶段的业务名称，阶段按实际查询路径发送。
 - 查询接口以服务端会话确认账号身份、助手使用资格和当前有效数据范围。数据查询在独立 SQLite 只读连接上执行，使用登记的字段和关联、参数绑定以及执行和结果大小限制。查询不触发业务写入、业务审计或外部同步。凭据、会话、内部缓存、原始附件和无业务用途的存储字段从目录中排除。
+- 「反馈此回答」在提交前显示该轮查询编号，并在站内反馈详情保存 `environment.assistantRequestId`。可以用编号核对服务日志中的查询类型、数据集和耗时。问题描述由用户填写。同步 Gitea 时只发送原有反馈内容和允许的环境字段。
 
 按负责人查询当前登记只数的结构化示例：
 

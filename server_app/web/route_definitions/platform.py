@@ -7,7 +7,11 @@ ROUTE_GROUPS = {
             "paths": ("/api/assistant/access", "/api/assistant/catalog", "/api/assistant/settings"),
             "delegate": "assistant_query",
         },
-        {"method": "POST", "paths": ("/api/assistant/query", "/api/assistant/ask"), "delegate": "assistant_query"},
+        {
+            "method": "POST",
+            "paths": ("/api/assistant/query", "/api/assistant/query/page", "/api/assistant/ask"),
+            "delegate": "assistant_query",
+        },
         {"method": "PUT", "paths": ("/api/assistant/settings",), "delegate": "assistant_query"},
     ],
     "researchers": [

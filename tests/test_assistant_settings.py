@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from server_app.domains.assistant_query import conversation, query, settings
+from server_app.domains.assistant_query import conversation, paging, query, settings
 from server_app.domains.assistant_query.model import QueryError
 from server_app.domains.state.entity_rules import empty_state
 from server_app.domains.state.persistence import write_normalized_state
@@ -200,6 +200,34 @@ class AssistantSettingsTests(unittest.TestCase):
         self.save(policy(False, version=selected["updatedAt"]))
         with self.assertRaisesRegex(PermissionError, "已关闭"):
             query.query_data(staff, READ_ROOMS, database_path=self.path)
+
+    def test_page_references_expire_and_cannot_be_used_across_accounts_or_scopes(self):
+        with self.connect() as conn:
+            for room in ("assigned", "other-room"):
+                insert_room_record(conn, {"id": room, "name": room})
+            conn.execute("UPDATE users SET room_ids = ? WHERE id = ?", ('["assigned"]', ROOM_ADMIN["id"]))
+        first = query.query_data(ROOM_ADMIN, {**READ_ROOMS, "limit": 1}, database_path=self.path)
+        page = {"token": first["page"]["token"], "offset": first["nextOffset"]}
+        self.assertEqual(query.query_page(ROOM_ADMIN, page, database_path=self.path)["rows"], [{"id": "other-room"}])
+        with self.assertRaises(paging.PageExpired):
+            query.query_page(OTHER_ADMIN, page, database_path=self.path)
+        self.save(policy(all_data=False))
+        with self.assertRaisesRegex(PermissionError, "数据范围已变化"):
+            query.query_page(ROOM_ADMIN, page, database_path=self.path)
+        self.assertEqual(
+            query.query_data(ROOM_ADMIN, READ_ROOMS, database_path=self.path)["rows"], [{"id": "assigned"}]
+        )
+
+        handler = HandlerSupportMixin()
+        handler.path = "/api/assistant/query/page"
+        handler.headers = {}
+        handler.require_user = Mock(return_value=ADMIN)
+        handler.send_json = Mock()
+        first = query.query_data(ADMIN, {**READ_ROOMS, "limit": 1}, database_path=self.path)
+        handler.read_json_body = Mock(return_value={"token": first["page"]["token"], "offset": 1})
+        with patch.object(paging, "monotonic", return_value=float("inf")), patch.object(query, "DB_PATH", self.path):
+            self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/query/page", handler))
+            self.assertEqual(handler.send_json.call_args.args[1], 410)
 
     def test_restricted_queries_apply_room_scope_before_details_joins_and_aggregates(self):
         state = empty_state()

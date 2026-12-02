@@ -22,19 +22,23 @@ export function FeedbackCreateDrawer({
   build,
   open,
   page,
+  assistantRequestId,
   initialModule = "",
   defaultIncludeDiagnostics = true,
   submissionNotice,
   onClose,
+  onDismissed,
   onCreated,
 }: {
   build: string;
   open: boolean;
   page: string;
+  assistantRequestId?: string;
   initialModule?: string;
   defaultIncludeDiagnostics?: boolean;
   submissionNotice?: string;
   onClose: () => void;
+  onDismissed?: () => void;
   onCreated: (id: string) => void;
 }) {
   const feedback = useOperationFeedback();
@@ -42,6 +46,7 @@ export function FeedbackCreateDrawer({
   const create = useCreateFeedback({ refresh: false });
   const refreshFeedback = useRefreshFeedback();
   const requestId = useRef(crypto.randomUUID());
+  const restoreFocus = useRef(false);
   const attachmentRequestIds = useRef(new Map<string, string>());
   const saving = useRef(false);
   const request = useLatestRequest(open);
@@ -54,14 +59,24 @@ export function FeedbackCreateDrawer({
   const [diagnostics, setDiagnostics] = useState(captureDiagnostics);
   const submission = useRef<FeedbackSubmission | null>(null);
   const [submissionLocked, setSubmissionLocked] = useState(false);
-  const environment = { appVersion: APP_VERSION, build, page, browser: navigator.userAgent };
+  const environment = {
+    appVersion: APP_VERSION,
+    build,
+    page,
+    browser: navigator.userAgent,
+    ...(assistantRequestId ? { assistantRequestId } : {}),
+  };
+  const environmentDescription = `版本 ${environment.appVersion}${environment.build ? ` · Build ${environment.build}` : ""}；当前页面 ${environment.page}；浏览器 ${environment.browser}`;
   const pending = create.isPending || busy;
   const [changed, setChanged] = useState(false);
   const confirmLeave = useUnsavedChanges(open && ((!createdId && changed) || files.length > 0), pending);
   const close = () => {
     if (saving.current || pending) return;
     void confirmLeave().then((leave) => {
-      if (leave && !saving.current) onClose();
+      if (leave && !saving.current) {
+        restoreFocus.current = true;
+        onClose();
+      }
     });
   };
   async function save() {
@@ -161,6 +176,12 @@ export function FeedbackCreateDrawer({
       size={560}
       title="提交反馈"
       onClose={close}
+      afterOpenChange={(visible) => {
+        if (!visible && restoreFocus.current) {
+          restoreFocus.current = false;
+          if (onDismissed) requestAnimationFrame(onDismissed);
+        }
+      }}
       footer={
         <Space>
           <Button disabled={pending} onClick={close}>
@@ -219,7 +240,18 @@ export function FeedbackCreateDrawer({
         showIcon
         type="info"
         title="将随反馈一并提交的环境信息"
-        description={`版本 ${environment.appVersion}${environment.build ? ` · Build ${environment.build}` : ""}；当前页面 ${environment.page}；浏览器 ${environment.browser}`}
+        description={
+          assistantRequestId ? (
+            <>
+              {environmentDescription}
+              <div>
+                查询编号 <Typography.Text code>{assistantRequestId}</Typography.Text>（仅站内留档）
+              </div>
+            </>
+          ) : (
+            environmentDescription
+          )
+        }
       />
       <section className="feedback-diagnostics" aria-label="反馈诊断选项">
         <Space wrap>

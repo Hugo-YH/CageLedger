@@ -8,12 +8,15 @@ from server_app.db import connect_db
 from server_app.domains.assistant_query import settings
 from server_app.domains.assistant_query.conversation import AssistantModelError, AssistantUnavailable, ask
 from server_app.domains.assistant_query.model import QueryError, QueryLimitError
-from server_app.domains.assistant_query.query import describe_catalog, query_data
+from server_app.domains.assistant_query.paging import PageExpired
+from server_app.domains.assistant_query.query import describe_catalog, query_data, query_page
+from server_app.runtime_logging import emit_event
 from server_app.shared.concurrency import StaleWriteError
 
 MAX_ASSISTANT_BODY = 64 * 1024
 SETTINGS_PATH = "/api/assistant/settings"
 ACCESS_PATH = "/api/assistant/access"
+PAGE_PATH = "/api/assistant/query/page"
 ASK_STREAM_TYPE = "application/x-ndjson"
 
 
@@ -70,6 +73,19 @@ def handle(handler, method, path):
             if handler.headers.get("Accept", "").strip().lower() == ASK_STREAM_TYPE:
                 stream = AskStream(handler)
             result = ask(actor, body, refresh_actor=handler.current_user, progress=stream.progress if stream else None)
+            request_id = getattr(handler, "_request_id", None)
+            if isinstance(request_id, str) and request_id:
+                result["requestId"] = request_id
+                summary = result.get("summary", {})
+                emit_event(
+                    "assistant_answered",
+                    requestId=request_id,
+                    stage="clarification" if "clarification" in result else summary.get("kind", "query"),
+                    source=summary.get("source", ""),
+                    queryId=",".join(dict.fromkeys(item["dataset"] for item in result["results"])),
+                )
+        elif path == PAGE_PATH:
+            result = query_page(actor, body)
         else:
             result = query_data(actor, body)
     except PermissionError as exc:
@@ -82,6 +98,8 @@ def handle(handler, method, path):
         result, status = {"error": str(exc)}, HTTPStatus.BAD_GATEWAY
     except QueryLimitError as exc:
         result, status = {"error": str(exc)}, HTTPStatus.UNPROCESSABLE_ENTITY
+    except PageExpired as exc:
+        result, status = {"error": str(exc)}, HTTPStatus.GONE
     except QueryError as exc:
         result, status = {"error": str(exc)}, HTTPStatus.BAD_REQUEST
     except sqlite3.DatabaseError:

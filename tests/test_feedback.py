@@ -100,6 +100,23 @@ class FeedbackTests(FeedbackFixture, unittest.TestCase):
         self.run_worker()
         self.assertNotIn("诊断信息", self.client.issues[0]["body"])
 
+    def test_assistant_feedback_keeps_the_query_reference_in_local_detail(self):
+        reference = "0123456789abcdef"
+        body = submission(environment={"page": "assistant", "assistantRequestId": reference})
+        item = self.create(body)
+        self.assertEqual(self.create(body)["id"], item["id"])
+        detail = self.detail(item["id"])
+        self.assertEqual(detail["item"]["environment"]["assistantRequestId"], reference)
+        self.assertIsNone(detail["diagnostics"])
+        self.run_worker()
+        self.assertNotIn(reference, self.client.issues[0]["body"])
+        for environment in (
+            {"page": "assistant", "assistantRequestId": "https://example.test"},
+            {"page": "feedback", "assistantRequestId": reference},
+        ):
+            with self.subTest(environment=environment), self.assertRaisesRegex(ValueError, "助手查询编号无效"):
+                self.create(submission(environment=environment))
+
     def test_diagnostics_reject_sensitive_or_unbounded_fields_before_writing(self):
         snapshot = {"schemaVersion": 1, "capturedAt": 1000000, "windowSeconds": 300, "events": []}
         invalid = [

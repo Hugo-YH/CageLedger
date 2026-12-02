@@ -21,6 +21,7 @@ test("administrator opens the assistant, queries business data and locates a slo
           { field: "roomId", op: "eq", value: "room-e2e-8014" },
           { field: "available", op: "eq", value: true },
         ],
+        limit: 1,
       },
     });
     expect(response.ok(), await response.text()).toBe(true);
@@ -33,6 +34,14 @@ test("administrator opens the assistant, queries business data and locates a slo
   await expect(assistant).toBeVisible();
   await assistant.getByRole("textbox", { name: "业务查询问题" }).fill("8014 饲养间有哪些空笼位？");
   await assistant.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(assistant.getByRole("cell", { name: "slot-e2e-8014-a01" })).toBeVisible();
+  const previous = assistant.getByRole("button", { name: "上一页", exact: true });
+  const next = assistant.getByRole("button", { name: "下一页", exact: true });
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(assistant.getByRole("cell", { name: "slot-e2e-8014-a02" })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await previous.click();
   await expect(assistant.getByRole("cell", { name: "slot-e2e-8014-a01" })).toBeVisible();
 
   await assistant
@@ -50,6 +59,7 @@ test("administrator opens the assistant, queries business data and locates a slo
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(assistant).toBeVisible();
   await expect.poll(async () => (await assistant.boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(390);
+  await expect(next).toHaveCSS("min-height", "44px");
 });
 
 test("mobile assistant shows the fee subtotal, continues the scope and opens a clean feedback draft", async ({
@@ -80,6 +90,7 @@ test("mobile assistant shows the fee subtotal, continues the scope and opens a c
       knownMonths: 1,
     });
     return {
+      requestId: onlyOctober ? "fedcba9876543210" : "0123456789abcdef",
       answer: "饲养费汇总",
       results: [],
       context: { kind: "feeding_fee", person: "张三", months: selected },
@@ -174,7 +185,23 @@ test("mobile assistant shows the fee subtotal, continues the scope and opens a c
   await assistant.getByRole("button", { name: "反馈此回答" }).last().click();
   const draft = page.getByRole("dialog", { name: "提交反馈" });
   await expect(draft).toBeVisible();
+  await expect(draft.getByText("fedcba9876543210", { exact: true })).toBeVisible();
   await expect(draft.getByRole("textbox", { name: "问题描述" })).toHaveValue("");
+  await draft.getByRole("textbox", { name: "标题" }).fill("助手查询反馈测试");
+  await draft.getByRole("textbox", { name: "问题描述" }).fill("请核对汇总显示。");
+  const saved = page.waitForResponse(
+    (response) => response.url().endsWith("/api/feedback") && response.request().method() === "POST",
+  );
+  await draft.getByRole("button", { name: "提交", exact: true }).click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  const { item } = await response.json();
+  const detailsResponse = await page.request.get(`/api/feedback/${item.id}`);
+  expect(detailsResponse.ok()).toBe(true);
+  const detail = await detailsResponse.json();
+  expect(detail.item.environment.assistantRequestId).toBe("fedcba9876543210");
+  expect(detail.item.description).toBe("请核对汇总显示。");
+  expect(detail.diagnostics).toBeNull();
 });
 
 test("mobile assistant clarifies the animal data source and keeps the same principal and species while switching", async ({

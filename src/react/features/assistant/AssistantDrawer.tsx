@@ -220,50 +220,52 @@ export function AssistantDrawer({
           </Flex>
         ) : null}
         <Flex vertical gap={token.marginMD} role="log" aria-label="查询对话">
-          {turns.map(({ question, answer, clarification, summary, results, context, dialogue, followUps }, index) => (
-            <Flex key={index} vertical gap={token.marginSM}>
-              <Typography.Text
-                strong
-                style={{
-                  alignSelf: "end",
-                  maxWidth: "90%",
-                  overflowWrap: "anywhere",
-                  whiteSpace: "pre-wrap",
-                  padding: token.paddingXS,
-                  background: token.colorFillTertiary,
-                  borderRadius: token.borderRadiusLG,
-                }}
-              >
-                {question}
-              </Typography.Text>
-              <Flex ref={index === turns.length - 1 ? latestAnswer : undefined} vertical gap={token.marginSM}>
-                {answer && !summary && !clarification ? (
-                  <Typography.Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                    {answer}
-                  </Typography.Text>
-                ) : null}
-                <AssistantResults
-                  results={results}
-                  summary={summary}
-                  hasMessage={Boolean(answer || clarification)}
-                  mobile={mobile}
-                  canLocate={canLocate}
-                  locate={findRecord}
-                />
-                <AssistantChoices
-                  clarification={clarification}
-                  followUps={followUps?.filter((choice) => "question" in choice || context)}
-                  mobile={mobile}
-                  pending={Boolean(pending)}
-                  onChoose={(choice) => {
-                    if ("question" in choice) void submit(choice.question, { standalone: true });
-                    else if (context) void submit(choice.label, { context, action: choice.action, dialogue });
+          {turns.map(
+            ({ question, requestId, answer, clarification, summary, results, context, dialogue, followUps }, index) => (
+              <Flex key={index} vertical gap={token.marginSM}>
+                <Typography.Text
+                  strong
+                  style={{
+                    alignSelf: "end",
+                    maxWidth: "90%",
+                    overflowWrap: "anywhere",
+                    whiteSpace: "pre-wrap",
+                    padding: token.paddingXS,
+                    background: token.colorFillTertiary,
+                    borderRadius: token.borderRadiusLG,
                   }}
-                />
-                <AssistantFeedback />
+                >
+                  {question}
+                </Typography.Text>
+                <Flex ref={index === turns.length - 1 ? latestAnswer : undefined} vertical gap={token.marginSM}>
+                  {answer && !summary && !clarification ? (
+                    <Typography.Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                      {answer}
+                    </Typography.Text>
+                  ) : null}
+                  <AssistantResults
+                    results={results}
+                    summary={summary}
+                    hasMessage={Boolean(answer || clarification)}
+                    mobile={mobile}
+                    canLocate={canLocate}
+                    locate={findRecord}
+                  />
+                  <AssistantChoices
+                    clarification={clarification}
+                    followUps={followUps?.filter((choice) => "question" in choice || context)}
+                    mobile={mobile}
+                    pending={Boolean(pending)}
+                    onChoose={(choice) => {
+                      if ("question" in choice) void submit(choice.question, { standalone: true });
+                      else if (context) void submit(choice.label, { context, action: choice.action, dialogue });
+                    }}
+                  />
+                  <AssistantFeedback requestId={requestId} />
+                </Flex>
               </Flex>
-            </Flex>
-          ))}
+            ),
+          )}
           {pending ? (
             <Flex vertical gap={token.marginXS}>
               <Typography.Text strong style={{ textAlign: "end", overflowWrap: "anywhere" }}>

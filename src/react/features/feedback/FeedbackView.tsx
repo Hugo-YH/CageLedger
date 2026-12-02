@@ -1,8 +1,8 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Space, Tag, Tooltip, Typography } from "antd";
+import { Alert, Button, Card, Space, Tag, Tooltip, Typography, type GetRef } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import type {
   FeedbackIntegration,
@@ -38,6 +38,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
   const systemInfo = useSystemInfo(drawer === "create");
   const [importOpen, setImportOpen] = useState(false);
   const [createSession, setCreateSession] = useState(0);
+  const createButton = useRef<GetRef<typeof Button>>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const filters = useMemo(
     () => ({
@@ -199,6 +200,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
           ]}
           primaryAction={
             <Button
+              ref={createButton}
               aria-label="提交反馈"
               type="primary"
               icon={<PlusOutlined aria-hidden="true" />}
@@ -280,6 +282,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
             open
             page={page}
             onClose={() => setDrawer(null)}
+            onDismissed={() => createButton.current?.focus({ preventScroll: true })}
             onCreated={(id) => {
               setSelectedId(id);
               setDrawer("detail");

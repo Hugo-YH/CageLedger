@@ -23,6 +23,7 @@ export type AssistantQueryResult = {
   rows: Array<Record<string, AssistantCell>>;
   targets?: Array<AssistantTarget | null>;
   nextOffset: number | null;
+  page?: { token: string; offset: number; previousOffset: number | null };
 };
 
 export type AssistantFeeMonth = {
@@ -117,6 +118,7 @@ export type AssistantFollowUp = { label: string } & ({ action: AssistantAction }
 export type AssistantClarification = { title: string; description?: string };
 
 export type AssistantAnswer = {
+  requestId?: string;
   answer: string;
   results: AssistantQueryResult[];
   clarification?: AssistantClarification;

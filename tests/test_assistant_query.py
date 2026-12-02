@@ -779,3 +779,41 @@ class AssistantQueryTests(unittest.TestCase):
             self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/ask", handler))
         self.assertIn("12 只", handler.send_json.call_args.args[0]["answer"])
         self.assertEqual(handler.send_json.call_count, 4)
+
+    def test_ask_pages_keep_the_query_scope_order_and_navigation(self):
+        handler = HandlerSupportMixin()
+        handler.path = "/api/assistant/ask"
+        handler._request_id = "0123456789abcdef"
+        handler.headers = {}
+        handler.require_user = handler.current_user = Mock(return_value=ADMIN)
+        handler.read_json_body = Mock(return_value={"question": "请列出空笼位编号，按倒序"})
+        handler.send_json = Mock()
+        request = {
+            "dataset": "slots",
+            "select": ["id", "rack.name"],
+            "filters": [{"field": "available", "op": "eq", "value": True}],
+            "orderBy": [{"field": "id", "direction": "desc"}],
+            "limit": 1,
+        }
+        with (
+            patch.object(conversation, "_plan", return_value={"queries": [request]}) as planner,
+            patch.object(query, "DB_PATH", self.db),
+        ):
+            self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/ask", handler))
+            answer = handler.send_json.call_args.args[0]
+            self.assertEqual(answer["requestId"], handler._request_id)
+            (first,) = answer["results"]
+            self.assertEqual(first["rows"], [{"id": "slot-7", "rack.name": "架 1"}])
+            self.assertIsNone(first["page"]["previousOffset"])
+            handler.path = "/api/assistant/query/page"
+            handler.read_json_body.return_value = {"token": first["page"]["token"], "offset": first["nextOffset"]}
+            self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/query/page", handler))
+            second = handler.send_json.call_args.args[0]
+            self.assertEqual(second["rows"], [{"id": "slot-5", "rack.name": "架 1"}])
+            self.assertEqual(second["columns"], first["columns"])
+            self.assertEqual(second["targets"][0]["slotId"], "slot-5")
+            self.assertIsNone(second["nextOffset"])
+            handler.read_json_body.return_value["offset"] = second["page"]["previousOffset"]
+            self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/query/page", handler))
+            self.assertEqual(handler.send_json.call_args.args[0], first)
+            planner.assert_called_once()

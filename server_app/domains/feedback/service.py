@@ -191,6 +191,15 @@ def create(conn, user, body):
     # Never persist URLs or their query strings from the client context.
     if any("://" in environment[key] or "?" in environment[key] for key in ("page", "browser")):
         raise ValueError("环境信息不能包含网址或查询参数")
+    if "assistantRequestId" in raw_environment:
+        reference = raw_environment["assistantRequestId"]
+        if (
+            environment["page"] != "assistant"
+            or not isinstance(reference, str)
+            or not re.fullmatch(r"[0-9a-f]{16}", reference)
+        ):
+            raise ValueError("助手查询编号无效")
+        environment["assistantRequestId"] = reference
     diagnostics = validate_diagnostics(body.get("diagnostics"))
     if diagnostics is not None:
         environment["diagnostics"] = diagnostics

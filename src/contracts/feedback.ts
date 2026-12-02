@@ -51,7 +51,7 @@ export interface FeedbackItem {
   assignees: string[];
   fixVersion: string;
   lastSyncedAt: string;
-  environment: { appVersion: string; build: string; page: string; browser: string };
+  environment: { appVersion: string; build: string; page: string; browser: string; assistantRequestId?: string };
   issueNumber: number | null;
   issueUrl?: string;
   syncError?: string;

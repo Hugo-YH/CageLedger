@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
+from server_app.domains.assistant_query import query
 from server_app.domains.assistant_query.operational_questions import operational_answer
 from server_app.domains.state.entity_rules import empty_state
 from server_app.domains.state.persistence import write_normalized_state
@@ -88,6 +89,18 @@ class AssistantOperationalQuestionsTests(unittest.TestCase):
         self.assertIn("共有 7 项待进驻任务", pending["answer"])
         self.assertIn("已登记 21 只，另有 2 项未填只数", pending["answer"])
         self.assertIn({"view": "cages", "roomId": "named-room", "taskId": "no-date"}, pending["results"][0]["targets"])
+
+    def test_placement_details_preserve_business_labels_and_targets_on_later_pages(self):
+        question = "待进驻任务还有多少？"
+        (all_details,) = self.reply(question)["results"]
+        with patch.object(query, "DEFAULT_ROWS", 2):
+            (first,) = self.reply(question)["results"]
+            second = query.query_page(
+                ADMIN, {"token": first["page"]["token"], "offset": first["nextOffset"]}, database_path=self.db
+            )
+        self.assertEqual(second["label"], "待进驻任务明细")
+        self.assertEqual(second["rows"], all_details["rows"][2:4])
+        self.assertEqual(second["targets"], all_details["targets"][2:4])
 
     def test_room_requires_exact_unique_match_or_facility(self):
         self.assertIn("找到多间", self.reply("查饲养间 1 的待进驻任务")["answer"])

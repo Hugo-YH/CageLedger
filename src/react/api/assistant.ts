@@ -6,6 +6,7 @@ import type {
   AssistantMessage,
   AssistantQueryEvent,
   AssistantQueryProgress,
+  AssistantQueryResult,
 } from "../../contracts/assistant";
 import { ApiError, requestJson } from "./client";
 
@@ -91,4 +92,12 @@ export function askAssistant(
       return undefined;
     },
   );
+}
+
+export function loadAssistantPage(token: string, offset: number, signal: AbortSignal) {
+  return requestJson<AssistantQueryResult>("/api/assistant/query/page", {
+    method: "POST",
+    body: JSON.stringify({ token, offset }),
+    signal,
+  });
 }

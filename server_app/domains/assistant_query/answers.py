@@ -11,7 +11,7 @@ from .fee_summary import build_fee_answer
 from .feeding_fee import _keys, fee_owner_projects
 from .intent import PERSON_ROLES
 from .model import QueryLimitError
-from .query import DATASETS, MAX_RESULT_BYTES, Query, authorized_snapshot
+from .query import DATASETS, MAX_RESULT_BYTES, Query, authorized_snapshot, execute_pageable
 from .read_catalog import visible_catalog
 
 ANIMAL_METRICS = [
@@ -165,22 +165,26 @@ def _clarify_person(conn, scope, run):
 
 def _animal_details(run, filters, detail):
     if detail == "missing":
-        result = run(
+        return run(
             {
                 "dataset": "occupancies",
                 "filters": [*filters, {"field": "animalCount", "op": "isNull"}],
                 "select": ["pi", "room.name", "rack.name", "slot.code", "iacuc"],
             },
+            present=lambda result: {**result, "label": "未填写只数的在用笼位"},
         )
-        return {**result, "label": "未填写只数的在用笼位"}
-    result = run(
+    return run(
         {
             "dataset": "occupancies",
             "filters": filters,
             "groupBy": ["pi", "roomId", "room.name"],
             "metrics": ANIMAL_METRICS,
         },
+        present=_present_animal_rooms,
     )
+
+
+def _present_animal_rooms(result):
     result["targets"] = [
         {"view": "cages", "roomId": row.pop("roomId")} if row.get("roomId") else None for row in result["rows"]
     ]
@@ -241,8 +245,11 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
         if scope.kind == "feeding_fee" and "feeding_fee_monthly" not in catalog:
             raise PermissionError("当前账号需要结算汇总授权才能查询跨饲养间饲养费")
 
-        def run(request):
-            return Query(request, catalog).execute(conn, check_deadline, {})
+        def run(request, *, present=None):
+            query = Query(request, catalog)
+            if present is not None:
+                return execute_pageable(query, conn, check_deadline, {}, access, present=present)
+            return query.execute(conn, check_deadline, {})
 
         if not scope.person:
             return clarify_scope(scope, "请提供要查询的负责人姓名。")
