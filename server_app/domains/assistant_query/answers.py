@@ -57,15 +57,20 @@ def clarify_scope(scope, title, description=None):
     }
 
 
-def _clarify_source(scope, ledger_date):
-    title = "按哪个来源统计动物数量？"
-    ledger = f"最近登记于 {ledger_date}，按表内登记的结余统计。" if ledger_date else "有匹配记录，登记结余仍待核对。"
+def _clarify_source(scope, ledger_date, *, only_cages):
+    cages = scope.count_metric == "cages" or only_cages
+    title = "按哪个来源统计笼数？" if cages else "按哪个来源统计动物数量？"
+    if only_cages and scope.count_metric != "cages":
+        title = "动物只数待核对，要查看哪个来源的笼数？"
+    cage_map = "每个在用笼位计一笼。" if cages else "按当前在用笼位的登记只数统计。"
+    ledger = "按表内登记的笼数和只数结余统计。"
+    ledger += f"最近登记于 {ledger_date}。" if ledger_date else "登记结余仍待核对。"
     return {
         "answer": title,
         "textFormat": "markdown",
         "clarification": {
             "title": title,
-            "description": f"- **笼位图**　按当前在用笼位的登记只数统计。\n- **数量统计表**　{ledger}",
+            "description": f"- **笼位图**　{cage_map}\n- **数量统计表**　{ledger}",
         },
         "results": [],
         "context": scope.payload(),
@@ -74,7 +79,7 @@ def _clarify_source(scope, ledger_date):
 
 
 def _resolve_animal_source(scope, run, ledger_for):
-    found, counted = set(), set()
+    found, animal_sources, cage_sources = set(), set(), set()
     ledger_date = None
     for role in (scope.person_role,) if scope.person_role else PERSON_ROLES:
         candidate = replace(scope, person_role=role)
@@ -83,19 +88,22 @@ def _resolve_animal_source(scope, run, ledger_for):
         ][0]
         if cages["activeCages"]:
             found.add("cage_map")
+            cage_sources.add("cage_map")
             if cages["recordedAnimals"] is not None:
-                counted.add("cage_map")
+                animal_sources.add("cage_map")
         ledger = ledger_for(candidate)["summary"]
         if ledger["groups"]:
             found.add("quantity_sheets")
             if any(group["recordedAnimals"] is not None for group in ledger["groups"]):
-                counted.add("quantity_sheets")
-                ledger_date = max(ledger_date or "", ledger["period"].get("recordedThrough") or "")
-    choices = counted or found
+                animal_sources.add("quantity_sheets")
+            if any(group["recordedCages"] is not None for group in ledger["groups"]):
+                cage_sources.add("quantity_sheets")
+            ledger_date = max(ledger_date or "", ledger["period"].get("recordedThrough") or "")
+    choices = (cage_sources if scope.count_metric == "cages" else animal_sources) or cage_sources or found
     if len(choices) == 1:
         return replace(scope, source=next(iter(choices))), None
     if choices:
-        return scope, _clarify_source(scope, ledger_date)
+        return scope, _clarify_source(scope, ledger_date, only_cages=not animal_sources and bool(cage_sources))
     subject = " · ".join(
         filter(
             None,
@@ -235,6 +243,26 @@ def _present_animal_rooms(result):
     return {**result, "label": "按饲养间查看"}
 
 
+def _registered_count(value, unit, missing, record_unit):
+    if value is None:
+        return f"{unit}数待核对"
+    text = f"已登记 {value} {unit}"
+    return f"{text}（另有 {missing} {record_unit}的{unit}数待核对）" if missing else text
+
+
+def _animal_summary_text(scope, period, group):
+    if scope.source == "quantity_sheets":
+        source = f"{period['month']} 数量统计表截至 {period['asOf']} 的登记结余"
+        cages = _registered_count(group["recordedCages"], "笼", group["missingCageCount"], "张表")
+        animals = _registered_count(group["recordedAnimals"], "只", group["missingCount"], "张表")
+    else:
+        source = f"{period['asOf']} 的笼位图"
+        cages = f"占用 {group['activeCages']} 个笼位"
+        animals = _registered_count(group["recordedAnimals"], "只", group["missingCages"], "个笼位")
+    counts = (cages, animals) if scope.count_metric == "cages" or group["recordedAnimals"] is None else (animals, cages)
+    return f"按 {source}，{scope.person}{counts[0]}，{counts[1]}。"
+
+
 def _animals(run, scope, today):
     filters = _animal_filters(scope)
     result = run(
@@ -268,7 +296,7 @@ def _animals(run, scope, today):
         if unknown:
             notes.append(f"该范围还有 {unknown} 个在用笼位的物种未能确认，未纳入统计。")
     return {
-        "answer": "当前在养按在用笼位的登记只数统计。" if groups else "没有查到符合条件的在用笼位。",
+        "answer": "按当前在用笼位统计笼数和已登记的动物只数。" if groups else "没有查到符合条件的在用笼位。",
         "summary": {
             "kind": "current_animals",
             "person": scope.person,
@@ -319,7 +347,8 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
             )
         if scope.kind == "current_animals" and scope.source is None:
             if progress:
-                progress("resolve_source", f"确认{scope.person}的动物数量来源")
+                subject_metric = "笼数" if scope.count_metric == "cages" else "动物数量"
+                progress("resolve_source", f"确认{scope.person}的{subject_metric}来源")
             scope, choice = _resolve_animal_source(scope, run, ledger_for)
             if choice:
                 return choice
@@ -375,13 +404,18 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
                 progress("read_quantity_sheets", f"读取{subject}{period}数量统计表")
             reply = ledger_for(scope)
             for result in reply["results"]:
-                record_result(result, [(target["sheetId"],) for target in result["targets"]], access)
+                record_result(
+                    result,
+                    [(target["sheetId"],) for target in result["targets"]],
+                    access,
+                    balance_period=reply["summary"]["period"],
+                )
             if not reply["summary"]["groups"]:
                 reply["answer"] = "没有找到符合该范围的数量统计表。"
             elif scope.ledger_period:
-                reply["answer"] = f"按数量统计表核对截至 {scope.ledger_period} 的已登记动物结余。"
+                reply["answer"] = f"按数量统计表核对截至 {scope.ledger_period} 的笼数和只数结余。"
             else:
-                reply["answer"] = "按最近保存月份的数量统计表读取已登记动物结余。"
+                reply["answer"] = "按最近保存月份的数量统计表汇总已登记的笼数和只数。"
         else:
             if progress:
                 progress("read_cage_map", f"读取{subject}的在用笼位记录")
@@ -409,6 +443,8 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
     reply["context"] = scope.payload()
     reply.setdefault("followUps", [])
     if summary := reply.get("summary"):
+        if scope.count_metric:
+            summary["countMetric"] = scope.count_metric
         if scope.person_role:
             summary["personRole"] = scope.person_role
         if scope.iacuc:
@@ -416,6 +452,8 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
         if scope.species:
             summary["species"] = animal_label(scope.species)
         groups = summary["groups"]
+        if scope.kind == "current_animals" and len(groups) == 1:
+            reply["answer"] = _animal_summary_text(scope, summary["period"], groups[0])
         if len(groups) > 1 and not scope.group:
             reply["followUps"].extend(
                 _option(f"只看 {item['pi']}", group=item["pi"]) for item in groups[:4] if item["pi"]

@@ -587,6 +587,7 @@ test("a room administrator can query another room and finish a historical clarif
     await expect(assistant.getByText(/截至 2026-10-30.*小鼠/)).toBeVisible();
     await expect(assistant.getByText("最近记录日期 2026-10-29", { exact: true })).toBeVisible();
     await expect(assistant.getByText("9 只", { exact: true })).toBeVisible();
+    await expect(assistant.getByText("2 笼", { exact: true })).toBeVisible();
     await assistant.getByRole("button", { name: "打开数量统计表", exact: true }).click();
     const preview = page.getByRole("dialog", { name: "2026-10 · E2E-ASSISTANT-HISTORY" });
     await expect(preview).toBeVisible();
@@ -604,5 +605,67 @@ test("a room administrator can query another room and finish a historical clarif
     await page.request.post("/api/auth/login", { data: credentials });
     await page.request.delete(`/api/quantity-sheets/${sheetId}`);
     await page.request.delete(`/api/users/${user.id}`);
+  }
+});
+
+test("mobile assistant answers a mouse headcount and a cage follow-up from two cage-only sheets", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
+  ).toBeOK();
+  await page.goto("/app");
+  await ensureTestInfrastructure(page);
+  const person = "测例乙";
+  const sheetIds: string[] = [];
+  try {
+    for (const cages of [3, 5]) {
+      const id = `assistant-cages-only-${cages}`;
+      const saved = await page.request.post("/api/quantity-sheets", {
+        data: {
+          sheet: {
+            id,
+            month: "2026-11",
+            roomId: "room-e2e-8014",
+            roomName: "8014",
+            pi: person,
+            iacuc: `E2E-CAGES-${cages}`,
+            project: "登记笼数验收",
+            owner: "示例实验员",
+            manager: "系统管理员",
+            billingUnit: "cage_day",
+            animalDetailEnabled: false,
+            pageCount: 1,
+            rows: [{ id: "closing", date: "2026-11-28", cageCount: cages }],
+          },
+        },
+      });
+      await expect(saved).toBeOK();
+      sheetIds.push(id);
+    }
+    await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+    const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
+    const input = assistant.getByRole("textbox", { name: "业务查询问题" });
+    const submit = assistant.getByRole("button", { name: "查询", exact: true });
+    await input.fill(`${person}教授养了多少小鼠？`);
+    await submit.click();
+    await expect(assistant.getByText("8 笼", { exact: true })).toBeVisible();
+    await expect(assistant.getByText("2 张表的只数待核对")).toBeVisible();
+    await expect(assistant.getByText("共 2 张数量统计表")).toBeVisible();
+    await expect(assistant.getByText("0 只", { exact: true })).toHaveCount(0);
+    await expect(assistant.getByRole("term").first()).toHaveText("已登记笼数");
+    await assistant.getByRole("heading", { name: `${person}的动物数量` }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("assistant-cage-balance-mobile.png"), animations: "disabled" });
+    await input.fill("那有几笼？");
+    await submit.click();
+    await expect(assistant.getByRole("heading", { name: `${person}的饲养笼数` })).toBeVisible();
+    await expect(assistant.getByText("8 笼", { exact: true })).toHaveCount(2);
+    await assistant.getByRole("button", { name: "追问本页第 1 条" }).last().click();
+    await input.fill("这张表有几笼？");
+    await submit.click();
+    await expect(assistant.getByText(/所选统计表（E2E-CAGES-3 · 2026-11）已登记 3 笼/)).toBeVisible();
+  } finally {
+    for (const id of sheetIds) await page.request.delete(`/api/quantity-sheets/${id}`);
   }
 });

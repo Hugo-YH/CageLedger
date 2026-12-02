@@ -273,7 +273,12 @@ class AssistantSettingsTests(unittest.TestCase):
                         room,
                         room,
                         json.dumps(
-                            {"species": "mouse", "rows": [{"id": room, "date": "2026-10-30", "animalCount": count}]}
+                            {
+                                "species": "mouse",
+                                "rows": [
+                                    {"id": room, "date": "2026-10-30", "animalCount": count, "cageCount": count // 2}
+                                ],
+                            }
                         ),
                     )
                     for room, count in (("assigned", 8), ("other", 80))
@@ -303,6 +308,20 @@ class AssistantSettingsTests(unittest.TestCase):
             staff, {"question": "2026-10-30", "context": current["context"]}, database_path=self.path
         )
         self.assertEqual(historical["summary"]["groups"][0]["recordedAnimals"], 8)
+        cages = conversation.ask(
+            staff, {"question": "那有几笼？", "context": historical["context"]}, database_path=self.path
+        )
+        self.assertEqual(cages["context"], {**historical["context"], "countMetric": "cages"})
+        self.assertEqual(cages["summary"]["groups"][0]["recordedCages"], 4)
+        record = {"token": historical["results"][0]["reference"], "row": 1}
+        selected = conversation.ask(staff, {"question": "这张表有几笼？", "record": record}, database_path=self.path)
+        self.assertIn("截至 2026-10-30", selected["answer"])
+        self.assertIn("已登记 4 笼", selected["answer"])
+        with patch.object(conversation, "_plan", return_value={"record": {"countMetric": "animals"}}):
+            selected = conversation.ask(
+                staff, {"question": "换算成动物个体呢？", "record": record}, database_path=self.path
+            )
+        self.assertIn("已登记 8 只", selected["answer"])
         with self.assertRaisesRegex(PermissionError, "结算汇总授权"):
             conversation.ask(
                 staff,

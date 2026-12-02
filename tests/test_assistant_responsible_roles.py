@@ -51,7 +51,7 @@ class AssistantResponsibleRolesTests(unittest.TestCase):
             (key, key, status, project, pi, owner, json.dumps({"animalCount": count})),
         )
 
-    def sheet(self, key, project, owner, count, *, pi=PI):
+    def sheet(self, key, project, owner, count, *, pi=PI, opening_cages=20):
         self.conn.execute(
             """INSERT INTO quantity_sheets(id,month,pi,owner,iacuc,room_id,room_name,updated_at,payload)
                VALUES (?, '2026-11', ?, ?, ?, 'mouse-room', '实验间一', 'v1', ?)""",
@@ -67,7 +67,7 @@ class AssistantResponsibleRolesTests(unittest.TestCase):
                         "iacuc": project,
                         "pi": pi,
                         "roomId": "mouse-room",
-                        "initialCageCount": 20,
+                        "initialCageCount": opening_cages,
                         "rows": [{"id": "row", "date": "2026-11-30", "animalCount": count}],
                     }
                 ),
@@ -146,6 +146,68 @@ class AssistantResponsibleRolesTests(unittest.TestCase):
         explicit = self.answer(follow_up(scope, {"source": "cage_map"}))
         self.assertEqual(explicit["summary"]["source"], "cage_map")
         self.assertIsNone(explicit["summary"]["groups"][0]["recordedAnimals"])
+
+    @patch.object(conversation, "business_today", lambda: TODAY)
+    def test_cage_question_selects_occupied_slots_even_when_only_the_ledger_has_headcounts(self):
+        self.cage("in-use", None, pi=NAME)
+        self.cage("reserved", 40, pi=NAME, status="reserved")
+        self.sheet("ledger", "Z1001", "示例实验员", 12, pi=NAME, opening_cages=0)
+        self.conn.commit()
+        with patch.object(conversation, "_plan") as planner:
+            cages = conversation.ask(ADMIN, {"question": f"{NAME}组占用了几个笼位？"}, database_path=self.db)
+            animals = conversation.ask(ADMIN, {"question": f"{NAME}组养了多少只动物？"}, database_path=self.db)
+        planner.assert_not_called()
+        self.assertEqual((cages["context"]["source"], cages["summary"]["countMetric"]), ("cage_map", "cages"))
+        self.assertEqual(cages["summary"]["groups"][0]["activeCages"], 1)
+        self.assertEqual(animals["context"]["source"], "quantity_sheets")
+        self.assertEqual(animals["summary"]["groups"][0]["recordedAnimals"], 12)
+
+    @patch.object(conversation, "business_today", lambda: TODAY)
+    def test_two_cage_sources_offer_a_choice_and_preserve_it_when_switching_units(self):
+        self.cage("in-use", None, pi=NAME)
+        self.sheet("ledger", "Z1001", "示例实验员", 0, pi=NAME)
+        self.conn.commit()
+        with patch.object(conversation, "_plan") as planner:
+            choice = conversation.ask(ADMIN, {"question": f"{NAME}组养了多少笼？"}, database_path=self.db)
+            self.assertEqual(choice["clarification"]["title"], "按哪个来源统计笼数？")
+            ledger = conversation.ask(
+                ADMIN, {"question": "按数量统计表", "context": choice["context"]}, database_path=self.db
+            )
+            self.assertEqual(ledger["summary"]["groups"][0]["recordedCages"], 20)
+            self.assertIn("已登记 20 笼", ledger["answer"])
+            animals = conversation.ask(
+                ADMIN, {"question": "那只数呢？", "context": ledger["context"]}, database_path=self.db
+            )
+            self.assertEqual(animals["context"], {**ledger["context"], "countMetric": "animals"})
+            self.assertEqual(animals["summary"]["groups"][0]["recordedAnimals"], 0)
+        planner.assert_not_called()
+
+    @patch.object(conversation, "business_today", lambda: TODAY)
+    def test_model_can_change_the_count_metric_without_losing_a_historical_scope(self):
+        self.sheet("mouse", "Z1001", NAME, 7)
+        self.conn.commit()
+        with patch.object(
+            conversation,
+            "_plan",
+            side_effect=[
+                {"intent": {"kind": "current_animals", "person": NAME, "species": "mouse", "countMetric": "cages"}},
+                {"followUp": {"countMetric": "animals"}},
+            ],
+        ) as planner:
+            cages = conversation.ask(
+                ADMIN, {"question": f"11月30日实验负责人{NAME}的小鼠用了几个饲养笼？"}, database_path=self.db
+            )
+            animals = conversation.ask(
+                ADMIN,
+                {"question": "换成动物个体来算呢？", "context": cages["context"], "dialogue": cages["dialogue"]},
+                database_path=self.db,
+            )
+        self.assertEqual(planner.call_count, 2)
+        self.assertEqual(cages["context"]["countMetric"], "cages")
+        self.assertEqual(cages["context"]["ledgerPeriod"], "2026-11-30")
+        self.assertEqual(cages["summary"]["groups"][0]["recordedCages"], 20)
+        self.assertEqual(animals["context"], {**cages["context"], "countMetric": "animals"})
+        self.assertEqual(animals["summary"]["groups"][0]["recordedAnimals"], 7)
 
     def test_inferred_role_survives_source_change_and_ledger_preserves_separate_business_scopes(self):
         self.cage("owner", 6)

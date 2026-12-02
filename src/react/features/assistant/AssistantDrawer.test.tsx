@@ -378,7 +378,7 @@ it("asks for a source and switches sources while retaining the selected animal s
         species: "兔",
         period: { asOf: "2026-11-15", month: "2026-11", recordedThrough: "2026-11-13" },
         groups: [
-          { pi: "张三", activeCages: null, missingCages: null, recordCount: 2, missingCount: 1, recordedAnimals: 12 },
+          { pi: "张三", recordCount: 2, missingCount: 1, recordedAnimals: 12, recordedCages: 0, missingCageCount: 1 },
         ],
         notes: ["使用已保存的数量统计表。"],
         target,
@@ -410,10 +410,13 @@ it("asks for a source and switches sources while retaining the selected animal s
 
   fireEvent.click(screen.getByRole("button", { name: "改按数量统计表" }));
   expect(await screen.findByText("数据来源 数量统计表")).toBeVisible();
-  expect(screen.getByText("已登记动物结余")).toBeVisible();
+  expect(screen.getByText("已登记只数小计")).toBeVisible();
+  expect(screen.getByText("已登记笼数小计")).toBeVisible();
   expect(screen.getByText("12 只")).toBeVisible();
-  expect(screen.getByText("2 张")).toBeVisible();
-  expect(screen.getByText("结余待核对的表")).toBeVisible();
+  expect(screen.getByText("共 2 张数量统计表")).toBeVisible();
+  expect(screen.getByText("0 笼")).toBeVisible();
+  expect(screen.getByText("1 张表的只数待核对")).toBeVisible();
+  expect(screen.getByText("1 张表的笼数待核对")).toBeVisible();
   expect(screen.getByText("最近记录日期 2026-11-13")).toBeVisible();
   expect(screen.getByText("使用已保存的数量统计表。")).toBeVisible();
   expect(screen.getAllByText("在用笼位")).toHaveLength(1);

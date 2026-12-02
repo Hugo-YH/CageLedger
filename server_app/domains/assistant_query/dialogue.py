@@ -37,7 +37,7 @@ def read_dialogue(value):
 def scope_hint(scope):
     if scope is None:
         return None
-    # Use only field presence and the time scope needed to resolve relative replies.
+    # Only the unit and time range need values to resolve a follow-up.
     confirmed = [
         label
         for label, value in (
@@ -52,6 +52,7 @@ def scope_hint(scope):
     ]
     return {
         "confirmedFields": confirmed,
+        **({"countMetric": scope.count_metric} if scope.count_metric else {}),
         **({"months": list(scope.months)} if scope.months else {}),
         **({"ledgerPeriod": scope.ledger_period} if scope.ledger_period else {}),
     }

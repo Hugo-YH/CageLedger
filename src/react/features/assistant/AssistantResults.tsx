@@ -281,12 +281,68 @@ function FeeGroup({
   );
 }
 
-function AnimalsSummary({
-  summary,
-  mobile,
-  canLocate,
-  locate,
-}: Navigation & { summary: Extract<AssistantSummary, { kind: "current_animals" }> }) {
+type AnimalSummary = Extract<AssistantSummary, { kind: "current_animals" }>;
+
+function ledgerBalance(label: string, unit: "只" | "笼", value: number | null, missing?: number): Metric {
+  return {
+    label: value != null && missing ? `已登记${unit}数小计` : label,
+    value: value == null ? "待核对" : `${number.format(value)} ${unit}`,
+    qualifier: missing ? `${number.format(missing)} 张表的${unit}数待核对` : undefined,
+    tone: value == null ? "warning" : undefined,
+  };
+}
+
+function AnimalMetrics({
+  group,
+  ledger,
+  preferCages,
+}: {
+  group: AnimalSummary["groups"][number];
+  ledger: boolean;
+  preferCages: boolean;
+}) {
+  const cages = ledger ? group.recordedCages : group.activeCages;
+  const cagesFirst = preferCages || (cages != null && group.recordedAnimals == null);
+  let animals: Metric;
+  let cageMetric: Metric | undefined;
+  if (ledger) {
+    animals = ledgerBalance("已登记动物结余", "只", group.recordedAnimals, group.missingCount);
+    if (group.recordedCages !== undefined) {
+      cageMetric = ledgerBalance("已登记笼数", "笼", group.recordedCages, group.missingCageCount);
+    }
+  } else {
+    animals = {
+      label: "已登记动物",
+      value: group.recordedAnimals == null ? "未登记" : `${number.format(group.recordedAnimals)} 只`,
+      tone: group.recordedAnimals == null ? "warning" : undefined,
+    };
+    if (cages != null) cageMetric = { label: "在用笼位", value: `${number.format(cages)} 个` };
+  }
+  const values = [animals];
+  if (cageMetric && cagesFirst) values.unshift(cageMetric);
+  else if (cageMetric) values.push(cageMetric);
+  values[0].tone ??= "primary";
+  if (!ledger && group.missingCages != null) {
+    values.push({
+      label: "未填只数笼位",
+      value: `${number.format(group.missingCages)} 个`,
+      tone: group.missingCages > 0 ? "warning" : undefined,
+    });
+  }
+  return (
+    <>
+      <Metrics values={values} />
+      {ledger && group.recordCount != null ? (
+        <Typography.Text type="secondary">共 {number.format(group.recordCount)} 张数量统计表</Typography.Text>
+      ) : null}
+      {!ledger && group.missingCages ? (
+        <span className="assistant-caveat">未填只数的笼位未计入已登记动物数量。</span>
+      ) : null}
+    </>
+  );
+}
+
+function AnimalsSummary({ summary, mobile, canLocate, locate }: Navigation & { summary: AnimalSummary }) {
   const { token } = theme.useToken();
   const ledger = summary.source === "quantity_sheets";
   const { period, species, iacuc, target, notes, personRole } = summary;
@@ -296,7 +352,7 @@ function AnimalsSummary({
       <Flex vertical gap={token.marginSM}>
         <Flex vertical gap={token.marginXXS}>
           <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
-            {summary.person}的{ledger ? "动物数量" : "当前在养数量"}
+            {summary.person}的{summary.countMetric === "cages" ? "饲养笼数" : ledger ? "动物数量" : "当前在养数量"}
           </Typography.Title>
           <Tag icon={<DatabaseOutlined aria-hidden />} className="assistant-source">
             数据来源 {ledger ? "数量统计表" : "笼位图"}
@@ -313,48 +369,18 @@ function AnimalsSummary({
           ) : null}
         </Flex>
         {summary.groups.length ? (
-          summary.groups.map((group) => {
-            const count = ledger ? group.recordCount : group.activeCages;
-            const missing = ledger ? group.missingCount : group.missingCages;
-            const unit = ledger ? "张" : "个";
-            return (
-              <Flex key={group.pi} vertical gap={token.marginXS}>
-                {personRole === "owner" || summary.groups.length > 1 || summary.person !== group.pi ? (
-                  <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
-                    {group.pi
-                      ? `${personRole === "owner" ? "项目负责人组合" : "负责人组合"} ${group.pi}`
-                      : "未填写项目负责人"}
-                  </Typography.Text>
-                ) : null}
-                <Metrics
-                  values={[
-                    {
-                      label: ledger ? "已登记动物结余" : "已登记动物",
-                      value: group.recordedAnimals == null ? "未登记" : `${number.format(group.recordedAnimals)} 只`,
-                      tone: group.recordedAnimals == null ? "warning" : "primary",
-                    },
-                    ...(count == null
-                      ? []
-                      : [{ label: ledger ? "数量统计表" : "在用笼位", value: `${number.format(count)} ${unit}` }]),
-                    ...(missing == null
-                      ? []
-                      : [
-                          {
-                            label: ledger ? "结余待核对的表" : "未填只数笼位",
-                            value: `${number.format(missing)} ${unit}`,
-                            tone: missing > 0 ? ("warning" as const) : undefined,
-                          },
-                        ]),
-                  ]}
-                />
-                {missing ? (
-                  <span className="assistant-caveat">
-                    {ledger ? "结余待核对的表未计入已登记动物数量。" : "未填只数的笼位未计入已登记动物数量。"}
-                  </span>
-                ) : null}
-              </Flex>
-            );
-          })
+          summary.groups.map((group) => (
+            <Flex key={group.pi} vertical gap={token.marginXS}>
+              {personRole === "owner" || summary.groups.length > 1 || summary.person !== group.pi ? (
+                <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
+                  {group.pi
+                    ? `${personRole === "owner" ? "项目负责人组合" : "负责人组合"} ${group.pi}`
+                    : "未填写项目负责人"}
+                </Typography.Text>
+              ) : null}
+              <AnimalMetrics group={group} ledger={ledger} preferCages={summary.countMetric === "cages"} />
+            </Flex>
+          ))
         ) : (
           <Typography.Text>
             {ledger ? "未查到符合范围的数量统计表记录。" : "未查到符合范围的在养记录。"}

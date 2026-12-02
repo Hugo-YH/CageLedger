@@ -13,7 +13,9 @@ from .animal_period import explicit_ledger_period, planned_ledger_period, read_l
 from .animal_question import (
     ANIMAL_SOURCES,
     animal_source,
+    count_metric_reply,
     count_term,
+    explicit_count_metric,
     explicit_person_role,
     explicit_person_roles,
     is_person_reference,
@@ -221,6 +223,7 @@ class Scope:
     ledger_period: str | None = None
     room_id: str | None = None  # Bound by the visible room chip for this request.
     fee_metric: str | None = None
+    count_metric: str | None = None
 
     def payload(self):
         return {
@@ -236,11 +239,20 @@ class Scope:
             **({"source": self.source} if self.source else {}),
             **({"ledgerPeriod": self.ledger_period} if self.ledger_period else {}),
             **({"feeMetric": self.fee_metric} if self.fee_metric else {}),
+            **({"countMetric": self.count_metric} if self.count_metric else {}),
         }
 
 
 def _base_scope(value, optional):
-    if not isinstance(value, dict) or value.keys() - {"kind", "person", "personRole", "group", "iacuc", *optional}:
+    if not isinstance(value, dict) or value.keys() - {
+        "kind",
+        "person",
+        "personRole",
+        "group",
+        "iacuc",
+        "countMetric",
+        *optional,
+    }:
         raise QueryError("助手查询范围无效")
     kind = value.get("kind")
     if not isinstance(kind, str) or kind not in KINDS:
@@ -256,7 +268,14 @@ def _base_scope(value, optional):
         person and person_role != "owner" and group and person not in split_person_names(group)
     ):
         raise QueryError("请提供明确的负责人姓名或项目负责人组合")
-    return Scope(kind, person, group, _project(value["iacuc"]) if "iacuc" in value else None, person_role=person_role)
+    return Scope(
+        kind,
+        person,
+        group,
+        _project(value["iacuc"]) if "iacuc" in value else None,
+        person_role=person_role,
+        count_metric=_count_metric(kind, value["countMetric"]) if "countMetric" in value else None,
+    )
 
 
 def planned_scope(value, question, history, today, *, previous_question=None):
@@ -328,6 +347,8 @@ def planned_scope(value, question, history, today, *, previous_question=None):
     source = animal_source(question)
     if "sourceText" in value and planned_source and _name(value["sourceText"], limit=80) in question:
         source = source or planned_source
+    if scope.count_metric is None and explicit_count_metric(question) == "cages":
+        scope = replace(scope, count_metric="cages")
     scope = replace(scope, species=species, source=source)
     try:
         period = (
@@ -340,7 +361,7 @@ def planned_scope(value, question, history, today, *, previous_question=None):
     if period:
         scope = replace(scope, ledger_period=period, source="quantity_sheets")
         if animal_source(question) == "cage_map":
-            raise Clarification("历史只数按已保存的数量统计表核对。请回复「按数量统计表」继续。", scope)
+            raise Clarification("历史在养数量按已保存的数量统计表核对。请回复「按数量统计表」继续。", scope)
     elif RECENT.search(question) or re.search(r"昨天|上月|上个月|去年", question):
         raise Clarification("请说明要查看的台账日期，例如「10月30日」。", scope)
     return scope
@@ -371,7 +392,7 @@ def read_context(value, today):
             raise QueryError("数量统计表的追问范围无效")
         ledger_period = read_ledger_period(value["ledgerPeriod"], today) if "ledgerPeriod" in value else None
         if ledger_period and (detail or source != "quantity_sheets"):
-            raise QueryError("历史只数需按数量统计表查询")
+            raise QueryError("历史在养数量需按数量统计表查询")
         return replace(scope, detail=detail, species=species, source=source, ledger_period=ledger_period)
     if (
         not isinstance(months, list)
@@ -396,6 +417,12 @@ def follow_up(scope, action):
     if scope is None or not isinstance(action, dict) or len(action) != 1:
         raise QueryError("助手追问操作无效")
     key, value = next(iter(action.items()))
+    if key == "countMetric":
+        return replace(
+            scope,
+            count_metric=_count_metric(scope.kind, value),
+            detail=None if scope.detail == "missing" else scope.detail,
+        )
     if key == "personRole" and isinstance(value, str) and value in PERSON_ROLES:
         if value == "pi" and scope.group and scope.person not in split_person_names(scope.group):
             raise Clarification("当前项目负责人组合与该姓名不符，请重新指定要查的范围。")
@@ -409,7 +436,7 @@ def follow_up(scope, action):
         return replace(scope, iacuc=_project(value))
     if key == "source" and scope.kind == "current_animals" and isinstance(value, str) and value in ANIMAL_SOURCES:
         if scope.ledger_period and value == "cage_map":
-            raise Clarification("历史只数按已保存的数量统计表核对。查看当前笼位请另问当前在养。", scope)
+            raise Clarification("历史在养数量按已保存的数量统计表核对。查看当前笼位请另问当前在养。", scope)
         return replace(scope, source=value, detail=None)
     if key == "month" and scope.kind == "feeding_fee" and value in scope.months:
         return replace(scope, months=(value,))
@@ -452,6 +479,8 @@ def text_follow_up(scope, question, *, today=None):
     if scope.kind == "feeding_fee" and (fee := _fee_text_follow_up(scope, question, today)) is not None:
         return fee
     if scope.kind == "current_animals":
+        if metric := count_metric_reply(question):
+            return follow_up(scope, {"countMetric": metric})
         if source := source_reply(question):
             return follow_up(scope, {"source": source})
         try:
@@ -475,7 +504,9 @@ def planned_follow_up(scope, value, question, today):
         raise QueryError("缺少可继续查询的范围")
     allowed = {"person", "personRole", "iacuc", "group"}
     allowed.update(
-        {"period", "feeMetric"} if scope.kind == "feeding_fee" else {"source", "detail", "species", "ledgerPeriod"}
+        {"period", "feeMetric"}
+        if scope.kind == "feeding_fee"
+        else {"source", "detail", "species", "ledgerPeriod", "countMetric"}
     )
     if value.keys() - allowed:
         raise QueryError("模型返回的追问操作无效")
@@ -511,10 +542,16 @@ def planned_follow_up(scope, value, question, today):
         if species is None or not any(term in question for term in (*SPECIES_ALIASES[species], species)):
             raise Clarification("请确认要统计的物种。")
         scope = replace(scope, species=species)
-    for key in ("personRole", "iacuc", "group", "source", "detail"):
+    for key in ("personRole", "iacuc", "group", "source", "countMetric", "detail"):
         if key in value:
             scope = follow_up(scope, {key: value[key]})
     return scope
+
+
+def _count_metric(kind, value):
+    if kind != "current_animals" or value not in ("animals", "cages"):
+        raise QueryError("在养数量的统计单位无效")
+    return value
 
 
 def _fee_metric(kind, value):
@@ -537,6 +574,7 @@ def resume_intent(scope, value, question, today):
         "iacuc": scope.iacuc,
         "species": scope.species,
         "source": scope.source,
+        "countMetric": scope.count_metric,
     }
     if "person" in changes and _principal_name(_name(changes["person"])) == scope.person:
         changes.pop("person")

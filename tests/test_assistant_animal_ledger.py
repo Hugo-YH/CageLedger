@@ -49,11 +49,11 @@ class AnimalLedgerTests(unittest.TestCase):
             (item, month, pi, iacuc, room, payload["roomName"], "v1", json.dumps(payload)),
         )
 
-    def answer(self, *, person="张三", group=None, iacuc=None, species=None):
+    def answer(self, *, person="张三", group=None, iacuc=None, species=None, ledger_period=None):
         self.conn.commit()
         self.conn.execute("PRAGMA query_only=ON")
         before = self.conn.total_changes
-        scope = SimpleNamespace(person=person, group=group, iacuc=iacuc, species=species)
+        scope = SimpleNamespace(person=person, group=group, iacuc=iacuc, species=species, ledger_period=ledger_period)
         result = build_ledger_answer(self.conn, scope, TODAY, Mock())
         self.assertEqual(self.conn.total_changes, before)
         return result
@@ -116,10 +116,12 @@ class AnimalLedgerTests(unittest.TestCase):
                 {
                     "pi": "张三",
                     "recordedAnimals": 0,
+                    "recordedCages": None,
                     "activeCages": None,
                     "missingCages": None,
                     "recordCount": 3,
                     "missingCount": 2,
+                    "missingCageCount": 3,
                 }
             ],
         )
@@ -135,14 +137,48 @@ class AnimalLedgerTests(unittest.TestCase):
         )
         self.assertEqual(rows[1]["note"], "月初登记结余")
 
+    def test_two_cage_only_sheets_report_their_latest_balances_and_keep_animals_unknown(self):
+        self.sheet("first", "2026-11", [entry("2026-11-29", cageCount=3), entry("2026-11-01", cageCount=10)])
+        self.sheet("second", "2026-11", [entry("2026-11-30", cageCount="5")], iacuc="Z102")
+        reply = self.answer()
+        (group,) = reply["summary"]["groups"]
+        self.assertEqual((group["recordedCages"], group["missingCageCount"], group["recordCount"]), (8, 0, 2))
+        self.assertEqual((group["recordedAnimals"], group["missingCount"]), (None, 2))
+        self.assertEqual(reply["summary"]["period"]["recordedThrough"], "2026-11-30")
+        details = reply["results"][0]
+        self.assertEqual([row["recordedCages"] for row in details["rows"]], [3, 5])
+        self.assertIn("recordedCages", [column["key"] for column in details["columns"]])
+
+    def test_separate_dated_balances_zero_and_movements_obey_the_cutoff(self):
+        self.sheet(
+            "first",
+            "2026-11",
+            [
+                entry("2026-11-29", 7),
+                entry("2026-11-30", cageCount=12),
+                entry("2026-11-21", cageCount=0),
+            ],
+        )
+        self.sheet("second", "2026-11", [entry("2026-11-26", 4, addedCount=2)], iacuc="Z102", initialCageCount=6)
+        group = self.answer(ledger_period="2026-11-20")["summary"]["groups"][0]
+        self.assertEqual((group["recordedCages"], group["missingCageCount"]), (6, 1))
+        reply = self.answer(ledger_period="2026-11-29")
+        (group,) = reply["summary"]["groups"]
+        self.assertEqual((group["recordedCages"], group["missingCageCount"], group["recordedAnimals"]), (0, 1, 11))
+        first, second = reply["results"][0]["rows"]
+        self.assertIn("笼数登记于 2026-11-21", first["note"])
+        self.assertIsNone(second["recordedCages"])
+        self.assertEqual(self.answer()["summary"]["groups"][0]["recordedCages"], 12)
+
     def test_duplicate_sheets_and_missing_room_are_unresolved_instead_of_double_counted(self):
-        self.sheet("same-scope-a", "2026-12", [entry("2026-12-11", 6)])
-        self.sheet("same-scope-b", "2026-12", [entry("2026-12-12", 6)])
-        self.sheet("different-room", "2026-12", [entry("2026-12-10", 4)], room="mouse")
-        self.sheet("unassigned-transfer", "2026-12", [entry("2026-12-09", 9)], room="")
+        self.sheet("same-scope-a", "2026-12", [entry("2026-12-11", 6, cageCount=3)])
+        self.sheet("same-scope-b", "2026-12", [entry("2026-12-12", 6, cageCount=3)])
+        self.sheet("different-room", "2026-12", [entry("2026-12-10", 4, cageCount=2)], room="mouse")
+        self.sheet("unassigned-transfer", "2026-12", [entry("2026-12-09", 9, cageCount=5)], room="")
         reply = self.answer()
         (group,) = reply["summary"]["groups"]
         self.assertEqual((group["recordedAnimals"], group["recordCount"], group["missingCount"]), (4, 4, 3))
+        self.assertEqual((group["recordedCages"], group["missingCageCount"]), (2, 3))
         notes = [row["note"] for row in reply["results"][0]["rows"] if row["note"]]
         self.assertEqual(sum("有多张表" in note for note in notes), 2)
         self.assertIn("缺少 IACUC 或饲养间标识", notes)

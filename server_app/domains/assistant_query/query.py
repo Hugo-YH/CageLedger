@@ -441,9 +441,12 @@ def authorize_use(actor, *, database_path=None):
         pass
 
 
-def record_result(result, keys, access):
+def record_result(result, keys, access, *, balance_period=None):
     if keys and len(keys) == len(result["rows"]):
-        token = remember_query({"dataset": result["dataset"]}, access, None, record_keys=keys)
+        request = {"dataset": result["dataset"]}
+        if balance_period:
+            request["balancePeriod"] = balance_period
+        token = remember_query(request, access, None, record_keys=keys)
         if token:
             result["reference"] = token
     return result

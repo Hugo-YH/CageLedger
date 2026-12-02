@@ -8,11 +8,13 @@ from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
 from .animal_question import (
+    explicit_count_metric,
     explicit_person_role,
     explicit_person_roles,
     inherit_headcount_subject,
     is_person_reference,
     recognize_headcount,
+    selected_count_metric,
 )
 from .answers import business_answer, clarify_scope
 from .dialogue import MAX_MESSAGE_LENGTH, read_dialogue, read_message, scope_hint, with_dialogue
@@ -37,16 +39,18 @@ MAX_HISTORY = 8
 PLANNING_SLOTS = BoundedSemaphore(2)
 PLANNER = """
 你是 CageLedger 的只读查询规划器。根据提供的数据目录和提问生成 JSON 对象。
-按项目负责人或实验负责人查当前在养只数或月度饲养费时，优先生成一个标准意图：
+按项目负责人或实验负责人查在养只数、占用笼数或月度饲养费时，优先生成一个标准意图：
 {"intent":{"kind":"current_animals","person":"张三"}} 或 {"intent":{"kind":"feeding_fee","person":"张三"}}。
 「张三组」的项目负责人为「张三」，「张三教授」只表示姓名为「张三」。后端按提问识别角色并核对人员匹配。
-动物只数可传 species，例如「兔子」对应 rabbit、「猕猴」对应 monkey。若用户问具体品系或多个物种，使用通用资料查询或澄清。
+在养查询可传 species，例如「兔子」对应 rabbit、「猕猴」对应 monkey。若用户问具体品系或多个物种，使用通用资料查询或澄清。
+问用了几笼、笼位个数时传 countMetric:"cages"，问几只可传 "animals"。同一来源同时展示笼数和只数。
+空笼位、笼架数和笼日有各自口径，请按对应目录查询。不要用表张数、明细行数或累计每日结余回答在养笼数。
 提问明确提供伦理编号或原始负责人组合时，可分别传 iacuc 或 group。不要猜姓名、编号或金额。后端执行实际查询和计算。
 饲养费标准意图适用于完整月份或本月至今。遇到「上个季度」「去年上半年」等说法，可在 intent 内传 period：
 {"text":"上个季度","startMonth":"2026-07","endMonth":"2026-09"}。text 必须逐字引用本轮的时间说法。
 按提供的上海日期换算起止月份，均包含在范围内，最多 24 个月。仅明确问本月至今时加 throughToday: true。
 如果时间不明确、涉及历史具体日或无法确定完整月份，提出澄清，不猜测日期。
-历史在养只数同样用 current_animals，历史数据来自已保存数量统计表。传 ledgerPeriod，例如
+历史在养只数和笼数同样用 current_animals，历史数据来自已保存数量统计表。传 ledgerPeriod，例如
 {"text":"10月","date":"2026-10"} 或 {"text":"10月30日","date":"2026-10-30"}，text 逐字引用用户的时间说法。
 只指定月份时保留月份，由系统询问具体日。缺负责人或饲养费月份时也先输出已识别的标准意图，省略缺少的字段。
 查实缴、比较多个负责人、具体品系或跨模块复合问题可用通用查询。
@@ -54,7 +58,8 @@ PLANNER = """
 dialogue.clarification 是待回答的澄清，dialogue.datasets 是上一答复的数据集，contextScope 说明已确认的条件类型。
 已确认的姓名和项目保留在站内。承接标准范围且 contextKind 存在时，输出 {"followUp":{需要更新的条件}}。
 可更新 person、personRole（pi 或 owner）、iacuc、group。feeding_fee 可更新 period。
-current_animals 可更新 ledgerPeriod、source（cage_map 或 quantity_sheets）、species、detail（room 或 missing）。
+current_animals 可更新 countMetric、ledgerPeriod、source（cage_map 或 quantity_sheets）、species、detail（room 或 missing）。
+例如上一轮问某组的小鼠，只追问「那用掉多少个笼子」，返回 {"followUp":{"countMetric":"cages"}}。
 可以修改同一问法明确提出的多个条件，省略要沿用的字段。用户只补日期时不要要求重报负责人或物种。
 “他们组”“她那边”“同一个项目”等指代沿用已确认的对象。不要把代词作为 person。完全沿用时可返回 {"followUp":{}}。
 换物种只提交 species，明确改查全部动物时可提交 species:null。从历史日期改查当前时提交 ledgerPeriod:null。
@@ -63,6 +68,7 @@ current_animals 可更新 ledgerPeriod、source（cage_map 或 quantity_sheets�
 contextScope.currentRoom 表示用户选中了当前饲养间，“这里”即该房间。服务端会加房间条件，勿猜房间名或标识。
 contextScope.resultPage 给出当前明细数据集、该页行数和可选的 selectedRow（从 1 开始）。
 用户引用已选记录或“本页第一条”等明确指代时，输出 {"record":{"row":1,"select":["room.name","rack.name"]}}。
+resultPage.ledgerBalances 表示数量统计表结余明细。追问某张表的笼数或只数时用 {"record":{"row":1,"countMetric":"cages"}} 或 "animals"。
 从该数据集的目录选择能回答问题的字段，可用单值关联。selectedRow 已存在时沿用它，多种指代可能时请澄清。
 仅有 resultPage 且问题没有引用页面或记录时照常处理其他话题。
 承接没有结构化范围的对话时，用原问题和澄清补全 intent 或 queries，并在顶层加 "continuesPrevious":true。
@@ -83,7 +89,7 @@ isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原
 一对多关联只用 whereRelated 筛选存在性，取明细时改从关联的数据集查。
 业务口径：
 - 当前在养的笼位图来源从 occupancies 的 active 状态查。项目负责人匹配 pi，实验负责人匹配 owner。
-  按完整 pi 分组以保留共同负责人范围。动物只数取 animalCount，计数保留在用笼位。对于只数总查询，使用三个指标：
+  按完整 pi 分组以保留共同负责人范围。动物只数取 animalCount，笼数按 slotId 去重，查询可以同时返回三个指标：
   {"op":"sum","field":"animalCount","as":"recordedAnimals"}、
   {"op":"countDistinct","field":"slotId","as":"activeCages"}、
   {"op":"countMissing","field":"animalCount","as":"missingCages"}。
@@ -233,6 +239,10 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     if progress is not None:
         authorize_use(actor, database_path=database_path)
         progress("resolve_question", "识别提问与查询范围")
+    if pinned and focus["resultPage"].get("ledgerBalances") and (metric := selected_count_metric(question)):
+        if progress:
+            progress("read_record", "核对所选数量统计表的登记结余")
+        return complete(record_answer(actor, record, {"countMetric": metric}, room_id, database_path), continues=True)
     try:
         scope = (
             follow_up(context, body["action"])
@@ -248,10 +258,18 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     def local_answer():
         if headcount := recognize_headcount(question):
             person, species, source = headcount
+            metric = explicit_count_metric(question)
+            scope = Scope(
+                "current_animals",
+                person,
+                source=source,
+                species=species,
+                count_metric="cages" if metric == "cages" else None,
+            )
             if len(explicit_person_roles(question)) > 1:
                 return clarify(
                     "请确认按项目负责人还是实验负责人查询。",
-                    Scope("current_animals", person, source=source, species=species),
+                    scope,
                 )
             role = explicit_person_role(question, person)
             if context and context.kind == "current_animals" and context.person == person:
@@ -264,10 +282,11 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                         species=species or context.species,
                         source=source or context.source,
                         person_role=role or context.person_role,
+                        count_metric=(metric or context.count_metric) if context.count_metric else scope.count_metric,
                     ),
                     continues=True,
                 )
-            return answer_scope(Scope("current_animals", person, species=species, source=source, person_role=role))
+            return answer_scope(replace(scope, person_role=role))
         if room_id and question.rstrip("？?。") == "这里还有几个空笼位":
             counts = run_queries(
                 actor,
@@ -320,7 +339,12 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             if changes := inherit_headcount_subject(question, context.person):
                 species, source = changes
                 return answer_scope(
-                    replace(context, species=species or context.species, source=source or context.source),
+                    replace(
+                        context,
+                        species=species or context.species,
+                        source=source or context.source,
+                        count_metric=explicit_count_metric(question) or context.count_metric,
+                    ),
                     continues=True,
                 )
         if not standalone and not pinned and (reply := local_answer()):

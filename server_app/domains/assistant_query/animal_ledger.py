@@ -1,4 +1,4 @@
-"""Read the most recent dated animal balances saved in quantity sheets."""
+"""Read dated animal and cage balances saved in quantity sheets."""
 
 import json
 from collections import Counter, defaultdict
@@ -15,11 +15,12 @@ from .model import QueryLimitError
 MAX_MONTH_SHEETS = 200
 SOURCE_TARGET = {"view": "billing-quantity-saved"}
 DETAIL_COLUMNS = (
-    ("pi", "项目负责人组合", "people"),
+    ("recordedCages", "登记结余笼数", "integer"),
+    ("recordedAnimals", "登记结余只数", "integer"),
     ("iacuc", "IACUC 编号", "text"),
     ("room", "饲养间", "text"),
     ("balanceDate", "登记日期", "date"),
-    ("recordedAnimals", "登记结余只数", "integer"),
+    ("pi", "项目负责人组合", "people"),
     ("note", "记录说明", "text"),
 )
 
@@ -120,41 +121,55 @@ def _count(value):
     return None
 
 
-def _has_balance_event(row):
-    return any(row.get(key) not in (None, "") for key in ("animalCount", "cageCount")) or any(
-        row.get(key) not in (None, "", 0, "0") for key in ("addedCount", "removedCount")
-    )
-
-
 def _balance(sheet, month, today, check_deadline):
     rows = sheet.get("rows")
     if not isinstance(rows, list):
-        return None, None, "统计表明细需核查"
-    latest = None
+        return None, None, None, "统计表明细需核查"
+    # Opening zero is an editor default. A dated zero is an explicitly saved balance.
+    opening = f"{month}-01"
+    balances = {
+        "animalCount": (_count(sheet.get("initialAnimalCount")) or None, opening),
+        "cageCount": (_count(sheet.get("initialCageCount")) or None, opening),
+    }
+    events = []
     as_of = today.isoformat()
     for row in rows:
         check_deadline()
         if not isinstance(row, dict):
-            return None, None, "统计表明细需核查"
-        if not _has_balance_event(row):
+            return None, None, None, "统计表明细需核查"
+        movement = any(row.get(key) not in (None, "", 0, "0") for key in ("addedCount", "removedCount"))
+        if not movement and all(row.get(key) in (None, "") for key in balances):
             continue
         day = row.get("date")
         if _date(day) is None or day[:7] != month:
-            return None, None, "数量记录日期需核查"
+            return None, None, None, "数量记录日期需核查"
         if day > as_of:
             continue
         row_id = row.get("id")
-        order = (day, row_id if isinstance(row_id, str) else "")
-        if latest is None or order >= latest[0]:
-            latest = (order, row.get("animalCount"))
-    if latest is not None:
-        count = _count(latest[1])
-        return count, latest[0][0], "最新记录缺少可核对的结余只数" if count is None else None
-    opening = _count(sheet.get("initialAnimalCount"))
-    # The editor writes the default zero even when an opening animal balance was never entered.
-    if opening:
-        return opening, f"{month}-01", "月初登记结余"
-    return None, None, "本月尚无可核对的结余只数"
+        events.append((day, row_id if isinstance(row_id, str) else "", row, movement))
+    events.sort(key=lambda event: event[:2])
+    for day, _, row, movement in events:
+        check_deadline()
+        for key in balances:
+            if movement or row.get(key) not in (None, ""):
+                balances[key] = (_count(row.get(key)), day)
+    animals, animal_date = balances["animalCount"]
+    cages, cage_date = balances["cageCount"]
+    known_dates = [day for value, day in balances.values() if value is not None]
+    if not known_dates:
+        return None, None, events[-1][0] if events else None, "尚无可核对的结余只数或笼数"
+    day = max(known_dates)
+    if not events:
+        note = "月初登记结余"
+    elif animals is not None and cages is not None and animal_date != cage_date:
+        note = f"只数登记于 {animal_date}，笼数登记于 {cage_date}"
+    elif animals is None:
+        note = "缺少可核对的结余只数"
+    elif cages is None:
+        note = "缺少可核对的结余笼数"
+    else:
+        note = None
+    return animals, cages, day, note
 
 
 def _scope_key(row):
@@ -181,19 +196,22 @@ def _scope_counts(conn, month, sheets, owner, check_deadline, *, restricted):
 def _records(month, sheets, scopes, today, check_deadline, *, owner):
     for row, sheet in sheets:
         check_deadline()
-        count, day, note = _balance(sheet, month, today, check_deadline)
+        animals, cages, day, note = _balance(sheet, month, today, check_deadline)
         key = _scope_key(row)
         if not key[1] or not key[2]:
-            count, note = None, "缺少 IACUC 或饲养间标识"
+            animals = cages = None
+            note = "缺少 IACUC 或饲养间标识"
         elif scopes[key] > 1:
-            count, note = None, "同一负责人、IACUC 和饲养间有多张表，需核对统计范围"
+            animals = cages = None
+            note = "同一负责人、IACUC 和饲养间有多张表，需核对统计范围"
         yield {
             "pi": key[0],
             **({"owner": row["owner"]} if owner else {}),
             "iacuc": key[1],
             "room": row["room_name"],
             "balanceDate": day,
-            "recordedAnimals": count,
+            "recordedAnimals": animals,
+            "recordedCages": cages,
             "note": note,
         }
 
@@ -204,18 +222,35 @@ def _groups(rows):
         grouped[row["pi"]].append(row)
     result = []
     for pi, records in grouped.items():
-        balances = [row["recordedAnimals"] for row in records if row["recordedAnimals"] is not None]
+        animals = [row["recordedAnimals"] for row in records if row["recordedAnimals"] is not None]
+        cages = [row["recordedCages"] for row in records if row["recordedCages"] is not None]
         result.append(
             {
                 "pi": pi,
-                "recordedAnimals": sum(balances) if balances else None,
+                "recordedAnimals": sum(animals) if animals else None,
+                "recordedCages": sum(cages) if cages else None,
                 "activeCages": None,
                 "missingCages": None,
                 "recordCount": len(records),
-                "missingCount": len(records) - len(balances),
+                "missingCount": len(records) - len(animals),
+                "missingCageCount": len(records) - len(cages),
             }
         )
     return result
+
+
+def selected_sheet_balance(conn, sheet_id, period, check_deadline):
+    """Re-read the sheet already authorized by the record query, in the same snapshot."""
+    row = conn.execute(
+        "SELECT iacuc, payload FROM quantity_sheets WHERE id = ? AND month = ?",
+        (sheet_id, period["month"]),
+    ).fetchone()
+    if row is None:
+        return None
+    animals, cages, day, note = _balance(
+        _payload(row["payload"]), period["month"], date.fromisoformat(period["asOf"]), check_deadline
+    )
+    return {"iacuc": row["iacuc"], "recordedCages": cages, "recordedAnimals": animals, "balanceDate": day, "note": note}
 
 
 def build_ledger_answer(conn, scope, today, check_deadline, *, restricted=False):
@@ -228,7 +263,9 @@ def build_ledger_answer(conn, scope, today, check_deadline, *, restricted=False)
     scopes = _scope_counts(conn, month, sheets, owner, check_deadline, restricted=restricted)
     rows = list(_records(month, sheets, scopes, cutoff, check_deadline, owner=owner))
     targets = [{**SOURCE_TARGET, "sheetId": row["id"]} for row, _ in sheets]
-    dates = {row["balanceDate"] for row in rows if row["recordedAnimals"] is not None}
+    dates = {
+        row["balanceDate"] for row in rows if row["recordedAnimals"] is not None or row["recordedCages"] is not None
+    }
     notes = []
     if owner:
         notes.append("按统计表登记的实验负责人筛选，结果保留项目负责人组合。")
@@ -259,9 +296,7 @@ def build_ledger_answer(conn, scope, today, check_deadline, *, restricted=False)
     }
     results = []
     if rows:
-        columns = (
-            (*DETAIL_COLUMNS[:1], ("owner", "实验负责人", "people"), *DETAIL_COLUMNS[1:]) if owner else DETAIL_COLUMNS
-        )
+        columns = (*DETAIL_COLUMNS, ("owner", "实验负责人", "people")) if owner else DETAIL_COLUMNS
         results.append(
             {
                 "dataset": "quantity_sheets",

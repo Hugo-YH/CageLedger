@@ -44,6 +44,7 @@ export type AssistantFeeMonth = {
 export type AssistantFeeMetric = "grossAmount" | "supportAmount" | "payableAmount";
 
 export type AssistantAnimalSource = "cage_map" | "quantity_sheets";
+export type AssistantCountMetric = "animals" | "cages";
 export type AssistantPersonRole = "pi" | "owner";
 
 export type AssistantFeeGroup = {
@@ -76,6 +77,7 @@ export type AssistantSummary =
     }
   | {
       kind: "current_animals";
+      countMetric?: AssistantCountMetric;
       person: string;
       personRole?: AssistantPersonRole;
       iacuc?: string;
@@ -85,10 +87,12 @@ export type AssistantSummary =
       groups: Array<{
         pi: string;
         recordedAnimals: number | null;
+        recordedCages?: number | null;
         activeCages?: number | null;
         missingCages?: number | null;
         recordCount?: number;
         missingCount?: number;
+        missingCageCount?: number;
       }>;
       notes?: string[];
       target?: AssistantTarget;
@@ -107,6 +111,7 @@ export type AssistantContext = {
   species?: string;
   ledgerPeriod?: string;
   feeMetric?: AssistantFeeMetric;
+  countMetric?: AssistantCountMetric;
 };
 
 export type AssistantDialogue = {
@@ -115,7 +120,10 @@ export type AssistantDialogue = {
   datasets?: string[];
 };
 
-export type AssistantAction = Pick<AssistantContext, "group" | "iacuc" | "detail" | "source" | "personRole"> & {
+export type AssistantAction = Pick<
+  AssistantContext,
+  "group" | "iacuc" | "detail" | "source" | "personRole" | "countMetric"
+> & {
   month?: string;
 };
 

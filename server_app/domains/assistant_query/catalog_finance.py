@@ -47,7 +47,8 @@ FINANCE_DATASETS: dict[str, Dataset] = {
         key=("sheetId", "position"),
         relations={"sheet": _link("quantity_sheets", "sheetId")},
         target=("billing-quantity-saved", {"sheetId": "sheetId"}),
-        description="只含已保存行，可能同日多条或多日没有行。镜像转移与来源记录可以同时存在。",
+        description="只数和笼数是各自登记当日的结余。按负责人查在养量用 current_animals 意图，取截至查询日各表的结余。"
+        "同一张表可能有多日记录，镜像转移与来源记录也可能同时存在。",
     ),
     "technical_service_sheets": _project(
         "技术服务明细",
