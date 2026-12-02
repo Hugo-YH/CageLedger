@@ -1,5 +1,6 @@
 """Monthly feeding fees using the canonical calculator and issued bill snapshots."""
 
+from dataclasses import dataclass
 from datetime import date
 from itertools import chain
 from math import isfinite
@@ -211,7 +212,15 @@ def _live_context(conn, sheets):
     )
 
 
-def _calculated_rows(conn, keys, check_deadline):
+@dataclass(frozen=True)
+class FeeSource:
+    source: str
+    lines: list[dict] | None = None
+    statement: dict | None = None
+    sheets: list[dict] | None = None
+
+
+def _fee_sources(conn, keys, check_deadline):
     principals = None
     key_order = list(keys)
     for offset in range(0, len(key_order), 10):
@@ -246,22 +255,36 @@ def _calculated_rows(conn, keys, check_deadline):
                 if source == "frozen":
                     snapshot = snapshots.get(key)
                     if snapshot is None or isinstance(snapshot, Exception):
-                        yield _fee_row(key, source, status="error")
+                        yield key, FeeSource(source)
                         continue
                     statement, lines = snapshot
-                    yield _fee_row(key, source, lines=lines, statement=statement)
+                    yield key, FeeSource(source, lines, statement)
                 else:
                     sheets = sheets_by_key.get(key)
                     if not sheets:
-                        yield _fee_row(key, source, status="error")
+                        yield key, FeeSource(source)
                         continue
                     rooms, applications = context if context is not None else _live_context(conn, sheets)
                     lines = quantity_sheet_statement_lines(
                         sheets, billing_free_cages_for_pi(principals, key[1]), rooms, applications
                     )
-                    yield _fee_row(key, source, lines=lines)
+                    yield key, FeeSource(source, lines, sheets=sheets)
             except SOURCE_ERRORS:
-                yield _fee_row(key, source, status="error")
+                yield key, FeeSource(source)
+
+
+def _calculated_rows(conn, keys, check_deadline):
+    for key, evidence in _fee_sources(conn, keys, check_deadline):
+        try:
+            yield _fee_row(
+                key,
+                evidence.source,
+                lines=evidence.lines,
+                statement=evidence.statement,
+                status="error" if evidence.lines is None else None,
+            )
+        except SOURCE_ERRORS:
+            yield _fee_row(key, evidence.source, status="error")
 
 
 def feeding_fee_rows(conn, filters, check_deadline):

@@ -1,6 +1,14 @@
-import { Button, Card, Flex, Table, Typography, type TableColumnsType } from "antd";
+import { RightOutlined } from "@ant-design/icons";
+import { Button, Card, Collapse, Flex, Table, Tag, Typography, theme, type TableColumnsType } from "antd";
 
-import type { AssistantCell, AssistantQueryResult, AssistantTarget } from "../../../contracts/assistant";
+import type {
+  AssistantCell,
+  AssistantFeeGroup,
+  AssistantFeeMetric,
+  AssistantQueryResult,
+  AssistantSummary,
+  AssistantTarget,
+} from "../../../contracts/assistant";
 
 const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
@@ -14,6 +22,31 @@ const feeSource = new Map([
   ["frozen", "结算账单快照"],
   ["live", "数量统计表重新核算"],
 ]);
+const feeMetrics: Array<{ key: AssistantFeeMetric; label: string }> = [
+  { key: "grossAmount", label: "产生饲养费" },
+  { key: "supportAmount", label: "单位支持" },
+  { key: "payableAmount", label: "应缴饲养费" },
+];
+const animalSummaryColumns = new Set(["pi", "recordedAnimals", "activeCages", "missingCages"]);
+
+function monthLabel(month: string) {
+  const [year, value] = month.split("-");
+  return `${year} 年 ${Number(value)} 月`;
+}
+
+function monthIndex(month: string) {
+  const [year, value] = month.split("-").map(Number);
+  return year * 12 + value;
+}
+
+function periodLabel(months: string[]) {
+  const first = months[0];
+  const last = months.at(-1);
+  if (!first || !last) return "所选月份";
+  if (first === last) return monthLabel(first);
+  if (monthIndex(last) - monthIndex(first) === months.length - 1) return `${monthLabel(first)}至${monthLabel(last)}`;
+  return months.map(monthLabel).join("、");
+}
 
 function formatCell(dataset: string, column: AssistantQueryResult["columns"][number], value: AssistantCell) {
   if (value == null || value === "") return "未提供";
@@ -26,29 +59,273 @@ function formatCell(dataset: string, column: AssistantQueryResult["columns"][num
   return String(value);
 }
 
+type Navigation = {
+  mobile: boolean;
+  canLocate: (target: AssistantTarget) => boolean;
+  locate: (target: AssistantTarget) => Promise<void>;
+};
+
 export function AssistantResults({
   results,
-  canLocate,
-  locate,
-}: {
-  results: AssistantQueryResult[];
-  canLocate: (target: AssistantTarget) => boolean;
-  locate: (target: AssistantTarget) => Promise<void>;
-}) {
-  return results.map((result, index) => (
-    <ResultTable key={index} result={result} canLocate={canLocate} locate={locate} />
-  ));
+  summary,
+  ...navigation
+}: Navigation & { results: AssistantQueryResult[]; summary?: AssistantSummary }) {
+  const details = results.filter((result) => {
+    if (summary?.kind === "feeding_fee") return result.dataset !== "feeding_fee_monthly";
+    if (summary?.kind !== "current_animals" || result.dataset !== "occupancies") return true;
+    return !result.columns.every(({ key }) => animalSummaryColumns.has(key));
+  });
+
+  return (
+    <>
+      {summary?.kind === "feeding_fee" ? <FeeSummary summary={summary} {...navigation} /> : null}
+      {summary?.kind === "current_animals" ? <AnimalsSummary summary={summary} /> : null}
+      {details.map((result, index) => (
+        <ResultTable key={index} result={result} {...navigation} />
+      ))}
+    </>
+  );
 }
 
-function ResultTable({
-  result,
+function Metrics({ values }: { values: Array<{ label: string; value: string; qualifier?: string }> }) {
+  const { token } = theme.useToken();
+
+  return (
+    <dl
+      style={{
+        display: "grid",
+        gap: token.marginXS,
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 100px), 1fr))",
+        margin: 0,
+      }}
+    >
+      {values.map(({ label, value, qualifier }) => (
+        <div key={label}>
+          <dt>
+            <Typography.Text type="secondary">{label}</Typography.Text>
+          </dt>
+          <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
+            <Typography.Text strong>{value}</Typography.Text>
+            {qualifier ? (
+              <>
+                <br />
+                <Typography.Text type="secondary">{qualifier}</Typography.Text>
+              </>
+            ) : null}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function FeeSummary({
+  summary,
+  ...navigation
+}: Navigation & { summary: Extract<AssistantSummary, { kind: "feeding_fee" }> }) {
+  const { token } = theme.useToken();
+  const { period, groups, person, iacuc } = summary;
+
+  return (
+    <Card size="small" style={{ minWidth: 0 }}>
+      <Flex vertical gap={token.marginSM}>
+        <Flex vertical gap={token.marginXXS}>
+          <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
+            {person}的饲养费
+          </Typography.Title>
+          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+            {periodLabel(period.months)}
+            {iacuc ? ` · IACUC ${iacuc}` : ""}
+          </Typography.Text>
+          <Typography.Text type="secondary">
+            查询日期 {period.asOf}
+            {period.cutoff ? ` · 核算截至 ${period.cutoff}` : ""}
+          </Typography.Text>
+        </Flex>
+        {groups.length ? (
+          groups.map((group) => (
+            <FeeGroup
+              key={group.pi}
+              group={group}
+              showTitle={groups.length > 1 || group.pi !== person}
+              {...navigation}
+            />
+          ))
+        ) : (
+          <Typography.Text>未查到所选月份的饲养费记录。</Typography.Text>
+        )}
+      </Flex>
+    </Card>
+  );
+}
+
+function FeeGroup({
+  group,
+  showTitle,
+  mobile,
   canLocate,
   locate,
-}: {
-  result: AssistantQueryResult;
-  canLocate: (target: AssistantTarget) => boolean;
-  locate: (target: AssistantTarget) => Promise<void>;
-}) {
+}: Navigation & { group: AssistantFeeGroup; showTitle: boolean }) {
+  const { token } = theme.useToken();
+  const { amounts, coverage, rows } = group;
+  const missingMonths = rows.filter(({ status }) => status === "no_record").map(({ month }) => monthLabel(month));
+  const partialMonths = rows.filter(({ status }) => status === "partial").length;
+  const firstNote = rows.find(({ note }) => note);
+  const missingSummary =
+    missingMonths.length > 0 && missingMonths.length <= 3
+      ? `${missingMonths.join("、")}无记录`
+      : `${coverage.noRecordMonths} 个月无记录`;
+  const incompleteTotal = feeMetrics.some(
+    ({ key }) => amounts[key].completeTotal == null && amounts[key].knownSubtotal != null,
+  );
+  const sources = [
+    `${coverage.recordedMonths}/${coverage.requestedMonths} 个月有记录`,
+    coverage.frozenMonths > 0 && `${coverage.frozenMonths} 个月来自账单快照`,
+    coverage.liveMonths > 0 && `${coverage.liveMonths} 个月由数量统计表暂算`,
+    coverage.noRecordMonths > 0 && missingSummary,
+    coverage.errorMonths > 0 && `${coverage.errorMonths} 个月需核查`,
+    partialMonths > 0 && `${partialMonths} 个月金额不完整`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <Flex vertical gap={token.marginXS}>
+      {showTitle ? (
+        <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
+          负责人组合 {group.pi}
+        </Typography.Text>
+      ) : null}
+      {incompleteTotal ? <Typography.Text strong>完整合计待确认。</Typography.Text> : null}
+      <Metrics
+        values={feeMetrics.map(({ key, label }) => {
+          const { completeTotal, knownSubtotal, knownMonths } = amounts[key];
+          const amount = completeTotal ?? knownSubtotal;
+          return {
+            label,
+            value: amount == null ? "待核实" : yuan.format(amount),
+            qualifier: completeTotal == null && amount != null ? `已知小计 · ${knownMonths} 个月` : undefined,
+          };
+        })}
+      />
+      <Typography.Text type="secondary">{sources}</Typography.Text>
+      {firstNote ? (
+        <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+          {monthLabel(firstNote.month)} {firstNote.note}
+        </Typography.Text>
+      ) : null}
+      {rows.length ? (
+        <Collapse
+          size="small"
+          expandIcon={({ isActive }) => <RightOutlined aria-hidden rotate={isActive ? 90 : undefined} />}
+          styles={{ header: { minHeight: mobile ? 44 : undefined } }}
+          items={[
+            {
+              key: "months",
+              label: "逐月明细",
+              children: (
+                <Flex vertical gap={token.marginSM}>
+                  {rows.map((row) => (
+                    <Card key={row.month} size="small">
+                      <Flex vertical gap={token.marginXS}>
+                        <Flex wrap gap={token.marginXXS} align="center">
+                          <Typography.Text strong>{monthLabel(row.month)}</Typography.Text>
+                          <Tag>{feeStatus.get(row.status)}</Tag>
+                        </Flex>
+                        {row.source ? (
+                          <Typography.Text type="secondary">{feeSource.get(row.source)}</Typography.Text>
+                        ) : null}
+                        {row.status === "no_record" ? null : (
+                          <Metrics
+                            values={feeMetrics.map(({ key, label }) => ({
+                              label,
+                              value: row[key] == null ? "未提供" : yuan.format(row[key]),
+                            }))}
+                          />
+                        )}
+                        {row.note ? (
+                          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+                            {row.note}
+                          </Typography.Text>
+                        ) : null}
+                        {row.target && canLocate(row.target) ? (
+                          <RecordButton {...{ target: row.target, mobile, locate }} />
+                        ) : null}
+                      </Flex>
+                    </Card>
+                  ))}
+                </Flex>
+              ),
+            },
+          ]}
+        />
+      ) : null}
+    </Flex>
+  );
+}
+
+function AnimalsSummary({ summary }: { summary: Extract<AssistantSummary, { kind: "current_animals" }> }) {
+  const { token } = theme.useToken();
+
+  return (
+    <Card size="small" style={{ minWidth: 0 }}>
+      <Flex vertical gap={token.marginSM}>
+        <Flex vertical gap={token.marginXXS}>
+          <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
+            {summary.person}的当前在养数量
+          </Typography.Title>
+          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+            截至 {summary.period.asOf}
+            {summary.iacuc ? ` · IACUC ${summary.iacuc}` : ""}
+          </Typography.Text>
+        </Flex>
+        {summary.groups.length ? (
+          summary.groups.map((group) => (
+            <Flex key={group.pi} vertical gap={token.marginXS}>
+              {summary.groups.length > 1 || summary.person !== group.pi ? (
+                <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
+                  负责人组合 {group.pi}
+                </Typography.Text>
+              ) : null}
+              <Metrics
+                values={[
+                  {
+                    label: "已登记动物",
+                    value: group.recordedAnimals == null ? "未登记" : `${number.format(group.recordedAnimals)} 只`,
+                  },
+                  { label: "在用笼位", value: `${number.format(group.activeCages)} 个` },
+                  { label: "未填只数笼位", value: `${number.format(group.missingCages)} 个` },
+                ]}
+              />
+              {group.missingCages > 0 ? (
+                <Typography.Text type="secondary">未填只数的笼位未计入已登记动物数量。</Typography.Text>
+              ) : null}
+            </Flex>
+          ))
+        ) : (
+          <Typography.Text>未查到符合范围的在养记录。</Typography.Text>
+        )}
+        <Typography.Text type="secondary">来源为当前在用的笼位占用记录。</Typography.Text>
+      </Flex>
+    </Card>
+  );
+}
+
+function RecordButton({ target, mobile, locate }: Omit<Navigation, "canLocate"> & { target: AssistantTarget }) {
+  const exact = (target.view === "cages" && target.roomId) || (target.view === "workflow-center" && target.workflowId);
+  return (
+    <Button
+      type="link"
+      size="small"
+      style={{ minHeight: mobile ? 44 : undefined, alignSelf: "start" }}
+      onClick={() => void locate(target)}
+    >
+      {exact ? "定位记录" : "打开业务页面"}
+    </Button>
+  );
+}
+
+function ResultTable({ result, mobile, canLocate, locate }: Navigation & { result: AssistantQueryResult }) {
   const rows = result.rows.map((cells, index) => ({ cells, index, target: result.targets?.[index] }));
   const columns: TableColumnsType<(typeof rows)[number]> = result.columns.map((column) => ({
     key: column.key,
@@ -62,13 +339,7 @@ function ResultTable({
       key: "location",
       title: "操作",
       render: (_, { target }) =>
-        target && canLocate(target) ? (
-          <Button type="link" size="small" onClick={() => void locate(target)}>
-            {(target.view === "cages" && target.roomId) || (target.view === "workflow-center" && target.workflowId)
-              ? "定位记录"
-              : "打开业务页面"}
-          </Button>
-        ) : null,
+        target && canLocate(target) ? <RecordButton target={target} mobile={mobile} locate={locate} /> : null,
     });
   }
 

@@ -1,13 +1,13 @@
 """Translate natural-language questions into bounded business queries."""
 
 import json
-from datetime import datetime
 from threading import BoundedSemaphore
-from zoneinfo import ZoneInfo
 
 from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
+from .answers import business_answer
+from .intent import Clarification, business_today, follow_up, planned_scope, read_context, text_follow_up
 from .model import QueryError
 from .query import authorize_use, describe_catalog, run_queries
 from .settings import require_admin
@@ -15,10 +15,15 @@ from .settings import require_admin
 MAX_MESSAGE_LENGTH = 500
 MAX_HISTORY = 8
 PLANNING_SLOTS = BoundedSemaphore(2)
-SHANGHAI = ZoneInfo("Asia/Shanghai")
 PLANNER = """
 你是 CageLedger 的只读查询规划器。根据提供的数据目录和提问生成 JSON 对象。
-可查询时输出 {"queries":[查询, ...]}，最多四个查询。
+按项目负责人查当前在养只数或月度饲养费时，优先生成一个标准意图：
+{"intent":{"kind":"current_animals","person":"张三"}} 或 {"intent":{"kind":"feeding_fee","person":"张三"}}。
+只传姓名。明显敬称如「教授」可省略。提问明确提供伦理编号或原始负责人组合时，
+可分别传 iacuc 或 group。不要猜姓名或编号，也不要传日期或金额。后端决定实际月份与计算口径。
+饲养费标准意图适用于过去 N 个月、本月、上月、本月至今、具体月份和完整起止月。
+标准意图不适用于历史在养、查实缴、比较多个负责人、额外筛选或跨模块复合问题。
+其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。不要混用 intent 和 queries。
 需要澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明"}。
 无需写 SQL、回答具体数字、修改记录或猜测数据。历史仅为对话。目录是唯一可用的数据集与字段。
 查询格式：
@@ -42,7 +47,7 @@ isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原
 - 饲养费使用 feeding_fee_monthly，必须明确月份，过去 N 个月默认最近 N 个完整自然月。
   按 pi 筛选后逐月返回月份、完整 pi、产生饲养费、单位支持、应缴金额、状态与来源。
   需要合计时增加独立查询，按完整 pi 分组，并分别用 grossTotal、supportTotal、payableTotal
-  对三个金额求和。共同负责人金额按组合单列。询问实际已缴金额时选择单据跟踪的数据。
+  对三个金额求和。共同负责人金额按组合单列。单据跟踪的报销单登记金额不能证明实际到账。
 - 人名敬称可剥离，姓名精确匹配，遇到已知同名或只查个人的共同负责人组合时用 IACUC
   或完整负责人组合澄清。不要用名单索引推测历史财务归属。
 """
@@ -63,7 +68,7 @@ def _text(value):
 
 
 def _question(body):
-    if not isinstance(body, dict) or body.keys() - {"question", "history"}:
+    if not isinstance(body, dict) or body.keys() - {"question", "history", "context", "action"}:
         raise QueryError("助手请求格式无效")
     question = _text(body.get("question"))
     history = body.get("history", [])
@@ -91,13 +96,16 @@ def _plan(catalog, question, history):
         raise AssistantUnavailable("助手当前繁忙，请稍后重试")
     try:
         prompt = {
-            "date": datetime.now(SHANGHAI).date().isoformat(),
+            "date": business_today().isoformat(),
             "catalog": catalog,
             "previousQuestions": history,
             "question": question,
         }
         plan, _usage = deepseek_chat_json(
-            PLANNER, json.dumps(prompt, ensure_ascii=False, separators=(",", ":")), sensitive_input=True
+            PLANNER,
+            json.dumps(prompt, ensure_ascii=False, separators=(",", ":")),
+            sensitive_input=True,
+            max_tokens=4096,
         )
         return plan
     except (ValueError, OSError) as exc:
@@ -144,6 +152,16 @@ def _answer(results):
 def ask(actor, body, *, refresh_actor=None, database_path=None):
     require_admin(actor)
     question, history = _question(body)
+    today = business_today()
+    context = read_context(body.get("context"), today)
+    try:
+        scope = follow_up(context, body["action"]) if "action" in body else text_follow_up(context, question)
+    except Clarification as exc:
+        authorize_use(actor, database_path=database_path)
+        return {"answer": str(exc), "results": [], "context": context.payload()}
+    if scope is not None:
+        return business_answer(actor, scope, today, database_path=database_path)
+
     catalog = describe_catalog(actor, database_path=database_path)
     plan = _plan(catalog, question, history)
     if not isinstance(plan, dict):
@@ -155,6 +173,17 @@ def ask(actor, body, *, refresh_actor=None, database_path=None):
             raise PermissionError("会话已变更，请重新发起查询")
         actor = current
     requests = plan.get("queries")
+    if "intent" in plan:
+        if requests not in (None, []):
+            raise AssistantModelError("模型返回多个查询方案，请重新提问")
+        try:
+            scope = planned_scope(plan["intent"], question, history, today)
+        except Clarification as exc:
+            authorize_use(actor, database_path=database_path)
+            return {"answer": str(exc), "results": []}
+        except QueryError as exc:
+            raise AssistantModelError("模型未识别出有效的查询范围，请补充负责人或 IACUC 编号") from exc
+        return business_answer(actor, scope, today, database_path=database_path)
     if requests in (None, []):
         authorize_use(actor, database_path=database_path)
         clarification = plan.get("clarification")

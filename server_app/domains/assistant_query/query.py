@@ -406,16 +406,21 @@ def _open_read_only(database_path):
             raise
 
 
-def authorize_use(actor, *, database_path=None):
-    require_admin(actor)
-    with _open_read_only(database_path or DB_PATH) as (conn, _):
-        require_access(conn, actor)
-
-
-def run_queries(actor, requests, *, database_path=None):
+@contextmanager
+def authorized_snapshot(actor, *, database_path=None):
     require_admin(actor)
     with _open_read_only(database_path or DB_PATH) as (conn, check_deadline):
         require_access(conn, actor)
+        yield conn, check_deadline
+
+
+def authorize_use(actor, *, database_path=None):
+    with authorized_snapshot(actor, database_path=database_path):
+        pass
+
+
+def run_queries(actor, requests, *, database_path=None):
+    with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
         queries = [Query(request) for request in _array(requests, 4, "查询")]
         fee_sources = {}
         return [query.execute(conn, check_deadline, fee_sources) for query in queries]

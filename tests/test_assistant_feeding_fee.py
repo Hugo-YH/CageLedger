@@ -5,10 +5,12 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from server_app.domains.assistant_query import conversation, query
+from server_app.domains.assistant_query.fee_summary import build_fee_answer
 from server_app.domains.assistant_query.feeding_fee import MAX_GROUPS, feeding_fee_rows
 from server_app.domains.assistant_query.model import QueryError, QueryLimitError
 from server_app.persistence.bootstrap import initialize_schema
@@ -83,6 +85,23 @@ class AssistantFeedingFeeTests(unittest.TestCase):
             "INSERT INTO billing_statement_version_lines(id,version_id,line_date,payload) VALUES (?,?,?,?)",
             (f"line-{month}", f"version-{month}", month + "-01", json.dumps(line)),
         )
+
+    def summary(self, *months, person="张三", group=None, cutoff=None, iacuc=None):
+        self.conn.commit()
+        self.conn.execute("PRAGMA query_only=ON")
+        before = self.conn.total_changes
+        result = build_fee_answer(
+            self.conn,
+            months=list(months),
+            person=person,
+            group=group,
+            as_of=date(2026, 12, 2),
+            cutoff=cutoff,
+            check_deadline=Mock(),
+            iacuc=iacuc,
+        )
+        self.assertEqual(self.conn.total_changes, before)
+        return result
 
     def test_three_months_keep_frozen_and_live_amounts_and_missing_month_separate(self):
         self.frozen("2026-09")
@@ -211,6 +230,163 @@ class AssistantFeedingFeeTests(unittest.TestCase):
             feeding_fee_rows(
                 self.conn, [condition("month", "eq", "2026-09")], Mock(side_effect=QueryLimitError("限时"))
             )
+
+    def test_typed_summary_keeps_sources_missing_months_and_observed_subtotals(self):
+        self.frozen("2026-09")
+        self.sheet("oct", "2026-10")
+        self.sheet("joint", "2026-11", "张三、李四", initialCageCount=0)
+        self.sheet("other", "2026-11", "张三丰")
+        result = self.summary("2026-11", "2026-09", "2026-10")
+        self.assertEqual(
+            result["summary"]["period"],
+            {"months": ["2026-09", "2026-10", "2026-11"], "asOf": "2026-12-02", "cutoff": None},
+        )
+        solo, joint = result["summary"]["groups"]
+        self.assertEqual((solo["pi"], joint["pi"]), ("张三", "张三、李四"))
+        self.assertEqual(
+            solo["coverage"],
+            {
+                "requestedMonths": 3,
+                "recordedMonths": 2,
+                "frozenMonths": 1,
+                "liveMonths": 1,
+                "noRecordMonths": 1,
+                "errorMonths": 0,
+            },
+        )
+        self.assertEqual(
+            solo["amounts"],
+            {
+                "grossAmount": {"knownSubtotal": 2804.67, "completeTotal": None, "knownMonths": 2},
+                "supportAmount": {"knownSubtotal": 1397.33, "completeTotal": None, "knownMonths": 2},
+                "payableAmount": {"knownSubtotal": 1407.34, "completeTotal": None, "knownMonths": 2},
+            },
+        )
+        self.assertEqual([row["status"] for row in solo["rows"]], ["ready", "ready", "no_record"])
+        self.assertEqual(joint["rows"][-1]["payableAmount"], 0)
+        self.assertEqual(joint["rows"][-1]["status"], "ready")
+        self.assertEqual(
+            result["results"][0]["targets"][:3],
+            [{"view": "workflow-center", "workflowId": "workflow-2026-09"}, {"view": "billing-quantity-saved"}, None],
+        )
+
+    def test_typed_summary_keeps_known_payable_when_frozen_breakdown_conflicts_or_is_missing(self):
+        self.frozen("2026-09", complete=False)
+        self.frozen("2026-10")
+        self.frozen("2026-11", complete=False)
+        self.conn.execute(
+            "UPDATE billing_statement_version_lines SET payload=? WHERE id=?",
+            (
+                json.dumps({"amount": 12.34, "iacucBreakdown": [{"amount": 99, "supportAmount": 15}]}),
+                "line-2026-10",
+            ),
+        )
+        self.conn.execute(
+            "UPDATE billing_statement_version_lines SET payload=? WHERE id=?",
+            (
+                json.dumps({"amount": 0, "cageCount": 10, "iacucBreakdown": []}),
+                "line-2026-11",
+            ),
+        )
+        self.conn.execute(
+            """UPDATE billing_statement_versions SET payload=json_set(payload, '$.statement.totalAmount', 0)
+               WHERE id='version-2026-11'"""
+        )
+        group = self.summary("2026-09", "2026-10", "2026-11")["summary"]["groups"][0]
+        self.assertEqual([row["status"] for row in group["rows"]], ["partial", "partial", "partial"])
+        self.assertTrue(all(row["grossAmount"] is None and row["supportAmount"] is None for row in group["rows"]))
+        self.assertEqual(
+            group["amounts"]["payableAmount"], {"knownSubtotal": 24.68, "completeTotal": 24.68, "knownMonths": 3}
+        )
+
+    def test_typed_live_cutoff_ignores_later_days_without_prorating_allowance(self):
+        self.sheet(
+            "dec",
+            "2026-12",
+            rows=[{"id": "later", "date": "2026-12-03", "cageCount": 300}],
+        )
+        result = self.summary("2026-12", cutoff=date(2026, 12, 2))
+        group = result["summary"]["groups"][0]
+        self.assertEqual(result["summary"]["period"]["cutoff"], "2026-12-02")
+        self.assertEqual(
+            [group["amounts"][field]["completeTotal"] for field in ("grossAmount", "supportAmount", "payableAmount")],
+            [180, 90, 90],
+        )
+
+    def test_typed_frozen_cutoff_uses_dated_prefix_or_marks_it_unavailable(self):
+        self.frozen("2026-12")
+        self.sheet("live", "2026-12", initialCageCount=999)
+        cutoff = date(2026, 12, 2)
+        missing = self.summary("2026-12", cutoff=cutoff)["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((missing["status"], missing["source"], missing["payableAmount"]), ("partial", "frozen", None))
+        self.assertIn("逐日", missing["note"])
+        self.conn.execute("PRAGMA query_only=OFF")
+        for day, charge, cumulative in ((1, 10, 10), (2, 20, 30), (3, 30, 60)):
+            line_date = f"2026-12-{day:02d}"
+            line = {
+                "date": line_date,
+                "amount": charge,
+                "cumulative": cumulative,
+                "iacucBreakdown": [{"amount": charge + 5, "supportAmount": 5, "payableAmount": charge}],
+            }
+            if day == 1:
+                self.conn.execute(
+                    "UPDATE billing_statement_version_lines SET payload=? WHERE id='line-2026-12'", (json.dumps(line),)
+                )
+            else:
+                self.conn.execute(
+                    "INSERT INTO billing_statement_version_lines(id,version_id,line_date,payload) VALUES (?,?,?,?)",
+                    (line_date, "version-2026-12", line_date, json.dumps(line)),
+                )
+        row = self.summary("2026-12", cutoff=cutoff)["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((row["status"], row["source"]), ("ready", "frozen"))
+        self.assertEqual([row[field] for field in ("grossAmount", "supportAmount", "payableAmount")], [40, 10, 30])
+
+    def test_typed_iacuc_takes_full_pi_allocation_and_excludes_an_unmatched_group(self):
+        self.sheet("1", "2026-09", initialCageCount=8)
+        self.sheet("2", "2026-09", initialCageCount=8)
+        self.sheet("3", "2026-09", "张三、李四", initialCageCount=8)
+        result = self.summary("2026-09", iacuc="Z2（说明）")["summary"]
+        self.assertEqual(result["iacuc"], "Z2")
+        (group,) = result["groups"]
+        self.assertEqual(group["pi"], "张三")
+        self.assertEqual(
+            [group["amounts"][field]["completeTotal"] for field in ("grossAmount", "supportAmount", "payableAmount")],
+            [1080, 270, 810],
+        )
+        self.assertEqual(self.summary("2026-09", iacuc="Z99")["summary"]["groups"], [])
+
+    def test_typed_iacuc_does_not_assign_frozen_whole_group_payable_to_one_project(self):
+        self.frozen("2026-09", complete=False)
+        row = self.summary("2026-09", iacuc="Z2")["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((row["status"], row["source"], row["payableAmount"]), ("partial", "frozen", None))
+
+    def test_typed_iacuc_reads_a_project_from_the_frozen_daily_breakdown(self):
+        self.frozen("2026-09")
+        self.sheet("2", "2026-09", initialCageCount=999)
+        line = {
+            "amount": 12.34,
+            "iacucBreakdown": [
+                {"iacuc": "Z2", "amount": 10, "supportAmount": 1, "payableAmount": 9},
+                {"iacuc": "Z3", "amount": 4.67, "supportAmount": 1.33, "payableAmount": 3.34},
+            ],
+        }
+        self.conn.execute(
+            "UPDATE billing_statement_version_lines SET payload=? WHERE id='line-2026-09'", (json.dumps(line),)
+        )
+        row = self.summary("2026-09", iacuc="Z2")["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((row["status"], row["source"]), ("ready", "frozen"))
+        self.assertEqual([row[field] for field in ("grossAmount", "supportAmount", "payableAmount")], [10, 1, 9])
+        self.assertEqual(self.summary("2026-09", iacuc="Z99")["summary"]["groups"], [])
+        self.conn.execute("PRAGMA query_only=OFF")
+        self.conn.execute(
+            """UPDATE billing_statement_versions SET payload=json_set(payload, '$.statement.totalAmount', 99)
+               WHERE id='version-2026-09'"""
+        )
+        inconsistent = self.summary("2026-09", iacuc="Z2")["summary"]["groups"][0]["rows"][0]
+        self.assertEqual(
+            (inconsistent["status"], inconsistent["source"], inconsistent["payableAmount"]), ("partial", "frozen", None)
+        )
 
 
 if __name__ == "__main__":

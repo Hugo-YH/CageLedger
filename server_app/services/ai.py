@@ -9,6 +9,7 @@ import re
 import ssl
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from server_app.config import DEEPSEEK_API_KEY, DEEPSEEK_API_URL, DEEPSEEK_MODEL, DEEPSEEK_TIMEOUT_SECONDS
@@ -68,12 +69,14 @@ def deepseek_chat_json(
     image_urls: list[str] | None = None,
     model: str | None = None,
     sensitive_input: bool = False,
+    max_tokens: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Send a chat request and return the parsed JSON object and token usage."""
     if not DEEPSEEK_API_KEY:
         raise ValueError("未配置 DEEPSEEK_API_KEY，无法使用 AI 识别。")
+    selected_model = model or DEEPSEEK_MODEL
     payload = {
-        "model": model or DEEPSEEK_MODEL,
+        "model": selected_model,
         "temperature": 0,
         "response_format": {"type": "json_object"},
         "messages": [
@@ -81,6 +84,11 @@ def deepseek_chat_json(
             {"role": "user", "content": user_prompt},
         ],
     }
+    endpoint = urlsplit(DEEPSEEK_API_URL)
+    if selected_model == "deepseek-flash" and endpoint.scheme == "https" and endpoint.hostname == "api.deepseek.com":
+        payload["thinking"] = {"type": "disabled"}
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
     if image_urls:
         payload["messages"][1]["content"] = [
             {"type": "text", "text": user_prompt},

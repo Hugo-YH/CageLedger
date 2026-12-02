@@ -3,11 +3,13 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from server_app.domains.assistant_query import conversation, query
 from server_app.domains.assistant_query.catalog import TABLE_DISPOSITIONS
+from server_app.domains.assistant_query.intent import Clarification, fee_period
 from server_app.domains.assistant_query.model import QueryError, QueryLimitError
 from server_app.domains.state.entity_rules import empty_state
 from server_app.domains.state.persistence import write_normalized_state
@@ -287,6 +289,93 @@ class AssistantQueryTests(unittest.TestCase):
         with patch.object(conversation, "DEEPSEEK_API_KEY", ""):
             with self.assertRaises(conversation.AssistantUnavailable):
                 conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db)
+
+    def test_business_scope_uses_the_server_calendar(self):
+        today = date(2026, 12, 2)
+        self.assertEqual(fee_period("过去三个月的饲养费？", today), (("2026-09", "2026-10", "2026-11"), None))
+        self.assertEqual(fee_period("2026年9–11月的饲养费？", today), (("2026-09", "2026-10", "2026-11"), None))
+        self.assertEqual(fee_period("2026 年 10 月到 11 月的饲养费？", today), (("2026-10", "2026-11"), None))
+        self.assertEqual(fee_period("2025年9月、10月、11月？", today)[0], ("2025-09", "2025-10", "2025-11"))
+        self.assertEqual(fee_period("上上个月费用？", today)[0], ("2026-10",))
+        self.assertEqual(fee_period("本月至今的饲养费？", today), (("2026-12",), today))
+        self.assertEqual(fee_period("本月饲养费？", today), (("2026-12",), None))
+        self.assertEqual(fee_period("最近两个月？", date(2027, 1, 1))[0], ("2026-11", "2026-12"))
+        with self.assertRaises(Clarification):
+            fee_period("过去三个月截至今天？", today)
+        with self.assertRaises(Clarification):
+            fee_period("截至2026年10月的过去三个月？", today)
+
+    def test_typed_animals_keep_joint_pi_and_use_local_authorized_follow_ups(self):
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("UPDATE occupancies SET pi = '张三、李四' WHERE id = 'occupancy-6'")
+            conn.commit()
+        before = self.db.read_bytes()
+        with patch.object(
+            conversation, "_plan", return_value={"intent": {"kind": "current_animals", "person": "张三"}}
+        ):
+            reply = conversation.ask(ADMIN, {"question": "张三教授目前养了多少只动物？"}, database_path=self.db)
+        self.assertEqual(
+            reply["summary"]["groups"],
+            [
+                {"pi": "张三", "recordedAnimals": 12, "activeCages": 3, "missingCages": 1},
+                {"pi": "张三、李四", "recordedAnimals": 100, "activeCages": 1, "missingCages": 0},
+            ],
+        )
+        self.assertIn({"label": "只看 张三、李四", "action": {"group": "张三、李四"}}, reply["followUps"])
+        body = {"question": "查看未填数量的笼位", "context": reply["context"], "action": {"detail": "missing"}}
+        with patch.object(conversation, "_plan") as planner:
+            missing = conversation.ask(ADMIN, body, database_path=self.db)
+            by_room = conversation.ask(
+                ADMIN, {"question": "那按房间看", "context": reply["context"]}, database_path=self.db
+            )
+            with self.assertRaises(PermissionError):
+                conversation.ask(ROOM_ADMIN, body, database_path=self.db)
+            planner.assert_not_called()
+        self.assertEqual(missing["results"][0]["targets"][0]["slotId"], "slot-2")
+        self.assertEqual(by_room["results"][0]["targets"][0]["roomId"], "room")
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_same_name_requires_selecting_an_iacuc_before_returning_counts(self):
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.executemany(
+                "INSERT INTO researchers(id, account_key, name, updated_at, payload) VALUES(?, ?, '张三', 'v1', '{}')",
+                [("person-1", "zhang1"), ("person-2", "zhang2")],
+            )
+            conn.commit()
+        with patch.object(
+            conversation, "_plan", return_value={"intent": {"kind": "current_animals", "person": "张三"}}
+        ):
+            reply = conversation.ask(ADMIN, {"question": "张三养了多少只？"}, database_path=self.db)
+        self.assertNotIn("summary", reply)
+        self.assertIn("多位", reply["answer"])
+        self.assertEqual(reply["followUps"], [{"label": "只查 IACUC-1", "action": {"iacuc": "IACUC-1"}}])
+        with patch.object(conversation, "_plan") as planner:
+            selected = conversation.ask(
+                ADMIN, {"question": "只查 IACUC-1", "context": reply["context"]}, database_path=self.db
+            )
+            planner.assert_not_called()
+        self.assertEqual(selected["summary"]["iacuc"], "IACUC-1")
+        self.assertEqual(selected["summary"]["groups"][0]["recordedAnimals"], 12)
+
+    def test_typed_fee_carries_month_scope_into_follow_up_without_calling_the_model(self):
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(
+                conversation, "_plan", return_value={"intent": {"kind": "feeding_fee", "person": "张三"}}
+            ) as planner,
+        ):
+            first = conversation.ask(ADMIN, {"question": "张三过去三个月的饲养费？"}, database_path=self.db)
+            second = conversation.ask(
+                ADMIN, {"question": "那只看 10 月", "context": first["context"]}, database_path=self.db
+            )
+            iso = conversation.ask(
+                ADMIN, {"question": "只看 2026-10", "context": first["context"]}, database_path=self.db
+            )
+        self.assertEqual(planner.call_count, 1)
+        self.assertEqual(first["summary"]["period"]["months"], ["2026-09", "2026-10", "2026-11"])
+        self.assertEqual(second["summary"]["period"]["months"], ["2026-10"])
+        self.assertEqual(second["summary"]["person"], "张三")
+        self.assertEqual(iso["context"], second["context"])
 
     def test_registered_routes_gate_admin_and_return_real_read_only_ask_result(self):
         handler = HandlerSupportMixin()

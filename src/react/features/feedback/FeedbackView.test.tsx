@@ -6,6 +6,7 @@ import { ApiError } from "../../api/client";
 import { AntdProvider } from "../../components/ui";
 import { clearDiagnostics, recordDiagnosticError } from "../../diagnostics/collector";
 import { UiProvider } from "../../state/ui";
+import { AssistantFeedback } from "../assistant/AssistantFeedback";
 
 const operationFeedback = vi.hoisted(() => ({
   success: vi.fn(),
@@ -131,6 +132,37 @@ it("includes diagnostics by default, previews the exact snapshot, and supports o
   fireEvent.click(screen.getByRole("button", { name: /提\s*交/ }));
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
   expect(api.create.mock.calls[1][0]).not.toHaveProperty("diagnostics");
+});
+
+it("opens an assistant feedback draft and submits only the confirmed details by default", async () => {
+  api.create.mockResolvedValue({ item: { id: "assistant-report" } });
+  render(
+    <UiProvider>
+      <AntdProvider>
+        <AssistantFeedback />
+      </AntdProvider>
+    </UiProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "反馈此回答" }));
+  expect(await screen.findByRole("dialog", { name: "提交反馈" })).toBeVisible();
+  expect(screen.getByLabelText("涉及模块")).toHaveValue("CageLedger 助手");
+  expect(screen.getByLabelText("标题")).toHaveValue("");
+  expect(screen.getByLabelText("问题描述")).toHaveValue("");
+  expect(screen.getByRole("checkbox", { name: "提交反馈时附带诊断信息" })).not.toBeChecked();
+  expect(api.create).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText("标题"), { target: { value: "查询范围有误" } });
+  fireEvent.change(screen.getByLabelText("问题描述"), { target: { value: "结果包含其他房间，请核对筛选。" } });
+  fireEvent.click(screen.getByRole("button", { name: "提交" }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  expect(api.create.mock.calls[0][0]).toMatchObject({
+    title: "查询范围有误",
+    description: "结果包含其他房间，请核对筛选。",
+    module: "CageLedger 助手",
+    environment: { page: "assistant", build: "210" },
+  });
+  expect(api.create.mock.calls[0][0]).not.toHaveProperty("diagnostics");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "提交反馈" })).not.toBeInTheDocument());
 });
 
 it("retries an unknown submission with the same payload after new diagnostic events occur", async () => {

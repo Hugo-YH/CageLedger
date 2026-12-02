@@ -91,6 +91,23 @@ class AiTransportTests(unittest.TestCase):
         self.assertNotIn(prompt, str(caught.exception))
         self.assertTrue(stream.closed)
 
+    def test_flash_uses_non_thinking_json_on_official_endpoint_only(self):
+        response = b'{"choices":[{"message":{"content":"{}"}}]}'
+        for url, official in (
+            ("https://api.deepseek.com/chat/completions", True),
+            ("https://gateway.invalid/chat", False),
+        ):
+            with (
+                self.subTest(url=url),
+                patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+                patch.object(ai, "DEEPSEEK_API_URL", url),
+                patch.object(ai, "urlopen", return_value=io.BytesIO(response)) as send,
+            ):
+                ai.deepseek_chat_json("rules", "text", model="deepseek-flash", max_tokens=4096)
+                body = json.loads(send.call_args.args[0].data)
+                self.assertEqual(body["max_tokens"], 4096)
+                self.assertEqual(body.get("thinking"), {"type": "disabled"} if official else None)
+
     def test_large_valid_response_below_limit_is_accepted(self):
         payload = {"choices": [{"message": {"content": '{"ok": true}'}}], "padding": "x" * (2 * 1024 * 1024)}
         stream = io.BytesIO(json.dumps(payload).encode())

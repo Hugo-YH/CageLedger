@@ -115,7 +115,7 @@ FINANCE_DATASETS: dict[str, Dataset] = {
             "currentVersionId": ("current_version_id", "当前结算版本 ID"),
             "versionNumber": ("current_version_no", "当前版本号", "integer"),
             "latestEventAt": ("latest_event_at", "最近事件时间"),
-            "receivedAmount": (cents_sql("json_extract(payload, '$.receivedAmount')"), "已登记实收金额", "money"),
+            "receivedAmount": (cents_sql("json_extract(payload, '$.receivedAmount')"), "已登记报销单金额", "money"),
         },
         relations={
             "currentVersion": _link("billing_statement_versions", "currentVersionId"),
@@ -124,7 +124,7 @@ FINANCE_DATASETS: dict[str, Dataset] = {
             "reimbursementForms": _link("billing_reimbursement_forms", "id", "workflowId", many=True),
         },
         target=("workflow-center", {"workflowId": "id"}),
-        description="statement_archived 表示已登记，statement_locked 表示已锁定归档。实收金额只有在流程已经记录时提供。",
+        description="statement_archived 表示已登记，statement_locked 表示已锁定归档。金额来自报销单登记，不代表财务实际到账。",
     ),
     "billing_statement_versions": _project(
         "结算单版本",

@@ -1,0 +1,275 @@
+"""Validate the scope of supported business questions and resolve months locally."""
+
+import re
+from dataclasses import dataclass, replace
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from server_app.domains.iacuc.rules import is_valid_iacuc_number, normalize_iacuc_number
+from server_app.repositories.person_names import split_person_names
+
+from .feeding_fee import MAX_MONTHS
+from .model import QueryError
+
+KINDS = {"current_animals", "feeding_fee"}
+DETAILS = {"room", "missing"}
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+MONTH_TOKEN = re.compile(
+    r"([0-9]{4})\s*年\s*([0-9]{1,2})\s*月|(?<![\d-])([0-9]{4})-([0-9]{2})(?![\d-])|([0-9]{1,2})\s*月"
+)
+SHORT_RANGE = re.compile(r"(?<![0-9-])((?:[0-9]{4}\s*年\s*)?[0-9]{1,2})(\s*(?:至|到|[-~～—–])\s*)(?=[0-9]{1,2}\s*月)")
+RECENT = re.compile(r"(?:过去|最近|近)\s*([0-9一二两三四五六七八九十]+)\s*个?\s*(?:完整的?)?\s*(?:自然)?月")
+THIS_MONTH = re.compile(r"本月|这个月|当月")
+LAST_MONTH = re.compile(r"(?<!上)(上上|上)(?:一?个)?月")
+RELATIVE_YEARS = {"去年": -1, "今年": 0, "明年": 1}
+TO_DATE = re.compile(r"至今|截至(?:今天|今日|现在)|到(?:今天|今日|现在)")
+DAY_TOKEN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*[日号]")
+MONTH_ACTION = re.compile(
+    r"(?:那[就么]?|再|改为)?\s*(?:只?看|只?查)\s*"
+    r"(?:(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月|(\d{4})-(\d{2}))(?:的|呢)?[？?。]?"
+)
+PROJECT_ACTION = re.compile(
+    r"(?:那[就么]?|再|改为)?\s*(?:只?看|只?查)\s*(?:伦理(?:编号)?[:：]?\s*)?([A-Za-z0-9][A-Za-z0-9._-]{1,63})[？?。]?"
+)
+DETAIL_ACTIONS = {
+    "按房间看": "room",
+    "按房间查看": "room",
+    "按饲养间查看": "room",
+    "查看未填数量的笼位": "missing",
+    "看看未填数量的笼位": "missing",
+}
+
+
+class Clarification(ValueError):
+    """A supported question leaves a material business scope unresolved."""
+
+
+def business_today():
+    return datetime.now(SHANGHAI).date()
+
+
+def _name(value, *, limit=100):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise QueryError("助手查询范围无效")
+    return value.strip()
+
+
+def _project(value):
+    code = normalize_iacuc_number(_name(value, limit=64))
+    if not is_valid_iacuc_number(code):
+        raise QueryError("请提供有效的 IACUC 编号")
+    return code
+
+
+def _month_index(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}", value):
+        raise QueryError("请使用 YYYY-MM 格式指定月份")
+    try:
+        month = date.fromisoformat(value + "-01")
+    except ValueError as exc:
+        raise QueryError("请提供有效的月份") from exc
+    return month.year * 12 + month.month - 1
+
+
+def _month_key(index):
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def _number(value):
+    if value.isascii() and value.isdecimal():
+        return int(value)
+    digits = {key: number for number, key in enumerate("零一二三四五六七八九")}
+    digits["两"] = 2
+    if value in digits:
+        return digits[value]
+    parts = value.split("十")
+    if len(parts) == 2 and all(not part or part in digits for part in parts):
+        return 10 * digits.get(parts[0], 1) + digits.get(parts[1], 0)
+    raise Clarification("请说明要查询最近几个完整自然月。")
+
+
+def _explicit_months(question, today):
+    question = SHORT_RANGE.sub(r"\1月\2", question)
+    previous, end_of_previous = None, 0
+    values = set()
+    for match in MONTH_TOKEN.finditer(question):
+        year, month, iso_year, iso_month, bare_month = match.groups()
+        separator = question[end_of_previous : match.start()].strip()
+        relative_year = RELATIVE_YEARS.get(separator[-2:])
+        if relative_year is not None:
+            separator = separator[:-2].rstrip()
+        is_range = previous is not None and bool(re.fullmatch(r"\s*(?:至|到|[-~～—–])\s*", separator))
+        requested_year = year or iso_year
+        if not requested_year:
+            if relative_year is not None:
+                requested_year = today.year + relative_year
+            elif previous is not None:
+                requested_year = previous // 12
+            else:
+                requested_year = today.year
+        month_value = int(month or iso_month or bare_month)
+        index = _month_index(f"{int(requested_year):04d}-{month_value:02d}")
+        if is_range:
+            if previous > index and bare_month and relative_year is None:
+                index += 12
+            if previous > index or index - previous >= MAX_MONTHS:
+                raise Clarification(f"请按顺序指定起止月份，一次最多查询 {MAX_MONTHS} 个月。")
+            values.update(range(previous, index))
+        values.add(index)
+        previous, end_of_previous = index, match.end()
+    if len(values) > MAX_MONTHS:
+        raise Clarification(f"一次最多查询 {MAX_MONTHS} 个饲养费月份。")
+    return tuple(_month_key(index) for index in sorted(values))
+
+
+def fee_period(question, today):
+    current = today.year * 12 + today.month - 1
+    if DAY_TOKEN.search(question):
+        raise Clarification("请指定完整月份。如需核算到今天，请询问「本月至今」。")
+    recent = RECENT.search(question)
+    if recent:
+        count = _number(recent.group(1))
+        if count < 1 or count > MAX_MONTHS:
+            raise Clarification(f"请指定 1 至 {MAX_MONTHS} 个完整自然月。")
+        anchor = question[: recent.start()] + question[recent.end() :]
+        if (
+            TO_DATE.search(anchor)
+            or THIS_MONTH.search(anchor)
+            or LAST_MONTH.search(anchor)
+            or MONTH_TOKEN.search(anchor)
+        ):
+            raise Clarification("请选择最近几个完整自然月，或直接指定起止月份和本月至今等范围。")
+        return tuple(_month_key(index) for index in range(current - count, current)), None
+    months = _explicit_months(question, today)
+    if TO_DATE.search(question):
+        if not THIS_MONTH.search(question) and months != (_month_key(current),):
+            raise Clarification("截至今日的累计核算请查询本月至今，其他期间请指定完整月份。")
+        if months and months != (_month_key(current),):
+            raise Clarification("请明确是查完整月份还是本月至今。")
+        return (_month_key(current),), today
+    if months:
+        return months, None
+    last_month = LAST_MONTH.search(question)
+    if THIS_MONTH.search(question):
+        if last_month:
+            raise Clarification("请用具体月份说明要一起查询的范围。")
+        return (_month_key(current),), None
+    if last_month:
+        return (_month_key(current - len(last_month.group(1))),), None
+    raise Clarification("请告诉我要查哪些月份，例如「过去三个月」「上月」或「本月至今」。")
+
+
+@dataclass(frozen=True)
+class Scope:
+    kind: str
+    person: str
+    group: str | None = None
+    iacuc: str | None = None
+    months: tuple[str, ...] = ()
+    cutoff: date | None = None
+    detail: str | None = None
+
+    def payload(self):
+        return {
+            "kind": self.kind,
+            "person": self.person,
+            **({"group": self.group} if self.group else {}),
+            **({"iacuc": self.iacuc} if self.iacuc else {}),
+            **({"months": list(self.months)} if self.months else {}),
+            **({"cutoff": self.cutoff.isoformat()} if self.cutoff else {}),
+            **({"detail": self.detail} if self.detail else {}),
+        }
+
+
+def _base_scope(value, optional):
+    if not isinstance(value, dict) or value.keys() - {"kind", "person", "group", "iacuc", *optional}:
+        raise QueryError("助手查询范围无效")
+    kind = value.get("kind")
+    if not isinstance(kind, str) or kind not in KINDS:
+        raise QueryError("助手查询类型无效")
+    person = _name(value.get("person"))
+    person = re.sub(r"\s*(?:教授|老师|博士|先生|女士)$", "", person).strip()
+    group = _name(value["group"]) if "group" in value else None
+    if not person or split_person_names(person) != (person,) or (group and person not in split_person_names(group)):
+        raise QueryError("请提供明确的项目负责人或负责人组合")
+    return Scope(kind, person, group, _project(value["iacuc"]) if "iacuc" in value else None)
+
+
+def planned_scope(value, question, history, today):
+    scope = _base_scope(value, ())
+    user_text = "\n".join((*history, question))
+    if any(value not in user_text for value in (scope.person, scope.group, scope.iacuc) if value):
+        raise Clarification("请确认项目负责人姓名。如需按项目查询，请同时提供 IACUC 编号。")
+    if scope.kind == "feeding_fee":
+        months, cutoff = fee_period(question, today)
+        return replace(scope, months=months, cutoff=cutoff)
+    if MONTH_TOKEN.search(question) or RECENT.search(question) or re.search(r"昨天|上月|上个月|去年", question):
+        raise Clarification("当前在养按今天的在用笼位统计。查询历史只数请说明要查看的台账日期。")
+    return scope
+
+
+def read_context(value, today):
+    if value is None:
+        return None
+    scope = _base_scope(value, ("months", "cutoff", "detail"))
+    months = value.get("months", [])
+    cutoff, detail = value.get("cutoff"), value.get("detail")
+    if scope.kind == "current_animals":
+        if (
+            months
+            or cutoff is not None
+            or (detail is not None and (not isinstance(detail, str) or detail not in DETAILS))
+        ):
+            raise QueryError("在养查询的追问范围无效")
+        return replace(scope, detail=detail)
+    if not isinstance(months, list) or not 1 <= len(months) <= MAX_MONTHS or detail is not None:
+        raise QueryError("饲养费的追问月份无效")
+    months = tuple(_month_key(index) for index in sorted({_month_index(value) for value in months}))
+    if cutoff is not None:
+        try:
+            end = date.fromisoformat(cutoff)
+        except (TypeError, ValueError) as exc:
+            raise QueryError("饲养费截止日期无效") from exc
+        if cutoff != end.isoformat() or end > today or months != (cutoff[:7],):
+            raise QueryError("饲养费截止日期与月份不一致")
+        return replace(scope, months=months, cutoff=end)
+    return replace(scope, months=months)
+
+
+def follow_up(scope, action):
+    if scope is None or not isinstance(action, dict) or len(action) != 1:
+        raise QueryError("助手追问操作无效")
+    key, value = next(iter(action.items()))
+    if key == "group":
+        group = _name(value)
+        if scope.person not in split_person_names(group):
+            raise QueryError("负责人组合与查询范围不一致")
+        return replace(scope, group=group)
+    if key == "iacuc":
+        return replace(scope, iacuc=_project(value))
+    if key == "month" and scope.kind == "feeding_fee" and value in scope.months:
+        return replace(scope, months=(value,))
+    if key == "detail" and scope.kind == "current_animals" and isinstance(value, str) and value in DETAILS:
+        return replace(scope, detail=value)
+    raise QueryError("助手追问操作无效")
+
+
+def text_follow_up(scope, question):
+    if scope is None:
+        return None
+    if scope.kind == "feeding_fee" and (match := MONTH_ACTION.fullmatch(question)):
+        year, month, iso_year, iso_month = match.groups()
+        year, month = year or iso_year, month or iso_month
+        matches = [
+            value for value in scope.months if value[5:] == f"{int(month):02d}" and (not year or value[:4] == year)
+        ]
+        if len(matches) == 1:
+            return follow_up(scope, {"month": matches[0]})
+        raise Clarification("请从上次查询范围内选择一个月份。如有相同月份，请写明年份。")
+    if scope.kind == "current_animals":
+        text = re.sub(r"^(?:那[就么]?|再)\s*", "", question).rstrip("？?。")
+        if text in DETAIL_ACTIONS:
+            return follow_up(scope, {"detail": DETAIL_ACTIONS[text]})
+    if (match := PROJECT_ACTION.fullmatch(question)) and is_valid_iacuc_number(match.group(1)):
+        return follow_up(scope, {"iacuc": match.group(1)})
+    return None

@@ -22,12 +22,18 @@ export function FeedbackCreateDrawer({
   build,
   open,
   page,
+  initialModule = "",
+  defaultIncludeDiagnostics = true,
+  submissionNotice,
   onClose,
   onCreated,
 }: {
   build: string;
   open: boolean;
   page: string;
+  initialModule?: string;
+  defaultIncludeDiagnostics?: boolean;
+  submissionNotice?: string;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -43,7 +49,7 @@ export function FeedbackCreateDrawer({
   const [uploadError, setUploadError] = useState("");
   const [createdId, setCreatedId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [includeDiagnostics, setIncludeDiagnostics] = useState(true);
+  const [includeDiagnostics, setIncludeDiagnostics] = useState(defaultIncludeDiagnostics);
   const [previewDiagnostics, setPreviewDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState(captureDiagnostics);
   const submission = useRef<FeedbackSubmission | null>(null);
@@ -172,13 +178,16 @@ export function FeedbackCreateDrawer({
         </Space>
       }
     >
+      {submissionNotice ? <Alert showIcon type="info" title={submissionNotice} /> : null}
       <Form
         disabled={Boolean(createdId) || pending || submissionLocked}
         form={form}
         layout="vertical"
-        initialValues={{ kind: "bug", module: "", title: "", description: "" }}
+        initialValues={{ kind: "bug", module: initialModule, title: "", description: "" }}
         onValuesChange={(_, values: Draft) =>
-          setChanged(Boolean(values.title || values.module || values.description || values.kind !== "bug"))
+          setChanged(
+            Boolean(values.title || values.module !== initialModule || values.description || values.kind !== "bug"),
+          )
         }
       >
         <Form.Item name="title" label="标题" rules={[{ required: true, message: "请填写标题" }]}>
