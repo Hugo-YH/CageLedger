@@ -1,4 +1,4 @@
-"""HTTP adapters for the administrator's business data assistant."""
+"""HTTP adapters for the business data assistant and its access settings."""
 
 import json
 import sqlite3
@@ -13,6 +13,7 @@ from server_app.shared.concurrency import StaleWriteError
 
 MAX_ASSISTANT_BODY = 64 * 1024
 SETTINGS_PATH = "/api/assistant/settings"
+ACCESS_PATH = "/api/assistant/access"
 ASK_STREAM_TYPE = "application/x-ndjson"
 
 
@@ -46,7 +47,8 @@ def handle(handler, method, path):
     stream = None
     status = HTTPStatus.OK
     try:
-        settings.require_admin(actor)
+        if path == SETTINGS_PATH:
+            settings.require_admin(actor)
         body = None
         if method != "GET":
             length = handler.headers.get("Content-Length", "").strip()
@@ -55,11 +57,11 @@ def handle(handler, method, path):
                 handler.send_json({"error": "助手请求过大"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
                 return True
             body = handler.read_json_body()
-        if path == SETTINGS_PATH:
+        if path in (ACCESS_PATH, SETTINGS_PATH):
             with connect_db() as conn:
                 if method == "GET":
                     conn.execute("BEGIN")
-                    result = settings.read(conn, actor)
+                    result = settings.read_access(conn, actor) if path == ACCESS_PATH else settings.read(conn, actor)
                 else:
                     result = settings.save(conn, actor, body)
         elif method == "GET":

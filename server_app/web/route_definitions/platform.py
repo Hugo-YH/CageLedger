@@ -4,7 +4,7 @@ ROUTE_GROUPS = {
     "assistant_query": [
         {
             "method": "GET",
-            "paths": ("/api/assistant/catalog", "/api/assistant/settings"),
+            "paths": ("/api/assistant/access", "/api/assistant/catalog", "/api/assistant/settings"),
             "delegate": "assistant_query",
         },
         {"method": "POST", "paths": ("/api/assistant/query", "/api/assistant/ask"), "delegate": "assistant_query"},

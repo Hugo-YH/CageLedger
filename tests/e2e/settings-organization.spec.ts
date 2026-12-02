@@ -81,4 +81,17 @@ test("turns off assistant usage from settings and restores it", async ({ page })
   await expect(page.getByText("当前账号已获授权", { exact: true })).toBeVisible();
   await expect(launch).toBeVisible();
   expect((await page.request.get("/api/assistant/catalog")).status()).toBe(200);
+
+  const allData = page.getByRole("switch", { name: "普通账号可查询全部业务数据", exact: true });
+  await expect(allData).toBeChecked();
+  const readScope = async () => (await (await page.request.get("/api/assistant/settings")).json()).item.allowAllData;
+  try {
+    await allData.click();
+    await save.click();
+    await expect.poll(readScope).toBe(false);
+  } finally {
+    await allData.click();
+    await save.click();
+    await expect.poll(readScope).toBe(true);
+  }
 });

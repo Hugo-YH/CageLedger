@@ -17,7 +17,8 @@ from server_app.shared.money_fields import exact_cents
 from .catalog import DATASETS
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError
-from .settings import require_access, require_admin
+from .read_catalog import bind_read_access, visible_catalog
+from .settings import require_access, require_account
 
 DATASETS = {**DATASETS, "feeding_fee_monthly": FEEDING_FEE_DATASET}
 MAX_ROWS = 100
@@ -36,7 +37,8 @@ REQUEST_KEYS = {"dataset", "select", "filters", "whereRelated", "groupBy", "metr
 
 
 def describe_catalog(actor, *, database_path=None):
-    authorize_use(actor, database_path=database_path)
+    with authorized_snapshot(actor, database_path=database_path) as (_, _, access):
+        catalog = visible_catalog(DATASETS, access)
     return {
         "datasets": [
             {
@@ -52,7 +54,7 @@ def describe_catalog(actor, *, database_path=None):
                     for key, relation in spec.relations.items()
                 ],
             }
-            for name, spec in sorted(DATASETS.items())
+            for name, spec in sorted(catalog.items())
         ],
         "limit": {"default": DEFAULT_ROWS, "max": MAX_ROWS},
     }
@@ -126,8 +128,9 @@ def _value(field, value):
 class Fields:
     """Resolve permitted fields and to-one joins without multiplying the base rows."""
 
-    def __init__(self, spec, alias="base"):
+    def __init__(self, spec, datasets, alias="base"):
         self.spec = spec
+        self.datasets = datasets
         self.alias = alias
         self.joins = {}
 
@@ -154,12 +157,12 @@ class Fields:
             raise QueryError("查询字段未登记")
         return f"{alias}.{_identifier(parts[-1])}", field
 
-    @staticmethod
-    def relation(spec, name):
+    def relation(self, spec, name):
         relation = spec.relations.get(_string(name, "关联", 64))
-        if relation is None or not DATASETS[relation.dataset].source:
+        remote = self.datasets.get(relation.dataset) if relation else None
+        if remote is None or not remote.source:
             raise QueryError("查询关联未登记")
-        return relation, DATASETS[relation.dataset]
+        return relation, remote
 
     @staticmethod
     def relation_condition(left, right, relation):
@@ -205,8 +208,8 @@ def _related(items, fields):
     predicates, params = [], []
     for index, item in enumerate(_array(items, 4, "关联筛选")):
         _object(item, {"relation", "filters"}, "关联筛选", ("relation",))
-        relation, remote = Fields.relation(fields.spec, item["relation"])
-        child = Fields(remote, f"related{index}")
+        relation, remote = fields.relation(fields.spec, item["relation"])
+        child = Fields(remote, fields.datasets, f"related{index}")
         conditions, values = _filters(item.get("filters", []), child)
         conditions.insert(0, Fields.relation_condition(fields.alias, child.alias, relation))
         predicates.append(
@@ -284,15 +287,17 @@ def _ordering(items, fields, output, aggregated, group_names):
 
 
 class Query:
-    def __init__(self, request):
+    def __init__(self, request, datasets=DATASETS):
         _object(request, REQUEST_KEYS, "查询", ("dataset",))
         self.name = _string(request["dataset"], "数据集", 64)
-        self.spec = DATASETS.get(self.name)
+        self.spec = datasets.get(self.name)
         if self.spec is None:
+            if self.name in DATASETS:
+                raise PermissionError("该数据集不在当前账号的助手查询范围内")
             raise QueryError("查询数据集未登记")
         self.limit = _integer(request.get("limit", DEFAULT_ROWS), 1, MAX_ROWS, "分页条数")
         self.offset = _integer(request.get("offset", 0), 0, MAX_OFFSET, "分页偏移")
-        fields = Fields(self.spec)
+        fields = Fields(self.spec, datasets)
         self.filters = request.get("filters", [])
         filters, params = _filters(self.filters, fields)
         related, related_params = _related(request.get("whereRelated", []), fields)
@@ -410,10 +415,11 @@ def _open_read_only(database_path):
 
 @contextmanager
 def authorized_snapshot(actor, *, database_path=None):
-    require_admin(actor)
+    require_account(actor)
     with _open_read_only(database_path or DB_PATH) as (conn, check_deadline):
-        require_access(conn, actor)
-        yield conn, check_deadline
+        access = require_access(conn, actor)
+        bind_read_access(conn, access)
+        yield conn, check_deadline, access
 
 
 def authorize_use(actor, *, database_path=None):
@@ -422,8 +428,9 @@ def authorize_use(actor, *, database_path=None):
 
 
 def run_queries(actor, requests, *, database_path=None, progress=None):
-    with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
-        queries = [Query(request) for request in _array(requests, 4, "查询")]
+    with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
+        catalog = visible_catalog(DATASETS, access)
+        queries = [Query(request, catalog) for request in _array(requests, 4, "查询")]
         if progress is not None:
             labels = "、".join(dict.fromkeys(query.spec.label for query in queries))
             progress("read_business_data", f"读取{labels}记录")

@@ -419,3 +419,100 @@ test("mobile assistant queries active cages by experiment owner", async ({ page 
     await page.request.delete(`/api/occupancies/${id}`);
   }
 });
+
+test("a room administrator can query another room and finish a historical clarification", async ({ page }) => {
+  const credentials = { username: "admin", password: "admin123" };
+  await expect(await page.request.post("/api/auth/login", { data: credentials })).toBeOK();
+  await page.goto("/app");
+  await ensureTestInfrastructure(page);
+  const username = `assistant-room-user-${Date.now()}`;
+  const account = { username, password: "assistant-room-e2e" };
+  const created = await page.request.post("/api/users", {
+    data: { ...account, role: "room_admin", displayName: "助手测试账号", roomIds: [] },
+  });
+  await expect(created).toBeOK();
+  const { user } = (await created.json()) as { user: { id: string } };
+  const sheetId = "assistant-e2e-history-sheet";
+  const person = "测例甲";
+  const month = "2026-10";
+  const roomId = "room-e2e-8014";
+  try {
+    await expect(
+      await page.request.post("/api/quantity-sheets", {
+        data: {
+          sheet: {
+            id: sheetId,
+            month,
+            roomId,
+            roomName: "8014",
+            iacuc: "E2E-ASSISTANT-HISTORY",
+            pi: person,
+            project: "历史结余验收",
+            owner: "示例实验员",
+            manager: "系统管理员",
+            billingUnit: "cage_day",
+            animalDetailEnabled: true,
+            initialCageCount: 2,
+            initialAnimalCount: 9,
+            pageCount: 1,
+            rows: [{ id: "history-row", date: `${month}-29`, cageCount: 2, animalCount: 9 }],
+          },
+        },
+      }),
+    ).toBeOK();
+    await expect(await page.request.post("/api/auth/login", { data: account })).toBeOK();
+    expect(await (await page.request.get("/api/assistant/access")).json()).toEqual({ canUse: true, dataScope: "all" });
+    expect((await page.request.get("/api/assistant/settings")).status()).toBe(403);
+    const rooms = await page.request.post("/api/assistant/query", {
+      data: { dataset: "rooms", select: ["id"], filters: [{ field: "id", op: "eq", value: roomId }] },
+    });
+    await expect(rooms).toBeOK();
+    expect((await rooms.json()).rows).toEqual([{ id: roomId }]);
+
+    const question = `${person}组10月养了多少小鼠`;
+    const context: AssistantContext = {
+      kind: "current_animals",
+      person,
+      personRole: "pi",
+      species: "mouse",
+      source: "quantity_sheets",
+      ledgerPeriod: month,
+    };
+    const clarification = `要查 ${month} 的哪一天？`;
+    const dialogue = { question, clarification };
+    await page.route(
+      "**/api/assistant/ask",
+      async (route) => {
+        expect(route.request().postDataJSON().question).toBe(question);
+        await route.fulfill({
+          json: { answer: clarification, results: [], clarification: { title: clarification }, context, dialogue },
+        });
+      },
+      { times: 1 },
+    );
+    await page.reload();
+    await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+    const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
+    const submit = async (text: string) => {
+      await assistant.getByRole("textbox", { name: "业务查询问题" }).fill(text);
+      await assistant.getByRole("button", { name: "查询", exact: true }).click();
+    };
+    await submit(question);
+    await expect(assistant.getByText(clarification, { exact: true })).toBeVisible();
+    const followUp = "10月30日当天的";
+    const answer = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/assistant/ask") && response.request().postDataJSON().question === followUp,
+    );
+    await submit(followUp);
+    expect((await answer).request().postDataJSON()).toMatchObject({ context, dialogue });
+    await expect(assistant.getByRole("heading", { name: `${person}的动物数量` })).toBeVisible();
+    await expect(assistant.getByText(/截至 2026-10-30.*小鼠/)).toBeVisible();
+    await expect(assistant.getByText("最近记录日期 2026-10-29", { exact: true })).toBeVisible();
+    await expect(assistant.getByText("9 只", { exact: true })).toBeVisible();
+  } finally {
+    await page.request.post("/api/auth/login", { data: credentials });
+    await page.request.delete(`/api/quantity-sheets/${sheetId}`);
+    await page.request.delete(`/api/users/${user.id}`);
+  }
+});

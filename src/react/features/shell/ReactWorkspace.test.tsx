@@ -11,7 +11,7 @@ import { ReactWorkspace } from "./ReactWorkspace";
 
 const metrics = vi.hoisted(() => ({ renders: 0, mounts: 0 }));
 const assistantSettings = vi.hoisted(() => ({ data: undefined as { canUse: boolean } | undefined, isError: false }));
-vi.mock("../../api/assistantSettings", () => ({ useAssistantSettings: () => assistantSettings }));
+vi.mock("../../api/assistantSettings", () => ({ useAssistantAccess: () => assistantSettings }));
 vi.mock("../../api/administration", () => ({ useSystemInfo: () => ({ data: { build: 275 } }) }));
 vi.mock("../../api/systemFeatures", () => ({
   useSystemFeatures: () => ({ data: { enabled: DEFAULT_SYSTEM_FEATURE_FLAGS } }),
@@ -126,7 +126,7 @@ it("updates business permissions when the current account changes", async () => 
   await screen.findByText("允许导出");
   view.rerender(workspace({ ...user, role: "room_admin", billingLockAllowed: false }));
   expect(await screen.findByText("禁止导出")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "打开 CageLedger 助手" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "打开 CageLedger 助手" })).toBeInTheDocument();
 });
 
 it("keeps the assistant launcher hidden until the server allows it and closes it on a read error", async () => {

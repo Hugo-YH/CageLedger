@@ -90,7 +90,7 @@ export type AssistantSummary =
 
 export type AssistantContext = {
   kind: AssistantSummary["kind"];
-  person: string;
+  person?: string;
   personRole?: AssistantPersonRole;
   group?: string;
   iacuc?: string;
@@ -99,6 +99,13 @@ export type AssistantContext = {
   detail?: "room" | "missing";
   source?: AssistantAnimalSource;
   species?: string;
+  ledgerPeriod?: string;
+};
+
+export type AssistantDialogue = {
+  question: string;
+  clarification?: string;
+  datasets?: string[];
 };
 
 export type AssistantAction = Pick<AssistantContext, "group" | "iacuc" | "detail" | "source" | "personRole"> & {
@@ -115,6 +122,7 @@ export type AssistantAnswer = {
   clarification?: AssistantClarification;
   summary?: AssistantSummary;
   context?: AssistantContext;
+  dialogue?: AssistantDialogue;
   followUps?: AssistantFollowUp[];
 };
 

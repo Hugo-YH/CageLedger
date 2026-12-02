@@ -11,7 +11,8 @@ from .fee_summary import build_fee_answer
 from .feeding_fee import _keys, fee_owner_projects
 from .intent import PERSON_ROLES
 from .model import QueryLimitError
-from .query import MAX_RESULT_BYTES, Query, authorized_snapshot
+from .query import DATASETS, MAX_RESULT_BYTES, Query, authorized_snapshot
+from .read_catalog import visible_catalog
 
 ANIMAL_METRICS = [
     {"op": "sum", "field": "animalCount", "as": "recordedAnimals"},
@@ -41,12 +42,17 @@ def _animal_filters(scope):
     return filters
 
 
-def _run(conn, check_deadline, request):
-    return Query(request).execute(conn, check_deadline, {})
-
-
 def _option(label, **action):
     return {"label": label, "action": action}
+
+
+def clarify_scope(scope, title, description=None):
+    return {
+        "answer": title,
+        "clarification": {"title": title, **({"description": description} if description else {})},
+        "results": [],
+        **({"context": scope.payload()} if scope else {}),
+    }
 
 
 def _source_options(exclude=None):
@@ -67,7 +73,7 @@ def _clarify_source(scope):
     }
 
 
-def _role_matches(conn, check_deadline, scope, today):
+def _role_matches(conn, check_deadline, scope, today, run, *, restricted):
     if scope.kind == "feeding_fee":
         pi = _keys(
             conn,
@@ -83,11 +89,9 @@ def _role_matches(conn, check_deadline, scope, today):
     for role in PERSON_ROLES:
         candidate = replace(scope, person_role=role)
         if scope.source == "quantity_sheets":
-            if has_ledger_records(conn, candidate, today, check_deadline):
+            if has_ledger_records(conn, candidate, today, check_deadline, restricted=restricted):
                 matches.append(role)
-        elif _run(
-            conn,
-            check_deadline,
+        elif run(
             {"dataset": "occupancies", "filters": _animal_filters(candidate), "select": ["id"], "limit": 1},
         )["rows"]:
             matches.append(role)
@@ -127,7 +131,7 @@ def _clarify_owner_fee(conn, check_deadline, scope):
     }
 
 
-def _clarify_person(conn, check_deadline, scope):
+def _clarify_person(conn, scope, run):
     rows = conn.execute("SELECT 1 FROM researchers WHERE name = ? LIMIT 2", (scope.person,)).fetchall()
     if len(rows) < 2 or scope.iacuc:
         return None
@@ -137,9 +141,9 @@ def _clarify_person(conn, check_deadline, scope):
         dataset = "quantity_sheets" if scope.source == "quantity_sheets" else "occupancies"
         if dataset == "occupancies":
             filters = _animal_filters(scope)
-    projects = _run(
-        conn,
-        check_deadline,
+        elif scope.ledger_period:
+            filters.append(_condition("month", "eq", scope.ledger_period[:7]))
+    projects = run(
         {
             "dataset": dataset,
             "filters": filters + [{"field": "iacuc", "op": "notNull"}],
@@ -159,11 +163,9 @@ def _clarify_person(conn, check_deadline, scope):
     }
 
 
-def _animal_details(conn, check_deadline, filters, detail):
+def _animal_details(run, filters, detail):
     if detail == "missing":
-        result = _run(
-            conn,
-            check_deadline,
+        result = run(
             {
                 "dataset": "occupancies",
                 "filters": [*filters, {"field": "animalCount", "op": "isNull"}],
@@ -171,9 +173,7 @@ def _animal_details(conn, check_deadline, filters, detail):
             },
         )
         return {**result, "label": "未填写只数的在用笼位"}
-    result = _run(
-        conn,
-        check_deadline,
+    result = run(
         {
             "dataset": "occupancies",
             "filters": filters,
@@ -188,11 +188,9 @@ def _animal_details(conn, check_deadline, filters, detail):
     return {**result, "label": "按饲养间查看"}
 
 
-def _animals(conn, check_deadline, scope, today):
+def _animals(run, scope, today):
     filters = _animal_filters(scope)
-    result = _run(
-        conn,
-        check_deadline,
+    result = run(
         {"dataset": "occupancies", "filters": filters, "groupBy": ["pi"], "metrics": ANIMAL_METRICS, "limit": 100},
     )
     if result["nextOffset"] is not None:
@@ -206,16 +204,14 @@ def _animals(conn, check_deadline, scope, today):
     actions = [_option("按饲养间查看", detail="room")] if groups and scope.detail != "room" else []
     if scope.detail != "missing" and any(row["missingCages"] for row in groups):
         actions.append(_option("查看未填数量的笼位", detail="missing"))
-    details = [_animal_details(conn, check_deadline, filters, scope.detail)] if groups and scope.detail else []
+    details = [_animal_details(run, filters, scope.detail)] if groups and scope.detail else []
     if groups:
         details.append(result)
     notes = []
     if scope.person_role == "owner":
         notes.append("按笼位登记的实验负责人筛选，结果保留项目负责人组合。")
     if scope.species:
-        unknown = _run(
-            conn,
-            check_deadline,
+        unknown = run(
             {
                 "dataset": "occupancies",
                 "filters": [*_animal_filters(replace(scope, species=None)), {"field": "speciesCode", "op": "isNull"}],
@@ -240,7 +236,24 @@ def _animals(conn, check_deadline, scope, today):
 
 
 def business_answer(actor, scope, today, *, database_path=None, progress=None):
-    with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
+    with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
+        catalog = visible_catalog(DATASETS, access)
+        if scope.kind == "feeding_fee" and "feeding_fee_monthly" not in catalog:
+            raise PermissionError("当前账号需要结算汇总授权才能查询跨饲养间饲养费")
+
+        def run(request):
+            return Query(request, catalog).execute(conn, check_deadline, {})
+
+        if not scope.person:
+            return clarify_scope(scope, "请提供要查询的负责人姓名。")
+        if scope.kind == "feeding_fee" and not scope.months:
+            return clarify_scope(scope, "请告诉我要查哪些月份，例如「过去三个月」或「本月至今」。")
+        if scope.ledger_period and len(scope.ledger_period) == 7:
+            return clarify_scope(
+                scope,
+                f"要查 {scope.ledger_period} 的哪一天？",
+                f"已经记下「{scope.person}」和原查询条件。可以直接回复日期，例如「15日」。",
+            )
         if scope.kind == "current_animals" and scope.source is None:
             if progress:
                 progress("resolve_source", f"确认{scope.person}的动物数量来源")
@@ -248,7 +261,7 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
         if progress:
             progress("resolve_person", f"核对{scope.person}的负责人角色和查询范围")
         if not scope.person_role:
-            roles = _role_matches(conn, check_deadline, scope, today)
+            roles = _role_matches(conn, check_deadline, scope, today, run, restricted=access.restricted)
             if len(roles) > 1:
                 return _clarify_role(scope, roles)
             if roles:
@@ -257,7 +270,7 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
             clarification = _clarify_owner_fee(conn, check_deadline, scope)
             if clarification:
                 return clarification
-        clarification = _clarify_person(conn, check_deadline, scope)
+        clarification = _clarify_person(conn, scope, run)
         if clarification:
             return clarification
         subject = PERSON_ROLES.get(scope.person_role, "") + scope.person
@@ -291,25 +304,31 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
             )
         elif scope.source == "quantity_sheets":
             if progress:
-                progress("read_quantity_sheets", f"读取{subject}最近保存的数量统计表")
-            reply = build_ledger_answer(conn, scope, today, check_deadline)
-            reply["answer"] = (
-                "按最近保存月份的数量统计表读取已登记动物结余。"
-                if reply["summary"]["groups"]
-                else "没有找到符合该范围的数量统计表。"
-            )
+                period = f" {scope.ledger_period} 的" if scope.ledger_period else "最近保存的"
+                progress("read_quantity_sheets", f"读取{subject}{period}数量统计表")
+            reply = build_ledger_answer(conn, scope, today, check_deadline, restricted=access.restricted)
+            if not reply["summary"]["groups"]:
+                reply["answer"] = "没有找到符合该范围的数量统计表。"
+            elif scope.ledger_period:
+                reply["answer"] = f"按数量统计表核对截至 {scope.ledger_period} 的已登记动物结余。"
+            else:
+                reply["answer"] = "按最近保存月份的数量统计表读取已登记动物结余。"
         else:
             if progress:
                 progress("read_cage_map", f"读取{subject}的在用笼位记录")
-            reply = _animals(conn, check_deadline, scope, today)
+            reply = _animals(run, scope, today)
+        if access.restricted and scope.kind == "current_animals" and "summary" in reply:
+            reply["summary"].setdefault("notes", []).append("本次按当前账号获授权的饲养间统计。")
     if progress:
         if scope.kind == "feeding_fee":
             progress("summarize", f"整理{billing_subject} {period} 的饲养费结果")
         else:
             progress("summarize", f"整理{subject}的数量统计结果")
     reply["context"] = scope.payload()
-    if scope.kind == "current_animals":
+    if scope.kind == "current_animals" and not scope.ledger_period:
         reply.setdefault("followUps", []).extend(_source_options(scope.source))
+    else:
+        reply.setdefault("followUps", [])
     if summary := reply.get("summary"):
         if scope.person_role:
             summary["personRole"] = scope.person_role

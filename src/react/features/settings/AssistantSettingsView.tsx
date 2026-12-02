@@ -1,7 +1,11 @@
 import { Alert, Card, Flex, Radio, Select, Space, Switch, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
 
-import type { AssistantSettings, AssistantSettingsValues } from "../../../contracts/assistantSettings";
+import type {
+  AssistantAccessMode,
+  AssistantSettings,
+  AssistantSettingsValues,
+} from "../../../contracts/assistantSettings";
 import { useUsers } from "../../api/administration";
 import { useAssistantSettings, useSaveAssistantSettings } from "../../api/assistantSettings";
 import { PageSkeleton, PageState } from "../../components/WorkspaceUi";
@@ -9,11 +13,23 @@ import { ActionButton, ActionIcon, CommandBar, ListRefreshStatus } from "../../c
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 
+const accessOptions: Array<{ value: AssistantAccessMode; label: string }> = [
+  { value: "all_users", label: "所有用户" },
+  { value: "selected_users", label: "指定用户" },
+  { value: "all_admins", label: "所有系统管理员" },
+  { value: "selected_admins", label: "指定系统管理员" },
+];
+
+function usesAllowlist(mode: AssistantAccessMode | undefined) {
+  return mode === "selected_users" || mode === "selected_admins";
+}
+
 function equalValues(left: AssistantSettingsValues, right: AssistantSettingsValues) {
   return (
     left.enabled === right.enabled &&
     left.accessMode === right.accessMode &&
-    (left.accessMode === "all_admins" ||
+    left.allowAllData === right.allowAllData &&
+    (!usesAllowlist(left.accessMode) ||
       (left.allowedUserIds.length === right.allowedUserIds.length &&
         left.allowedUserIds.every((id) => right.allowedUserIds.includes(id))))
   );
@@ -34,7 +50,7 @@ export function AssistantSettingsView() {
   const saved = settings.data?.item;
   const values = draft ?? saved;
   const dirty = Boolean(draft && baseline && !equalValues(draft, baseline));
-  const selectedMode = values?.accessMode === "selected_admins";
+  const selectedMode = usesAllowlist(values?.accessMode);
   const users = useUsers(selectedMode);
 
   useEffect(() => {
@@ -61,11 +77,13 @@ export function AssistantSettingsView() {
   }
 
   const { canUse, model } = settings.data;
-  const admins = users.data?.users.filter((user) => user.role === "admin" && user.active);
-  const eligibleIds = new Set(admins?.map((user) => user.id));
-  const allowedIds = admins ? values.allowedUserIds.filter((id) => eligibleIds.has(id)) : values.allowedUserIds;
-  const invalidSelection = Boolean(values.enabled && selectedMode && admins && !allowedIds.length);
-  const readyToSave = dirty && !invalidSelection && (!values.enabled || !selectedMode || (admins && !users.isError));
+  const administratorOnly = values.accessMode === "selected_admins";
+  const accountLabel = administratorOnly ? "管理员" : "用户";
+  const eligible = users.data?.users.filter((user) => user.active && (!administratorOnly || user.role === "admin"));
+  const eligibleIds = new Set(eligible?.map((user) => user.id));
+  const allowedIds = eligible ? values.allowedUserIds.filter((id) => eligibleIds.has(id)) : values.allowedUserIds;
+  const invalidSelection = Boolean(values.enabled && selectedMode && eligible && !allowedIds.length);
+  const readyToSave = dirty && !invalidSelection && (!values.enabled || !selectedMode || (eligible && !users.isError));
   const refreshing = settings.isFetching || (selectedMode && users.isFetching);
 
   async function refresh() {
@@ -81,6 +99,7 @@ export function AssistantSettingsView() {
         enabled: values.enabled,
         accessMode: values.accessMode,
         allowedUserIds: selectedMode ? allowedIds : [],
+        allowAllData: values.allowAllData,
         expectedUpdatedAt: baseline.updatedAt,
       });
       setDraft(item);
@@ -163,53 +182,68 @@ export function AssistantSettingsView() {
             <Flex vertical gap={token.marginSM}>
               <Radio.Group aria-label="使用权限" name="assistant-access" value={values.accessMode}>
                 <Space wrap>
-                  <Radio
-                    value="all_admins"
-                    disabled={save.isPending}
-                    onChange={() => setDraft({ ...values, accessMode: "all_admins" })}
-                  >
-                    所有系统管理员
-                  </Radio>
-                  <Radio
-                    value="selected_admins"
-                    disabled={save.isPending}
-                    onChange={() => setDraft({ ...values, accessMode: "selected_admins" })}
-                  >
-                    指定系统管理员
-                  </Radio>
+                  {accessOptions.map(({ value, label }) => (
+                    <Radio
+                      key={value}
+                      value={value}
+                      disabled={save.isPending}
+                      onChange={() => setDraft({ ...values, accessMode: value })}
+                    >
+                      {label}
+                    </Radio>
+                  ))}
                 </Space>
               </Radio.Group>
               {selectedMode ? (
                 <Flex vertical gap={token.marginXS}>
-                  <label htmlFor="assistant-settings-admins">可使用助手的管理员</label>
+                  <label htmlFor="assistant-settings-users">可使用助手的{accountLabel}</label>
                   <Select<string[]>
-                    id="assistant-settings-admins"
-                    aria-label="可使用助手的管理员"
+                    id="assistant-settings-users"
+                    aria-label={`可使用助手的${accountLabel}`}
                     mode="multiple"
                     allowClear
-                    placeholder="选择系统管理员"
+                    placeholder={`选择${accountLabel}`}
                     showSearch={{ optionFilterProp: "label" }}
-                    value={admins ? allowedIds : []}
-                    options={admins?.map((user) => ({
+                    value={eligible ? allowedIds : []}
+                    options={eligible?.map((user) => ({
                       value: user.id,
                       label: `${user.displayName || user.username}（${user.username}）`,
                     }))}
                     loading={users.isFetching}
-                    disabled={save.isPending || !admins || users.isError}
+                    disabled={save.isPending || !eligible || users.isError}
                     status={invalidSelection ? "error" : undefined}
                     onChange={(allowedUserIds) => setDraft({ ...values, allowedUserIds })}
                   />
                   {users.isError ? (
-                    <Typography.Text type="danger">管理员名单加载失败，请刷新后重试。</Typography.Text>
+                    <Typography.Text type="danger">{accountLabel}名单加载失败，请刷新后重试。</Typography.Text>
                   ) : null}
                   {invalidSelection ? (
-                    <Typography.Text type="danger">启用时请至少选择一位管理员。</Typography.Text>
+                    <Typography.Text type="danger">启用时请至少选择一位{accountLabel}。</Typography.Text>
                   ) : null}
-                  {admins && allowedIds.length < values.allowedUserIds.length ? (
-                    <Typography.Text type="secondary">已不具备管理员资格的账号会在保存时移除。</Typography.Text>
+                  {eligible && allowedIds.length < values.allowedUserIds.length ? (
+                    <Typography.Text type="secondary">不符合当前模式的账号会在保存时移除。</Typography.Text>
                   ) : null}
                 </Flex>
               ) : null}
+            </Flex>
+          </Card>
+          <Card title="数据范围" size="small">
+            <Flex vertical gap={token.marginXS}>
+              <Flex align="center" justify="space-between" gap={token.marginSM}>
+                <label htmlFor="assistant-settings-all-data">普通账号可查询全部业务数据</label>
+                <Switch
+                  id="assistant-settings-all-data"
+                  aria-label="普通账号可查询全部业务数据"
+                  checked={values.allowAllData}
+                  disabled={save.isPending}
+                  onChange={(allowAllData) => setDraft({ ...values, allowAllData })}
+                />
+              </Flex>
+              <Typography.Text type="secondary">
+                {values.allowAllData
+                  ? "获准使用助手的普通账号可查完整业务目录，包括跨饲养间记录。"
+                  : "普通账号按已授权饲养间、本人记录和已有业务授权查询。"}
+              </Typography.Text>
             </Flex>
           </Card>
           <Card title="模型状态" size="small">

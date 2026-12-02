@@ -1,9 +1,15 @@
-export type AssistantAccessMode = "all_admins" | "selected_admins";
+export type AssistantAccessMode = "all_users" | "selected_users" | "all_admins" | "selected_admins";
+
+export interface AssistantAccessResponse {
+  canUse: boolean;
+  dataScope: "all" | "authorized";
+}
 
 export interface AssistantSettingsValues {
   enabled: boolean;
   accessMode: AssistantAccessMode;
   allowedUserIds: string[];
+  allowAllData: boolean;
 }
 
 export interface AssistantSettings extends AssistantSettingsValues {

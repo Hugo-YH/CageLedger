@@ -10,7 +10,10 @@ from unittest.mock import Mock, patch
 
 from server_app.domains.assistant_query import conversation, query, settings
 from server_app.domains.assistant_query.model import QueryError
+from server_app.domains.state.entity_rules import empty_state
+from server_app.domains.state.persistence import write_normalized_state
 from server_app.persistence.bootstrap import initialize_schema
+from server_app.repositories.infrastructure import insert_room_record
 from server_app.repositories.payload import read_updated_at, set_setting
 from server_app.shared.concurrency import StaleWriteError
 from server_app.web.handler_support import HandlerSupportMixin
@@ -21,10 +24,17 @@ OTHER_ADMIN = {"id": "admin-b", "role": "admin", "active": True}
 ROOM_ADMIN = {"id": "room-admin", "role": "room_admin", "active": True}
 READ_ROOMS = {"dataset": "rooms", "select": ["id"]}
 SETTINGS_PATH = "/api/assistant/settings"
+ACCESS_PATH = "/api/assistant/access"
 
 
-def policy(enabled=True, *, mode="all_admins", users=(), version=None):
-    return {"enabled": enabled, "accessMode": mode, "allowedUserIds": list(users), "expectedUpdatedAt": version}
+def policy(enabled=True, *, mode="all_users", users=(), version=None, all_data=None):
+    return {
+        "enabled": enabled,
+        "accessMode": mode,
+        "allowedUserIds": list(users),
+        "expectedUpdatedAt": version,
+        **({"allowAllData": all_data} if all_data is not None else {}),
+    }
 
 
 class AssistantSettingsTests(unittest.TestCase):
@@ -72,7 +82,13 @@ class AssistantSettingsTests(unittest.TestCase):
             self.assertEqual(
                 self.read(),
                 {
-                    "item": {"enabled": True, "accessMode": "all_admins", "allowedUserIds": [], "updatedAt": None},
+                    "item": {
+                        "enabled": True,
+                        "accessMode": "all_users",
+                        "allowedUserIds": [],
+                        "allowAllData": True,
+                        "updatedAt": None,
+                    },
                     "canUse": True,
                     "model": {"configured": True, "name": "model"},
                 },
@@ -146,6 +162,128 @@ class AssistantSettingsTests(unittest.TestCase):
             query.describe_catalog(ADMIN, database_path=self.path)
         self.assertFalse(self.read(ADMIN)["canUse"])
 
+    def test_all_users_get_the_full_catalog_and_rooms_with_a_settings_free_access_check(self):
+        with self.connect() as conn:
+            for room in ("assigned", "other-room"):
+                insert_room_record(conn, {"id": room, "name": room})
+        staff = {**ROOM_ADMIN, "roomIds": ["assigned"]}
+        self.assertEqual(
+            query.describe_catalog(staff, database_path=self.path),
+            query.describe_catalog(ADMIN, database_path=self.path),
+        )
+        self.assertEqual(
+            query.query_data(staff, READ_ROOMS, database_path=self.path)["rows"],
+            [{"id": "assigned"}, {"id": "other-room"}],
+        )
+        handler = HandlerSupportMixin()
+        handler.headers = {}
+        handler.require_user = Mock(return_value=staff)
+        handler.send_json = Mock()
+        with patch("server_app.web.assistant_query.connect_db", side_effect=self.connect):
+            self.assertTrue(API_ROUTER.handle("GET", ACCESS_PATH, handler))
+            handler.send_json.assert_called_once_with({"canUse": True, "dataScope": "all"})
+            handler.send_json.reset_mock()
+            self.assertTrue(API_ROUTER.handle("GET", SETTINGS_PATH, handler))
+            self.assertEqual(handler.send_json.call_args.args[1], 403)
+
+        admin_only = self.save(policy(mode="all_admins"))["item"]
+        with self.assertRaisesRegex(PermissionError, "未获得"):
+            query.query_data(staff, READ_ROOMS, database_path=self.path)
+        self.assertTrue(self.read()["canUse"])
+        selected = self.save(policy(mode="selected_users", users=[staff["id"]], version=admin_only["updatedAt"]))[
+            "item"
+        ]
+        self.assertFalse(self.read()["canUse"])
+        self.assertTrue(query.query_data(staff, READ_ROOMS, database_path=self.path)["rows"])
+        with self.assertRaisesRegex(QueryError, "重新选择"):
+            self.save(policy(mode="selected_users", users=["inactive"], version=selected["updatedAt"]))
+        self.save(policy(False, version=selected["updatedAt"]))
+        with self.assertRaisesRegex(PermissionError, "已关闭"):
+            query.query_data(staff, READ_ROOMS, database_path=self.path)
+
+    def test_restricted_queries_apply_room_scope_before_details_joins_and_aggregates(self):
+        state = empty_state()
+        state.update(
+            rooms=[{"id": "assigned", "name": "授权房间"}, {"id": "other", "name": "其他房间"}],
+            racks=[{"id": f"rack-{room}", "roomId": room, "name": room} for room in ("assigned", "other")],
+            slots=[
+                {"id": f"slot-{room}", "rackId": f"rack-{room}", "row": 1, "col": 1, "status": "active"}
+                for room in ("assigned", "other")
+            ],
+            occupancies=[
+                {
+                    "id": f"occ-{room}",
+                    "slotId": f"slot-{room}",
+                    "roomId": room,
+                    "pi": "张三",
+                    "status": "active",
+                    "species": "mouse",
+                    "animalCount": count,
+                }
+                for room, count in (("assigned", 5), ("other", 50))
+            ],
+        )
+        with self.connect() as conn:
+            write_normalized_state(conn, state, "2026-12-01")
+            conn.execute("UPDATE users SET room_ids = ? WHERE id = ?", ('["assigned"]', ROOM_ADMIN["id"]))
+            conn.executemany(
+                """INSERT INTO quantity_sheets(id,month,pi,iacuc,room_id,room_name,updated_at,payload)
+                   VALUES (?, '2026-10', '张三', ?, ?, ?, 'v1', ?)""",
+                [
+                    (
+                        f"sheet-{room}",
+                        f"Z-{room}",
+                        room,
+                        room,
+                        json.dumps(
+                            {"species": "mouse", "rows": [{"id": room, "date": "2026-10-30", "animalCount": count}]}
+                        ),
+                    )
+                    for room, count in (("assigned", 8), ("other", 80))
+                ],
+            )
+
+        preference = self.save(policy(all_data=False))["item"]
+        with self.connect() as conn:
+            self.assertEqual(settings.read_access(conn, ROOM_ADMIN), {"canUse": True, "dataScope": "authorized"})
+            self.assertEqual(settings.read_access(conn, ADMIN), {"canUse": True, "dataScope": "all"})
+        # A stale actor or a client-supplied room cannot widen the stored scope.
+        staff = {**ROOM_ADMIN, "roomIds": ["assigned", "other"]}
+        self.assertEqual(query.query_data(staff, READ_ROOMS, database_path=self.path)["rows"], [{"id": "assigned"}])
+        details = query.query_data(
+            staff, {"dataset": "quantity_rows", "select": ["sheetId", "sheet.room.name"]}, database_path=self.path
+        )
+        self.assertEqual(details["rows"], [{"sheetId": "sheet-assigned", "sheet.room.name": "授权房间"}])
+        catalog = {item["id"] for item in query.describe_catalog(staff, database_path=self.path)["datasets"]}
+        self.assertTrue({"rooms", "quantity_sheets", "inspections"} <= catalog)
+        self.assertTrue({"system_users", "audit_events", "feeding_fee_monthly"}.isdisjoint(catalog))
+        with self.assertRaises(PermissionError):
+            query.query_data(staff, {"dataset": "system_users"}, database_path=self.path)
+
+        current = conversation.ask(staff, {"question": "按笼位图，张三组目前养了多少只小鼠？"}, database_path=self.path)
+        self.assertEqual(current["summary"]["groups"][0]["recordedAnimals"], 5)
+        historical = conversation.ask(
+            staff, {"question": "2026-10-30", "context": current["context"]}, database_path=self.path
+        )
+        self.assertEqual(historical["summary"]["groups"][0]["recordedAnimals"], 8)
+        with self.assertRaisesRegex(PermissionError, "结算汇总授权"):
+            conversation.ask(
+                staff,
+                {"question": "上个月呢", "context": {"kind": "feeding_fee", "person": "张三", "months": ["2026-10"]}},
+                database_path=self.path,
+            )
+
+        # A save from an older client preserves the chosen data scope.
+        previous = self.save(policy(mode="selected_users", users=[staff["id"]], version=preference["updatedAt"]))[
+            "item"
+        ]
+        self.assertFalse(previous["allowAllData"])
+        reopened = self.save(policy(version=previous["updatedAt"], all_data=True))["item"]
+        self.assertTrue(reopened["allowAllData"])
+        self.assertEqual(
+            query.query_data(staff, READ_ROOMS, database_path=self.path)["rows"], [{"id": "assigned"}, {"id": "other"}]
+        )
+
     def test_after_planning_policy_is_rechecked_for_queries_and_clarifications(self):
         for result in ({"queries": [READ_ROOMS]}, {"clarification": "要查哪个房间？"}):
             with self.subTest(result=result):
@@ -161,6 +299,35 @@ class AssistantSettingsTests(unittest.TestCase):
                             ADMIN, {"question": "房间列表"}, refresh_actor=lambda: ADMIN, database_path=self.path
                         )
                 self.save(policy(version=self.read()["item"]["updatedAt"]))
+
+    def test_rechecks_the_data_scope_after_model_planning(self):
+        def plan(*_):
+            self.save(policy(all_data=False))
+            return {"queries": [{"dataset": "system_users", "select": ["displayName"]}]}
+
+        with patch.object(conversation, "_plan", side_effect=plan), self.assertRaisesRegex(PermissionError, "数据集"):
+            conversation.ask(
+                ROOM_ADMIN, {"question": "列出站内账号"}, refresh_actor=lambda: ROOM_ADMIN, database_path=self.path
+            )
+
+    def test_restricted_catalog_includes_published_inspection_versions_and_excludes_drafts(self):
+        with self.connect() as conn:
+            conn.executemany(
+                """INSERT INTO inspection_catalog_versions(version, source, status, imported_at, payload)
+                   VALUES (?, 'test', ?, '2026-12-01', '{}')""",
+                [(f"scope-{status}", status) for status in ("active", "history", "draft")],
+            )
+        self.save(policy(all_data=False))
+        result = query.query_data(
+            ROOM_ADMIN,
+            {
+                "dataset": "inspection_catalog_versions",
+                "select": ["version"],
+                "filters": [{"field": "version", "op": "contains", "value": "scope-"}],
+            },
+            database_path=self.path,
+        )
+        self.assertEqual(result["rows"], [{"version": "scope-active"}, {"version": "scope-history"}])
 
     def test_stream_flushes_progress_before_planning_and_reports_revoked_access(self):
         path = "/api/assistant/ask"

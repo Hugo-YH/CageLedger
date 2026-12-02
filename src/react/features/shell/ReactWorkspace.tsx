@@ -30,7 +30,7 @@ import { lazy, memo, Suspense, type ReactNode, useCallback, useContext, useEffec
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
 import { useSystemInfo } from "../../api/administration";
-import { useAssistantSettings } from "../../api/assistantSettings";
+import { useAssistantAccess } from "../../api/assistantSettings";
 import { useSystemFeatures } from "../../api/systemFeatures";
 import { SystemFeatureVisibilityContext, useViewVisibility } from "../../state/systemFeatureVisibility";
 import { PageSkeleton, PageState } from "../../components/WorkspaceUi";
@@ -184,8 +184,8 @@ function Workspace({ user }: { user: SessionUser }) {
   const documentNavigationPending = useRef(false);
   const isMobileLayout = useIsMobileLayout();
   const systemInfo = useSystemInfo(!isMobileLayout);
-  const assistantSettings = useAssistantSettings({ enabled: role === "admin" });
-  const canUseAssistant = role === "admin" && !assistantSettings.isError && assistantSettings.data?.canUse === true;
+  const assistantAccess = useAssistantAccess(user.id);
+  const canUseAssistant = user.active && !assistantAccess.isError && assistantAccess.data?.canUse === true;
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [assistantTarget, setAssistantTarget] = useState<AssistantTarget>();
   const [lastWorkView, setLastWorkView] = useState<WorkspaceView>(
@@ -217,12 +217,16 @@ function Workspace({ user }: { user: SessionUser }) {
   );
   const navigate = useCallback((view: WorkspaceView) => void guardedNavigate(view), [guardedNavigate]);
   const canLocate = useCallback(
-    (target: AssistantTarget) => isWorkspaceView(target.view) && visible(target.view),
-    [visible],
+    (target: AssistantTarget) =>
+      isWorkspaceView(target.view) &&
+      visible(target.view) &&
+      (target.view !== "cages" || !target.roomId || role === "admin" || user.roomIds.includes(target.roomId)),
+    [visible, role, user.roomIds],
   );
   const locate = useCallback(
-    async (target: AssistantTarget) => isWorkspaceView(target.view) && guardedNavigate(target.view, { ...target }),
-    [guardedNavigate],
+    async (target: AssistantTarget) =>
+      canLocate(target) && isWorkspaceView(target.view) && guardedNavigate(target.view, { ...target }),
+    [canLocate, guardedNavigate],
   );
 
   function openProjectHome() {
@@ -458,7 +462,12 @@ function Workspace({ user }: { user: SessionUser }) {
       ) : null}
       {canUseAssistant ? (
         <Suspense fallback={null}>
-          <AssistantDrawer mobile={isMobileLayout} canLocate={canLocate} locate={locate} />
+          <AssistantDrawer
+            key={`${user.id}:${assistantAccess.data?.dataScope}`}
+            mobile={isMobileLayout}
+            canLocate={canLocate}
+            locate={locate}
+          />
         </Suspense>
       ) : null}
       <ReleaseAnnouncementGate key={user.id} actorId={user.id} />

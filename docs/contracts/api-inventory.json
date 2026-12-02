@@ -19,7 +19,7 @@
     "own_feedback": "登录；上传本人原反馈或本人补充，服务端复核可见性与归属",
     "settlement_view": "登录；技术服务候选仅在 role=admin 或 room_admin 时合并",
     "settlement_summary_export": "系统管理员或具有 billingLockAllowed 授权的账号",
-    "assistant_use": "有效系统管理员；助手已启用且当前账号符合使用范围"
+    "assistant_use": "有效登录账号；助手已启用且当前账号符合使用范围"
   },
   "protections": {
     "system_feature_write": {
@@ -357,7 +357,7 @@
     "server_app/web/technical_services.py": "1e1366584826fbba027c0317fb6824ae648586fc26cbac1226407c30c6e20610",
     "server_app/web/data_quality.py": "1358fd2965baae6e913f6dfd94ab8007f64a6ea23906add4b8bbb5aef1d8aa4c",
     "server_app/web/system_features.py": "841504e28e9a794d88cd9bb2c6bfa01c12458f15f71aab9db6ec6d1d5069ec89",
-    "server_app/web/assistant_query.py": "a2534ce6ad593fb7d3164e2fdcf7d61143375fbdc946c299ddaff83ef7b638a9",
+    "server_app/web/assistant_query.py": "3250db78fbbd5d147dbc9947a8ae73b131f3640e5c28538f9c904a6fb1510bfb",
     "server_app/web/researchers.py": "cc45c24c07570828ac4a8404c9e4b555fb0197e09c5ee80f73d66ee75864a8ff",
     "server_app/web/feedback.py": "25cff663192a7f47c55ea8e6908f991b56019fd35de94fcec4e92a4d050768f9",
     "server_app/web/quarantine.py": "ac857408fe4643bcdbaec6f9a87ee483581df9c65d981bed1067051feef33f85",
@@ -370,7 +370,7 @@
     "server_app/repositories/filter_options.py": "b5a05b279918d936dd7f9c99816a2f123da4fd0cb5e68199f137c2f270901774",
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "server_app/web/route_definitions/operations.py": "9512452503f76f374d4742e17cb6bb28e9012cafacc0ffe8b19441b502c65502",
-    "server_app/web/route_definitions/platform.py": "c7f0c78b1f6e1f32ea59a785400d2cc9aafae48c6a63bf1660f9c0326873c43e",
+    "server_app/web/route_definitions/platform.py": "defcf2e1138e18d1b99af561509ace211e86c53570693576f17e2723d8a9096e",
     "server_app/web/route_definitions/settlement.py": "93f798e924f7ebefb3049bcb32074dcec3fcdfdccf39a0650bebe8efbb6ec77f",
     "server_app/web/route_definitions/support.py": "da3848715fadefeec17cce2ade3a3824dde449e7ab68221620a7e29927f4c5ba"
   },
@@ -410,8 +410,17 @@
       "endpoints": [
         {
           "method": "GET",
+          "path": "/api/assistant/access",
+          "purpose": "读取当前账号的助手使用资格",
+          "request": "无",
+          "response": "{canUse,dataScope}；dataScope 为 all 或 authorized",
+          "permission": "login",
+          "protection": "read"
+        },
+        {
+          "method": "GET",
           "path": "/api/assistant/catalog",
-          "purpose": "读取管理员业务查询目录",
+          "purpose": "读取可查询的业务目录",
           "request": "无",
           "response": "{datasets,limit}",
           "protection": "read"
@@ -428,8 +437,8 @@
           "method": "POST",
           "path": "/api/assistant/ask",
           "purpose": "将自然语言问题转为只读业务查询并提供可选的实时进度",
-          "request": "{question,history?,context?,action?}；可用 Accept: application/x-ndjson 请求进度流",
-          "response": "{answer,results,clarification?,summary?,context?,followUps?}；进度流逐行返回 progress 及最终 answer 或 error",
+          "request": "{question,history?,context?,dialogue?,action?}；可用 Accept: application/x-ndjson 请求进度流",
+          "response": "{answer,results,clarification?,summary?,context?,dialogue,followUps?}；进度流逐行返回 progress 及最终 answer 或 error",
           "protection": "assistant_planning"
         },
         {
@@ -437,15 +446,15 @@
           "path": "/api/assistant/settings",
           "purpose": "读取助手授权规则、当前账号有效使用资格和文本模型配置状态",
           "request": "无",
-          "response": "{item:{enabled,accessMode,allowedUserIds,updatedAt},canUse,model:{configured,name}}",
+          "response": "{item:{enabled,accessMode,allowedUserIds,allowAllData,updatedAt},canUse,model:{configured,name}}",
           "permission": "admin",
           "protection": "read"
         },
         {
           "method": "PUT",
           "path": "/api/assistant/settings",
-          "purpose": "设置全局启用和全部或指定管理员授权范围",
-          "request": "{enabled,accessMode,allowedUserIds,expectedUpdatedAt}",
+          "purpose": "设置全局启用、用户授权和普通账号的查询范围",
+          "request": "{enabled,accessMode,allowedUserIds,allowAllData?,expectedUpdatedAt}",
           "response": "{item,canUse,model}；版本冲突 409",
           "permission": "admin",
           "protection": "assistant_settings_write"

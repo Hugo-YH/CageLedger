@@ -4,7 +4,9 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
-from .query import Query, authorize_use, authorized_snapshot
+from .answers import clarify_scope
+from .query import DATASETS, Query, authorize_use, authorized_snapshot
+from .read_catalog import visible_catalog
 
 _REQUEST_PREFIX = re.compile(r"^(?:(?:请帮我|帮我|请)\s*)?(?:查询|查一下|查看|统计一下|统计|看看|查)?\s*")
 _TASK_COUNT = r"(?:(?:还有|有|一共|共)?\s*(?:多少|几)\s*[项个只]?|(?:还)?有哪些)"
@@ -97,20 +99,14 @@ def _date_filters(planned_range, today):
     return dates, f"计划入驻日期 {label}"
 
 
-def _run(conn, check_deadline, **request):
-    return Query(request).execute(conn, check_deadline, {})
-
-
-def _room_filter(conn, check_deadline, scope):
+def _room_filter(run, scope):
     facility = [{"field": "facility", "op": "eq", "value": scope.facility}] if scope.facility else []
     if not scope.room:
         return (
             [{"field": "room.facility", "op": "eq", "value": scope.facility}] if scope.facility else [],
             scope.facility_label or "",
         )
-    rooms = _run(
-        conn,
-        check_deadline,
+    rooms = run(
         dataset="rooms",
         filters=[*facility, {"field": "name", "op": "eq", "value": scope.room}],
         select=["id", "name"],
@@ -125,17 +121,15 @@ def _room_filter(conn, check_deadline, scope):
     return [{"field": "roomId", "op": "eq", "value": rooms[0]["id"]}], label
 
 
-def _placement_answer(conn, check_deadline, scope, today):
+def _placement_answer(run, scope, today):
     date_filters, date_label = _date_filters(scope.planned_range, today)
     if date_label is None:
-        return {"answer": "请把未来的查询范围设为 1 至 30 天。", "results": []}
-    room_filters, room_label = _room_filter(conn, check_deadline, scope)
+        return clarify_scope(None, "请把未来的查询范围设为 1 至 30 天。")
+    room_filters, room_label = _room_filter(run, scope)
     if room_filters is None:
-        return {"answer": room_label, "results": []}
+        return clarify_scope(None, room_label)
     filters = [{"field": "status", "op": "in", "value": list(_STATUSES)}, *date_filters, *room_filters]
-    counts = _run(
-        conn,
-        check_deadline,
+    counts = run(
         dataset="placement_tasks",
         filters=filters,
         groupBy=["status"],
@@ -155,9 +149,7 @@ def _placement_answer(conn, check_deadline, scope, today):
     animal_text = f"已登记 {sum(complete)} 只" if complete else "尚无登记只数"
     missing = sum(row["missing"] for row in counts)
     missing_text = f"，另有 {missing} 项未填只数" if missing else ""
-    details = _run(
-        conn,
-        check_deadline,
+    details = run(
         dataset="placement_tasks",
         filters=filters,
         select=["room.name", "status", "plannedMoveInDate", "iacuc", "pi", "animalCount"],
@@ -181,10 +173,9 @@ def _fee_clarification(question):
         return None
     scope = match["scope"].strip().removesuffix("的").strip()
     if _FEE_ROOM_SCOPE.search(scope):
-        return {
-            "answer": "请确认费用查询口径。技术服务明细可以按设施核对，月度饲养费和报销登记按项目负责人组合查询。",
-            "results": [],
-        }
+        return clarify_scope(
+            None, "请确认费用查询口径。技术服务明细可以按设施核对，月度饲养费和报销登记按项目负责人组合查询。"
+        )
     if _FEE_FACILITY_SCOPE.search(scope):
         answer = "已保存的技术服务明细可以按设施核对。月度饲养费和报销登记按项目负责人组合查询。"
         questions = (_TECHNICAL_FEE_QUESTION,)
@@ -198,7 +189,7 @@ def _fee_clarification(question):
     follow_ups = [{"label": label, "question": f"{scope}{text}"} for label, text in questions]
     if any(len(item["question"]) > 500 for item in follow_ups):
         return None
-    return {"answer": answer, "results": [], "followUps": follow_ups}
+    return {**clarify_scope(None, answer), "followUps": follow_ups}
 
 
 def operational_answer(actor, question, today, *, database_path=None, progress=None, clarify_fee=True):
@@ -208,10 +199,15 @@ def operational_answer(actor, question, today, *, database_path=None, progress=N
     question = _REQUEST_PREFIX.sub("", question.strip().rstrip("？?。").strip(), count=1)
     scope = _placement_scope(question)
     if scope is not None:
-        with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
+        with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
+            catalog = visible_catalog(DATASETS, access)
+
+            def run(**request):
+                return Query(request, catalog).execute(conn, check_deadline, {})
+
             if progress is not None:
                 progress("read_placement_tasks", "读取待进驻任务")
-            return _placement_answer(conn, check_deadline, scope, today)
+            return _placement_answer(run, scope, today)
     if clarify_fee and (clarification := _fee_clarification(question)):
         authorize_use(actor, database_path=database_path)
         return clarification

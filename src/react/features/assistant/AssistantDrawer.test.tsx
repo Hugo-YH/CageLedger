@@ -227,17 +227,21 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
   const context: AssistantContext = { kind: "current_animals", person: "张三" };
   const action = { iacuc: "IACUC-A" };
   const scoped = { ...context, ...action };
+  const anchor = { question: "张三现在养了多少只？" };
+  const clarification = { ...anchor, clarification: "请确认查询的伦理编号。" };
   ask
     .mockResolvedValueOnce({
       answer: "请确认查询的伦理编号。",
       results: [],
       context,
+      dialogue: clarification,
       followUps: [{ label: "IACUC-A", action }],
     })
     .mockResolvedValueOnce({
       answer: "这是在养数量摘要。",
       results: [],
       context: scoped,
+      dialogue: anchor,
       summary: {
         kind: "current_animals",
         person: "张三",
@@ -263,6 +267,7 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     context,
     action,
     expect.any(Function),
+    clarification,
   ]);
   expect(screen.getByText("128 只")).toBeVisible();
   expect(screen.getByText("负责人组合 张三、李四")).toBeVisible();
@@ -279,6 +284,7 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     scoped,
     undefined,
     expect.any(Function),
+    anchor,
   ]);
 });
 
@@ -352,6 +358,7 @@ it("asks for a source and switches sources while retaining the selected animal s
     scope,
     { source: "cage_map" },
     expect.any(Function),
+    undefined,
   ]);
 
   fireEvent.click(screen.getByRole("button", { name: "改按数量统计表" }));
@@ -370,6 +377,7 @@ it("asks for a source and switches sources while retaining the selected animal s
     cageScope,
     { source: "quantity_sheets" },
     expect.any(Function),
+    undefined,
   ]);
   fireEvent.click(screen.getByRole("button", { name: "打开数量统计表" }));
   await waitFor(() => expect(locate).toHaveBeenCalledExactlyOnceWith(target));
@@ -418,6 +426,7 @@ it("keeps useful separate results and uses a standalone clarification without st
     undefined,
     undefined,
     expect.any(Function),
+    undefined,
   ]);
 
   fireEvent.change(question, { target: { value: "今天呢？" } });
@@ -430,7 +439,37 @@ it("keeps useful separate results and uses a standalone clarification without st
     undefined,
     undefined,
     expect.any(Function),
+    undefined,
   ]);
+});
+
+it("starts the history at the new topic selected by the planner", async () => {
+  const first = "查询饲养费";
+  const second = "我要查待进驻";
+  const secondDialogue = { question: second, clarification: "要查哪个房间？" };
+  ask
+    .mockResolvedValueOnce({ answer: "费用查询结果", results: [], dialogue: { question: first } })
+    .mockResolvedValueOnce({
+      answer: secondDialogue.clarification,
+      results: [],
+      clarification: { title: secondDialogue.clarification },
+      dialogue: secondDialogue,
+    })
+    .mockResolvedValueOnce({ answer: "已按所选房间查询", results: [] });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
+  const input = await open();
+  const submit = (text: string) => {
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  };
+  submit(first);
+  await screen.findByText("费用查询结果");
+  submit(second);
+  await screen.findByText(secondDialogue.clarification);
+  submit("8021");
+  await screen.findByText("已按所选房间查询");
+  expect(ask.mock.calls[2][1]).toEqual([{ role: "user", content: second }]);
+  expect(ask.mock.calls[2][6]).toEqual(secondDialogue);
 });
 
 it("posts a typed choice of experiment owner and distinguishes that identity from the project PI", async () => {
@@ -479,6 +518,7 @@ it("posts a typed choice of experiment owner and distinguishes that identity fro
     context,
     { personRole: "owner" },
     expect.any(Function),
+    undefined,
   ]);
 });
 

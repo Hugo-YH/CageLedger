@@ -221,11 +221,11 @@ class AssistantQueryTests(unittest.TestCase):
             [{"receiptDate": "2026-11-02", "batch.batchNo": "ARR-1"}],
         )
 
-    def test_admin_only_and_rejects_unregistered_fields_and_underbounded_queries(self):
+    def test_rejects_unregistered_accounts_fields_and_underbounded_queries(self):
         for actor in (None, ROOM_ADMIN, {**ADMIN, "active": False}):
             with self.subTest(actor=actor):
                 with self.assertRaises(PermissionError):
-                    query.describe_catalog(actor)
+                    query.describe_catalog(actor, database_path=self.db)
                 with self.assertRaises(PermissionError):
                     query.query_data(actor, {"dataset": "rooms"}, database_path=self.db)
         for request in (
@@ -280,7 +280,12 @@ class AssistantQueryTests(unittest.TestCase):
         with patch.object(conversation, "_plan", return_value={"clarification": "请补充伦理编号"}):
             self.assertEqual(
                 conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db),
-                {"answer": "请补充伦理编号", "results": []},
+                {
+                    "answer": "请补充伦理编号",
+                    "clarification": {"title": "请补充伦理编号"},
+                    "results": [],
+                    "dialogue": {"question": "张三养了多少", "clarification": "请补充伦理编号"},
+                },
             )
             with self.assertRaises(PermissionError):
                 conversation.ask(
@@ -289,6 +294,119 @@ class AssistantQueryTests(unittest.TestCase):
         with patch.object(conversation, "DEEPSEEK_API_KEY", ""):
             with self.assertRaises(conversation.AssistantUnavailable):
                 conversation.ask(ADMIN, {"question": "张三养了多少"}, database_path=self.db)
+
+    def test_month_clarification_keeps_the_person_and_species_when_user_supplies_a_day(self):
+        rows = [
+            {"id": "r1", "date": "2026-10-29", "animalCount": 12},
+            {"id": "r2", "date": "2026-10-31", "animalCount": 50},
+        ]
+        with closing(sqlite3.connect(self.db)) as conn:
+            for sheet, month, species, records in (
+                ("oct", "2026-10", "mouse", rows),
+                ("oct-rabbits", "2026-10", "rabbit", rows),
+                ("nov", "2026-11", "mouse", [{"id": "r1", "date": "2026-11-01", "animalCount": 80}]),
+            ):
+                conn.execute(
+                    """INSERT INTO quantity_sheets(id,month,pi,iacuc,room_id,room_name,updated_at,payload)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (
+                        sheet,
+                        month,
+                        "刘示例",
+                        f"Z-{sheet}",
+                        "room",
+                        "饲养间 1",
+                        "v1",
+                        json.dumps({"species": species, "rows": records}),
+                    ),
+                )
+            conn.commit()
+        question = "刘示例组10月养了多少小鼠"
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(
+                conversation,
+                "_plan",
+                return_value={"intent": {"kind": "current_animals", "person": "刘示例", "species": "mouse"}},
+            ) as planner,
+        ):
+            first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+            self.assertEqual(first["clarification"]["title"], "要查 2026-10 的哪一天？")
+            self.assertEqual(
+                first["context"],
+                {
+                    "kind": "current_animals",
+                    "person": "刘示例",
+                    "personRole": "pi",
+                    "species": "mouse",
+                    "source": "quantity_sheets",
+                    "ledgerPeriod": "2026-10",
+                },
+            )
+            answer = conversation.ask(
+                ADMIN,
+                {"question": "10 月 30 日当天的", "context": first["context"], "dialogue": first["dialogue"]},
+                database_path=self.db,
+            )
+            planner.assert_called_once()
+        self.assertEqual(answer["dialogue"]["question"], question)
+        self.assertEqual(answer["context"], {**first["context"], "ledgerPeriod": "2026-10-30"})
+        self.assertEqual(
+            answer["summary"]["period"], {"asOf": "2026-10-30", "month": "2026-10", "recordedThrough": "2026-10-29"}
+        )
+        self.assertEqual(answer["summary"]["groups"][0]["recordedAnimals"], 12)
+        self.assertNotIn("clarification", answer)
+
+    def test_model_uses_the_pending_question_and_resets_it_on_a_new_topic(self):
+        prompt = "上次接收登记的日期是哪天？"
+        with patch.object(conversation, "_plan") as planner:
+            planner.return_value = {"clarification": "要查看哪个饲养间？", "continuesPrevious": False}
+            pending = conversation.ask(ADMIN, {"question": prompt}, database_path=self.db)
+            planner.return_value = {"queries": [{"dataset": "rooms", "select": ["name"]}], "continuesPrevious": True}
+            resumed = conversation.ask(
+                ADMIN,
+                {"question": "一号饲养间", "dialogue": pending["dialogue"]},
+                database_path=self.db,
+            )
+            self.assertEqual(planner.call_args.args[4], {"question": prompt, "clarification": "要查看哪个饲养间？"})
+            self.assertEqual(resumed["dialogue"], {"question": prompt, "datasets": ["rooms"]})
+            planner.return_value = {
+                "queries": [{"dataset": "system_users", "select": ["role"]}],
+                "continuesPrevious": False,
+            }
+            fresh = conversation.ask(
+                ADMIN, {"question": "有哪些账号角色？", "dialogue": resumed["dialogue"]}, database_path=self.db
+            )
+        self.assertEqual(fresh["dialogue"], {"question": "有哪些账号角色？", "datasets": ["system_users"]})
+
+    def test_model_can_complete_missing_fields_and_preserve_unmentioned_conditions(self):
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(conversation, "_plan") as planner,
+        ):
+            planner.return_value = {"intent": {"kind": "feeding_fee"}, "continuesPrevious": False}
+            pending = conversation.ask(ADMIN, {"question": "上个月的饲养费"}, database_path=self.db)
+            self.assertEqual(pending["context"], {"kind": "feeding_fee", "months": ["2026-11"]})
+            self.assertIn("负责人姓名", pending["clarification"]["title"])
+            planner.return_value = {"intent": {"kind": "feeding_fee", "person": "张三"}, "continuesPrevious": True}
+            answer = conversation.ask(
+                ADMIN,
+                {"question": "项目负责人张三", "context": pending["context"], "dialogue": pending["dialogue"]},
+                database_path=self.db,
+            )
+            self.assertEqual(answer["context"], {**pending["context"], "person": "张三", "personRole": "pi"})
+            self.assertEqual(answer["summary"]["period"]["months"], ["2026-11"])
+
+            planner.return_value = {"intent": {"kind": "feeding_fee", "person": "张三"}, "continuesPrevious": False}
+            pending = conversation.ask(ADMIN, {"question": "张三的饲养费是多少"}, database_path=self.db)
+            self.assertIn("哪些月份", pending["clarification"]["title"])
+            answer = conversation.ask(
+                ADMIN,
+                {"question": "上上个月呢", "context": pending["context"], "dialogue": pending["dialogue"]},
+                database_path=self.db,
+            )
+            self.assertEqual(answer["context"]["person"], "张三")
+            self.assertEqual(answer["summary"]["period"]["months"], ["2026-10"])
 
     def test_business_scope_uses_the_server_calendar(self):
         today = date(2026, 12, 2)
@@ -404,7 +522,7 @@ class AssistantQueryTests(unittest.TestCase):
                 ADMIN, {"question": "那按笼位图吧", "context": first["context"]}, database_path=self.db
             )
             explicit = conversation.ask(ADMIN, {"question": "按笼位图，" + question}, database_path=self.db)
-            self.assertEqual(explicit, cages)
+            self.assertEqual({**explicit, "dialogue": cages["dialogue"]}, cages)
             ledger = conversation.ask(
                 ADMIN,
                 {"question": "按数量统计表", "context": cages["context"], "action": {"source": "quantity_sheets"}},
@@ -604,24 +722,37 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(answer["answer"], "想分别看，还是看合计？")
 
     def test_untyped_fee_plan_does_not_treat_an_experiment_owner_as_the_pi(self):
+        question = "实验负责人张三上个月饲养费多少？"
+        context = {"kind": "feeding_fee", "person": "张三", "personRole": "owner", "months": ["2026-11"]}
+        plan = {"queries": [{"dataset": "feeding_fee_monthly"}]}
         with (
-            patch.object(conversation, "_plan", return_value={"queries": [{"dataset": "feeding_fee_monthly"}]}),
+            patch.object(conversation, "_plan", return_value=plan) as planner,
             patch.object(conversation, "run_queries") as execute,
         ):
-            answer = conversation.ask(ADMIN, {"question": "实验负责人张三上个月饲养费多少？"}, database_path=self.db)
+            answer = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
             continued = conversation.ask(
                 ADMIN,
-                {
-                    "question": "那上个季度呢？",
-                    "context": {"kind": "feeding_fee", "person": "张三", "personRole": "owner", "months": ["2026-11"]},
-                },
+                {"question": "那上个季度呢？", "context": context, "dialogue": answer["dialogue"]},
                 database_path=self.db,
             )
-        execute.assert_not_called()
-        self.assertIn("关联 IACUC", answer["answer"])
-        self.assertIn("关联 IACUC", continued["answer"])
+            execute.assert_not_called()
+            self.assertIn("关联 IACUC", answer["dialogue"]["clarification"])
+            self.assertEqual(continued["dialogue"]["question"], question)
+            self.assertEqual(continued["clarification"]["title"], "请确认这次要核对的月份和关联 IACUC。")
+            self.assertEqual(continued["context"], context)
 
-    def test_registered_routes_gate_admin_and_return_real_read_only_ask_result(self):
+            planner.return_value = {**plan, "continuesPrevious": False}
+            execute.return_value = [{"dataset": "feeding_fee_monthly", "rows": [], "nextOffset": None}]
+            new_question = "李四和王五上个月的饲养费分别是多少？"
+            fresh = conversation.ask(
+                ADMIN,
+                {"question": new_question, "context": context, "dialogue": continued["dialogue"]},
+                database_path=self.db,
+            )
+            execute.assert_called_once()
+            self.assertEqual(fresh["dialogue"], {"question": new_question, "datasets": ["feeding_fee_monthly"]})
+
+    def test_registered_routes_authorize_the_account_and_return_a_real_read_only_ask_result(self):
         handler = HandlerSupportMixin()
         handler.path = "/api/assistant/ask"
         handler.headers = {}
@@ -629,15 +760,15 @@ class AssistantQueryTests(unittest.TestCase):
         handler.current_user = Mock()
         handler.read_json_body = Mock()
         handler.send_json = Mock()
-        for method, path in (
-            ("GET", "/api/assistant/catalog"),
-            ("POST", "/api/assistant/query"),
-            ("POST", "/api/assistant/ask"),
-        ):
-            with self.subTest(path=path):
-                self.assertTrue(API_ROUTER.handle(method, path, handler))
-                self.assertEqual(handler.send_json.call_args.args[1], 403)
-        handler.read_json_body.assert_not_called()
+        with patch.object(query, "DB_PATH", self.db):
+            handler.read_json_body.return_value = {"dataset": "rooms"}
+            for method, path in (("GET", "/api/assistant/catalog"), ("POST", "/api/assistant/query")):
+                with self.subTest(path=path):
+                    self.assertTrue(API_ROUTER.handle(method, path, handler))
+                    self.assertEqual(handler.send_json.call_args.args[1], 403)
+            handler.read_json_body.return_value = {"question": "当前有哪些待进驻任务"}
+            self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/ask", handler))
+            self.assertEqual(handler.send_json.call_args.args[1], 403)
 
         handler.require_user.return_value = handler.current_user.return_value = ADMIN
         handler.read_json_body.return_value = {"question": "统计张三名下在用笼位的已登记与未登记只数"}

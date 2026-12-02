@@ -7,7 +7,8 @@ from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
 from .animal_question import explicit_person_role, explicit_person_roles, recognize_headcount
-from .answers import business_answer
+from .answers import business_answer, clarify_scope
+from .dialogue import MAX_MESSAGE_LENGTH, read_dialogue, read_message, scope_hint, with_dialogue
 from .intent import (
     Clarification,
     Scope,
@@ -16,14 +17,14 @@ from .intent import (
     planned_follow_up,
     planned_scope,
     read_context,
+    resume_intent,
     text_follow_up,
 )
 from .model import QueryError
 from .operational_questions import operational_answer
 from .query import authorize_use, describe_catalog, run_queries
-from .settings import require_admin
+from .settings import require_account
 
-MAX_MESSAGE_LENGTH = 500
 MAX_HISTORY = 8
 PLANNING_SLOTS = BoundedSemaphore(2)
 PLANNER = """
@@ -37,13 +38,20 @@ PLANNER = """
 {"text":"上个季度","startMonth":"2026-07","endMonth":"2026-09"}。text 必须逐字引用本轮的时间说法。
 按提供的上海日期换算起止月份，均包含在范围内，最多 24 个月。仅明确问本月至今时加 throughToday: true。
 如果时间不明确、涉及历史具体日或无法确定完整月份，提出澄清，不猜测日期。
-标准意图不适用于历史在养、查实缴、比较多个负责人、其他复杂筛选或跨模块复合问题。
-如果有 contextKind 且本轮明确承接刚才的范围，优先输出 {"followUp":{一项修改}}，之前的人、项目和其他筛选由后端保留。
-feeding_fee 可修改 period。current_animals 可修改 source（cage_map 或 quantity_sheets）、species 或 detail（room 或 missing）。
-这两类也可修改 personRole（pi 或 owner）。例如「那按照最近保存的表来算」可输出 {"followUp":{"source":"quantity_sheets"}}。
-本轮指定新的人、项目、查询主题或包含多个要求时，按新的独立提问处理。无法确认指代时，提出澄清。
-其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。每次只返回 intent、followUp、queries、clarification 中的一种。
-需要澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明"}。
+历史在养只数同样用 current_animals，历史数据来自已保存数量统计表。传 ledgerPeriod，例如
+{"text":"10月","date":"2026-10"} 或 {"text":"10月30日","date":"2026-10-30"}，text 逐字引用用户的时间说法。
+只指定月份时保留月份，由系统询问具体日。缺负责人或饲养费月份时也先输出已识别的标准意图，省略缺少的字段。
+查实缴、比较多个负责人、具体品系或跨模块复合问题可用通用查询。
+处理本轮前，先判断是回答上轮澄清、修改既有查询，还是新提问。dialogue.question 是当前话题的原问题，
+dialogue.clarification 是待回答的澄清，dialogue.datasets 是上一答复的数据集，contextScope 说明已确认的条件类型。
+已确认的姓名和项目保留在站内。承接标准范围且 contextKind 存在时，输出 {"followUp":{需要更新的条件}}。
+可更新 person、personRole（pi 或 owner）、iacuc、group。feeding_fee 可更新 period。
+current_animals 可更新 ledgerPeriod、source（cage_map 或 quantity_sheets）、species、detail（room 或 missing）。
+可以修改同一问法明确提出的多个条件，省略要沿用的字段。用户只补日期时不要要求重报负责人或物种。
+承接没有结构化范围的对话时，用原问题和澄清补全 intent 或 queries，并在顶层加 "continuesPrevious":true。
+新主题在顶层加 "continuesPrevious":false，并依据本轮内容重新规划。无法确定指代时，提出一个针对性澄清。
+其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。intent、followUp、queries、clarification 只选一种。
+仍需澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明","continuesPrevious":true或false}。
 无需写 SQL、回答具体数字、修改记录或猜测数据。历史仅为对话。目录是唯一可用的数据集与字段。
 查询格式：
 {"dataset":"数据集 ID","select":["字段","关联.字段"],"filters":[{"field":"字段","op":"eq","value":"值"}],
@@ -81,16 +89,10 @@ class AssistantUnavailable(AssistantModelError):
     """Natural-language planning is unavailable or busy."""
 
 
-def _text(value):
-    if not isinstance(value, str) or not value.strip() or len(value) > MAX_MESSAGE_LENGTH:
-        raise QueryError(f"每条消息需为 1 至 {MAX_MESSAGE_LENGTH} 个字符")
-    return value.strip()
-
-
 def _question(body):
-    if not isinstance(body, dict) or body.keys() - {"question", "history", "context", "action"}:
+    if not isinstance(body, dict) or body.keys() - {"question", "history", "context", "action", "dialogue"}:
         raise QueryError("助手请求格式无效")
-    question = _text(body.get("question"))
+    question = read_message(body.get("question"))
     history = body.get("history", [])
     if not isinstance(history, list) or len(history) > MAX_HISTORY:
         raise QueryError("最多可提供 8 条上下文消息")
@@ -102,14 +104,14 @@ def _question(body):
             or item["role"] not in ("user", "assistant")
         ):
             raise QueryError("助手上下文格式无效")
-        content = _text(item["content"])
+        content = read_message(item["content"])
         # Only questions go to the model. Assistant answers can contain business data.
         if item["role"] == "user":
             previous_questions.append(content)
-    return question, previous_questions
+    return question, previous_questions, read_dialogue(body.get("dialogue"))
 
 
-def _plan(catalog, question, history, context_kind=None):
+def _plan(catalog, question, history, context_kind=None, dialogue=None, context_scope=None):
     if not DEEPSEEK_API_KEY:
         raise AssistantUnavailable("尚未配置 DeepSeek，暂时无法解析自然语言问题")
     if not PLANNING_SLOTS.acquire(blocking=False):
@@ -121,6 +123,8 @@ def _plan(catalog, question, history, context_kind=None):
             "previousQuestions": history,
             "question": question,
             **({"contextKind": context_kind} if context_kind else {}),
+            **({"contextScope": context_scope} if context_scope else {}),
+            **({"dialogue": dialogue} if dialogue else {}),
         }
         plan, _usage = deepseek_chat_json(
             PLANNER,
@@ -171,10 +175,18 @@ def _answer(results):
 
 
 def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
-    require_admin(actor)
-    question, history = _question(body)
+    require_account(actor)
+    question, history, dialogue = _question(body)
     today = business_today()
     context = read_context(body.get("context"), today)
+
+    def complete(reply, *, continues=False):
+        return with_dialogue(reply, question, dialogue, continues=continues)
+
+    def clarify(message, scope=None, *, continues=False):
+        authorize_use(actor, database_path=database_path)
+        return complete(clarify_scope(scope, message), continues=continues)
+
     if progress is not None:
         authorize_use(actor, database_path=database_path)
         progress("resolve_question", "识别提问与查询范围")
@@ -183,84 +195,115 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             follow_up(context, body["action"]) if "action" in body else text_follow_up(context, question, today=today)
         )
     except Clarification as exc:
-        authorize_use(actor, database_path=database_path)
-        return {"answer": str(exc), "results": [], "context": context.payload()}
+        return clarify(str(exc), exc.scope or context, continues=True)
     if scope is not None:
-        return business_answer(actor, scope, today, database_path=database_path, progress=progress)
+        return complete(
+            business_answer(actor, scope, today, database_path=database_path, progress=progress), continues=True
+        )
     if headcount := recognize_headcount(question):
         person, species, source = headcount
         if len(explicit_person_roles(question)) > 1:
-            authorize_use(actor, database_path=database_path)
-            return {"answer": "请确认按项目负责人还是实验负责人查询。", "results": []}
-        return business_answer(
-            actor,
-            Scope(
-                "current_animals",
-                person,
-                species=species,
-                source=source,
-                person_role=explicit_person_role(question, person),
-            ),
-            today,
-            database_path=database_path,
-            progress=progress,
+            return clarify(
+                "请确认按项目负责人还是实验负责人查询。",
+                Scope("current_animals", person, source=source, species=species),
+            )
+        scope = Scope(
+            "current_animals",
+            person,
+            species=species,
+            source=source,
+            person_role=explicit_person_role(question, person),
         )
+        return complete(business_answer(actor, scope, today, database_path=database_path, progress=progress))
     if operational := operational_answer(
         actor, question, today, database_path=database_path, progress=progress, clarify_fee=context is None
     ):
-        return operational
+        return complete(operational)
 
     catalog = describe_catalog(actor, database_path=database_path)
     if progress is not None:
         progress("plan_query", "使用 DeepSeek 理解提问并规划查询")
-    plan = _plan(catalog, question, history, context.kind if context else None)
+    plan = _plan(
+        catalog,
+        question,
+        history,
+        context.kind if context else None,
+        dialogue,
+        scope_hint(context),
+    )
     if not isinstance(plan, dict):
         raise AssistantModelError("模型返回的查询格式无效")
+    explicit_continuation = plan.get("continuesPrevious")
+    continues = plan.get("continuesPrevious", bool(dialogue and dialogue.get("clarification")))
+    if not isinstance(continues, bool):
+        raise AssistantModelError("模型返回的对话范围无效")
+    plan = {key: value for key, value in plan.items() if key != "continuesPrevious"}
     if refresh_actor is not None:
         current = refresh_actor()
-        require_admin(current)
+        require_account(current)
         if current["id"] != actor["id"]:
             raise PermissionError("会话已变更，请重新发起查询")
         actor = current
     requests = plan.get("queries")
     if "followUp" in plan:
-        if plan.keys() != {"followUp"}:
+        if plan.keys() != {"followUp"} or explicit_continuation is False:
             raise AssistantModelError("模型返回多个查询方案，请重新提问")
         try:
             scope = planned_follow_up(context, plan["followUp"], question, today)
         except Clarification as exc:
-            authorize_use(actor, database_path=database_path)
-            return {"answer": str(exc), "results": [], "context": context.payload()}
+            return clarify(str(exc), exc.scope or context, continues=True)
         except QueryError as exc:
             raise AssistantModelError("模型未识别出有效的追问范围，请补充要更改的条件") from exc
-        return business_answer(actor, scope, today, database_path=database_path, progress=progress)
+        return complete(
+            business_answer(actor, scope, today, database_path=database_path, progress=progress), continues=True
+        )
     if "intent" in plan:
         if requests not in (None, []):
             raise AssistantModelError("模型返回多个查询方案，请重新提问")
         try:
-            scope = planned_scope(plan["intent"], question, history, today)
+            intent = plan["intent"]
+            if continues and context and isinstance(intent, dict) and intent.get("kind") == context.kind:
+                scope = resume_intent(context, intent, question, today)
+            else:
+                scope = planned_scope(
+                    intent,
+                    question,
+                    history if continues or not dialogue else [],
+                    today,
+                    previous_question=dialogue["question"] if continues and dialogue else None,
+                )
         except Clarification as exc:
-            authorize_use(actor, database_path=database_path)
-            return {"answer": str(exc), "results": []}
+            return clarify(str(exc), exc.scope or (context if continues else None), continues=continues)
         except QueryError as exc:
             raise AssistantModelError("模型未识别出有效的查询范围，请补充负责人或 IACUC 编号") from exc
-        return business_answer(actor, scope, today, database_path=database_path, progress=progress)
+        return complete(
+            business_answer(actor, scope, today, database_path=database_path, progress=progress), continues=continues
+        )
     if requests in (None, []):
-        authorize_use(actor, database_path=database_path)
         clarification = plan.get("clarification")
         if not isinstance(clarification, str) or not clarification.strip() or len(clarification) > MAX_MESSAGE_LENGTH:
             raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
-        return {"answer": clarification.strip(), "results": []}
+        return clarify(clarification.strip(), context if continues else None, continues=continues)
     role = explicit_person_role(question)
-    owner_fee_context = context is not None and context.kind == "feeding_fee" and context.person_role == "owner"
+    owner_fee_context = (
+        explicit_continuation is not False
+        and context is not None
+        and context.kind == "feeding_fee"
+        and context.person_role == "owner"
+    )
     if (
         (role == "owner" or (role is None and owner_fee_context))
         and isinstance(requests, list)
         and any(isinstance(request, dict) and request.get("dataset") == "feeding_fee_monthly" for request in requests)
     ):
-        authorize_use(actor, database_path=database_path)
-        return {"answer": "按实验负责人核对饲养费时，请提供姓名、月份和关联 IACUC。", "results": []}
+        if owner_fee_context and context.person:
+            return clarify("请确认这次要核对的月份和关联 IACUC。", context, continues=True)
+        return clarify(
+            "按实验负责人核对饲养费时，请提供姓名、月份和关联 IACUC。",
+            context if owner_fee_context else None,
+            continues=continues or owner_fee_context,
+        )
     results = run_queries(actor, requests, database_path=database_path, progress=progress)
     if progress is not None:
         progress("summarize", "整理查询结果")
-    return {"answer": _answer(results), "results": results}
+    return complete({"answer": _answer(results), "results": results}, continues=continues)

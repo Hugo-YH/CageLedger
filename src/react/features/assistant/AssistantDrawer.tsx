@@ -7,6 +7,7 @@ import type {
   AssistantAnswer,
   AssistantClarification,
   AssistantContext,
+  AssistantDialogue,
   AssistantFollowUp,
   AssistantMessage,
   AssistantTarget,
@@ -18,7 +19,8 @@ import { AssistantFeedback } from "./AssistantFeedback";
 import { AssistantResults } from "./AssistantResults";
 
 type Turn = AssistantAnswer & { question: string; submission?: "scoped" | "standalone" };
-type Submission = { context: AssistantContext; action: AssistantAction } | { standalone: true };
+type Submission =
+  { context: AssistantContext; action: AssistantAction; dialogue?: AssistantDialogue } | { standalone: true };
 
 const QUESTION_LIMIT = 500;
 const HISTORY_TURNS = 4;
@@ -86,15 +88,27 @@ export function AssistantDrawer({
     const scoped = followUp && "context" in followUp ? followUp : undefined;
     const history = standalone ? [] : recentQuestions(turns);
     const context = standalone ? undefined : (scoped?.context ?? turns.at(-1)?.context);
+    const dialogue = standalone ? undefined : scoped ? scoped.dialogue : turns.at(-1)?.dialogue;
 
     try {
-      const reply = await askAssistant(question, history, controller.signal, context, scoped?.action, ({ label }) => {
+      const onProgress = ({ label }: { label: string }) => {
         if (request.current === controller && !controller.signal.aborted) setProgressLabel(label);
-      });
+      };
+      const reply = await askAssistant(
+        question,
+        history,
+        controller.signal,
+        context,
+        scoped?.action,
+        onProgress,
+        dialogue,
+      );
       if (controller.signal.aborted) return;
+      const startsTopic =
+        standalone || (!scoped && reply.dialogue?.question === question && dialogue?.question !== question);
       setTurns((previous) => [
         ...previous,
-        { ...reply, question, submission: standalone ? "standalone" : scoped ? "scoped" : undefined },
+        { ...reply, question, submission: startsTopic ? "standalone" : scoped ? "scoped" : undefined },
       ]);
       if (!followUp) setDraft("");
     } catch (reason) {
@@ -206,7 +220,7 @@ export function AssistantDrawer({
           </Flex>
         ) : null}
         <Flex vertical gap={token.marginMD} role="log" aria-label="查询对话">
-          {turns.map(({ question, answer, clarification, summary, results, context, followUps }, index) => (
+          {turns.map(({ question, answer, clarification, summary, results, context, dialogue, followUps }, index) => (
             <Flex key={index} vertical gap={token.marginSM}>
               <Typography.Text
                 strong
@@ -243,7 +257,7 @@ export function AssistantDrawer({
                   pending={Boolean(pending)}
                   onChoose={(choice) => {
                     if ("question" in choice) void submit(choice.question, { standalone: true });
-                    else if (context) void submit(choice.label, { context, action: choice.action });
+                    else if (context) void submit(choice.label, { context, action: choice.action, dialogue });
                   }}
                 />
                 <AssistantFeedback />

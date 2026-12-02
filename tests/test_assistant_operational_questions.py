@@ -123,6 +123,7 @@ class AssistantOperationalQuestionsTests(unittest.TestCase):
         reply = self.reply(f"帮我查{scope}的总费用是多少？")
         self.assertEqual(reply["results"], [])
         self.assertNotIn("context", reply)
+        self.assertEqual(reply["clarification"]["title"], reply["answer"])
         self.assertEqual(
             reply["followUps"],
             [

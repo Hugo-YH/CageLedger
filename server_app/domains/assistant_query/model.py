@@ -29,6 +29,17 @@ class Dataset:
     description: str = ""
 
 
+@dataclass(frozen=True)
+class ReadAccess:
+    account_id: str
+    room_ids: frozenset[str] | None
+    billing_allowed: bool
+
+    @property
+    def restricted(self):
+        return self.room_ids is not None
+
+
 class QueryError(ValueError):
     """A query the caller can correct."""
 

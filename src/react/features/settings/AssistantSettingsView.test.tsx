@@ -74,7 +74,13 @@ vi.mock("antd", async (importOriginal) => ({
 }));
 
 const initial: AssistantSettingsResponse = {
-  item: { enabled: true, accessMode: "all_admins", allowedUserIds: [], updatedAt: "2026-12-01T00:00:00Z" },
+  item: {
+    enabled: true,
+    accessMode: "all_admins",
+    allowedUserIds: [],
+    allowAllData: true,
+    updatedAt: "2026-12-01T00:00:00Z",
+  },
   canUse: true,
   model: { configured: true, name: "deepseek-chat" },
 };
@@ -130,6 +136,7 @@ it("keeps settings accessible when use is denied and saves only selected active 
       enabled: true,
       accessMode: "selected_admins",
       allowedUserIds: ["other-admin"],
+      allowAllData: true,
       expectedUpdatedAt: initial.item.updatedAt,
     }),
   );
@@ -172,7 +179,7 @@ it("drops stale accounts on save and allows all admins with an empty whitelist",
   api.save.mutateAsync.mockResolvedValue(initial);
   render(view());
   expect(screen.getByLabelText("可使用助手的管理员")).toHaveValue(["admin"]);
-  expect(screen.getByText("已不具备管理员资格的账号会在保存时移除。")).toBeInTheDocument();
+  expect(screen.getByText("不符合当前模式的账号会在保存时移除。")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "所有系统管理员" }));
   fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
   await waitFor(() =>
@@ -180,7 +187,47 @@ it("drops stale accounts on save and allows all admins with an empty whitelist",
       enabled: true,
       accessMode: "all_admins",
       allowedUserIds: [],
+      allowAllData: true,
       expectedUpdatedAt: initial.item.updatedAt,
+    }),
+  );
+});
+
+it("allows all users or a room administrator selected from the active accounts", async () => {
+  api.save.mutateAsync.mockImplementation((values) =>
+    Promise.resolve({ ...initial, item: { ...values, updatedAt: "2026-12-01T00:01:00Z" } }),
+  );
+  render(view());
+  fireEvent.click(screen.getByRole("radio", { name: "指定用户" }));
+  const accounts = screen.getByLabelText("可使用助手的用户");
+  const staff = within(accounts).getByRole<HTMLOptionElement>("option", { name: "房间管理员（staff）" });
+  expect(within(accounts).queryByRole("option", { name: /已停用管理员/ })).not.toBeInTheDocument();
+  staff.selected = true;
+  fireEvent.change(accounts);
+  fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+  await waitFor(() =>
+    expect(api.save.mutateAsync).toHaveBeenNthCalledWith(1, {
+      enabled: true,
+      accessMode: "selected_users",
+      allowedUserIds: ["staff"],
+      allowAllData: true,
+      expectedUpdatedAt: initial.item.updatedAt,
+    }),
+  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled());
+  fireEvent.click(screen.getByRole("radio", { name: "所有用户" }));
+  const dataScope = screen.getByRole("switch", { name: "普通账号可查询全部业务数据" });
+  expect(dataScope).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(dataScope);
+  expect(dataScope).toHaveAttribute("aria-checked", "false");
+  fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+  await waitFor(() =>
+    expect(api.save.mutateAsync).toHaveBeenNthCalledWith(2, {
+      enabled: true,
+      accessMode: "all_users",
+      allowedUserIds: [],
+      allowAllData: false,
+      expectedUpdatedAt: "2026-12-01T00:01:00Z",
     }),
   );
 });
