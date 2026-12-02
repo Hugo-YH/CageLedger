@@ -18,6 +18,8 @@ import { RoomRackDetails } from "./components/RoomRackDetails";
 import { roomProjectColors } from "./components/roomProjectColors";
 import { PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { ActionButton, HelpPopover, ListRefreshStatus, ModalPresence } from "../../components/ui";
+import type { ResponsiveAction } from "../../components/ui/CommandBar";
+import { MobilePageActions, type MobilePageAction } from "../../components/ui/MobilePageActions";
 import { useReservePlacement } from "../../api/cages";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -423,6 +425,95 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
     );
   }
 
+  const toolbarContext = selectedTask
+    ? `${selectedTask.batchNo} · ${
+        selectedSlot?.status === "empty" && selectedRack
+          ? `预留到 ${cageCode(selectedSlot, selectedRack.index, selectedRoom?.name || "")}`
+          : selectedRack && (rackDetailsOpen || zoomLevel === detailZoomLevel)
+            ? `${selectedRack.name} · 请选择空笼位`
+            : "请在房间图选择笼架"
+      }`
+    : batchMode
+      ? `多选录入 · ${selectedRack?.name ?? "请在房间图选择笼架"}`
+      : "单笼录入";
+  const responsiveActions: ResponsiveAction[] = [
+    {
+      key: "placement-tasks",
+      label: data ? `待进驻 ${tasks.length}` : "待进驻",
+      icon: <ActionIcon name="select" />,
+      disabled: !data,
+      onClick: () => {
+        setLocatedTaskId("");
+        setTasksOpen(true);
+      },
+    },
+    selectedTask
+      ? {
+          key: "cancel-reservation",
+          label: "取消预留",
+          icon: <ActionIcon name="undo" />,
+          onClick: clearSelection,
+        }
+      : {
+          key: "batch-mode",
+          label: batchMode ? "退出多选" : "多选录入",
+          icon: <ActionIcon name={batchMode ? "clear" : "select"} />,
+          pressed: batchMode,
+          disabled: !data,
+          onClick: () => {
+            clearSelection();
+            setBatchMode((value) => !value);
+            if (!batchMode) {
+              setRackId("");
+              setRackDetailsOpen(false);
+            }
+          },
+        },
+    ...(batchMode
+      ? [
+          {
+            key: "select-rack",
+            label: "全选当前",
+            icon: <ActionIcon name="select" />,
+            disabled: !slots.length || roomQuery.isFetching,
+            onClick: (trigger: HTMLElement) => {
+              showRackDetails(undefined, trigger);
+              setSelectedSlotIds(slots.map((slot) => slot.id));
+            },
+          },
+        ]
+      : []),
+  ];
+  const primaryAction: MobilePageAction | null = selectedTask
+    ? {
+        key: "confirm-reservation",
+        label: "确认预留",
+        icon: <ActionIcon name="reserve" />,
+        disabled: !selectedSlot || selectedSlot.status !== "empty" || reserve.isPending,
+        loading: reserve.isPending,
+        onClick: () => void reserveSelected(),
+      }
+    : batchMode
+      ? {
+          key: "batch-edit",
+          label: "批量编辑",
+          icon: <ActionIcon name="edit" />,
+          disabled: !selectedSlotIds.length,
+          onClick: () => setBatchEditorOpen(true),
+        }
+      : null;
+  const fullscreenActions = [
+    ...responsiveActions,
+    {
+      key: "clear-selection",
+      label: "清空选择",
+      icon: <ActionIcon name="clear" />,
+      disabled: !hasSelection && !reserve.isPending,
+      onClick: clearSelection,
+    },
+    ...(primaryAction ? [primaryAction] : []),
+  ];
+
   return (
     <section
       className="workspace-view cage-workspace react-cage-view"
@@ -430,109 +521,44 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
       data-cage-map-fullscreen={fullscreen || undefined}
     >
       {fullscreen ? (
-        <Flex className="cage-map-fullscreen-heading" align="center" justify="space-between" gap={8}>
-          <Typography.Title level={2} ellipsis>
-            {selectedRoom?.name}
-          </Typography.Title>
-          <Button ref={closeMapButton} icon={<CompressOutlined aria-hidden />} onClick={closeFullscreen}>
-            退出全屏
-          </Button>
-        </Flex>
-      ) : null}
-      <WorkspaceToolbar
-        ariaLabel="笼位图操作"
-        title={fullscreen ? undefined : "笼位管理"}
-        sticky={fullscreen ? false : selectedTaskId ? true : "selection"}
-        context={
-          selectedTask ? (
-            <span>
-              {selectedTask.batchNo} ·{" "}
-              {selectedSlot?.status === "empty" && selectedRack
-                ? `预留到 ${cageCode(selectedSlot, selectedRack.index, selectedRoom?.name || "")}`
-                : selectedRack && (rackDetailsOpen || zoomLevel === detailZoomLevel)
-                  ? `${selectedRack.name} · 请选择空笼位`
-                  : "请在房间图选择笼架"}
-            </span>
-          ) : !fullscreen || batchMode ? (
-            <span>{batchMode ? `多选录入 · ${selectedRack?.name ?? "请在房间图选择笼架"}` : "单笼录入"}</span>
-          ) : undefined
-        }
-        selection={
-          !fullscreen || batchMode || selectedTask || hasSelection || reserve.isPending
-            ? { count: selectedCount, onClear: clearSelection, pending: reserve.isPending }
-            : undefined
-        }
-        responsiveActions={[
-          {
-            key: "placement-tasks",
-            label: data ? `待进驻 ${tasks.length}` : "待进驻",
-            icon: <ActionIcon name="select" />,
-            disabled: !data,
-            onClick: () => {
-              setLocatedTaskId("");
-              setTasksOpen(true);
-            },
-          },
-          selectedTask
-            ? {
-                key: "cancel-reservation",
-                label: "取消预留",
-                icon: <ActionIcon name="undo" />,
-                onClick: clearSelection,
-              }
-            : {
-                key: "batch-mode",
-                label: batchMode ? "退出多选" : "多选录入",
-                icon: <ActionIcon name={batchMode ? "clear" : "select"} />,
-                pressed: batchMode,
-                disabled: !data,
-                onClick: () => {
-                  clearSelection();
-                  setBatchMode((value) => !value);
-                  if (!batchMode) {
-                    setRackId("");
-                    setRackDetailsOpen(false);
-                  }
-                },
-              },
-          ...(batchMode
-            ? [
-                {
-                  key: "select-rack",
-                  label: "全选当前",
-                  icon: <ActionIcon name="select" />,
-                  disabled: !slots.length || roomQuery.isFetching,
-                  onClick: (trigger: HTMLElement) => {
-                    showRackDetails(undefined, trigger);
-                    setSelectedSlotIds(slots.map((slot) => slot.id));
-                  },
-                },
-              ]
-            : []),
-        ]}
-        primaryAction={
-          selectedTask ? (
-            <ActionButton
-              icon={<ActionIcon name="reserve" />}
-              disabled={!selectedSlot || selectedSlot.status !== "empty" || reserve.isPending}
-              loading={reserve.isPending}
-              tone="primary"
-              onClick={() => void reserveSelected()}
-            >
-              确认预留
-            </ActionButton>
-          ) : batchMode ? (
-            <ActionButton
-              icon={<ActionIcon name="edit" />}
-              disabled={!selectedSlotIds.length}
-              tone="primary"
-              onClick={() => setBatchEditorOpen(true)}
-            >
-              批量编辑
-            </ActionButton>
-          ) : null
-        }
-      />
+        <MobilePageActions
+          actions={fullscreenActions}
+          label="笼位图操作"
+          iconOnly
+          context={
+            batchMode || selectedTask ? (
+              <>
+                <div>{toolbarContext}</div>
+                <div aria-live="polite">
+                  已选 {selectedCount} 项{reserve.isPending ? " · 正在处理…" : ""}
+                </div>
+              </>
+            ) : undefined
+          }
+        />
+      ) : (
+        <WorkspaceToolbar
+          ariaLabel="笼位图操作"
+          title="笼位管理"
+          sticky={selectedTaskId ? true : "selection"}
+          context={<span>{toolbarContext}</span>}
+          selection={{ count: selectedCount, onClear: clearSelection, pending: reserve.isPending }}
+          responsiveActions={responsiveActions}
+          primaryAction={
+            primaryAction && (
+              <ActionButton
+                icon={primaryAction.icon}
+                disabled={primaryAction.disabled}
+                loading={primaryAction.loading}
+                tone="primary"
+                onClick={(event) => primaryAction.onClick(event.currentTarget)}
+              >
+                {primaryAction.label}
+              </ActionButton>
+            )
+          }
+        />
+      )}
       {summary.isError ? (
         <Alert
           type="error"
@@ -672,14 +698,16 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                               onClick={() => navigateRoomMap(zoomLevel - 1)}
                             />
                           </Tooltip>
-                          <Button
-                            className="cage-room-zoom-level"
-                            type="text"
-                            aria-label="恢复房间图比例"
-                            onClick={() => navigateRoomMap(0)}
-                          >
-                            {zoomLevels[zoomLevel] * 100}%
-                          </Button>
+                          {!fullscreen ? (
+                            <Button
+                              className="cage-room-zoom-level"
+                              type="text"
+                              aria-label="恢复房间图比例"
+                              onClick={() => navigateRoomMap(0)}
+                            >
+                              {zoomLevels[zoomLevel] * 100}%
+                            </Button>
+                          ) : null}
                           <Tooltip title="放大房间图">
                             <Button
                               aria-label="放大房间图"
@@ -688,7 +716,14 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                               onClick={() => navigateRoomMap(zoomLevel + 1)}
                             />
                           </Tooltip>
-                          {mobile && !fullscreen ? (
+                          {fullscreen ? (
+                            <Button
+                              aria-label="退出全屏"
+                              icon={<CompressOutlined aria-hidden />}
+                              onClick={closeFullscreen}
+                              ref={closeMapButton}
+                            />
+                          ) : mobile ? (
                             <Tooltip title="全屏查看笼位图">
                               <Button
                                 aria-label="全屏查看笼位图"
@@ -720,7 +755,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                     />
                   ) : null}
                 </div>
-                {racks.length ? <RoomRackLegend /> : null}
+                {!fullscreen && racks.length ? <RoomRackLegend /> : null}
               </Flex>
             )}
           </Card>

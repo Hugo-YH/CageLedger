@@ -834,20 +834,17 @@ body:has([data-cage-map-fullscreen]) {
   box-sizing: border-box;
   min-block-size: 0;
   block-size: 100dvh;
-  padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-right))
-    max(var(--space-2), env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
   overflow: hidden;
   background: var(--bg);
 }
 
-[data-feature="cages"][data-cage-map-fullscreen] .cage-map-fullscreen-heading h2 {
-  min-inline-size: 0;
-  margin: 0;
-  font-size: var(--title-md);
+[data-feature="cages"][data-cage-map-fullscreen] .cage-room-zoom {
+  inset-block-start: max(var(--space-2), env(safe-area-inset-top));
+  inset-inline-end: max(var(--space-2), env(safe-area-inset-right));
 }
 
-[data-feature="cages"][data-cage-map-fullscreen] .cage-map-fullscreen-heading button {
-  flex: none;
+[data-feature="cages"][data-cage-map-fullscreen] .cage-room-zoom button {
+  min-inline-size: 44px;
   min-block-size: 44px;
 }
 
@@ -890,15 +887,11 @@ body:has([data-cage-map-fullscreen]) {
   inline-size: 100%;
   block-size: var(--rack-map-view-height);
   overscroll-behavior: contain;
+  border: 0;
+  border-radius: 0;
 }
 
 [data-feature="cages"][data-cage-map-fullscreen] .cage-room-map {
   flex: none;
   margin-block: auto;
-}
-
-@media (width < 768px) {
-  [data-feature="cages"].cage-workspace[data-cage-map-fullscreen] {
-    padding-block-end: calc(60px + env(safe-area-inset-bottom));
-  }
 }

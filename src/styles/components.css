@@ -623,6 +623,10 @@
   box-shadow: var(--shadow-pop);
 }
 
+[data-ui="mobile-page-actions"][data-icon-only] {
+  min-inline-size: 44px;
+}
+
 .app-mobile-page-actions-menu.ant-dropdown {
   z-index: var(--z-popover);
 }
@@ -637,6 +641,11 @@
 .app-mobile-page-actions-menu .app-mobile-page-actions-item {
   min-block-size: 44px;
   white-space: normal;
+}
+
+.app-mobile-page-actions-menu .app-mobile-page-actions-context {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .app-command-bar-filters .workspace-toolbar-field {

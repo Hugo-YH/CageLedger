@@ -115,7 +115,8 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await expect(workbench.getByRole("button", { name: "编辑布局", exact: true })).toHaveCount(0);
   const mobileMap = (await map.boundingBox())!;
   const mobileCard = (await workbench.boundingBox())!;
-  const pageActions = (await page.getByRole("button", { name: "本页操作", exact: true }).boundingBox())!;
+  const pageActionsButton = page.getByRole("button", { name: "本页操作", exact: true });
+  const pageActions = (await pageActionsButton.boundingBox())!;
   const assistant = (await page.getByRole("button", { name: "打开 CageLedger 助手", exact: true }).boundingBox())!;
   expect(mobileMap.height).toBeGreaterThan(844 / 2);
   expect(mobileCard.width - mobileMap.width).toBeCloseTo(34, 0);
@@ -133,20 +134,32 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await expandMap.click();
   await expect(exitFullscreen).toBeFocused();
   await expect(map).toHaveCount(1);
-  const fullscreenMap = (await map.boundingBox())!;
-  expect(fullscreenMap.width).toBeGreaterThan(370);
-  expect(fullscreenMap.height).toBeGreaterThan(mobileMap.height);
+  await expect.poll(() => map.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   await expect(header).toBeHidden();
+  await expect(page.getByRole("heading", { name: roomName, exact: true })).toHaveCount(0);
+  await expect(workbench.locator(".cage-map-key")).toHaveCount(0);
+  await expect(pageActionsButton).toHaveText("");
+  await expect(pageActionsButton).toHaveCSS("min-inline-size", "44px");
+  await expect(pageActionsButton).toHaveCSS("position", "fixed");
+  const zoomIcons = page.getByRole("group", { name: "房间图缩放" });
+  await expect(zoomIcons.getByRole("button")).toHaveCount(3);
+  await expect(exitFullscreen).toHaveText("");
+  await expect(page.getByRole("tooltip", { name: "退出全屏", exact: true })).toBeHidden();
   await expect(page.getByRole("tab", { name: "更多", exact: true })).toBeHidden();
   await expect(page.getByRole("button", { name: "打开 CageLedger 助手", exact: true })).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath("cage-room-mobile-fullscreen.png"), animations: "disabled" });
-  await page.keyboard.press("Escape");
+  await zoomIcons.getByRole("button", { name: "放大房间图" }).click();
+  await expect(zoomIcons.getByRole("button", { name: "缩小房间图" })).toBeEnabled();
+  await zoomIcons.getByRole("button", { name: "缩小房间图" }).click();
+  await expect(zoomIcons.getByRole("button", { name: "缩小房间图" })).toBeDisabled();
+  await exitFullscreen.press("Escape");
   await expect(expandMap).toBeFocused();
   await map.click({ position: { x: 4, y: 4 } });
   await expect(exitFullscreen).toBeVisible();
   await exitFullscreen.click();
   await expect(header.getByRole("combobox", { name: "房间", exact: true })).toBeVisible();
   await expect(header.locator(".cage-room-select").getByTitle(roomName, { exact: true })).toBeVisible();
+  await expect(pageActionsButton).toHaveText("本页操作");
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(expandMap).toHaveCount(0);
   await page.emulateMedia({ colorScheme: "light" });
@@ -154,6 +167,7 @@ test("room map keeps project colors across racks and saves the edited floor plan
   const secondRack = map.getByRole("button", { name: /^测试笼架 2/ });
   const zoom = page.getByRole("button", { name: "恢复房间图比例", exact: true });
   const zoomIn = page.getByRole("button", { name: "放大房间图", exact: true });
+  const zoomOut = page.getByRole("button", { name: "缩小房间图", exact: true });
   const zoomControls = page.getByRole("group", { name: "房间图缩放", exact: true });
   const zoomControlPosition = () =>
     zoomControls.evaluate((controls) => {
@@ -214,7 +228,8 @@ test("room map keeps project colors across racks and saves the edited floor plan
   ]) {
     await page.setViewportSize({ width, height });
     await firstRack.click();
-    await expect(zoom).toHaveText("300%");
+    if (width < 768) await expect(zoomIn).toBeDisabled();
+    else await expect(zoom).toHaveText("300%");
     await expect(firstRack).toHaveAttribute("aria-pressed", "false");
     await map.scrollIntoViewIfNeeded();
     await expect(firstSlot).toBeInViewport();
@@ -229,7 +244,11 @@ test("room map keeps project colors across racks and saves the edited floor plan
       await page.screenshot({ path: testInfo.outputPath("cage-room-map-mobile-zoom.png"), animations: "disabled" });
       await page.setViewportSize({ width: 844, height: 390 });
       await expect(exitFullscreen).toBeInViewport();
-      await expect(zoom).toHaveText("300%");
+      await expect(exitFullscreen).toHaveCSS("min-inline-size", "44px");
+      await expect(zoomIn).toBeDisabled();
+      await expect(pageActionsButton).toBeInViewport({ ratio: 1 });
+      await expect(pageActionsButton).toHaveText("");
+      await expect.poll(() => map.boundingBox()).toEqual({ x: 0, y: 0, width: 844, height: 390 });
       await page.setViewportSize({ width, height });
       await firstSlot.click();
       const editor = page.getByRole("dialog", { name: `编辑笼位 ${roomName}-01-A1` });
@@ -242,7 +261,8 @@ test("room map keeps project colors across racks and saves the edited floor plan
       await page.screenshot({ path: testInfo.outputPath("room-map-detail-landscape.png"), animations: "disabled" });
     }
     await firstRack.press("Escape");
-    await expect(zoom).toHaveText("100%");
+    if (width < 768) await expect(zoomOut).toBeDisabled();
+    else await expect(zoom).toHaveText("100%");
     await expect(firstSlot).toBeHidden();
     await expect(firstRack).toBeFocused();
     await expect(firstRack).toHaveAttribute("aria-pressed", "false");
