@@ -8,6 +8,7 @@ import type {
   AssistantClarification,
   AssistantContext,
   AssistantFollowUp,
+  AssistantMessage,
   AssistantTarget,
 } from "../../../contracts/assistant";
 import { askAssistant } from "../../api/assistant";
@@ -16,12 +17,22 @@ import { Drawer } from "../../components/ui/Drawer";
 import { AssistantFeedback } from "./AssistantFeedback";
 import { AssistantResults } from "./AssistantResults";
 
-type Turn = AssistantAnswer & { question: string; fromAction: boolean };
+type Turn = AssistantAnswer & { question: string; submission?: "scoped" | "standalone" };
 type Submission = { context: AssistantContext; action: AssistantAction } | { standalone: true };
 
 const QUESTION_LIMIT = 500;
 const HISTORY_TURNS = 4;
 const examples = ["查当前空笼位", "张三教授目前养了多少只动物？", "张三教授过去三个月产生多少饲养费？"];
+
+function recentQuestions(turns: Turn[]) {
+  const history: AssistantMessage[] = [];
+  for (let index = turns.length - 1; index >= 0 && history.length < HISTORY_TURNS; index -= 1) {
+    const turn = turns[index];
+    if (turn.submission !== "scoped") history.unshift({ role: "user", content: turn.question });
+    if (turn.submission === "standalone") break;
+  }
+  return history;
+}
 
 function queryError(error: unknown) {
   if (error instanceof ApiError) {
@@ -69,18 +80,16 @@ export function AssistantDrawer({
     setError("");
     const standalone = followUp && "standalone" in followUp;
     const scoped = followUp && "context" in followUp ? followUp : undefined;
-    const history = standalone
-      ? []
-      : turns
-          .filter((turn) => !turn.fromAction)
-          .slice(-HISTORY_TURNS)
-          .map((turn) => ({ role: "user" as const, content: turn.question }));
+    const history = standalone ? [] : recentQuestions(turns);
     const context = standalone ? undefined : (scoped?.context ?? turns.at(-1)?.context);
 
     try {
       const reply = await askAssistant(question, history, controller.signal, context, scoped?.action);
       if (controller.signal.aborted) return;
-      setTurns((previous) => [...previous, { ...reply, question, fromAction: Boolean(followUp) }]);
+      setTurns((previous) => [
+        ...previous,
+        { ...reply, question, submission: standalone ? "standalone" : scoped ? "scoped" : undefined },
+      ]);
       if (!followUp) setDraft("");
     } catch (reason) {
       if (!controller.signal.aborted) setError(queryError(reason));

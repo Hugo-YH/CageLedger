@@ -382,9 +382,11 @@ it("keeps useful separate results and uses a standalone clarification without st
       results: [
         { dataset: "placement_tasks", label: "待进驻任务明细", grain: "记录", columns: [], rows: [], nextOffset: null },
       ],
-    });
+    })
+    .mockResolvedValueOnce({ answer: "已查看今天计划进驻的任务。", results: [] });
   render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
-  fireEvent.change(await open(), { target: { value: "查张三的数量统计表" } });
+  const question = await open();
+  fireEvent.change(question, { target: { value: "查张三的数量统计表" } });
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
 
   expect(await screen.findByText("未查到符合范围的数量统计表记录。")).toBeVisible();
@@ -394,4 +396,15 @@ it("keeps useful separate results and uses a standalone clarification without st
   expect(await screen.findByText("暂时没有待进驻任务。")).toBeVisible();
   expect(screen.queryByText("待进驻任务明细")).not.toBeInTheDocument();
   expect(ask.mock.calls[1]).toEqual(["当前有哪些待进驻任务？", [], expect.any(AbortSignal), undefined, undefined]);
+
+  fireEvent.change(question, { target: { value: "今天呢？" } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  expect(await screen.findByText("已查看今天计划进驻的任务。")).toBeVisible();
+  expect(ask.mock.calls[2]).toEqual([
+    "今天呢？",
+    [{ role: "user", content: "当前有哪些待进驻任务？" }],
+    expect.any(AbortSignal),
+    undefined,
+    undefined,
+  ]);
 });

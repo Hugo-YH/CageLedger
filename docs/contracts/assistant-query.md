@@ -2,7 +2,7 @@
 
 获授权的系统管理员从工作台右下角打开「CageLedger 助手」。侧栏在工作台内切换页面时保留本次对话，刷新或退出会话后重新开始。通过现有 DeepSeek 配置处理提问。数据库查询结果在 CageLedger 内计算和展示，模型仅接收本轮提问、近期用户问题和已登记的业务目录。
 
-按负责人查动物数量或饲养费时，后端构建固定查询并返回结构化汇总、口径和来源。常见明确问法可在站内识别，其他问法由模型识别范围或使用登记的数据目录查询。按来源、按月、按饲养间查看和查缺项等明确追问在站内沿用已有范围，查询时重新检查权限。
+按负责人查动物数量或饲养费时，后端构建固定查询并返回结构化汇总、口径和来源。常见明确问法可在站内识别，其他问法由模型识别范围或使用登记的数据目录查询。按来源、按月、按饲养间查看和查缺项等明确追问在站内沿用已有范围，查询时重新检查权限。饲养费查无记录时仍返回已确认的范围。「上上个月呢」「本月至今呢」等时间追问重新解析月份，保留负责人、负责人组合和 IACUC。
 
 ## 业务覆盖与来源
 
@@ -36,7 +36,7 @@
 - `GET /api/assistant/catalog` 返回数据集、字段、类型、关系和查询限制。
 - `POST /api/assistant/query` 以 JSON 指定 `dataset`、`select`、`filters`、`whereRelated`、`groupBy`、`metrics`、`orderBy`、`limit` 和 `offset`。详情用 `select`。汇总用 `groupBy` 和 `metrics`，在分页前计算。默认返回 20 条，最多 100 条。
 - 筛选的运算包括 `eq`、`ne`、`lt`、`lte`、`gt`、`gte`、`in`、`contains`、`isNull`、`notNull` 和 `person`。指标支持 `count`、`countDistinct`、`countMissing`、`sum`、`min` 和 `max`。关联字段使用 `关联.字段`。一对多关联通过 `whereRelated` 判断是否有匹配记录，查询子记录时选用相应子数据集。
-- `POST /api/assistant/ask` 接收 `{question,history?,context?,action?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{answer,results}`。标准问题还可返回 `clarification`、`summary`、用于继续查询的 `context` 和可选的 `followUps`。选来源后保留负责人、物种和 IACUC，结果注明使用的来源。服务端验证追问范围和操作。`context`、`action` 和业务结果留在站内。每个结果保留列、行、分页位置与可用定位。
+- `POST /api/assistant/ask` 接收 `{question,history?,context?,action?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{answer,results}`。标准问题还可返回 `clarification`、`summary`、用于继续查询的 `context` 和可选的 `followUps`。选来源后保留负责人、物种和 IACUC，结果注明使用的来源。服务端验证追问范围和操作。`context`、`action` 和业务结果留在站内。点选一条独立问题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
 - 三个查询接口以服务端会话确认管理员身份，并检查全局开关和当前账号的使用授权。数据查询在独立 SQLite 只读连接上执行，使用登记的字段和关联、参数绑定以及执行和结果大小限制。查询不触发业务写入、业务审计或外部同步。凭据、会话、内部缓存、原始附件和无业务用途的存储字段从目录中排除。
 
 按负责人查询当前登记只数的结构化示例：

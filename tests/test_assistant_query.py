@@ -453,6 +453,52 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(second["summary"]["person"], "张三")
         self.assertEqual(iso["context"], second["context"])
 
+    def test_empty_fee_result_keeps_the_principal_when_a_follow_up_changes_the_month(self):
+        before = self.db.read_bytes()
+        question = "张三上个月饲养费多少钱？"
+        history = [{"role": "user", "content": question}]
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(
+                conversation,
+                "_plan",
+                side_effect=[
+                    {"intent": {"kind": "feeding_fee", "person": "张三"}},
+                    {"intent": {"kind": "feeding_fee", "person": "李四"}},
+                ],
+            ) as planner,
+        ):
+            first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+            october = conversation.ask(
+                ADMIN,
+                {"question": "上上个月呢", "history": history, "context": first["context"]},
+                database_path=self.db,
+            )
+            unclear = conversation.ask(
+                ADMIN, {"question": "13月呢", "context": october["context"]}, database_path=self.db
+            )
+            current = conversation.ask(
+                ADMIN, {"question": "本月至今呢", "context": unclear["context"]}, database_path=self.db
+            )
+            self.assertEqual(planner.call_count, 1)
+            new_person = conversation.ask(
+                ADMIN,
+                {"question": "李四上上个月的饲养费呢？", "history": history, "context": current["context"]},
+                database_path=self.db,
+            )
+        self.assertEqual(first["summary"]["groups"], [])
+        self.assertEqual(first["context"], {"person": "张三", "kind": "feeding_fee", "months": ["2026-11"]})
+        self.assertEqual(october["context"], {"person": "张三", "kind": "feeding_fee", "months": ["2026-10"]})
+        self.assertEqual(october["summary"]["period"]["months"], ["2026-10"])
+        self.assertEqual(unclear["context"], october["context"])
+        self.assertEqual(unclear["answer"], "请提供有效的月份")
+        self.assertEqual(current["context"]["cutoff"], "2026-12-02")
+        self.assertEqual(current["summary"]["person"], "张三")
+        self.assertEqual(new_person["summary"]["person"], "李四")
+        self.assertEqual(new_person["summary"]["period"]["months"], ["2026-10"])
+        self.assertEqual(planner.call_count, 2)
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_registered_routes_gate_admin_and_return_real_read_only_ask_result(self):
         handler = HandlerSupportMixin()
         handler.path = "/api/assistant/ask"

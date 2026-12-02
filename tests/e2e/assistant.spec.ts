@@ -282,3 +282,81 @@ test("mobile assistant clarifies the animal data source and keeps the same princ
   await expect(assistant.getByText("未查到符合范围的数量统计表记录。")).toBeVisible();
   await expect(assistant.getByText("数量表变动明细")).toHaveCount(0);
 });
+
+test("mobile assistant queries the previous fee period after an empty answer", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const login = await page.request.post("/api/auth/login", {
+    data: { username: "admin", password: "admin123" },
+  });
+  expect(login.ok()).toBe(true);
+  const calendar = Object.fromEntries(
+    new Intl.DateTimeFormat("en", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    })
+      .formatToParts(new Date())
+      .map(({ type, value }) => [type, Number(value)]),
+  );
+  const dateAt = (offset: number, day = 1) =>
+    new Date(Date.UTC(calendar.year, calendar.month - 1 + offset, day)).toISOString().slice(0, 10);
+  const asOf = dateAt(0, calendar.day);
+  const firstMonth = dateAt(-1).slice(0, 7);
+  const secondMonth = dateAt(-2).slice(0, 7);
+  const [year, month] = secondMonth.split("-");
+  const question = "张三上个月饲养费多少钱？";
+  const context: AssistantContext = { kind: "feeding_fee", person: "张三", months: [firstMonth] };
+  const initial: AssistantAnswer = {
+    answer: "饲养费汇总",
+    results: [],
+    context,
+    summary: {
+      kind: "feeding_fee",
+      person: "张三",
+      period: { months: [firstMonth], asOf, cutoff: null },
+      groups: [],
+    },
+  };
+  // Replace the first request's external plan and use the real local follow-up route thereafter.
+  await page.route(
+    "**/api/assistant/ask",
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ question, history: [] });
+      await route.fulfill({ json: initial });
+    },
+    { times: 1 },
+  );
+  await page.goto("/app");
+  await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+  const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
+  const submit = async (text: string) => {
+    await assistant.getByRole("textbox", { name: "业务查询问题" }).fill(text);
+    await assistant.getByRole("button", { name: "查询", exact: true }).click();
+  };
+  await submit(question);
+  await expect(assistant.getByText("未查到所选月份的饲养费记录。", { exact: true })).toBeVisible();
+  const followUp = "上上个月呢";
+  const answer = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/assistant/ask") && response.request().postDataJSON().question === followUp,
+  );
+  await submit(followUp);
+  const response = await answer;
+  expect(response.ok(), await response.text()).toBe(true);
+  expect(response.request().postDataJSON()).toEqual({
+    question: followUp,
+    context,
+    history: [{ role: "user", content: question }],
+  });
+  expect(await response.json()).toMatchObject({
+    context: { ...context, months: [secondMonth] },
+    summary: { person: "张三", period: { months: [secondMonth] } },
+  });
+  await expect(assistant.getByRole("heading", { name: "张三的饲养费" })).toHaveCount(2);
+  await expect(assistant.getByText(`${year} 年 ${Number(month)} 月`, { exact: true })).toBeInViewport();
+  await assistant.screenshot({
+    path: testInfo.outputPath("assistant-fee-month-follow-up.png"),
+    animations: "disabled",
+  });
+});

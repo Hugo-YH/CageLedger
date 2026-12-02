@@ -26,9 +26,10 @@ LAST_MONTH = re.compile(r"(?<!上)(上上|上)(?:一?个)?月")
 RELATIVE_YEARS = {"去年": -1, "今年": 0, "明年": 1}
 TO_DATE = re.compile(r"至今|截至(?:今天|今日|现在)|到(?:今天|今日|现在)")
 DAY_TOKEN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}\s*月\s*[0-9]{1,2}\s*[日号]")
-MONTH_ACTION = re.compile(
-    r"(?:那[就么]?|再|改为)?\s*(?:只?看|只?查)\s*"
-    r"(?:(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月|(\d{4})-(\d{2}))(?:的|呢)?[？?。]?"
+EXPLICIT_MONTH = r"(?:(?:[0-9]{4}\s*年|去年|今年|明年)\s*)?[0-9]{1,2}\s*月|[0-9]{4}-[0-9]{2}"
+EXPLICIT_PERIOD = rf"(?:{EXPLICIT_MONTH})(?:\s*(?:至|到|[-~～—–、，,]|和|及)\s*(?:{EXPLICIT_MONTH}))*"
+FEE_FOLLOW_UP_PERIOD = re.compile(
+    rf"(?:{EXPLICIT_PERIOD}|{RECENT.pattern}|{THIS_MONTH.pattern}|{LAST_MONTH.pattern})(?:\s*(?:{TO_DATE.pattern}))?"
 )
 PROJECT_ACTION = re.compile(
     r"(?:那[就么]?|再|改为)?\s*(?:只?看|只?查)\s*(?:伦理(?:编号)?[:：]?\s*)?([A-Za-z0-9][A-Za-z0-9._-]{1,63})[？?。]?"
@@ -302,18 +303,31 @@ def follow_up(scope, action):
     raise QueryError("助手追问操作无效")
 
 
-def text_follow_up(scope, question):
+def _fee_text_follow_up(scope, question, today):
+    question = question.strip()
+    period = re.sub(r"^(?:那[就么]?|改为)?\s*(?:再\s*)?(?:只?看|只?查|查询)?\s*", "", question)
+    period = re.sub(r"\s*(?:的|呢)?\s*[？?。]*$", "", period).strip()
+    period = period.replace("月份", "月")
+    if (match := MONTH_TOKEN.fullmatch(period)) and (month := match.group(5)):
+        matches = [value for value in scope.months if value[5:] == f"{int(month):02d}"]
+        if len(matches) == 1:
+            return replace(scope, months=(matches[0],), cutoff=None)
+        if len(matches) > 1:
+            raise Clarification("上次查询中有多个同月记录，请写明年份。")
+    if not FEE_FOLLOW_UP_PERIOD.fullmatch(SHORT_RANGE.sub(r"\1月\2", period)):
+        return None
+    try:
+        months, cutoff = fee_period(period, today or business_today())
+    except QueryError as exc:
+        raise Clarification(str(exc)) from exc
+    return replace(scope, months=months, cutoff=cutoff)
+
+
+def text_follow_up(scope, question, *, today=None):
     if scope is None:
         return None
-    if scope.kind == "feeding_fee" and (match := MONTH_ACTION.fullmatch(question)):
-        year, month, iso_year, iso_month = match.groups()
-        year, month = year or iso_year, month or iso_month
-        matches = [
-            value for value in scope.months if value[5:] == f"{int(month):02d}" and (not year or value[:4] == year)
-        ]
-        if len(matches) == 1:
-            return follow_up(scope, {"month": matches[0]})
-        raise Clarification("请从上次查询范围内选择一个月份。如有相同月份，请写明年份。")
+    if scope.kind == "feeding_fee" and (fee := _fee_text_follow_up(scope, question, today)) is not None:
+        return fee
     if scope.kind == "current_animals":
         if source := source_reply(question):
             return follow_up(scope, {"source": source})

@@ -158,7 +158,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None):
     today = business_today()
     context = read_context(body.get("context"), today)
     try:
-        scope = follow_up(context, body["action"]) if "action" in body else text_follow_up(context, question)
+        scope = (
+            follow_up(context, body["action"]) if "action" in body else text_follow_up(context, question, today=today)
+        )
     except Clarification as exc:
         authorize_use(actor, database_path=database_path)
         return {"answer": str(exc), "results": [], "context": context.payload()}
