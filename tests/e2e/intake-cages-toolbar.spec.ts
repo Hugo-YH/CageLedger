@@ -19,7 +19,7 @@ test.afterEach(async ({ page }) => {
   await page.request.delete("/api/racks/rack-e2e-toolbar-2");
 });
 
-async function captureToolbar(page: Page, testInfo: TestInfo, name: string, toolbar: Locator) {
+async function captureToolbar(page: Page, testInfo: TestInfo, name: string, toolbar: Locator, fullscreen = false) {
   await toolbar.scrollIntoViewIfNeeded();
   const localButton = toolbar.locator("button:enabled").first();
   const button = (await localButton.count()) ? localButton : page.getByRole("button", { name: "本页操作" });
@@ -27,8 +27,8 @@ async function captureToolbar(page: Page, testInfo: TestInfo, name: string, tool
   await expect(button).toBeFocused();
   await button.hover();
   const height = page.viewportSize()!.height;
-  if (height > 500) await expect(toolbar).toHaveCSS("position", "sticky");
-  else await expect(toolbar).toHaveCSS("position", "relative");
+  await expect(toolbar).toHaveCSS("position", height > 500 && !fullscreen ? "sticky" : "relative");
+  if (fullscreen) await expect(button).toBeInViewport({ ratio: 1 });
   const evidence = await toolbar.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -254,7 +254,13 @@ for (const viewport of [
     await firstRack.click();
     await (await action(cages, "全选当前")).click();
     await expect(cages).toContainText("已选 2 项");
+    if (mobile) {
+      await page.getByRole("button", { name: "退出全屏", exact: true }).click();
+      await expect(cages).toContainText("已选 2 项");
+      await expect(zoom).toHaveText("300%");
+    }
     await captureToolbar(page, testInfo, "cages-selection", cages);
+    if (mobile) await page.getByRole("button", { name: "全屏查看笼位图", exact: true }).click();
     await cages.getByRole("button", { name: "批量编辑", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "批量编辑 2 个笼位", exact: true })).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
@@ -278,7 +284,8 @@ for (const viewport of [
     await firstRack.click();
     await page.getByRole("button", { name: /8014-01-A1/ }).click();
     await expect(cages.getByRole("button", { name: "确认预留", exact: true })).toBeEnabled();
-    await captureToolbar(page, testInfo, "cages-reservation", cages);
+    if (mobile) await expect(page.getByRole("button", { name: "退出全屏", exact: true })).toBeVisible();
+    await captureToolbar(page, testInfo, "cages-reservation", cages, mobile);
     await (await action(cages, "清空选择")).click();
     await expect(cages.getByRole("button", { name: "确认预留", exact: true })).toHaveCount(0);
     if (viewport.width === 1440) {

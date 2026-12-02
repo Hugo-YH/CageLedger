@@ -78,6 +78,7 @@ export function RoomRackMap({
   disabled = false,
   zoom = 1,
   regionRef,
+  onBackgroundClick,
   onSelectSlot,
   selectedSlotIds,
   onOverview,
@@ -91,6 +92,7 @@ export function RoomRackMap({
   disabled?: boolean;
   zoom?: number;
   regionRef?: React.Ref<HTMLDivElement>;
+  onBackgroundClick?: () => void;
   onSelectSlot?: (slot: CageSlot) => void;
   selectedSlotIds?: ReadonlySet<string>;
   onOverview?: (rackId?: string) => void;
@@ -151,6 +153,19 @@ export function RoomRackMap({
     map.addEventListener("keydown", returnToOverview);
     return () => map.removeEventListener("keydown", returnToOverview);
   }, [showDetails, onOverview]);
+
+  useEffect(() => {
+    const canvas = board.current;
+    const map = canvas?.parentElement;
+    if (!map || !onBackgroundClick) return;
+    const open = onBackgroundClick;
+    // The adjacent fullscreen button provides the same action for keyboard users.
+    function tapBackground(event: MouseEvent) {
+      if (event.target === map || event.target === canvas) open();
+    }
+    map.addEventListener("click", tapBackground);
+    return () => map.removeEventListener("click", tapBackground);
+  }, [onBackgroundClick]);
 
   useEffect(() => {
     const frame = board.current?.parentElement?.parentElement;

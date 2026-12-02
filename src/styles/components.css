@@ -618,7 +618,7 @@
   position: fixed;
   z-index: var(--z-float);
   inset-inline-start: max(16px, env(safe-area-inset-left));
-  inset-block-end: calc(72px + env(safe-area-inset-bottom));
+  inset-block-end: calc(var(--mobile-page-actions-offset, 72px) + env(safe-area-inset-bottom));
   min-block-size: 44px;
   box-shadow: var(--shadow-pop);
 }

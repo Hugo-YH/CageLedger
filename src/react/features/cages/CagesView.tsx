@@ -1,7 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
+import { CompressOutlined, ExpandOutlined, ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Empty, Flex, Select, Tooltip, Typography, theme } from "antd";
 
 import { useRooms, useRoomWorkspace } from "../../api/infrastructure";
@@ -103,6 +103,11 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
   const selectedRack = racks.find((rack) => rack.id === rackId);
   const [rackDetailsOpen, setRackDetailsOpen] = useState(false);
   const rackDetailsTrigger = useRef<HTMLElement | null>(null);
+  const [expandedRoomId, setExpandedRoomId] = useState("");
+  const fullscreen = Boolean(selectedRoomId && expandedRoomId === selectedRoomId && racks.length);
+  const expandMapButton = useRef<HTMLButtonElement>(null);
+  const closeMapButton = useRef<HTMLButtonElement>(null);
+  const restoreExpandFocus = useRef(false);
   const roomMap = useRef<HTMLDivElement>(null);
   const mapTransition = useRef<MapTransition | null>(null);
   const mapAnimation = useRef<Animation | null>(null);
@@ -214,6 +219,45 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
 
   useEffect(() => () => mapAnimation.current?.cancel(), []);
 
+  useLayoutEffect(() => {
+    if (fullscreen) closeMapButton.current?.focus({ preventScroll: true });
+    else if (restoreExpandFocus.current) {
+      restoreExpandFocus.current = false;
+      (expandMapButton.current ?? roomMap.current)?.focus({ preventScroll: true });
+    }
+  }, [fullscreen]);
+
+  const expandRoomMap = useCallback(() => {
+    if (mobile && !fullscreen) setExpandedRoomId(selectedRoomId);
+  }, [fullscreen, mobile, selectedRoomId]);
+
+  function closeFullscreen() {
+    restoreExpandFocus.current = true;
+    setExpandedRoomId("");
+  }
+
+  const dismissFullscreenOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !rackDetailsOpen &&
+      !(selectedSlot && !selectedTaskId) &&
+      !batchEditorOpen &&
+      !tasksOpen &&
+      event.target instanceof Element &&
+      event.target.closest("[data-cage-map-fullscreen]")
+    ) {
+      event.preventDefault();
+      closeFullscreen();
+    }
+  });
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    document.addEventListener("keydown", dismissFullscreenOnEscape);
+    return () => document.removeEventListener("keydown", dismissFullscreenOnEscape);
+  }, [fullscreen]);
+
   function navigateRoomMap(level: number, destination?: MapDestination, pointer?: [number, number]) {
     const map = roomMap.current;
     const previousBounds = map?.firstElementChild?.getBoundingClientRect();
@@ -251,6 +295,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
   function changeRoom(id: string) {
     setRoomId(id);
     if (id === selectedRoomId) return;
+    setExpandedRoomId("");
     setRackId("");
     setRackDetailsOpen(false);
     rackDetailsTrigger.current = null;
@@ -379,11 +424,25 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
   }
 
   return (
-    <section className="workspace-view cage-workspace react-cage-view" data-feature="cages">
+    <section
+      className="workspace-view cage-workspace react-cage-view"
+      data-feature="cages"
+      data-cage-map-fullscreen={fullscreen || undefined}
+    >
+      {fullscreen ? (
+        <Flex className="cage-map-fullscreen-heading" align="center" justify="space-between" gap={8}>
+          <Typography.Title level={2} ellipsis>
+            {selectedRoom?.name}
+          </Typography.Title>
+          <Button ref={closeMapButton} icon={<CompressOutlined aria-hidden />} onClick={closeFullscreen}>
+            退出全屏
+          </Button>
+        </Flex>
+      ) : null}
       <WorkspaceToolbar
         ariaLabel="笼位图操作"
-        title="笼位管理"
-        sticky={selectedTaskId ? true : "selection"}
+        title={fullscreen ? undefined : "笼位管理"}
+        sticky={fullscreen ? false : selectedTaskId ? true : "selection"}
         context={
           selectedTask ? (
             <span>
@@ -394,15 +453,15 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                   ? `${selectedRack.name} · 请选择空笼位`
                   : "请在房间图选择笼架"}
             </span>
-          ) : (
+          ) : !fullscreen || batchMode ? (
             <span>{batchMode ? `多选录入 · ${selectedRack?.name ?? "请在房间图选择笼架"}` : "单笼录入"}</span>
-          )
+          ) : undefined
         }
-        selection={{
-          count: selectedCount,
-          onClear: clearSelection,
-          pending: reserve.isPending,
-        }}
+        selection={
+          !fullscreen || batchMode || selectedTask || hasSelection || reserve.isPending
+            ? { count: selectedCount, onClear: clearSelection, pending: reserve.isPending }
+            : undefined
+        }
         responsiveActions={[
           {
             key: "placement-tasks",
@@ -560,9 +619,10 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                 <ListRefreshStatus active={roomQuery.isFetching && Boolean(data)} />
               </Flex>
             }
+            variant={fullscreen ? "borderless" : undefined}
             styles={{
-              header: { paddingInline: token.padding },
-              body: { padding: token.padding },
+              header: { display: fullscreen ? "none" : undefined, paddingInline: token.padding },
+              body: { padding: fullscreen ? 0 : token.padding },
             }}
           >
             {!selectedRoomId ? (
@@ -587,7 +647,11 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                           ? selectedRack?.id
                           : undefined
                       }
-                      onSelect={showRackDetails}
+                      onSelect={(id, trigger) => {
+                        expandRoomMap();
+                        showRackDetails(id, trigger);
+                      }}
+                      onBackgroundClick={mobile && !fullscreen && racks.length ? expandRoomMap : undefined}
                       onSelectSlot={selectRoomMapSlot}
                       selectedSlotIds={batchMode ? selectedSlotIdSet : new Set(selectedSlotId ? [selectedSlotId] : [])}
                       onOverview={(id) => navigateRoomMap(0, id ? { rackId: id, focus: true } : undefined)}
@@ -624,6 +688,16 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
                               onClick={() => navigateRoomMap(zoomLevel + 1)}
                             />
                           </Tooltip>
+                          {mobile && !fullscreen ? (
+                            <Tooltip title="全屏查看笼位图">
+                              <Button
+                                aria-label="全屏查看笼位图"
+                                icon={<ExpandOutlined aria-hidden />}
+                                onClick={expandRoomMap}
+                                ref={expandMapButton}
+                              />
+                            </Tooltip>
+                          ) : null}
                         </Flex>
                       }
                     />

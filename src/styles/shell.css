@@ -1463,6 +1463,11 @@ h3 {
   padding: 16px;
 }
 
+[data-ui="app-shell"]:has([data-cage-map-fullscreen])
+  :is(.ant-sidebar, .ant-mobile-tabbar, .workspace-footer, .ant-workspace-assistant-trigger) {
+  display: none !important;
+}
+
 @media (width < 768px) {
   .ant-shell {
     --mobile-navigation-space: calc(56px + env(safe-area-inset-bottom));

@@ -128,7 +128,27 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({ path: testInfo.outputPath("cage-room-filters-mobile.png"), animations: "disabled" });
+  const expandMap = page.getByRole("button", { name: "全屏查看笼位图", exact: true });
+  const exitFullscreen = page.getByRole("button", { name: "退出全屏", exact: true });
+  await expandMap.click();
+  await expect(exitFullscreen).toBeFocused();
+  await expect(map).toHaveCount(1);
+  const fullscreenMap = (await map.boundingBox())!;
+  expect(fullscreenMap.width).toBeGreaterThan(370);
+  expect(fullscreenMap.height).toBeGreaterThan(mobileMap.height);
+  await expect(header).toBeHidden();
+  await expect(page.getByRole("tab", { name: "更多", exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: "打开 CageLedger 助手", exact: true })).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("cage-room-mobile-fullscreen.png"), animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(expandMap).toBeFocused();
+  await map.click({ position: { x: 4, y: 4 } });
+  await expect(exitFullscreen).toBeVisible();
+  await exitFullscreen.click();
+  await expect(header.getByRole("combobox", { name: "房间", exact: true })).toBeVisible();
+  await expect(header.locator(".cage-room-select").getByTitle(roomName, { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(expandMap).toHaveCount(0);
   await page.emulateMedia({ colorScheme: "light" });
   const firstRack = map.getByRole("button", { name: /^测试笼架 1/ });
   const secondRack = map.getByRole("button", { name: /^测试笼架 2/ });
@@ -204,8 +224,19 @@ test("room map keeps project colors across racks and saves the edited floor plan
     await expect(firstSlot.getByText("小鼠", { exact: true })).toBeVisible();
     await expect(firstSlot.getByText("3 只", { exact: true })).toBeVisible();
     if (width === 390) {
+      await expect(exitFullscreen).toBeVisible();
       expect(await map.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath("cage-room-map-mobile-zoom.png"), animations: "disabled" });
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect(exitFullscreen).toBeInViewport();
+      await expect(zoom).toHaveText("300%");
+      await page.setViewportSize({ width, height });
+      await firstSlot.click();
+      const editor = page.getByRole("dialog", { name: `编辑笼位 ${roomName}-01-A1` });
+      await expect(editor).toBeVisible();
+      await editor.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(editor).toBeHidden();
+      await expect(exitFullscreen).toBeVisible();
     }
     if (height < 500) {
       await page.screenshot({ path: testInfo.outputPath("room-map-detail-landscape.png"), animations: "disabled" });
@@ -215,6 +246,7 @@ test("room map keeps project colors across racks and saves the edited floor plan
     await expect(firstSlot).toBeHidden();
     await expect(firstRack).toBeFocused();
     await expect(firstRack).toHaveAttribute("aria-pressed", "false");
+    if (width < 768) await exitFullscreen.click();
   }
 
   await page.setViewportSize({ width: 1440, height: 900 });

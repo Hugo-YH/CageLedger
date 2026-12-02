@@ -106,6 +106,7 @@ export function AssistantDrawer({
     <>
       <FloatButton
         aria-label="打开 CageLedger 助手"
+        className="ant-workspace-assistant-trigger"
         icon={<RobotOutlined aria-hidden />}
         tooltip="CageLedger 助手"
         type="primary"
