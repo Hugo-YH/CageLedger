@@ -1,5 +1,6 @@
 """HTTP adapters for the administrator's business data assistant."""
 
+import json
 import sqlite3
 from http import HTTPStatus
 
@@ -12,12 +13,38 @@ from server_app.shared.concurrency import StaleWriteError
 
 MAX_ASSISTANT_BODY = 64 * 1024
 SETTINGS_PATH = "/api/assistant/settings"
+ASK_STREAM_TYPE = "application/x-ndjson"
+
+
+class AskStream:
+    def __init__(self, handler):
+        self.handler = handler
+        self.started = False
+
+    def write(self, event):
+        line = (json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        if not self.started:
+            self.handler.close_connection = True
+            self.handler.send_response(HTTPStatus.OK)
+            self.handler.send_header("Content-Type", f"{ASK_STREAM_TYPE}; charset=utf-8")
+            self.handler.send_header("Cache-Control", "no-store")
+            self.handler.send_header("Connection", "close")
+            self.handler.send_header("X-Accel-Buffering", "no")
+            self.handler.end_headers()
+            self.started = True
+        self.handler.wfile.write(line)
+        self.handler.wfile.flush()
+
+    def progress(self, stage, label):
+        self.write({"type": "progress", "stage": stage, "label": label})
 
 
 def handle(handler, method, path):
     actor = handler.require_user()
     if not actor:
         return True
+    stream = None
+    status = HTTPStatus.OK
     try:
         settings.require_admin(actor)
         body = None
@@ -37,27 +64,32 @@ def handle(handler, method, path):
                     result = settings.save(conn, actor, body)
         elif method == "GET":
             result = describe_catalog(actor)
+        elif path == "/api/assistant/ask":
+            if handler.headers.get("Accept", "").strip().lower() == ASK_STREAM_TYPE:
+                stream = AskStream(handler)
+            result = ask(actor, body, refresh_actor=handler.current_user, progress=stream.progress if stream else None)
         else:
-            result = (
-                ask(actor, body, refresh_actor=handler.current_user)
-                if path.endswith("/ask")
-                else query_data(actor, body)
-            )
-        handler.send_json(result)
+            result = query_data(actor, body)
     except PermissionError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        result, status = {"error": str(exc)}, HTTPStatus.FORBIDDEN
     except StaleWriteError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
-    except settings.AssistantSettingsError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
-    except AssistantUnavailable as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
+        result, status = {"error": str(exc)}, HTTPStatus.CONFLICT
+    except (settings.AssistantSettingsError, AssistantUnavailable) as exc:
+        result, status = {"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE
     except AssistantModelError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+        result, status = {"error": str(exc)}, HTTPStatus.BAD_GATEWAY
     except QueryLimitError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+        result, status = {"error": str(exc)}, HTTPStatus.UNPROCESSABLE_ENTITY
     except QueryError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        result, status = {"error": str(exc)}, HTTPStatus.BAD_REQUEST
     except sqlite3.DatabaseError:
-        handler.send_json({"error": "业务数据暂时无法读取"}, HTTPStatus.SERVICE_UNAVAILABLE)
+        result, status = {"error": "业务数据暂时无法读取"}, HTTPStatus.SERVICE_UNAVAILABLE
+    if stream and status == HTTPStatus.OK:
+        stream.write({"type": "answer", "answer": result})
+    elif stream and stream.started:
+        stream.write({"type": "error", "status": status, "message": result["error"]})
+    elif status == HTTPStatus.OK:
+        handler.send_json(result)
+    else:
+        handler.send_json(result, status)
     return True

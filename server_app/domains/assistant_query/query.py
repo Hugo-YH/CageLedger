@@ -421,9 +421,12 @@ def authorize_use(actor, *, database_path=None):
         pass
 
 
-def run_queries(actor, requests, *, database_path=None):
+def run_queries(actor, requests, *, database_path=None, progress=None):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
         queries = [Query(request) for request in _array(requests, 4, "查询")]
+        if progress is not None:
+            labels = "、".join(dict.fromkeys(query.spec.label for query in queries))
+            progress("read_business_data", f"读取{labels}记录")
         fee_sources = {}
         return [query.execute(conn, check_deadline, fee_sources) for query in queries]
 

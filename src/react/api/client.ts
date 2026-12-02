@@ -108,10 +108,16 @@ function responseError(response: Response, payload: unknown): ApiError {
   );
 }
 
-export async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function requestJson<T>(
+  url: string,
+  init: RequestInit = {},
+  decodeSuccess?: (response: Response) => Promise<T> | undefined,
+): Promise<T> {
   const startedAt = performance.now();
   const response = await requestFetch(url, requestOptions(init));
   if (response.status === 204) return undefined as T;
+  const decoded = response.ok ? decodeSuccess?.(response) : undefined;
+  if (decoded) return decoded;
   const payload = await responseJson(response, init, { url, startedAt });
   if (!response.ok) throw responseError(response, payload);
   return payload as T;

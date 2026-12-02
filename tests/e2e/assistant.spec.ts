@@ -343,20 +343,79 @@ test("mobile assistant queries the previous fee period after an empty answer", a
   );
   await submit(followUp);
   const response = await answer;
-  expect(response.ok(), await response.text()).toBe(true);
-  expect(response.request().postDataJSON()).toEqual({
+  expect(response.ok()).toBe(true);
+  const followUpRequest = {
     question: followUp,
     context,
     history: [{ role: "user", content: question }],
-  });
-  expect(await response.json()).toMatchObject({
-    context: { ...context, months: [secondMonth] },
-    summary: { person: "张三", period: { months: [secondMonth] } },
-  });
+  };
+  expect(response.request().postDataJSON()).toEqual(followUpRequest);
+  expect(response.headers()["content-type"]).toContain("application/x-ndjson");
   await expect(assistant.getByRole("heading", { name: "张三的饲养费" })).toHaveCount(2);
   await expect(assistant.getByText(`${year} 年 ${Number(month)} 月`, { exact: true })).toBeInViewport();
+
+  // The browser consumes the stream incrementally. Inspect the complete wire format with the API client.
+  const stream = await page.request.post("/api/assistant/ask", {
+    data: followUpRequest,
+    headers: { Accept: "application/x-ndjson" },
+  });
+  const body = await stream.text();
+  expect(stream.ok(), body).toBe(true);
+  const events = body
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(events[0]).toMatchObject({ type: "progress", stage: "resolve_question" });
+  expect(events).toContainEqual(expect.objectContaining({ type: "progress", stage: "read_billing" }));
+  expect(events.at(-1)).toMatchObject({
+    type: "answer",
+    answer: {
+      context: { ...context, months: [secondMonth] },
+      summary: { person: "张三", period: { months: [secondMonth] } },
+    },
+  });
   await assistant.screenshot({
     path: testInfo.outputPath("assistant-fee-month-follow-up.png"),
     animations: "disabled",
   });
+});
+
+test("mobile assistant queries active cages by experiment owner", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const login = await page.request.post("/api/auth/login", {
+    data: { username: "admin", password: "admin123" },
+  });
+  expect(login.ok()).toBe(true);
+  await page.goto("/app");
+  await ensureTestInfrastructure(page);
+  const id = "occupancy-e2e-assistant-owner";
+  const occupancy = await page.request.post("/api/occupancies", {
+    data: {
+      item: {
+        id,
+        slotId: "slot-e2e-8014-a01",
+        status: "active",
+        pi: "许明理",
+        owner: "魏知新",
+        species: "rabbit",
+        animalCount: 7,
+        iacuc: "E2E-ASSISTANT-OWNER",
+        startDate: "2025-01-01",
+      },
+    },
+  });
+  expect(occupancy.ok(), await occupancy.text()).toBe(true);
+  try {
+    await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+    const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
+    await assistant
+      .getByRole("textbox", { name: "业务查询问题" })
+      .fill("按笼位图，实验负责人魏知新目前养了多少只兔子？");
+    await assistant.getByRole("button", { name: "查询", exact: true }).click();
+    await expect(assistant.getByRole("heading", { name: "魏知新的当前在养数量" })).toBeVisible();
+    await expect(assistant.getByText(/ · 实验负责人$/)).toBeVisible();
+    await expect(assistant.getByText(/7\s*只/).first()).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/occupancies/${id}`);
+  }
 });

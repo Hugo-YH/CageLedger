@@ -357,7 +357,7 @@
     "server_app/web/technical_services.py": "1e1366584826fbba027c0317fb6824ae648586fc26cbac1226407c30c6e20610",
     "server_app/web/data_quality.py": "1358fd2965baae6e913f6dfd94ab8007f64a6ea23906add4b8bbb5aef1d8aa4c",
     "server_app/web/system_features.py": "841504e28e9a794d88cd9bb2c6bfa01c12458f15f71aab9db6ec6d1d5069ec89",
-    "server_app/web/assistant_query.py": "f744c337306aadfac5e2e200b1f26bcac0683a3878f891ed08ff0397a0db0f50",
+    "server_app/web/assistant_query.py": "a2534ce6ad593fb7d3164e2fdcf7d61143375fbdc946c299ddaff83ef7b638a9",
     "server_app/web/researchers.py": "cc45c24c07570828ac4a8404c9e4b555fb0197e09c5ee80f73d66ee75864a8ff",
     "server_app/web/feedback.py": "25cff663192a7f47c55ea8e6908f991b56019fd35de94fcec4e92a4d050768f9",
     "server_app/web/quarantine.py": "ac857408fe4643bcdbaec6f9a87ee483581df9c65d981bed1067051feef33f85",
@@ -427,9 +427,9 @@
         {
           "method": "POST",
           "path": "/api/assistant/ask",
-          "purpose": "将自然语言问题规划为只读业务查询",
-          "request": "{question,history?}",
-          "response": "{answer,results}；模型不可用时返回503或502",
+          "purpose": "将自然语言问题转为只读业务查询并提供可选的实时进度",
+          "request": "{question,history?,context?,action?}；可用 Accept: application/x-ndjson 请求进度流",
+          "response": "{answer,results,clarification?,summary?,context?,followUps?}；进度流逐行返回 progress 及最终 answer 或 error",
           "protection": "assistant_planning"
         },
         {

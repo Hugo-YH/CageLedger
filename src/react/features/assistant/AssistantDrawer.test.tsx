@@ -103,12 +103,24 @@ it("cancels an active query, keeps the draft, and ignores a late result", async 
   const question = await open();
   fireEvent.change(question, { target: { value: "查当前空笼位" } });
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  const progress = ask.mock.calls[0][5];
+  const stage = { type: "progress", stage: "reading", label: "正在读取业务记录" } as const;
+  expect(screen.getByRole("heading", { name: "正在查询" })).toBeVisible();
+  expect(screen.queryByText(stage.label)).not.toBeInTheDocument();
+  act(() => progress?.(stage));
+  expect(screen.getByRole("status")).toHaveTextContent(stage.label);
+  act(() => progress?.({ ...stage, stage: "calculating", label: "正在计算汇总" }));
+  expect(screen.queryByText(stage.label)).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("正在计算汇总");
   fireEvent.click(screen.getByRole("button", { name: "停止查询" }));
   expect(ask.mock.calls[0][2].aborted).toBe(true);
   await act(() => {
+    progress?.(stage);
     finish(reply);
     return Promise.resolve();
   });
+  expect(screen.queryByText(stage.label)).not.toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(screen.queryByText("结算账单快照")).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "业务查询问题" })).toHaveValue("查当前空笼位");
 
@@ -250,6 +262,7 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     expect.any(AbortSignal),
     context,
     action,
+    expect.any(Function),
   ]);
   expect(screen.getByText("128 只")).toBeVisible();
   expect(screen.getByText("负责人组合 张三、李四")).toBeVisible();
@@ -265,6 +278,7 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     expect.any(AbortSignal),
     scoped,
     undefined,
+    expect.any(Function),
   ]);
 });
 
@@ -337,6 +351,7 @@ it("asks for a source and switches sources while retaining the selected animal s
     expect.any(AbortSignal),
     scope,
     { source: "cage_map" },
+    expect.any(Function),
   ]);
 
   fireEvent.click(screen.getByRole("button", { name: "改按数量统计表" }));
@@ -354,6 +369,7 @@ it("asks for a source and switches sources while retaining the selected animal s
     expect.any(AbortSignal),
     cageScope,
     { source: "quantity_sheets" },
+    expect.any(Function),
   ]);
   fireEvent.click(screen.getByRole("button", { name: "打开数量统计表" }));
   await waitFor(() => expect(locate).toHaveBeenCalledExactlyOnceWith(target));
@@ -395,7 +411,14 @@ it("keeps useful separate results and uses a standalone clarification without st
   fireEvent.click(screen.getByRole("button", { name: "查看待进驻任务" }));
   expect(await screen.findByText("暂时没有待进驻任务。")).toBeVisible();
   expect(screen.queryByText("待进驻任务明细")).not.toBeInTheDocument();
-  expect(ask.mock.calls[1]).toEqual(["当前有哪些待进驻任务？", [], expect.any(AbortSignal), undefined, undefined]);
+  expect(ask.mock.calls[1]).toEqual([
+    "当前有哪些待进驻任务？",
+    [],
+    expect.any(AbortSignal),
+    undefined,
+    undefined,
+    expect.any(Function),
+  ]);
 
   fireEvent.change(question, { target: { value: "今天呢？" } });
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
@@ -406,5 +429,79 @@ it("keeps useful separate results and uses a standalone clarification without st
     expect.any(AbortSignal),
     undefined,
     undefined,
+    expect.any(Function),
   ]);
+});
+
+it("posts a typed choice of experiment owner and distinguishes that identity from the project PI", async () => {
+  const context: AssistantContext = { kind: "current_animals", person: "张三", source: "cage_map" };
+  ask
+    .mockResolvedValueOnce({
+      answer: "按哪个负责人角色查询？",
+      clarification: { title: "按哪个负责人角色查询？" },
+      results: [],
+      context,
+      followUps: [
+        { label: "按项目负责人查询", action: { personRole: "pi" } },
+        { label: "按实验负责人查询", action: { personRole: "owner" } },
+      ],
+    })
+    .mockResolvedValueOnce({
+      answer: "按实验负责人查询。",
+      results: [],
+      summary: {
+        kind: "current_animals",
+        person: "张三",
+        personRole: "owner",
+        source: "cage_map",
+        period: { asOf: "2026-12-02" },
+        groups: [
+          { pi: "李四", activeCages: 7, missingCages: 1, recordedAnimals: 15 },
+          { pi: "", activeCages: 1, missingCages: 1, recordedAnimals: null },
+        ],
+      },
+      context: { ...context, personRole: "owner" },
+    });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
+  const question = "按笼位图查张三目前有几只动物";
+  fireEvent.change(await open(), { target: { value: question } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+
+  await screen.findByRole("heading", { name: "按哪个负责人角色查询？" });
+  fireEvent.click(screen.getByRole("button", { name: "按实验负责人查询" }));
+  expect(await screen.findByText("截至 2026-12-02 · 实验负责人")).toBeVisible();
+  expect(screen.getByText("项目负责人组合 李四")).toBeVisible();
+  expect(screen.getByText("未填写项目负责人")).toBeVisible();
+  expect(ask.mock.calls[1]).toEqual([
+    "按实验负责人查询",
+    [{ role: "user", content: question }],
+    expect.any(AbortSignal),
+    context,
+    { personRole: "owner" },
+    expect.any(Function),
+  ]);
+});
+
+it("describes the fees reached through an experiment owner as project charges", async () => {
+  ask.mockResolvedValueOnce({
+    answer: "按项目查询。",
+    results: [],
+    summary: {
+      kind: "feeding_fee",
+      person: "张三",
+      personRole: "owner",
+      iacuc: "IACUC-A",
+      period: { months: ["2026-11"], asOf: "2026-12-02", cutoff: null },
+      groups: [],
+      notes: ["饲养费按项目负责人组合结算。"],
+    },
+  });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
+  fireEvent.change(await open(), { target: { value: "查实验负责人张三在项目 IACUC-A 的饲养费" } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+
+  expect(await screen.findByRole("heading", { name: "项目饲养费" })).toBeVisible();
+  expect(screen.getByText("实验负责人 张三")).toBeVisible();
+  expect(screen.getByText(/IACUC-A$/)).toBeVisible();
+  expect(screen.getByText("饲养费按项目负责人组合结算。")).toBeVisible();
 });

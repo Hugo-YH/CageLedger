@@ -211,12 +211,14 @@ def build_fee_answer(
     cutoff: date | None,
     check_deadline,
     iacuc: str | None = None,
+    person_role: str | None = None,
 ):
     months = _months([{"field": "month", "op": "in", "value": months}])
     person = person.strip()
     if not months or not person:
         raise QueryError("请指明饲养费查询月份和负责人")
-    if group is not None and person not in split_person_names(group):
+    owner = person_role == "owner"
+    if group is not None and not owner and person not in split_person_names(group):
         raise QueryError("负责人不在指定的原始组合中")
     cutoff_month = cutoff.isoformat()[:7] if cutoff is not None else None
     if cutoff is not None and (cutoff > as_of or cutoff_month not in months):
@@ -224,7 +226,16 @@ def build_fee_answer(
     project = normalize_iacuc_number(iacuc) if iacuc is not None else None
     if iacuc is not None and not project:
         raise QueryError("请提供有效的 IACUC 编号")
-    keys = _keys(conn, months, {group} if group is not None else None, [person], check_deadline)
+    if owner and not project:
+        raise QueryError("按实验负责人查饲养费时，请先指定关联的 IACUC")
+    keys = _keys(
+        conn,
+        months,
+        {group} if group is not None else None,
+        [] if owner else [person],
+        check_deadline,
+        project=project if owner else None,
+    )
     data = {}
     for key, evidence in _fee_sources(conn, keys, check_deadline):
         try:
@@ -246,6 +257,11 @@ def build_fee_answer(
             "period": {"months": months, "asOf": as_of.isoformat(), "cutoff": cutoff.isoformat() if cutoff else None},
             "person": person,
             **({"iacuc": project} if project else {}),
+            **(
+                {"notes": ["实验负责人用于定位关联项目，以下金额为该 IACUC 按原始项目负责人组合核算的费用。"]}
+                if owner
+                else {}
+            ),
             "groups": summaries,
         },
         "results": [_result(rows)],

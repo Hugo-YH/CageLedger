@@ -15,10 +15,14 @@ SOURCE_QUALIFIER = re.compile(
 )
 SOURCE_REPLY = re.compile(rf"(?:最近(?:一次)?的?|最新的?)?\s*{SOURCE_WORD}(?:为准|吧|呢)?")
 SUBJECT_SUFFIX = r"(?:教授|老师|博士|先生|女士)?(?:的)?(?:课题组|研究组|团队|组)?"
+PERSON_ROLE_WORD = r"(?:项目负责人|实验负责人|(?<![A-Za-z0-9._-])(?i:PI)(?![A-Za-z0-9._-]))"
+PERSON_ROLE_ACTION = re.compile(rf"(?:那(?:就)?\s*)?(?:按|作为|只查)\s*{PERSON_ROLE_WORD}(?:来查|查(?:看)?|吧|呢)?")
 HEADCOUNT = re.compile(
-    rf"(?:请问|帮我(?:查一下|查|看看)|查一下)?\s*(?P<person>[\u3400-\u9fff]{{2,6}}?)\s*"
-    rf"(?P<suffix>{SUBJECT_SUFFIX})\s*(?:的)?(?:目前|现在|当前)?\s*(?:一共|共|还)?"
-    r"(?:在养(?:的)?|养了|养着|饲养了|现有|有)\s*(?:多少|几)\s*只?\s*(?P<animal>[\u3400-\u9fffA-Za-z_ -]{0,24})"
+    rf"(?:请问|帮我(?:查一下|查|看看)|查一下)?\s*(?:{PERSON_ROLE_WORD}\s*[:：]?\s*)?"
+    rf"(?P<person>[\u3400-\u9fff]{{2,6}}?)\s*(?P<suffix>{SUBJECT_SUFFIX})\s*"
+    rf"(?:(?:作为|担任)\s*{PERSON_ROLE_WORD}\s*)?(?:的)?(?:目前|现在|当前)?\s*(?:一共|共|还)?"
+    r"(?:在养(?:的)?|养了|养着|饲养了|现有|有)\s*(?:多少|几)\s*(?P<unit>只)?\s*"
+    r"(?P<animal>[\u3400-\u9fffA-Za-z_ -]{0,24})"
 )
 COUNT_TERM = re.compile(r"(?:多少|几)\s*只\s*([\u3400-\u9fffA-Za-z_ -]{1,24})\s*[，,？?。！!]*$")
 
@@ -26,6 +30,26 @@ COUNT_TERM = re.compile(r"(?:多少|几)\s*只\s*([\u3400-\u9fffA-Za-z_ -]{1,24}
 def animal_source(text):
     matches = [code for code, names in ANIMAL_SOURCES.items() if any(name in text for name in names)]
     return matches[0] if len(matches) == 1 else None
+
+
+def explicit_person_roles(text):
+    return {"owner" if match[0] == "实验负责人" else "pi" for match in re.finditer(PERSON_ROLE_WORD, text)}
+
+
+def explicit_person_role(text, person=None):
+    roles = explicit_person_roles(text)
+    if roles:
+        return next(iter(roles)) if len(roles) == 1 else None
+    if person and re.search(
+        rf"{re.escape(person)}\s*(?:教授|老师|博士|先生|女士)?\s*(?:的)?\s*(?:课题组|研究组|团队|组)", text
+    ):
+        return "pi"
+    return None
+
+
+def person_role_reply(question):
+    text = question.strip().rstrip("。！？?!").strip()
+    return explicit_person_role(text) if PERSON_ROLE_ACTION.fullmatch(text) else None
 
 
 def source_reply(question):
@@ -65,7 +89,6 @@ def recognize_headcount(question):
         person,
     ):
         return None
-    # A species, an explicit source, or 姓名组 makes the targeted phrase unambiguous.
-    if species or source or suffix.endswith(("组", "团队")):
+    if match["unit"] or term or source or explicit_person_role(text) or suffix.endswith(("组", "团队")):
         return person, species, source
     return None

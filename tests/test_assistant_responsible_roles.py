@@ -1,0 +1,223 @@
+"""Typed assistant answers keep the two registered responsible roles distinct."""
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from server_app.domains.assistant_query import conversation
+from server_app.domains.assistant_query.animal_question import explicit_person_role, recognize_headcount
+from server_app.domains.assistant_query.answers import business_answer
+from server_app.domains.assistant_query.intent import Clarification, Scope, follow_up, planned_scope, read_context
+from server_app.persistence.bootstrap import initialize_schema
+from server_app.repositories.infrastructure import insert_room_record
+
+TODAY = date(2026, 12, 8)
+ADMIN = {"id": "admin", "role": "admin", "active": True}
+NAME = "林示例"
+PI = "宋示例、周示例"
+ANIMALS = Scope("current_animals", NAME, source="cage_map")
+FEE = Scope("feeding_fee", NAME, months=("2026-11",))
+
+
+class AssistantResponsibleRolesTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.db = Path(temporary.name) / "assistant.sqlite"
+        self.conn = sqlite3.connect(self.db)
+        self.addCleanup(self.conn.close)
+        self.conn.row_factory = sqlite3.Row
+        with patch("server_app.persistence.bootstrap.ensure_seed_images"):
+            initialize_schema(self.conn)
+        self.conn.execute("UPDATE users SET id = ? WHERE role = 'admin'", (ADMIN["id"],))
+        insert_room_record(
+            self.conn,
+            {
+                "id": "mouse-room",
+                "name": "实验间一",
+                "defaultBillingItem": "mouse_standard",
+                "billingProfileConfigured": True,
+                "billingProfileConfirmed": True,
+            },
+        )
+
+    def cage(self, key, count, *, pi=PI, owner=NAME, project="Z1001", status="active"):
+        self.conn.execute(
+            "INSERT INTO occupancies(id,slot_id,status,iacuc,pi,owner,payload) VALUES (?,?,?,?,?,?,?)",
+            (key, key, status, project, pi, owner, json.dumps({"animalCount": count})),
+        )
+
+    def sheet(self, key, project, owner, count, *, pi=PI):
+        self.conn.execute(
+            """INSERT INTO quantity_sheets(id,month,pi,owner,iacuc,room_id,room_name,updated_at,payload)
+               VALUES (?, '2026-11', ?, ?, ?, 'mouse-room', '实验间一', 'v1', ?)""",
+            (
+                key,
+                pi,
+                owner,
+                project,
+                json.dumps(
+                    {
+                        "id": key,
+                        "month": "2026-11",
+                        "iacuc": project,
+                        "pi": pi,
+                        "roomId": "mouse-room",
+                        "initialCageCount": 20,
+                        "rows": [{"id": "row", "date": "2026-11-30", "animalCount": count}],
+                    }
+                ),
+            ),
+        )
+
+    def answer(self, scope, *, progress=None):
+        self.conn.commit()
+        before = self.db.read_bytes()
+        result = business_answer(ADMIN, scope, TODAY, database_path=self.db, progress=progress)
+        self.assertEqual(self.db.read_bytes(), before)
+        return result
+
+    def test_local_headcount_uses_explicit_experimenter_and_keeps_raw_pi_group(self):
+        self.cage("owned", 6, owner="章示例、林示例")
+        self.cage("pi-only", 80, pi=NAME, owner="章示例")
+        self.cage("similar-owner", 20, owner="林示例甲")
+        self.cage("reserved", 22, status="reserved")
+        self.conn.commit()
+        question = f"按笼位图，实验负责人{NAME}目前养了多少只动物？"
+        self.assertEqual(recognize_headcount(question), (NAME, None, "cage_map"))
+        self.assertEqual(explicit_person_role(f"{NAME}作为实验负责人有多少只兔子？"), "owner")
+        with patch.object(conversation, "_plan") as planner:
+            result = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+        planner.assert_not_called()
+        self.assertEqual(result["context"]["personRole"], "owner")
+        self.assertEqual(result["summary"]["personRole"], "owner")
+        self.assertEqual(
+            result["summary"]["groups"], [{"pi": PI, "recordedAnimals": 6, "activeCages": 1, "missingCages": 0}]
+        )
+
+    def test_unqualified_name_clarifies_both_roles_before_showing_numbers(self):
+        self.cage("owner", 6)
+        self.cage("pi", 13, pi=NAME, owner="章示例")
+        self.conn.commit()
+        with patch.object(conversation, "_plan") as planner:
+            first = conversation.ask(ADMIN, {"question": f"{NAME}目前养了几只？"}, database_path=self.db)
+            result = conversation.ask(
+                ADMIN,
+                {"question": "按笼位图", "context": first["context"], "action": {"source": "cage_map"}},
+                database_path=self.db,
+            )
+        planner.assert_not_called()
+        self.assertNotIn("summary", result)
+        self.assertEqual(result["clarification"]["title"], "按哪个负责人角色查询？")
+        self.assertEqual([item["action"]["personRole"] for item in result["followUps"]], ["pi", "owner"])
+        context = read_context(result["context"], TODAY)
+        observed = {}
+        for item in result["followUps"]:
+            action = item["action"]
+            narrowed = self.answer(follow_up(context, action))
+            observed[action["personRole"]] = narrowed["summary"]["groups"][0]["recordedAnimals"]
+            self.assertEqual(narrowed["context"]["personRole"], action["personRole"])
+        self.assertEqual(observed, {"pi": 13, "owner": 6})
+
+    def test_named_group_uses_the_pi_field_even_if_both_roles_match(self):
+        self.cage("owner", 6)
+        self.cage("pi", 13, pi=NAME, owner="章示例")
+        self.conn.commit()
+        question = f"按笼位图，{NAME}组目前养了多少只动物？"
+        with patch.object(conversation, "_plan") as planner:
+            result = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+        planner.assert_not_called()
+        self.assertEqual(result["summary"]["personRole"], "pi")
+        self.assertEqual(result["summary"]["groups"][0]["recordedAnimals"], 13)
+        self.assertEqual(explicit_person_role(f"实验负责人{NAME}组目前养了多少只动物？", NAME), "owner")
+
+    def test_inferred_role_survives_source_change_and_ledger_preserves_separate_business_scopes(self):
+        self.cage("owner", 6)
+        self.sheet("owner", "Z1001", NAME, 8)
+        self.sheet("duplicate", "Z1001", "章示例", 8)
+        self.sheet("other-project", "Z1002", NAME, 4)
+        self.sheet("pi-only", "Z1003", "章示例", 50, pi=NAME)
+        progress = Mock()
+        result = self.answer(ANIMALS, progress=progress)
+        self.assertEqual(result["context"]["personRole"], "owner")
+        self.assertEqual(
+            [item.args[0] for item in progress.call_args_list], ["resolve_person", "read_cage_map", "summarize"]
+        )
+        ledger = self.answer(follow_up(read_context(result["context"], TODAY), {"source": "quantity_sheets"}))
+        self.assertEqual(ledger["summary"]["personRole"], "owner")
+        self.assertEqual(ledger["summary"]["groups"][0]["recordedAnimals"], 4)
+        self.assertEqual(ledger["summary"]["groups"][0]["missingCount"], 1)
+
+    def test_explicit_role_wins_over_model_and_unqualified_text_has_no_assumed_role(self):
+        plan = {"kind": "feeding_fee", "person": NAME, "personRole": "pi"}
+        self.assertEqual(planned_scope(plan, f"实验负责人{NAME}上月饲养费？", [], TODAY).person_role, "owner")
+        self.assertIsNone(planned_scope(plan, f"{NAME}上月饲养费？", [], TODAY).person_role)
+        self.assertIsNone(explicit_person_role(f"{NAME}上月的 IACUC PI-001 饲养费？", NAME))
+        with self.assertRaisesRegex(Clarification, "项目负责人还是实验负责人"):
+            planned_scope(plan, f"{NAME}按项目负责人或实验负责人查上月饲养费？", [], TODAY)
+
+    def test_fee_role_ambiguity_requires_an_explicit_choice(self):
+        self.sheet("pi-fees", "Z1002", "章示例", 8, pi=NAME)
+        self.sheet("owner-fees", "Z1001", NAME, 6)
+        result = self.answer(FEE)
+        self.assertNotIn("summary", result)
+        self.assertEqual([item["action"]["personRole"] for item in result["followUps"]], ["pi", "owner"])
+        pi = self.answer(follow_up(read_context(result["context"], TODAY), {"personRole": "pi"}))
+        self.assertEqual([row["pi"] for row in pi["summary"]["groups"]], [NAME])
+
+    def test_owner_fee_checks_exact_associated_project_and_uses_frozen_project_allocation(self):
+        self.sheet("owned-project", "Z1001", NAME, 6)
+        self.sheet("other-project", "Z1002", "章示例", 8)
+        self.conn.execute(
+            """INSERT INTO billing_workflows
+               (id,business_key,iacuc,month,source_type,workflow_status,current_version_id,payload)
+               VALUES ('workflow','business','pi','2026-11','pi_merged_quantity_sheet','statement_locked','version',?)""",
+            (json.dumps({"pi": PI, "owner": f"{NAME}、章示例", "iacucs": ["Z1001", "Z1002"]}),),
+        )
+        self.conn.execute(
+            """INSERT INTO billing_statement_versions
+               (id,workflow_id,version_no,version_status,workflow_status,generated_at,payload)
+               VALUES ('version','workflow',1,'active','statement_locked','2026-12-01',?)""",
+            (json.dumps({"id": "version", "statement": {"totalAmount": 60, "iacucs": ["Z1001", "Z1002"]}}),),
+        )
+        self.conn.execute(
+            "INSERT INTO billing_statement_version_lines(id,version_id,line_date,payload) VALUES ('line','version','2026-11-01',?)",
+            (
+                json.dumps(
+                    {
+                        "amount": 60,
+                        "cumulative": 60,
+                        "iacucBreakdown": [
+                            {"iacuc": "Z1001", "amount": 14, "supportAmount": 4, "payableAmount": 10},
+                            {"iacuc": "Z1002", "amount": 50, "supportAmount": 0, "payableAmount": 50},
+                        ],
+                    }
+                ),
+            ),
+        )
+        reply = self.answer(FEE)
+        self.assertEqual(reply["context"]["personRole"], "owner")
+        self.assertNotIn("summary", reply)
+        self.assertEqual(reply["followUps"], [{"label": "只查 Z1001", "action": {"iacuc": "Z1001"}}])
+        scope = read_context(reply["context"], TODAY)
+        invalid = self.answer(follow_up(scope, {"iacuc": "Z1002"}))
+        self.assertNotIn("summary", invalid)
+        self.assertIn("关联记录", invalid["clarification"]["description"])
+        selected = self.answer(follow_up(scope, {"iacuc": "Z1001"}))
+        summary = selected["summary"]
+        self.assertEqual(summary["personRole"], "owner")
+        self.assertEqual(summary["iacuc"], "Z1001")
+        self.assertIn("关联项目", summary["notes"][0])
+        (group,) = summary["groups"]
+        self.assertEqual(group["pi"], PI)
+        self.assertEqual(group["rows"][0]["source"], "frozen")
+        self.assertEqual(group["amounts"]["payableAmount"]["completeTotal"], 10)
+
+        self.conn.execute("UPDATE billing_statement_versions SET payload = 'invalid JSON' WHERE id = 'version'")
+        damaged = self.answer(follow_up(scope, {"iacuc": "Z1001"}))["summary"]["groups"][0]
+        self.assertEqual(damaged["rows"][0]["status"], "error")
+        self.assertIsNone(damaged["amounts"]["payableAmount"]["completeTotal"])

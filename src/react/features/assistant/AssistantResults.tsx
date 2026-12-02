@@ -5,6 +5,7 @@ import type {
   AssistantCell,
   AssistantFeeGroup,
   AssistantFeeMetric,
+  AssistantPersonRole,
   AssistantQueryResult,
   AssistantSummary,
   AssistantTarget,
@@ -28,6 +29,7 @@ const feeMetrics: Array<{ key: AssistantFeeMetric; label: string }> = [
   { key: "supportAmount", label: "单位支持" },
   { key: "payableAmount", label: "应缴饲养费" },
 ];
+const personRoleLabel: Record<AssistantPersonRole, string> = { pi: "项目负责人", owner: "实验负责人" };
 const animalSummaryColumns = new Set(["pi", "recordedAnimals", "activeCages", "missingCages"]);
 
 function monthLabel(month: string) {
@@ -136,15 +138,21 @@ function FeeSummary({
   ...navigation
 }: Navigation & { summary: Extract<AssistantSummary, { kind: "feeding_fee" }> }) {
   const { token } = theme.useToken();
-  const { period, groups, person, iacuc } = summary;
+  const { period, groups, person, iacuc, personRole, notes } = summary;
+  const byOwner = personRole === "owner";
 
   return (
     <Card size="small" style={{ minWidth: 0 }}>
       <Flex vertical gap={token.marginSM}>
         <Flex vertical gap={token.marginXXS}>
           <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
-            {person}的饲养费
+            {byOwner ? "项目饲养费" : `${person}的饲养费`}
           </Typography.Title>
+          {personRole ? (
+            <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+              {personRoleLabel[personRole]} {person}
+            </Typography.Text>
+          ) : null}
           <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
             {periodLabel(period.months)}
             {iacuc ? ` · IACUC ${iacuc}` : ""}
@@ -154,12 +162,17 @@ function FeeSummary({
             {period.cutoff ? ` · 核算截至 ${period.cutoff}` : ""}
           </Typography.Text>
         </Flex>
+        {notes?.map((note, index) => (
+          <Typography.Text key={index} type="secondary" style={{ overflowWrap: "anywhere" }}>
+            {note}
+          </Typography.Text>
+        ))}
         {groups.length ? (
           groups.map((group) => (
             <FeeGroup
               key={group.pi}
               group={group}
-              showTitle={groups.length > 1 || group.pi !== person}
+              showTitle={byOwner || groups.length > 1 || group.pi !== person}
               {...navigation}
             />
           ))
@@ -284,7 +297,7 @@ function AnimalsSummary({
 }: Navigation & { summary: Extract<AssistantSummary, { kind: "current_animals" }> }) {
   const { token } = theme.useToken();
   const ledger = summary.source === "quantity_sheets";
-  const { period, species, iacuc, target, notes } = summary;
+  const { period, species, iacuc, target, notes, personRole } = summary;
 
   return (
     <Card size="small" style={{ minWidth: 0 }}>
@@ -299,6 +312,7 @@ function AnimalsSummary({
             {period.month ? ` · ${monthLabel(period.month)}` : ""}
             {iacuc ? ` · IACUC ${iacuc}` : ""}
             {species ? ` · ${speciesLabel(species)}` : ""}
+            {personRole ? ` · ${personRoleLabel[personRole]}` : ""}
           </Typography.Text>
           {period.recordedThrough && period.recordedThrough !== period.asOf ? (
             <Typography.Text type="secondary">最近记录日期 {period.recordedThrough}</Typography.Text>
@@ -311,9 +325,11 @@ function AnimalsSummary({
             const unit = ledger ? "张" : "个";
             return (
               <Flex key={group.pi} vertical gap={token.marginXS}>
-                {summary.groups.length > 1 || summary.person !== group.pi ? (
+                {personRole === "owner" || summary.groups.length > 1 || summary.person !== group.pi ? (
                   <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
-                    负责人组合 {group.pi}
+                    {group.pi
+                      ? `${personRole === "owner" ? "项目负责人组合" : "负责人组合"} ${group.pi}`
+                      : "未填写项目负责人"}
                   </Typography.Text>
                 ) : null}
                 <Metrics

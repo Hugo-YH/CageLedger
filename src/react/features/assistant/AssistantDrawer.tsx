@@ -57,12 +57,15 @@ export function AssistantDrawer({
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState("");
+  const [progressLabel, setProgressLabel] = useState("");
   const [error, setError] = useState("");
   const request = useRef<AbortController | undefined>(undefined);
   const latestAnswer = useRef<HTMLDivElement>(null);
   const latestActivity = useRef<HTMLDivElement>(null);
+  const hasProgress = Boolean(progressLabel);
 
   useEffect(() => () => request.current?.abort(), []);
+  // Bring the first progress line into view if it wraps without scrolling on each later stage.
   useEffect(() => {
     if (!open) return;
     if (!pending && !error && latestAnswer.current) {
@@ -70,13 +73,14 @@ export function AssistantDrawer({
     } else {
       latestActivity.current?.scrollIntoView?.({ block: "end" });
     }
-  }, [open, turns, pending, error]);
+  }, [open, turns, pending, error, hasProgress]);
 
   async function submit(question: string, followUp?: Submission) {
     if (request.current || !question) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(question);
+    setProgressLabel("");
     setError("");
     const standalone = followUp && "standalone" in followUp;
     const scoped = followUp && "context" in followUp ? followUp : undefined;
@@ -84,7 +88,9 @@ export function AssistantDrawer({
     const context = standalone ? undefined : (scoped?.context ?? turns.at(-1)?.context);
 
     try {
-      const reply = await askAssistant(question, history, controller.signal, context, scoped?.action);
+      const reply = await askAssistant(question, history, controller.signal, context, scoped?.action, ({ label }) => {
+        if (request.current === controller && !controller.signal.aborted) setProgressLabel(label);
+      });
       if (controller.signal.aborted) return;
       setTurns((previous) => [
         ...previous,
@@ -97,6 +103,7 @@ export function AssistantDrawer({
       if (request.current === controller) {
         request.current = undefined;
         setPending("");
+        setProgressLabel("");
       }
     }
   }
@@ -105,6 +112,7 @@ export function AssistantDrawer({
     request.current?.abort();
     request.current = undefined;
     setPending("");
+    setProgressLabel("");
   }
 
   async function findRecord(target: AssistantTarget) {
@@ -247,9 +255,20 @@ export function AssistantDrawer({
               <Typography.Text strong style={{ textAlign: "end", overflowWrap: "anywhere" }}>
                 {pending}
               </Typography.Text>
-              <Flex align="center" gap={token.marginXS} role="status">
-                <Spin size="small" />
-                <Typography.Text type="secondary">正在查询</Typography.Text>
+              <Flex vertical gap={token.marginXXS} role="status">
+                <Flex align="center" gap={token.marginXS}>
+                  <Spin size="small" aria-hidden />
+                  <Typography.Title level={5} style={{ margin: 0 }}>
+                    正在查询
+                  </Typography.Title>
+                </Flex>
+                <Typography.Text
+                  aria-hidden={!hasProgress}
+                  type="secondary"
+                  style={{ minBlockSize: token.fontSize * token.lineHeight, overflowWrap: "anywhere" }}
+                >
+                  {progressLabel}
+                </Typography.Text>
               </Flex>
             </Flex>
           ) : null}

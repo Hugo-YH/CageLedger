@@ -259,7 +259,7 @@ class AssistantQueryTests(unittest.TestCase):
             answer = conversation.ask(
                 ADMIN,
                 {
-                    "question": "张三现在养了几只？",
+                    "question": "统计张三名下在用笼位的已登记与未登记只数",
                     "history": [
                         {"role": "user", "content": "看看当前在养情况"},
                         {"role": "assistant", "content": "PRIVATE_ASSISTANT_ANSWER"},
@@ -392,7 +392,10 @@ class AssistantQueryTests(unittest.TestCase):
             patch.object(conversation, "_plan") as planner,
         ):
             first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
-            self.assertEqual(first["context"], {"kind": "current_animals", "person": "王小明", "species": "rabbit"})
+            self.assertEqual(
+                first["context"],
+                {"kind": "current_animals", "person": "王小明", "personRole": "pi", "species": "rabbit"},
+            )
             self.assertEqual(first["results"], [])
             self.assertEqual(
                 [item["action"] for item in first["followUps"]], [{"source": "cage_map"}, {"source": "quantity_sheets"}]
@@ -430,7 +433,9 @@ class AssistantQueryTests(unittest.TestCase):
             },
         ):
             answer = conversation.ask(ADMIN, {"question": "一共有多少只兔子在王小明组？"}, database_path=self.db)
-        self.assertEqual(answer["context"], {"kind": "current_animals", "person": "王小明", "species": "rabbit"})
+        self.assertEqual(
+            answer["context"], {"kind": "current_animals", "person": "王小明", "personRole": "pi", "species": "rabbit"}
+        )
         self.assertEqual(answer["clarification"]["title"], "按哪个来源统计动物数量？")
 
     def test_typed_fee_carries_month_scope_into_follow_up_without_calling_the_model(self):
@@ -499,6 +504,15 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(planner.call_count, 2)
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_untyped_fee_plan_does_not_treat_an_experiment_owner_as_the_pi(self):
+        with (
+            patch.object(conversation, "_plan", return_value={"queries": [{"dataset": "feeding_fee_monthly"}]}),
+            patch.object(conversation, "run_queries") as execute,
+        ):
+            answer = conversation.ask(ADMIN, {"question": "实验负责人张三上个月饲养费多少？"}, database_path=self.db)
+        execute.assert_not_called()
+        self.assertIn("关联 IACUC", answer["answer"])
+
     def test_registered_routes_gate_admin_and_return_real_read_only_ask_result(self):
         handler = HandlerSupportMixin()
         handler.path = "/api/assistant/ask"
@@ -518,7 +532,7 @@ class AssistantQueryTests(unittest.TestCase):
         handler.read_json_body.assert_not_called()
 
         handler.require_user.return_value = handler.current_user.return_value = ADMIN
-        handler.read_json_body.return_value = {"question": "张三目前养了几只？"}
+        handler.read_json_body.return_value = {"question": "统计张三名下在用笼位的已登记与未登记只数"}
         with (
             patch.object(conversation, "_plan", return_value={"queries": [CURRENT_ANIMALS]}),
             patch.object(query, "DB_PATH", self.db),

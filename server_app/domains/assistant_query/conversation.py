@@ -6,7 +6,7 @@ from threading import BoundedSemaphore
 from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
-from .animal_question import recognize_headcount
+from .animal_question import explicit_person_role, explicit_person_roles, recognize_headcount
 from .answers import business_answer
 from .intent import Clarification, Scope, business_today, follow_up, planned_scope, read_context, text_follow_up
 from .model import QueryError
@@ -19,9 +19,9 @@ MAX_HISTORY = 8
 PLANNING_SLOTS = BoundedSemaphore(2)
 PLANNER = """
 你是 CageLedger 的只读查询规划器。根据提供的数据目录和提问生成 JSON 对象。
-按项目负责人查当前在养只数或月度饲养费时，优先生成一个标准意图：
+按项目负责人或实验负责人查当前在养只数或月度饲养费时，优先生成一个标准意图：
 {"intent":{"kind":"current_animals","person":"张三"}} 或 {"intent":{"kind":"feeding_fee","person":"张三"}}。
-「张三组」「张三教授」中的项目负责人均为「张三」，不要将「组」当作负责人组合。
+「张三组」的项目负责人为「张三」，「张三教授」只表示姓名为「张三」。后端按提问识别角色并核对人员匹配。
 动物只数可传 species，例如「兔子」对应 rabbit、「猕猴」对应 monkey。若用户问具体品系或多个物种，使用通用资料查询或澄清。
 提问明确提供伦理编号或原始负责人组合时，可分别传 iacuc 或 group。不要猜姓名或编号，也不要传日期或金额。后端决定来源、实际月份与计算口径。
 饲养费标准意图适用于过去 N 个月、本月、上月、本月至今、具体月份和完整起止月。
@@ -40,14 +40,15 @@ isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原
 统计支持 count、countDistinct、countMissing、sum、min、max。整行计数 count 不带 field。
 一对多关联只用 whereRelated 筛选存在性，取明细时改从关联的数据集查。
 业务口径：
-- 当前在养的笼位图来源从 occupancies 的 active 状态查。用 pi 匹配项目负责人，按完整 pi 分组以保留共同
-  负责人范围。动物只数取 animalCount，计数保留在用笼位。对于只数总查询，使用三个指标：
+- 当前在养的笼位图来源从 occupancies 的 active 状态查。项目负责人匹配 pi，实验负责人匹配 owner。
+  按完整 pi 分组以保留共同负责人范围。动物只数取 animalCount，计数保留在用笼位。对于只数总查询，使用三个指标：
   {"op":"sum","field":"animalCount","as":"recordedAnimals"}、
   {"op":"countDistinct","field":"slotId","as":"activeCages"}、
   {"op":"countMissing","field":"animalCount","as":"missingCages"}。
   如有缺项可另查询 isNull 的笼位。预留和历史占用不计入。数量统计表用于最近已保存的台账结余。
 - 找空笼位用 slots 的 available 等于 true。待进驻用 placement_tasks，筛 pending 或 reserved。
 - 饲养费使用 feeding_fee_monthly，必须明确月份，过去 N 个月默认最近 N 个完整自然月。
+  实验负责人查饲养费须用标准意图或提出澄清。按项目负责人和 IACUC 核对金额，避免把项目金额归给实验负责人个人。
   按 pi 筛选后逐月返回月份、完整 pi、产生饲养费、单位支持、应缴金额、状态与来源。
   需要合计时增加独立查询，按完整 pi 分组，并分别用 grossTotal、supportTotal、payableTotal
   对三个金额求和。共同负责人金额按组合单列。单据跟踪的报销单登记金额不能证明实际到账。
@@ -152,11 +153,14 @@ def _answer(results):
     return "查询结果如下。"
 
 
-def ask(actor, body, *, refresh_actor=None, database_path=None):
+def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     require_admin(actor)
     question, history = _question(body)
     today = business_today()
     context = read_context(body.get("context"), today)
+    if progress is not None:
+        authorize_use(actor, database_path=database_path)
+        progress("resolve_question", "识别提问与查询范围")
     try:
         scope = (
             follow_up(context, body["action"]) if "action" in body else text_follow_up(context, question, today=today)
@@ -165,16 +169,31 @@ def ask(actor, body, *, refresh_actor=None, database_path=None):
         authorize_use(actor, database_path=database_path)
         return {"answer": str(exc), "results": [], "context": context.payload()}
     if scope is not None:
-        return business_answer(actor, scope, today, database_path=database_path)
+        return business_answer(actor, scope, today, database_path=database_path, progress=progress)
     if headcount := recognize_headcount(question):
         person, species, source = headcount
+        if len(explicit_person_roles(question)) > 1:
+            authorize_use(actor, database_path=database_path)
+            return {"answer": "请确认按项目负责人还是实验负责人查询。", "results": []}
         return business_answer(
-            actor, Scope("current_animals", person, species=species, source=source), today, database_path=database_path
+            actor,
+            Scope(
+                "current_animals",
+                person,
+                species=species,
+                source=source,
+                person_role=explicit_person_role(question, person),
+            ),
+            today,
+            database_path=database_path,
+            progress=progress,
         )
-    if operational := operational_answer(actor, question, today, database_path=database_path):
+    if operational := operational_answer(actor, question, today, database_path=database_path, progress=progress):
         return operational
 
     catalog = describe_catalog(actor, database_path=database_path)
+    if progress is not None:
+        progress("plan_query", "识别自然语言问题并规划查询")
     plan = _plan(catalog, question, history)
     if not isinstance(plan, dict):
         raise AssistantModelError("模型返回的查询格式无效")
@@ -195,12 +214,21 @@ def ask(actor, body, *, refresh_actor=None, database_path=None):
             return {"answer": str(exc), "results": []}
         except QueryError as exc:
             raise AssistantModelError("模型未识别出有效的查询范围，请补充负责人或 IACUC 编号") from exc
-        return business_answer(actor, scope, today, database_path=database_path)
+        return business_answer(actor, scope, today, database_path=database_path, progress=progress)
     if requests in (None, []):
         authorize_use(actor, database_path=database_path)
         clarification = plan.get("clarification")
         if not isinstance(clarification, str) or not clarification.strip() or len(clarification) > MAX_MESSAGE_LENGTH:
             raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
         return {"answer": clarification.strip(), "results": []}
-    results = run_queries(actor, requests, database_path=database_path)
+    if (
+        explicit_person_role(question) == "owner"
+        and isinstance(requests, list)
+        and any(isinstance(request, dict) and request.get("dataset") == "feeding_fee_monthly" for request in requests)
+    ):
+        authorize_use(actor, database_path=database_path)
+        return {"answer": "按实验负责人核对饲养费时，请提供姓名、月份和关联 IACUC。", "results": []}
+    results = run_queries(actor, requests, database_path=database_path, progress=progress)
+    if progress is not None:
+        progress("summarize", "整理查询结果")
     return {"answer": _answer(results), "results": results}

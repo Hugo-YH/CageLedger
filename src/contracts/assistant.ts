@@ -39,6 +39,7 @@ export type AssistantFeeMonth = {
 export type AssistantFeeMetric = "grossAmount" | "supportAmount" | "payableAmount";
 
 export type AssistantAnimalSource = "cage_map" | "quantity_sheets";
+export type AssistantPersonRole = "pi" | "owner";
 
 export type AssistantFeeGroup = {
   pi: string;
@@ -61,13 +62,16 @@ export type AssistantSummary =
   | {
       kind: "feeding_fee";
       person: string;
+      personRole?: AssistantPersonRole;
       iacuc?: string;
       period: { months: string[]; asOf: string; cutoff: string | null };
       groups: AssistantFeeGroup[];
+      notes?: string[];
     }
   | {
       kind: "current_animals";
       person: string;
+      personRole?: AssistantPersonRole;
       iacuc?: string;
       source?: AssistantAnimalSource;
       species?: string;
@@ -87,6 +91,7 @@ export type AssistantSummary =
 export type AssistantContext = {
   kind: AssistantSummary["kind"];
   person: string;
+  personRole?: AssistantPersonRole;
   group?: string;
   iacuc?: string;
   months?: string[];
@@ -96,7 +101,9 @@ export type AssistantContext = {
   species?: string;
 };
 
-export type AssistantAction = Pick<AssistantContext, "group" | "iacuc" | "detail" | "source"> & { month?: string };
+export type AssistantAction = Pick<AssistantContext, "group" | "iacuc" | "detail" | "source" | "personRole"> & {
+  month?: string;
+};
 
 export type AssistantFollowUp = { label: string } & ({ action: AssistantAction } | { question: string });
 
@@ -110,3 +117,10 @@ export type AssistantAnswer = {
   context?: AssistantContext;
   followUps?: AssistantFollowUp[];
 };
+
+export type AssistantQueryProgress = { type: "progress"; stage: string; label: string };
+
+export type AssistantQueryEvent =
+  | AssistantQueryProgress
+  | { type: "answer"; answer: AssistantAnswer }
+  | { type: "error"; status: number; message: string };

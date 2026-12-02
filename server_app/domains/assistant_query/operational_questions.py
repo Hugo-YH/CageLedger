@@ -199,7 +199,7 @@ def _fee_clarification(question):
     return {"answer": answer, "results": [], "followUps": follow_ups}
 
 
-def operational_answer(actor, question, today, *, database_path=None):
+def operational_answer(actor, question, today, *, database_path=None, progress=None):
     """Resolve a narrow operational question without using the model."""
     if not isinstance(question, str) or not 0 < len(question) <= 500:
         return None
@@ -207,6 +207,8 @@ def operational_answer(actor, question, today, *, database_path=None):
     scope = _placement_scope(question)
     if scope is not None:
         with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
+            if progress is not None:
+                progress("read_placement_tasks", "读取待进驻任务")
             return _placement_answer(conn, check_deadline, scope, today)
     if clarification := _fee_clarification(question):
         authorize_use(actor, database_path=database_path)

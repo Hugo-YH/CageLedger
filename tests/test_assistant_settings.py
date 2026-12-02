@@ -1,5 +1,6 @@
 """Assistant policy is versioned independently and enforced at every read boundary."""
 
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -160,6 +161,46 @@ class AssistantSettingsTests(unittest.TestCase):
                             ADMIN, {"question": "房间列表"}, refresh_actor=lambda: ADMIN, database_path=self.path
                         )
                 self.save(policy(version=self.read()["item"]["updatedAt"]))
+
+    def test_stream_flushes_progress_before_planning_and_reports_revoked_access(self):
+        path = "/api/assistant/ask"
+        handler = HandlerSupportMixin()
+        handler.path = path
+        handler.headers = {"Accept": "application/x-ndjson"}
+        handler.require_user = Mock()
+        handler.current_user = Mock()
+        handler.require_user.return_value = handler.current_user.return_value = ADMIN
+        handler.read_json_body = Mock(return_value={"question": "房间列表"})
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.send_json = Mock()
+        handler.wfile = Mock()
+
+        def events():
+            return [json.loads(call.args[0]) for call in handler.wfile.write.call_args_list]
+
+        def plan(*_):
+            self.assertEqual([event["stage"] for event in events()], ["resolve_question", "plan_query"])
+            self.assertEqual(handler.wfile.flush.call_count, 2)
+            self.save(policy(False), OTHER_ADMIN)
+            return {"queries": [READ_ROOMS]}
+
+        with patch.object(query, "DB_PATH", self.path), patch.object(conversation, "_plan", side_effect=plan):
+            self.assertTrue(API_ROUTER.handle("POST", path, handler))
+            self.assertEqual(events()[-1]["type"], "error")
+            self.assertEqual(events()[-1]["status"], 403)
+            self.assertIn("已关闭", events()[-1]["message"])
+            self.assertEqual(handler.wfile.flush.call_count, 3)
+            handler.end_headers.assert_called_once()
+            handler.send_json.assert_not_called()
+
+            handler.wfile.reset_mock()
+            handler.end_headers.reset_mock()
+            self.assertTrue(API_ROUTER.handle("POST", path, handler))
+            handler.wfile.write.assert_not_called()
+            handler.end_headers.assert_not_called()
+            self.assertEqual(handler.send_json.call_args.args[1], 403)
 
     def test_inactive_account_is_denied_in_the_read_snapshot_even_with_stale_session_data(self):
         def plan(*_):

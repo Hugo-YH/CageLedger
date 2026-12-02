@@ -8,6 +8,7 @@ from math import isfinite
 from server_app.domains.billing.allowance import billing_free_cages_for_pi, normalize_principal_type
 from server_app.domains.billing.frozen import frozen_statements
 from server_app.domains.billing.statements import quantity_sheet_statement_lines
+from server_app.domains.iacuc.rules import is_valid_iacuc_number, normalize_iacuc_number
 from server_app.domains.workflow.constants import FROZEN_WORKFLOW_STATUSES
 from server_app.repositories.application_context import applications_for_iacucs
 from server_app.repositories.billing_candidate_batches import candidate_room_payloads, quantity_sheet_payloads_many
@@ -100,7 +101,7 @@ def _principal_filters(filters):
     return exact, tuple(people)
 
 
-def _keys(conn, months, principals, people, check_deadline):
+def _keys(conn, months, principals, people, check_deadline, *, project=None):
     month_marks = ",".join("?" for _ in months)
     status_marks = ",".join("?" for _ in FROZEN_WORKFLOW_STATUSES)
     conditions, values = ["typeof(pi) = 'text'", "TRIM(pi) != ''"], []
@@ -110,15 +111,34 @@ def _keys(conn, months, principals, people, check_deadline):
     for person in people:
         conditions.append("instr(pi, ?) > 0")
         values.append(person)
+    project_fields = ", iacuc, '[]' AS projects" if project else ""
+    frozen_project_fields = (
+        """, w.iacuc, CASE
+            WHEN json_type(CASE WHEN json_valid(v.payload) THEN v.payload ELSE '{}' END, '$.statement.iacucs') = 'array'
+                THEN json_extract(v.payload, '$.statement.iacucs')
+            WHEN json_type(w.payload, '$.iacucs') = 'array' THEN json_extract(w.payload, '$.iacucs')
+            ELSE '[]' END"""
+        if project
+        else ""
+    )
+    version_join = (
+        "LEFT JOIN billing_statement_versions v ON v.id = w.current_version_id AND v.workflow_id = w.id"
+        if project
+        else ""
+    )
+    # Choose the same frozen source for a month and PI, even when the project is found on a live sheet.
+    project_condition = (
+        "HAVING MAX(iacuc = ? OR EXISTS (SELECT 1 FROM json_each(projects) p WHERE p.value = ?))" if project else ""
+    )
     rows = conn.execute(
         f"""SELECT month, pi, MAX(frozen) AS frozen FROM (
-                SELECT month, pi, 0 AS frozen FROM quantity_sheets WHERE month IN ({month_marks})
+                SELECT month, pi, 0 AS frozen {project_fields} FROM quantity_sheets WHERE month IN ({month_marks})
                 UNION ALL
-                SELECT month, json_extract(payload, '$.pi') AS pi, 1 AS frozen
-                FROM billing_workflows
-                WHERE month IN ({month_marks}) AND source_type = ? AND workflow_status IN ({status_marks})
-            ) WHERE {" AND ".join(conditions)} GROUP BY month, pi ORDER BY month, pi""",
-        [*months, *months, FROZEN_SOURCE, *FROZEN_WORKFLOW_STATUSES, *values],
+                SELECT w.month, json_extract(w.payload, '$.pi') AS pi, 1 AS frozen {frozen_project_fields}
+                FROM billing_workflows w {version_join}
+                WHERE w.month IN ({month_marks}) AND w.source_type = ? AND w.workflow_status IN ({status_marks})
+            ) WHERE {" AND ".join(conditions)} GROUP BY month, pi {project_condition} ORDER BY month, pi""",
+        [*months, *months, FROZEN_SOURCE, *FROZEN_WORKFLOW_STATUSES, *values, *([project, project] if project else [])],
     )
     result = {}
     people = set(people)
@@ -129,6 +149,45 @@ def _keys(conn, months, principals, people, check_deadline):
             if len(result) > MAX_GROUPS:
                 raise QueryLimitError(f"饲养费匹配超过 {MAX_GROUPS} 组，请缩小月份或负责人范围")
     return result
+
+
+def fee_owner_projects(conn, months, person, group, project, check_deadline):
+    """Find project links to pick a billing scope, independent of financial attribution."""
+    month_marks = ",".join("?" for _ in months)
+    status_marks = ",".join("?" for _ in FROZEN_WORKFLOW_STATUSES)
+    conditions = ["typeof(owner) = 'text'", "instr(owner, ?) > 0"]
+    args = [person]
+    if group:
+        conditions.append("pi = ?")
+        args.append(group)
+    if project:
+        conditions.append("iacuc = ?")
+        args.append(project)
+    rows = conn.execute(
+        f"""SELECT DISTINCT owner, iacuc FROM (
+            SELECT owner, pi, iacuc FROM quantity_sheets WHERE month IN ({month_marks})
+            UNION ALL
+            SELECT owner, pi, iacuc FROM experiment_applications
+            UNION ALL
+            SELECT json_extract(w.payload, '$.owner'), json_extract(w.payload, '$.pi'),
+                   CASE WHEN json_array_length(w.payload, '$.iacucs') = 1
+                        THEN json_extract(w.payload, '$.iacucs[0]') END
+            FROM billing_workflows w WHERE w.month IN ({month_marks}) AND w.source_type = ?
+              AND w.workflow_status IN ({status_marks})
+        ) WHERE {" AND ".join(conditions)} ORDER BY iacuc""",
+        [*months, *months, FROZEN_SOURCE, *FROZEN_WORKFLOW_STATUSES, *args],
+    )
+    matched, projects = False, set()
+    for row in rows:
+        check_deadline()
+        if person in split_person_names(row["owner"]):
+            matched = True
+            code = normalize_iacuc_number(row["iacuc"])
+            if 0 < len(code) <= 64 and is_valid_iacuc_number(code):
+                projects.add(code)
+            if len(projects) == 8:
+                break
+    return matched, sorted(projects)
 
 
 def _read_snapshots(conn, keys, check_deadline):

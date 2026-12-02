@@ -45,7 +45,8 @@ def _species(sheet, room):
 
 
 def _matching_sheets(conn, scope, today, check_deadline):
-    conditions = ["q.month <= ?", "typeof(q.pi) = 'text'", "instr(q.pi, ?) > 0"]
+    role = "owner" if getattr(scope, "person_role", None) == "owner" else "pi"
+    conditions = ["q.month <= ?", f"typeof(q.{role}) = 'text'", f"instr(q.{role}, ?) > 0"]
     params = [today.isoformat()[:7], scope.person]
     if scope.group:
         conditions.append("q.pi = ?")
@@ -55,7 +56,7 @@ def _matching_sheets(conn, scope, today, check_deadline):
         params.append(scope.iacuc)
     where = " AND ".join(conditions)
     rows = conn.execute(
-        f"""SELECT q.month, q.pi, q.iacuc, q.room_id, q.room_name, q.payload, r.payload AS room_payload
+        f"""SELECT q.month, q.pi, q.owner, q.iacuc, q.room_id, q.room_name, q.payload, r.payload AS room_payload
             FROM quantity_sheets q LEFT JOIN rooms r ON r.id = q.room_id
             WHERE {where}
             ORDER BY q.month DESC, q.pi, q.iacuc, q.room_id, q.id""",
@@ -63,7 +64,7 @@ def _matching_sheets(conn, scope, today, check_deadline):
     )
     for row in rows:
         check_deadline()
-        if scope.person in split_person_names(row["pi"]) and _date(row["month"] + "-01") is not None:
+        if scope.person in split_person_names(row[role]) and _date(row["month"] + "-01") is not None:
             yield row
 
 
@@ -86,6 +87,13 @@ def _latest_month(conn, scope, today, check_deadline):
         if matching:
             return month, matching, unclassified
     return None, [], unclassified
+
+
+def has_ledger_records(conn, scope, today, check_deadline):
+    for row in _matching_sheets(conn, scope, today, check_deadline):
+        if not scope.species or _species(_payload(row["payload"]), _payload(row["room_payload"])) == scope.species:
+            return True
+    return False
 
 
 def _date(value):
@@ -144,11 +152,26 @@ def _balance(sheet, month, today, check_deadline):
 
 
 def _scope_key(row):
-    return row["pi"], normalize_iacuc_number(row["iacuc"]), row["room_id"]
+    return row["pi"] or "", normalize_iacuc_number(row["iacuc"]), row["room_id"]
 
 
-def _records(month, sheets, today, check_deadline):
+def _scope_counts(conn, month, sheets, owner, check_deadline):
     scopes = Counter(_scope_key(row) for row, _ in sheets)
+    if owner and scopes:
+        # Include other sheets in these existing scopes to distinguish a duplicate from a separate balance.
+        principals = sorted({key[0] for key in scopes})
+        marks = ",".join("?" for _ in principals)
+        scopes = Counter()
+        for row in conn.execute(
+            f"SELECT pi, iacuc, room_id FROM quantity_sheets WHERE month = ? AND COALESCE(pi, '') IN ({marks})",
+            [month, *principals],
+        ):
+            check_deadline()
+            scopes[_scope_key(row)] += 1
+    return scopes
+
+
+def _records(month, sheets, scopes, today, check_deadline, *, owner):
     for row, sheet in sheets:
         check_deadline()
         count, day, note = _balance(sheet, month, today, check_deadline)
@@ -159,6 +182,7 @@ def _records(month, sheets, today, check_deadline):
             count, note = None, "同一负责人、IACUC 和饲养间有多张表，需核对统计范围"
         yield {
             "pi": key[0],
+            **({"owner": row["owner"]} if owner else {}),
             "iacuc": key[1],
             "room": row["room_name"],
             "balanceDate": day,
@@ -190,10 +214,14 @@ def _groups(rows):
 def build_ledger_answer(conn, scope, today, check_deadline):
     """Build a one-month ledger answer inside the caller's authorized read snapshot."""
     species = getattr(scope, "species", None)
+    owner = getattr(scope, "person_role", None) == "owner"
     month, sheets, unclassified = _latest_month(conn, scope, today, check_deadline)
-    rows = list(_records(month, sheets, today, check_deadline))
+    scopes = _scope_counts(conn, month, sheets, owner, check_deadline)
+    rows = list(_records(month, sheets, scopes, today, check_deadline, owner=owner))
     dates = {row["balanceDate"] for row in rows if row["recordedAnimals"] is not None}
     notes = []
+    if owner:
+        notes.append("按统计表登记的实验负责人筛选，结果保留项目负责人组合。")
     if species:
         notes.append("按饲养间配置的物种筛选。有统计表物种字段时以表内登记为准。")
     if unclassified:
@@ -219,12 +247,15 @@ def build_ledger_answer(conn, scope, today, check_deadline):
     }
     results = []
     if rows:
+        columns = (
+            (*DETAIL_COLUMNS[:1], ("owner", "实验负责人", "people"), *DETAIL_COLUMNS[1:]) if owner else DETAIL_COLUMNS
+        )
         results.append(
             {
                 "dataset": "quantity_sheets",
                 "label": "数量统计表结余明细",
                 "grain": "每行一张数量统计表",
-                "columns": [{"key": key, "label": label, "type": kind} for key, label, kind in DETAIL_COLUMNS],
+                "columns": [{"key": key, "label": label, "type": kind} for key, label, kind in columns],
                 "rows": rows,
                 "nextOffset": None,
             }

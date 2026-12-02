@@ -8,12 +8,21 @@ from zoneinfo import ZoneInfo
 from server_app.domains.iacuc.rules import is_valid_iacuc_number, normalize_iacuc_number
 from server_app.repositories.person_names import split_person_names
 
-from .animal_question import ANIMAL_SOURCES, animal_source, count_term, source_reply
+from .animal_question import (
+    ANIMAL_SOURCES,
+    animal_source,
+    count_term,
+    explicit_person_role,
+    explicit_person_roles,
+    person_role_reply,
+    source_reply,
+)
 from .animal_species import SPECIES_ALIASES, requested_species
 from .feeding_fee import MAX_MONTHS
 from .model import QueryError
 
 KINDS = {"current_animals", "feeding_fee"}
+PERSON_ROLES = {"pi": "项目负责人", "owner": "实验负责人"}
 DETAILS = {"room", "missing"}
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 MONTH_TOKEN = re.compile(
@@ -178,11 +187,13 @@ class Scope:
     detail: str | None = None
     species: str | None = None
     source: str | None = None
+    person_role: str | None = None
 
     def payload(self):
         return {
             "kind": self.kind,
             "person": self.person,
+            **({"personRole": self.person_role} if self.person_role else {}),
             **({"group": self.group} if self.group else {}),
             **({"iacuc": self.iacuc} if self.iacuc else {}),
             **({"months": list(self.months)} if self.months else {}),
@@ -194,25 +205,40 @@ class Scope:
 
 
 def _base_scope(value, optional):
-    if not isinstance(value, dict) or value.keys() - {"kind", "person", "group", "iacuc", *optional}:
+    if not isinstance(value, dict) or value.keys() - {"kind", "person", "personRole", "group", "iacuc", *optional}:
         raise QueryError("助手查询范围无效")
     kind = value.get("kind")
     if not isinstance(kind, str) or kind not in KINDS:
         raise QueryError("助手查询类型无效")
     person = _principal_name(_name(value.get("person")))
+    person_role = value.get("personRole")
+    if "personRole" in value and (not isinstance(person_role, str) or person_role not in PERSON_ROLES):
+        raise QueryError("负责人角色无效")
     group = _name(value["group"]) if "group" in value else None
     if group and group != person and _principal_name(group) == person:
         group = None
-    if not person or split_person_names(person) != (person,) or (group and person not in split_person_names(group)):
-        raise QueryError("请提供明确的项目负责人或负责人组合")
-    return Scope(kind, person, group, _project(value["iacuc"]) if "iacuc" in value else None)
+    if (
+        not person
+        or split_person_names(person) != (person,)
+        or (person_role != "owner" and group and person not in split_person_names(group))
+    ):
+        raise QueryError("请提供明确的负责人姓名或项目负责人组合")
+    return Scope(kind, person, group, _project(value["iacuc"]) if "iacuc" in value else None, person_role=person_role)
 
 
 def planned_scope(value, question, history, today):
+    if not isinstance(value, dict):
+        raise QueryError("助手查询范围无效")
+    if len(explicit_person_roles(question)) > 1:
+        raise Clarification("请确认按项目负责人还是实验负责人查询。")
+    # Role selection comes from the user's current wording, not a planner assumption.
+    value = {field: content for field, content in value.items() if field != "personRole"}
+    if role := explicit_person_role(question, _principal_name(_name(value.get("person")))):
+        value["personRole"] = role
     scope = _base_scope(value, ("species",))
     user_text = "\n".join((*history, question))
     if any(value not in user_text for value in (scope.person, scope.group, scope.iacuc) if value):
-        raise Clarification("请确认项目负责人姓名。如需按项目查询，请同时提供 IACUC 编号。")
+        raise Clarification("请确认负责人姓名。如需按项目查询，请同时提供 IACUC 编号。")
     if scope.kind == "feeding_fee":
         if "species" in value:
             raise Clarification("月度饲养费按负责人组合和月份核算。请确认查询范围。")
@@ -281,9 +307,13 @@ def follow_up(scope, action):
     if scope is None or not isinstance(action, dict) or len(action) != 1:
         raise QueryError("助手追问操作无效")
     key, value = next(iter(action.items()))
+    if key == "personRole" and isinstance(value, str) and value in PERSON_ROLES:
+        if value == "pi" and scope.group and scope.person not in split_person_names(scope.group):
+            raise Clarification("当前项目负责人组合与该姓名不符，请重新指定要查的范围。")
+        return replace(scope, person_role=value)
     if key == "group":
         group = _name(value)
-        if scope.person not in split_person_names(group):
+        if scope.person_role != "owner" and scope.person not in split_person_names(group):
             raise QueryError("负责人组合与查询范围不一致")
         return replace(scope, group=group)
     if key == "iacuc":
@@ -326,6 +356,8 @@ def _fee_text_follow_up(scope, question, today):
 def text_follow_up(scope, question, *, today=None):
     if scope is None:
         return None
+    if person_role := person_role_reply(question):
+        return follow_up(scope, {"personRole": person_role})
     if scope.kind == "feeding_fee" and (fee := _fee_text_follow_up(scope, question, today)) is not None:
         return fee
     if scope.kind == "current_animals":
