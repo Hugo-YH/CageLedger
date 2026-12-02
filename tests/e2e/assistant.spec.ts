@@ -1,4 +1,4 @@
-import type { AssistantAnswer, AssistantFeeMonth } from "../../src/contracts/assistant";
+import type { AssistantAnswer, AssistantContext, AssistantFeeMonth } from "../../src/contracts/assistant";
 import { ensureTestInfrastructure, expect, test } from "./fixtures";
 
 test("administrator opens the assistant, queries business data and locates a slot", async ({ page }) => {
@@ -175,4 +175,110 @@ test("mobile assistant shows the fee subtotal, continues the scope and opens a c
   const draft = page.getByRole("dialog", { name: "提交反馈" });
   await expect(draft).toBeVisible();
   await expect(draft.getByRole("textbox", { name: "问题描述" })).toHaveValue("");
+});
+
+test("mobile assistant clarifies the animal data source and keeps the same principal and species while switching", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const login = await page.request.post("/api/auth/login", {
+    data: { username: "admin", password: "admin123" },
+  });
+  expect(login.ok()).toBe(true);
+  await page.goto("/app");
+  await ensureTestInfrastructure(page);
+
+  const question = "王小明组目前养了多少只兔子";
+  const scope: AssistantContext = { kind: "current_animals", person: "王小明", species: "rabbit" };
+  const cageScope = { ...scope, source: "cage_map" as const };
+  const clarification: AssistantAnswer = {
+    answer: "请选择数据来源。",
+    clarification: {
+      title: "按哪个来源统计动物数量？",
+      description: "笼位图统计当前在用笼位的登记只数。数量统计表查看最近保存月份的台账结余。",
+    },
+    context: scope,
+    followUps: [
+      { label: "按笼位图", action: { source: "cage_map" } },
+      { label: "按数量统计表", action: { source: "quantity_sheets" } },
+    ],
+    results: [],
+  };
+  const fromCages: AssistantAnswer = {
+    answer: "当前在养按在用笼位的登记只数统计。",
+    summary: {
+      kind: "current_animals",
+      source: "cage_map",
+      person: "王小明",
+      species: "兔",
+      period: { asOf: "2026-12-02" },
+      groups: [{ pi: "王小明", activeCages: 5, missingCages: 1, recordedAnimals: 11 }],
+    },
+    context: cageScope,
+    followUps: [{ label: "按数量统计表", action: { source: "quantity_sheets" } }],
+    results: [],
+  };
+  const emptyLedger: AssistantAnswer = {
+    answer: "没有查到所选日期的数量统计表记录。",
+    summary: {
+      kind: "current_animals",
+      source: "quantity_sheets",
+      person: "王小明",
+      species: "兔",
+      period: { asOf: "2026-12-02" },
+      groups: [],
+    },
+    context: { ...scope, source: "quantity_sheets" },
+    results: [
+      { dataset: "quantity_rows", label: "数量表变动明细", grain: "记录", columns: [], rows: [], nextOffset: null },
+    ],
+  };
+  await page.route("**/api/assistant/ask", async (route) => {
+    const body = route.request().postDataJSON();
+    if (!body.action) {
+      expect(body).toEqual({ question, history: [] });
+      await route.fulfill({ json: clarification });
+    } else if (body.action.source === "cage_map") {
+      expect(body).toEqual({
+        question: "按笼位图",
+        history: [{ role: "user", content: question }],
+        context: scope,
+        action: { source: "cage_map" },
+      });
+      await route.fulfill({ json: fromCages });
+    } else {
+      expect(body).toEqual({
+        question: "按数量统计表",
+        history: [{ role: "user", content: question }],
+        context: cageScope,
+        action: { source: "quantity_sheets" },
+      });
+      await route.fulfill({ json: emptyLedger });
+    }
+  });
+
+  await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+  const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
+  await assistant.getByRole("textbox", { name: "业务查询问题" }).fill(question);
+  await assistant.getByRole("button", { name: "查询", exact: true }).click();
+
+  await expect(assistant.getByRole("heading", { name: "按哪个来源统计动物数量？" })).toBeInViewport();
+  const cageChoice = assistant.getByRole("button", { name: "按笼位图" });
+  const ledgerChoice = assistant.getByRole("button", { name: "按数量统计表" });
+  await expect(ledgerChoice).toBeInViewport();
+  await expect(ledgerChoice).toHaveCSS("min-height", "44px");
+  await assistant.screenshot({
+    path: testInfo.outputPath("assistant-source-choice-mobile.png"),
+    animations: "disabled",
+  });
+  await cageChoice.click();
+  await expect(assistant.getByRole("heading", { name: "王小明的当前在养数量" })).toBeInViewport();
+  await expect(assistant.getByText("数据来源 笼位图")).toBeInViewport();
+  await expect(assistant.getByText("11 只")).toBeVisible();
+
+  await assistant.getByRole("button", { name: "按数量统计表", exact: true }).last().click();
+  await expect(assistant.getByRole("heading", { name: "王小明的动物数量" })).toBeInViewport();
+  await expect(assistant.getByText("数据来源 数量统计表")).toBeInViewport();
+  await expect(assistant.getByText("未查到符合范围的数量统计表记录。")).toBeVisible();
+  await expect(assistant.getByText("数量表变动明细")).toHaveCount(0);
 });

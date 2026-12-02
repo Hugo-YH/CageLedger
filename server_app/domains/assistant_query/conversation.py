@@ -6,9 +6,11 @@ from threading import BoundedSemaphore
 from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
+from .animal_question import recognize_headcount
 from .answers import business_answer
-from .intent import Clarification, business_today, follow_up, planned_scope, read_context, text_follow_up
+from .intent import Clarification, Scope, business_today, follow_up, planned_scope, read_context, text_follow_up
 from .model import QueryError
+from .operational_questions import operational_answer
 from .query import authorize_use, describe_catalog, run_queries
 from .settings import require_admin
 
@@ -19,10 +21,11 @@ PLANNER = """
 你是 CageLedger 的只读查询规划器。根据提供的数据目录和提问生成 JSON 对象。
 按项目负责人查当前在养只数或月度饲养费时，优先生成一个标准意图：
 {"intent":{"kind":"current_animals","person":"张三"}} 或 {"intent":{"kind":"feeding_fee","person":"张三"}}。
-只传姓名。明显敬称如「教授」可省略。提问明确提供伦理编号或原始负责人组合时，
-可分别传 iacuc 或 group。不要猜姓名或编号，也不要传日期或金额。后端决定实际月份与计算口径。
+「张三组」「张三教授」中的项目负责人均为「张三」，不要将「组」当作负责人组合。
+动物只数可传 species，例如「兔子」对应 rabbit、「猕猴」对应 monkey。若用户问具体品系或多个物种，使用通用资料查询或澄清。
+提问明确提供伦理编号或原始负责人组合时，可分别传 iacuc 或 group。不要猜姓名或编号，也不要传日期或金额。后端决定来源、实际月份与计算口径。
 饲养费标准意图适用于过去 N 个月、本月、上月、本月至今、具体月份和完整起止月。
-标准意图不适用于历史在养、查实缴、比较多个负责人、额外筛选或跨模块复合问题。
+标准意图不适用于历史在养、查实缴、比较多个负责人、其他复杂筛选或跨模块复合问题。
 其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。不要混用 intent 和 queries。
 需要澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明"}。
 无需写 SQL、回答具体数字、修改记录或猜测数据。历史仅为对话。目录是唯一可用的数据集与字段。
@@ -37,12 +40,12 @@ isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原
 统计支持 count、countDistinct、countMissing、sum、min、max。整行计数 count 不带 field。
 一对多关联只用 whereRelated 筛选存在性，取明细时改从关联的数据集查。
 业务口径：
-- 当前在养从 occupancies 的 active 状态查。用 pi 匹配项目负责人，按完整 pi 分组以保留共同
+- 当前在养的笼位图来源从 occupancies 的 active 状态查。用 pi 匹配项目负责人，按完整 pi 分组以保留共同
   负责人范围。动物只数取 animalCount，计数保留在用笼位。对于只数总查询，使用三个指标：
   {"op":"sum","field":"animalCount","as":"recordedAnimals"}、
   {"op":"countDistinct","field":"slotId","as":"activeCages"}、
   {"op":"countMissing","field":"animalCount","as":"missingCages"}。
-  如有缺项可另查询 isNull 的笼位。预留和历史占用不计入。数量统计表仅用于指定日期的台账结余。
+  如有缺项可另查询 isNull 的笼位。预留和历史占用不计入。数量统计表用于最近已保存的台账结余。
 - 找空笼位用 slots 的 available 等于 true。待进驻用 placement_tasks，筛 pending 或 reserved。
 - 饲养费使用 feeding_fee_monthly，必须明确月份，过去 N 个月默认最近 N 个完整自然月。
   按 pi 筛选后逐月返回月份、完整 pi、产生饲养费、单位支持、应缴金额、状态与来源。
@@ -161,6 +164,13 @@ def ask(actor, body, *, refresh_actor=None, database_path=None):
         return {"answer": str(exc), "results": [], "context": context.payload()}
     if scope is not None:
         return business_answer(actor, scope, today, database_path=database_path)
+    if headcount := recognize_headcount(question):
+        person, species, source = headcount
+        return business_answer(
+            actor, Scope("current_animals", person, species=species, source=source), today, database_path=database_path
+        )
+    if operational := operational_answer(actor, question, today, database_path=database_path):
+        return operational
 
     catalog = describe_catalog(actor, database_path=database_path)
     plan = _plan(catalog, question, history)

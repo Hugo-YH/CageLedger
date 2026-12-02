@@ -13,6 +13,7 @@ from server_app.config import DB_PATH
 from server_app.repositories.person_names import split_person_names
 from server_app.shared.money_fields import exact_cents
 
+from .animal_species import canonical_species
 from .catalog import DATASETS
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError
@@ -395,6 +396,7 @@ def _open_read_only(database_path):
             lambda names, name: int(isinstance(names, str) and name in split_person_names(names)),
             deterministic=True,
         )
+        conn.create_function("assistant_animal_species", 1, canonical_species, deterministic=True)
         conn.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)
         conn.execute("BEGIN")
         try:

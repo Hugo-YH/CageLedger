@@ -1,8 +1,15 @@
 import { RobotOutlined, SendOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, FloatButton, Input, Spin, Typography, theme } from "antd";
+import { Alert, Button, Card, Flex, FloatButton, Input, Spin, Typography, theme } from "antd";
 import { useEffect, useRef, useState } from "react";
 
-import type { AssistantAction, AssistantAnswer, AssistantContext, AssistantTarget } from "../../../contracts/assistant";
+import type {
+  AssistantAction,
+  AssistantAnswer,
+  AssistantClarification,
+  AssistantContext,
+  AssistantFollowUp,
+  AssistantTarget,
+} from "../../../contracts/assistant";
 import { askAssistant } from "../../api/assistant";
 import { ApiError } from "../../api/client";
 import { Drawer } from "../../components/ui/Drawer";
@@ -10,6 +17,7 @@ import { AssistantFeedback } from "./AssistantFeedback";
 import { AssistantResults } from "./AssistantResults";
 
 type Turn = AssistantAnswer & { question: string; fromAction: boolean };
+type Submission = { context: AssistantContext; action: AssistantAction } | { standalone: true };
 
 const QUESTION_LIMIT = 500;
 const HISTORY_TURNS = 4;
@@ -53,20 +61,24 @@ export function AssistantDrawer({
     }
   }, [open, turns, pending, error]);
 
-  async function submit(question: string, followUp?: { context: AssistantContext; action: AssistantAction }) {
+  async function submit(question: string, followUp?: Submission) {
     if (request.current || !question) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(question);
     setError("");
-    const history = turns
-      .filter((turn) => !turn.fromAction)
-      .slice(-HISTORY_TURNS)
-      .map((turn) => ({ role: "user" as const, content: turn.question }));
-    const context = followUp?.context ?? turns.at(-1)?.context;
+    const standalone = followUp && "standalone" in followUp;
+    const scoped = followUp && "context" in followUp ? followUp : undefined;
+    const history = standalone
+      ? []
+      : turns
+          .filter((turn) => !turn.fromAction)
+          .slice(-HISTORY_TURNS)
+          .map((turn) => ({ role: "user" as const, content: turn.question }));
+    const context = standalone ? undefined : (scoped?.context ?? turns.at(-1)?.context);
 
     try {
-      const reply = await askAssistant(question, history, controller.signal, context, followUp?.action);
+      const reply = await askAssistant(question, history, controller.signal, context, scoped?.action);
       if (controller.signal.aborted) return;
       setTurns((previous) => [...previous, { ...reply, question, fromAction: Boolean(followUp) }]);
       if (!followUp) setDraft("");
@@ -176,7 +188,7 @@ export function AssistantDrawer({
           </Flex>
         ) : null}
         <Flex vertical gap={token.marginMD} role="log" aria-label="查询对话">
-          {turns.map(({ question, answer, summary, results, context, followUps }, index) => (
+          {turns.map(({ question, answer, clarification, summary, results, context, followUps }, index) => (
             <Flex key={index} vertical gap={token.marginSM}>
               <Typography.Text
                 strong
@@ -193,7 +205,7 @@ export function AssistantDrawer({
                 {question}
               </Typography.Text>
               <Flex ref={index === turns.length - 1 ? latestAnswer : undefined} vertical gap={token.marginSM}>
-                {answer && !summary ? (
+                {answer && !summary && !clarification ? (
                   <Typography.Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                     {answer}
                   </Typography.Text>
@@ -201,30 +213,21 @@ export function AssistantDrawer({
                 <AssistantResults
                   results={results}
                   summary={summary}
+                  hasMessage={Boolean(answer || clarification)}
                   mobile={mobile}
                   canLocate={canLocate}
                   locate={findRecord}
                 />
-                {context && followUps?.length ? (
-                  <Flex role="group" aria-label="继续查询" wrap gap={token.marginXS}>
-                    {followUps.map(({ label, action }, actionIndex) => (
-                      <Button
-                        key={actionIndex}
-                        disabled={Boolean(pending)}
-                        style={{
-                          minHeight: mobile ? 44 : undefined,
-                          height: "auto",
-                          whiteSpace: "normal",
-                          overflowWrap: "anywhere",
-                          maxWidth: "100%",
-                        }}
-                        onClick={() => void submit(label, { context, action })}
-                      >
-                        {label}
-                      </Button>
-                    ))}
-                  </Flex>
-                ) : null}
+                <AssistantChoices
+                  clarification={clarification}
+                  followUps={followUps?.filter((choice) => "question" in choice || context)}
+                  mobile={mobile}
+                  pending={Boolean(pending)}
+                  onChoose={(choice) => {
+                    if ("question" in choice) void submit(choice.question, { standalone: true });
+                    else if (context) void submit(choice.label, { context, action: choice.action });
+                  }}
+                />
                 <AssistantFeedback />
               </Flex>
             </Flex>
@@ -245,5 +248,59 @@ export function AssistantDrawer({
         </Flex>
       </Drawer>
     </>
+  );
+}
+
+function AssistantChoices({
+  clarification,
+  followUps,
+  mobile,
+  pending,
+  onChoose,
+}: {
+  clarification?: AssistantClarification;
+  followUps?: AssistantFollowUp[];
+  mobile: boolean;
+  pending: boolean;
+  onChoose: (choice: AssistantFollowUp) => void;
+}) {
+  const { token } = theme.useToken();
+  const options = followUps?.length ? (
+    <Flex role="group" aria-label={clarification?.title ?? "继续查询"} wrap gap={token.marginXS}>
+      {followUps.map((choice, index) => (
+        <Button
+          key={index}
+          disabled={pending}
+          style={{
+            minHeight: mobile ? 44 : undefined,
+            height: "auto",
+            whiteSpace: "normal",
+            overflowWrap: "anywhere",
+            maxWidth: "100%",
+          }}
+          onClick={() => onChoose(choice)}
+        >
+          {choice.label}
+        </Button>
+      ))}
+    </Flex>
+  ) : null;
+
+  if (!clarification) return options;
+
+  return (
+    <Card size="small" style={{ minWidth: 0 }}>
+      <Flex vertical gap={token.marginXS}>
+        <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
+          {clarification.title}
+        </Typography.Title>
+        {clarification.description ? (
+          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+            {clarification.description}
+          </Typography.Text>
+        ) : null}
+        {options}
+      </Flex>
+    </Card>
   );
 }

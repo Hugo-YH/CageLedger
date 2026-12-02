@@ -9,6 +9,7 @@ import type {
   AssistantSummary,
   AssistantTarget,
 } from "../../../contracts/assistant";
+import { speciesLabel } from "../../../domain/intake";
 
 const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
@@ -68,18 +69,29 @@ type Navigation = {
 export function AssistantResults({
   results,
   summary,
+  hasMessage,
   ...navigation
-}: Navigation & { results: AssistantQueryResult[]; summary?: AssistantSummary }) {
+}: Navigation & { results: AssistantQueryResult[]; summary?: AssistantSummary; hasMessage: boolean }) {
+  if (!summary && hasMessage && results.every(({ rows }) => !rows.length)) return null;
+
   const details = results.filter((result) => {
     if (summary?.kind === "feeding_fee") return result.dataset !== "feeding_fee_monthly";
-    if (summary?.kind !== "current_animals" || result.dataset !== "occupancies") return true;
-    return !result.columns.every(({ key }) => animalSummaryColumns.has(key));
+    if (summary?.kind !== "current_animals") return true;
+    if (summary.source === "quantity_sheets") {
+      const ledgerDataset = result.dataset === "quantity_sheets" || result.dataset === "quantity_rows";
+      return !ledgerDataset || result.rows.length > 0 || summary.groups.length > 0;
+    }
+    if (result.dataset !== "occupancies") return true;
+    return (
+      (result.rows.length > 0 || summary.groups.length > 0) &&
+      !result.columns.every(({ key }) => animalSummaryColumns.has(key))
+    );
   });
 
   return (
     <>
       {summary?.kind === "feeding_fee" ? <FeeSummary summary={summary} {...navigation} /> : null}
-      {summary?.kind === "current_animals" ? <AnimalsSummary summary={summary} /> : null}
+      {summary?.kind === "current_animals" ? <AnimalsSummary summary={summary} {...navigation} /> : null}
       {details.map((result, index) => (
         <ResultTable key={index} result={result} {...navigation} />
       ))}
@@ -264,54 +276,102 @@ function FeeGroup({
   );
 }
 
-function AnimalsSummary({ summary }: { summary: Extract<AssistantSummary, { kind: "current_animals" }> }) {
+function AnimalsSummary({
+  summary,
+  mobile,
+  canLocate,
+  locate,
+}: Navigation & { summary: Extract<AssistantSummary, { kind: "current_animals" }> }) {
   const { token } = theme.useToken();
+  const ledger = summary.source === "quantity_sheets";
+  const { period, species, iacuc, target, notes } = summary;
 
   return (
     <Card size="small" style={{ minWidth: 0 }}>
       <Flex vertical gap={token.marginSM}>
         <Flex vertical gap={token.marginXXS}>
           <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
-            {summary.person}的当前在养数量
+            {summary.person}的{ledger ? "动物数量" : "当前在养数量"}
           </Typography.Title>
+          <Typography.Text strong>数据来源 {ledger ? "数量统计表" : "笼位图"}</Typography.Text>
           <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
-            截至 {summary.period.asOf}
-            {summary.iacuc ? ` · IACUC ${summary.iacuc}` : ""}
+            截至 {period.asOf}
+            {period.month ? ` · ${monthLabel(period.month)}` : ""}
+            {iacuc ? ` · IACUC ${iacuc}` : ""}
+            {species ? ` · ${speciesLabel(species)}` : ""}
           </Typography.Text>
+          {period.recordedThrough && period.recordedThrough !== period.asOf ? (
+            <Typography.Text type="secondary">最近记录日期 {period.recordedThrough}</Typography.Text>
+          ) : null}
         </Flex>
         {summary.groups.length ? (
-          summary.groups.map((group) => (
-            <Flex key={group.pi} vertical gap={token.marginXS}>
-              {summary.groups.length > 1 || summary.person !== group.pi ? (
-                <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
-                  负责人组合 {group.pi}
-                </Typography.Text>
-              ) : null}
-              <Metrics
-                values={[
-                  {
-                    label: "已登记动物",
-                    value: group.recordedAnimals == null ? "未登记" : `${number.format(group.recordedAnimals)} 只`,
-                  },
-                  { label: "在用笼位", value: `${number.format(group.activeCages)} 个` },
-                  { label: "未填只数笼位", value: `${number.format(group.missingCages)} 个` },
-                ]}
-              />
-              {group.missingCages > 0 ? (
-                <Typography.Text type="secondary">未填只数的笼位未计入已登记动物数量。</Typography.Text>
-              ) : null}
-            </Flex>
-          ))
+          summary.groups.map((group) => {
+            const count = ledger ? group.recordCount : group.activeCages;
+            const missing = ledger ? group.missingCount : group.missingCages;
+            const unit = ledger ? "张" : "个";
+            return (
+              <Flex key={group.pi} vertical gap={token.marginXS}>
+                {summary.groups.length > 1 || summary.person !== group.pi ? (
+                  <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
+                    负责人组合 {group.pi}
+                  </Typography.Text>
+                ) : null}
+                <Metrics
+                  values={[
+                    {
+                      label: ledger ? "已登记动物结余" : "已登记动物",
+                      value: group.recordedAnimals == null ? "未登记" : `${number.format(group.recordedAnimals)} 只`,
+                    },
+                    ...(count == null
+                      ? []
+                      : [{ label: ledger ? "数量统计表" : "在用笼位", value: `${number.format(count)} ${unit}` }]),
+                    ...(missing == null
+                      ? []
+                      : [
+                          {
+                            label: ledger ? "结余待核对的表" : "未填只数笼位",
+                            value: `${number.format(missing)} ${unit}`,
+                          },
+                        ]),
+                  ]}
+                />
+                {missing ? (
+                  <Typography.Text type="secondary">
+                    {ledger ? "结余待核对的表未计入已登记动物数量。" : "未填只数的笼位未计入已登记动物数量。"}
+                  </Typography.Text>
+                ) : null}
+              </Flex>
+            );
+          })
         ) : (
-          <Typography.Text>未查到符合范围的在养记录。</Typography.Text>
+          <Typography.Text>
+            {ledger ? "未查到符合范围的数量统计表记录。" : "未查到符合范围的在养记录。"}
+          </Typography.Text>
         )}
-        <Typography.Text type="secondary">来源为当前在用的笼位占用记录。</Typography.Text>
+        {!notes?.length ? (
+          <Typography.Text type="secondary">
+            {ledger ? "按已保存数量统计表的登记结余汇总。" : "按当前在用的笼位占用记录汇总。"}
+          </Typography.Text>
+        ) : null}
+        {notes?.map((note, index) => (
+          <Typography.Text key={index} type="secondary" style={{ overflowWrap: "anywhere" }}>
+            {note}
+          </Typography.Text>
+        ))}
+        {target && canLocate(target) ? (
+          <RecordButton target={target} mobile={mobile} locate={locate} label={ledger ? "打开数量统计表" : undefined} />
+        ) : null}
       </Flex>
     </Card>
   );
 }
 
-function RecordButton({ target, mobile, locate }: Omit<Navigation, "canLocate"> & { target: AssistantTarget }) {
+function RecordButton({
+  target,
+  mobile,
+  locate,
+  label,
+}: Omit<Navigation, "canLocate"> & { target: AssistantTarget; label?: string }) {
   const exact = (target.view === "cages" && target.roomId) || (target.view === "workflow-center" && target.workflowId);
   return (
     <Button
@@ -320,7 +380,7 @@ function RecordButton({ target, mobile, locate }: Omit<Navigation, "canLocate"> 
       style={{ minHeight: mobile ? 44 : undefined, alignSelf: "start" }}
       onClick={() => void locate(target)}
     >
-      {exact ? "定位记录" : "打开业务页面"}
+      {label ?? (exact ? "定位记录" : "打开业务页面")}
     </Button>
   );
 }

@@ -1,9 +1,12 @@
 """Read and present the supported business metrics within one authorized snapshot."""
 
 import json
+from dataclasses import replace
 
 from server_app.domains.iacuc.rules import is_valid_iacuc_number
 
+from .animal_ledger import build_ledger_answer
+from .animal_species import animal_label
 from .fee_summary import build_fee_answer
 from .model import QueryLimitError
 from .query import MAX_RESULT_BYTES, Query, authorized_snapshot
@@ -13,6 +16,7 @@ ANIMAL_METRICS = [
     {"op": "countDistinct", "field": "slotId", "as": "activeCages"},
     {"op": "countMissing", "field": "animalCount", "as": "missingCages"},
 ]
+SOURCE_LABELS = {"cage_map": "按笼位图", "quantity_sheets": "按数量统计表"}
 
 
 def _condition(field, op, value):
@@ -30,6 +34,8 @@ def _animal_filters(scope):
     filters = [_condition("status", "eq", "active"), *_people(scope)]
     if scope.iacuc:
         filters.append(_condition("iacuc", "eq", scope.iacuc))
+    if scope.species:
+        filters.append(_condition("speciesCode", "eq", scope.species))
     return filters
 
 
@@ -41,16 +47,39 @@ def _option(label, **action):
     return {"label": label, "action": action}
 
 
+def _source_options(exclude=None):
+    return [_option(label, source=source) for source, label in SOURCE_LABELS.items() if source != exclude]
+
+
+def _clarify_source(scope):
+    title = "按哪个来源统计动物数量？"
+    return {
+        "answer": title,
+        "clarification": {
+            "title": title,
+            "description": "笼位图统计当前在用笼位的登记只数。数量统计表查看最近保存月份的台账结余。",
+        },
+        "results": [],
+        "context": scope.payload(),
+        "followUps": _source_options(),
+    }
+
+
 def _clarify_person(conn, check_deadline, scope):
     rows = conn.execute("SELECT 1 FROM researchers WHERE name = ? LIMIT 2", (scope.person,)).fetchall()
     if len(rows) < 2 or scope.iacuc:
         return None
-    filters = _animal_filters(scope) if scope.kind == "current_animals" else _people(scope)
+    dataset = "iacuc_projects"
+    filters = _people(scope)
+    if scope.kind == "current_animals":
+        dataset = "quantity_sheets" if scope.source == "quantity_sheets" else "occupancies"
+        if dataset == "occupancies":
+            filters = _animal_filters(scope)
     projects = _run(
         conn,
         check_deadline,
         {
-            "dataset": "occupancies" if scope.kind == "current_animals" else "iacuc_projects",
+            "dataset": dataset,
             "filters": filters + [{"field": "iacuc", "op": "notNull"}],
             "groupBy": ["iacuc"],
             "limit": 8,
@@ -116,13 +145,28 @@ def _animals(conn, check_deadline, scope, today):
     details = [_animal_details(conn, check_deadline, filters, scope.detail)] if groups and scope.detail else []
     if groups:
         details.append(result)
+    notes = []
+    if scope.species:
+        unknown = _run(
+            conn,
+            check_deadline,
+            {
+                "dataset": "occupancies",
+                "filters": [*_animal_filters(replace(scope, species=None)), {"field": "speciesCode", "op": "isNull"}],
+                "metrics": [{"op": "countDistinct", "field": "slotId", "as": "unknownCages"}],
+            },
+        )["rows"][0]["unknownCages"]
+        if unknown:
+            notes.append(f"该范围还有 {unknown} 个在用笼位的物种未能确认，未纳入统计。")
     return {
         "answer": "当前在养按在用笼位的登记只数统计。" if groups else "没有查到符合条件的在用笼位。",
         "summary": {
             "kind": "current_animals",
             "person": scope.person,
+            "source": "cage_map",
             "period": {"asOf": today.isoformat()},
             "groups": groups,
+            **({"notes": notes} if notes else {}),
         },
         "results": details,
         "followUps": actions,
@@ -131,6 +175,8 @@ def _animals(conn, check_deadline, scope, today):
 
 def business_answer(actor, scope, today, *, database_path=None):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline):
+        if scope.kind == "current_animals" and scope.source is None:
+            return _clarify_source(scope)
         clarification = _clarify_person(conn, check_deadline, scope)
         if clarification:
             return clarification
@@ -149,12 +195,23 @@ def business_answer(actor, scope, today, *, database_path=None):
             reply["followUps"] = (
                 [_option(f"只看 {month}", month=month) for month in scope.months[-4:]] if len(scope.months) > 1 else []
             )
+        elif scope.source == "quantity_sheets":
+            reply = build_ledger_answer(conn, scope, today, check_deadline)
+            reply["answer"] = (
+                "按最近保存月份的数量统计表读取已登记动物结余。"
+                if reply["summary"]["groups"]
+                else "没有找到符合该范围的数量统计表。"
+            )
         else:
             reply = _animals(conn, check_deadline, scope, today)
     reply["context"] = scope.payload()
+    if scope.kind == "current_animals":
+        reply.setdefault("followUps", []).extend(_source_options(scope.source))
     if summary := reply.get("summary"):
         if scope.iacuc:
             summary["iacuc"] = scope.iacuc
+        if scope.species:
+            summary["species"] = animal_label(scope.species)
         groups = summary["groups"]
         if len(groups) > 1 and not scope.group:
             reply["followUps"].extend(_option(f"只看 {item['pi']}", group=item["pi"]) for item in groups[:4])

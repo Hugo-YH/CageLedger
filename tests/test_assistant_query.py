@@ -313,7 +313,13 @@ class AssistantQueryTests(unittest.TestCase):
         with patch.object(
             conversation, "_plan", return_value={"intent": {"kind": "current_animals", "person": "张三"}}
         ):
-            reply = conversation.ask(ADMIN, {"question": "张三教授目前养了多少只动物？"}, database_path=self.db)
+            first = conversation.ask(ADMIN, {"question": "张三教授目前养了多少只动物？"}, database_path=self.db)
+        self.assertEqual(first["clarification"]["title"], "按哪个来源统计动物数量？")
+        reply = conversation.ask(
+            ADMIN,
+            {"question": "按笼位图", "context": first["context"], "action": {"source": "cage_map"}},
+            database_path=self.db,
+        )
         self.assertEqual(
             reply["summary"]["groups"],
             [
@@ -345,7 +351,8 @@ class AssistantQueryTests(unittest.TestCase):
         with patch.object(
             conversation, "_plan", return_value={"intent": {"kind": "current_animals", "person": "张三"}}
         ):
-            reply = conversation.ask(ADMIN, {"question": "张三养了多少只？"}, database_path=self.db)
+            first = conversation.ask(ADMIN, {"question": "张三养了多少只？"}, database_path=self.db)
+        reply = conversation.ask(ADMIN, {"question": "按笼位图", "context": first["context"]}, database_path=self.db)
         self.assertNotIn("summary", reply)
         self.assertIn("多位", reply["answer"])
         self.assertEqual(reply["followUps"], [{"label": "只查 IACUC-1", "action": {"iacuc": "IACUC-1"}}])
@@ -356,6 +363,75 @@ class AssistantQueryTests(unittest.TestCase):
             planner.assert_not_called()
         self.assertEqual(selected["summary"]["iacuc"], "IACUC-1")
         self.assertEqual(selected["summary"]["groups"][0]["recordedAnimals"], 12)
+
+    def test_group_rabbit_question_asks_source_then_reads_each_authorized_count(self):
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.executemany(
+                "UPDATE occupancies SET pi = '王小明', species = ? WHERE id = ?",
+                [
+                    ("兔子", "occupancy-1"),
+                    ("rabbit", "occupancy-2"),
+                    ("mouse", "occupancy-3"),
+                    ("兔", "occupancy-4"),
+                    ("兔", "occupancy-5"),
+                    ("", "occupancy-6"),
+                ],
+            )
+            conn.execute("UPDATE rooms SET payload=json_set(payload, '$.defaultSpecies','rabbit') WHERE id='room'")
+            sheet = {"rows": [{"id": "row", "date": "2026-11-28", "animalCount": 7}]}
+            conn.execute(
+                """INSERT INTO quantity_sheets(id,month,pi,iacuc,room_id,room_name,updated_at,payload)
+                   VALUES('s','2026-11','王小明','IACUC-1','room','饲养间 1','v1',?)""",
+                (json.dumps(sheet),),
+            )
+            conn.commit()
+        before = self.db.read_bytes()
+        question = "王小明组目前养了多少只兔子"
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(conversation, "_plan") as planner,
+        ):
+            first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+            self.assertEqual(first["context"], {"kind": "current_animals", "person": "王小明", "species": "rabbit"})
+            self.assertEqual(first["results"], [])
+            self.assertEqual(
+                [item["action"] for item in first["followUps"]], [{"source": "cage_map"}, {"source": "quantity_sheets"}]
+            )
+            cages = conversation.ask(
+                ADMIN, {"question": "那按笼位图吧", "context": first["context"]}, database_path=self.db
+            )
+            explicit = conversation.ask(ADMIN, {"question": "按笼位图，" + question}, database_path=self.db)
+            self.assertEqual(explicit, cages)
+            ledger = conversation.ask(
+                ADMIN,
+                {"question": "按数量统计表", "context": cages["context"], "action": {"source": "quantity_sheets"}},
+                database_path=self.db,
+            )
+            with self.assertRaises(PermissionError):
+                conversation.ask(ROOM_ADMIN, {"question": question}, database_path=self.db)
+            planner.assert_not_called()
+        self.assertEqual(cages["summary"]["source"], "cage_map")
+        self.assertEqual(cages["summary"]["species"], "兔")
+        self.assertEqual(
+            cages["summary"]["groups"], [{"pi": "王小明", "recordedAnimals": 12, "activeCages": 2, "missingCages": 1}]
+        )
+        self.assertIn("1 个在用笼位的物种未能确认", cages["summary"]["notes"][0])
+        self.assertEqual(ledger["summary"]["period"]["recordedThrough"], "2026-11-28")
+        self.assertEqual(ledger["summary"]["groups"][0]["recordedAnimals"], 7)
+        self.assertEqual(ledger["context"]["source"], "quantity_sheets")
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_model_plan_normalizes_lone_group_name_before_asking_for_source(self):
+        with patch.object(
+            conversation,
+            "_plan",
+            return_value={
+                "intent": {"kind": "current_animals", "person": "王小明组", "group": "王小明组", "species": "兔子"}
+            },
+        ):
+            answer = conversation.ask(ADMIN, {"question": "一共有多少只兔子在王小明组？"}, database_path=self.db)
+        self.assertEqual(answer["context"], {"kind": "current_animals", "person": "王小明", "species": "rabbit"})
+        self.assertEqual(answer["clarification"]["title"], "按哪个来源统计动物数量？")
 
     def test_typed_fee_carries_month_scope_into_follow_up_without_calling_the_model(self):
         with (

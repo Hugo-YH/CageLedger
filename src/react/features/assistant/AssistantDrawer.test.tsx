@@ -267,3 +267,131 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     undefined,
   ]);
 });
+
+it("asks for a source and switches sources while retaining the selected animal scope", async () => {
+  const scope: AssistantContext = { kind: "current_animals", person: "张三", species: "rabbit", cutoff: "2026-11-15" };
+  const cageScope: AssistantContext = { ...scope, source: "cage_map" };
+  const ledgerScope: AssistantContext = { ...scope, source: "quantity_sheets" };
+  const target = { view: "billing-quantity-saved" };
+  const locate = vi.fn(() => Promise.resolve(true));
+  ask
+    .mockResolvedValueOnce({
+      answer: "请选择数据来源。",
+      clarification: {
+        title: "按哪个来源统计动物数量？",
+        description: "笼位图反映当前占用。数量统计表反映指定日期的结余。",
+      },
+      context: scope,
+      followUps: [
+        { label: "按笼位图", action: { source: "cage_map" } },
+        { label: "按数量统计表", action: { source: "quantity_sheets" } },
+      ],
+      results: [],
+    })
+    .mockResolvedValueOnce({
+      answer: "这是笼位图的在养数量。",
+      summary: {
+        kind: "current_animals",
+        source: "cage_map",
+        person: "张三",
+        species: "兔",
+        period: { asOf: "2026-11-15" },
+        groups: [{ pi: "张三", activeCages: 5, missingCages: 1, recordedAnimals: 11 }],
+      },
+      followUps: [{ label: "改按数量统计表", action: { source: "quantity_sheets" } }],
+      context: cageScope,
+      results: [],
+    })
+    .mockResolvedValueOnce({
+      answer: "这是数量统计表的动物结余。",
+      summary: {
+        kind: "current_animals",
+        source: "quantity_sheets",
+        person: "张三",
+        species: "兔",
+        period: { asOf: "2026-11-15", month: "2026-11", recordedThrough: "2026-11-13" },
+        groups: [
+          { pi: "张三", activeCages: null, missingCages: null, recordCount: 2, missingCount: 1, recordedAnimals: 12 },
+        ],
+        notes: ["使用已保存的数量统计表。"],
+        target,
+      },
+      context: ledgerScope,
+      results: [],
+    });
+  render(<AssistantDrawer mobile canLocate={() => true} locate={locate} />);
+  const question = "2026-11-15 张三的兔有多少只？";
+  fireEvent.change(await open(), { target: { value: question } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+
+  expect(await screen.findByRole("heading", { name: "按哪个来源统计动物数量？" })).toBeVisible();
+  expect(screen.getByText("笼位图反映当前占用。数量统计表反映指定日期的结余。")).toBeVisible();
+  expect(screen.queryByText("请选择数据来源。")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "按数量统计表" })).toHaveStyle({ minHeight: "44px" });
+  fireEvent.click(screen.getByRole("button", { name: "按笼位图" }));
+  expect(await screen.findByText("数据来源 笼位图")).toBeVisible();
+  expect(screen.getByText("在用笼位")).toBeVisible();
+  expect(ask.mock.calls[1]).toEqual([
+    "按笼位图",
+    [{ role: "user", content: question }],
+    expect.any(AbortSignal),
+    scope,
+    { source: "cage_map" },
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: "改按数量统计表" }));
+  expect(await screen.findByText("数据来源 数量统计表")).toBeVisible();
+  expect(screen.getByText("已登记动物结余")).toBeVisible();
+  expect(screen.getByText("12 只")).toBeVisible();
+  expect(screen.getByText("2 张")).toBeVisible();
+  expect(screen.getByText("结余待核对的表")).toBeVisible();
+  expect(screen.getByText("最近记录日期 2026-11-13")).toBeVisible();
+  expect(screen.getByText("使用已保存的数量统计表。")).toBeVisible();
+  expect(screen.getAllByText("在用笼位")).toHaveLength(1);
+  expect(ask.mock.calls[2]).toEqual([
+    "改按数量统计表",
+    [{ role: "user", content: question }],
+    expect.any(AbortSignal),
+    cageScope,
+    { source: "quantity_sheets" },
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "打开数量统计表" }));
+  await waitFor(() => expect(locate).toHaveBeenCalledExactlyOnceWith(target));
+});
+
+it("keeps useful separate results and uses a standalone clarification without stale scope", async () => {
+  ask
+    .mockResolvedValueOnce({
+      answer: "没有数量统计表记录。",
+      summary: {
+        kind: "current_animals",
+        source: "quantity_sheets",
+        person: "张三",
+        period: { asOf: "2026-11-15", month: "2026-11" },
+        groups: [],
+      },
+      context: { kind: "current_animals", source: "quantity_sheets", person: "张三" },
+      results: [
+        { dataset: "quantity_rows", label: "数量表变动明细", grain: "记录", columns: [], rows: [], nextOffset: null },
+        ...reply.results,
+      ],
+      followUps: [{ label: "查看待进驻任务", question: "当前有哪些待进驻任务？" }],
+    })
+    .mockResolvedValueOnce({
+      answer: "暂时没有待进驻任务。",
+      results: [
+        { dataset: "placement_tasks", label: "待进驻任务明细", grain: "记录", columns: [], rows: [], nextOffset: null },
+      ],
+    });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
+  fireEvent.change(await open(), { target: { value: "查张三的数量统计表" } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+
+  expect(await screen.findByText("未查到符合范围的数量统计表记录。")).toBeVisible();
+  expect(screen.queryByText("数量表变动明细")).not.toBeInTheDocument();
+  expect(screen.getByText("¥2.50")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "查看待进驻任务" }));
+  expect(await screen.findByText("暂时没有待进驻任务。")).toBeVisible();
+  expect(screen.queryByText("待进驻任务明细")).not.toBeInTheDocument();
+  expect(ask.mock.calls[1]).toEqual(["当前有哪些待进驻任务？", [], expect.any(AbortSignal), undefined, undefined]);
+});

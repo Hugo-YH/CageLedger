@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 from server_app.domains.iacuc.rules import is_valid_iacuc_number, normalize_iacuc_number
 from server_app.repositories.person_names import split_person_names
 
+from .animal_question import ANIMAL_SOURCES, animal_source, count_term, source_reply
+from .animal_species import SPECIES_ALIASES, requested_species
 from .feeding_fee import MAX_MONTHS
 from .model import QueryError
 
@@ -52,6 +54,11 @@ def _name(value, *, limit=100):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise QueryError("助手查询范围无效")
     return value.strip()
+
+
+def _principal_name(value):
+    value = re.sub(r"\s*(?:的)?(?:课题组|研究组|团队|组)$", "", value).strip()
+    return re.sub(r"\s*(?:教授|老师|博士|先生|女士)$", "", value).strip()
 
 
 def _project(value):
@@ -168,6 +175,8 @@ class Scope:
     months: tuple[str, ...] = ()
     cutoff: date | None = None
     detail: str | None = None
+    species: str | None = None
+    source: str | None = None
 
     def payload(self):
         return {
@@ -178,6 +187,8 @@ class Scope:
             **({"months": list(self.months)} if self.months else {}),
             **({"cutoff": self.cutoff.isoformat()} if self.cutoff else {}),
             **({"detail": self.detail} if self.detail else {}),
+            **({"species": self.species} if self.species else {}),
+            **({"source": self.source} if self.source else {}),
         }
 
 
@@ -187,31 +198,47 @@ def _base_scope(value, optional):
     kind = value.get("kind")
     if not isinstance(kind, str) or kind not in KINDS:
         raise QueryError("助手查询类型无效")
-    person = _name(value.get("person"))
-    person = re.sub(r"\s*(?:教授|老师|博士|先生|女士)$", "", person).strip()
+    person = _principal_name(_name(value.get("person")))
     group = _name(value["group"]) if "group" in value else None
+    if group and group != person and _principal_name(group) == person:
+        group = None
     if not person or split_person_names(person) != (person,) or (group and person not in split_person_names(group)):
         raise QueryError("请提供明确的项目负责人或负责人组合")
     return Scope(kind, person, group, _project(value["iacuc"]) if "iacuc" in value else None)
 
 
 def planned_scope(value, question, history, today):
-    scope = _base_scope(value, ())
+    scope = _base_scope(value, ("species",))
     user_text = "\n".join((*history, question))
     if any(value not in user_text for value in (scope.person, scope.group, scope.iacuc) if value):
         raise Clarification("请确认项目负责人姓名。如需按项目查询，请同时提供 IACUC 编号。")
     if scope.kind == "feeding_fee":
+        if "species" in value:
+            raise Clarification("月度饲养费按负责人组合和月份核算。请确认查询范围。")
         months, cutoff = fee_period(question, today)
         return replace(scope, months=months, cutoff=cutoff)
     if MONTH_TOKEN.search(question) or RECENT.search(question) or re.search(r"昨天|上月|上个月|去年", question):
         raise Clarification("当前在养按今天的在用笼位统计。查询历史只数请说明要查看的台账日期。")
-    return scope
+    named_animal = count_term(question)
+    species = requested_species(named_animal)
+    if named_animal and species is None and named_animal not in {"动物", "实验动物"}:
+        raise Clarification("请明确要统计的物种。如果问的是某个品系，请写明完整名称和查询范围。")
+    if "species" in value:
+        selected = requested_species(_name(value["species"], limit=40))
+        if selected is None or not (
+            selected == species or any(term in user_text for term in (*SPECIES_ALIASES[selected], selected))
+        ):
+            raise Clarification("请确认要统计的物种，例如兔、小鼠或猴。")
+        if species and species != selected:
+            raise Clarification("提问中的物种和查询范围不一致，请确认要统计的物种。")
+        species = selected
+    return replace(scope, species=species, source=animal_source(question))
 
 
 def read_context(value, today):
     if value is None:
         return None
-    scope = _base_scope(value, ("months", "cutoff", "detail"))
+    scope = _base_scope(value, ("months", "cutoff", "detail", "species", "source"))
     months = value.get("months", [])
     cutoff, detail = value.get("cutoff"), value.get("detail")
     if scope.kind == "current_animals":
@@ -221,8 +248,21 @@ def read_context(value, today):
             or (detail is not None and (not isinstance(detail, str) or detail not in DETAILS))
         ):
             raise QueryError("在养查询的追问范围无效")
-        return replace(scope, detail=detail)
-    if not isinstance(months, list) or not 1 <= len(months) <= MAX_MONTHS or detail is not None:
+        species = requested_species(_name(value["species"], limit=40)) if "species" in value else None
+        source = value.get("source")
+        if ("species" in value and species is None) or (
+            source is not None and (not isinstance(source, str) or source not in ANIMAL_SOURCES)
+        ):
+            raise QueryError("动物数量查询的物种或来源无效")
+        if source == "quantity_sheets" and detail:
+            raise QueryError("数量统计表的追问范围无效")
+        return replace(scope, detail=detail, species=species, source=source)
+    if (
+        not isinstance(months, list)
+        or not 1 <= len(months) <= MAX_MONTHS
+        or detail is not None
+        or {"species", "source"} & value.keys()
+    ):
         raise QueryError("饲养费的追问月份无效")
     months = tuple(_month_key(index) for index in sorted({_month_index(value) for value in months}))
     if cutoff is not None:
@@ -247,10 +287,18 @@ def follow_up(scope, action):
         return replace(scope, group=group)
     if key == "iacuc":
         return replace(scope, iacuc=_project(value))
+    if key == "source" and scope.kind == "current_animals" and isinstance(value, str) and value in ANIMAL_SOURCES:
+        return replace(scope, source=value, detail=None)
     if key == "month" and scope.kind == "feeding_fee" and value in scope.months:
         return replace(scope, months=(value,))
-    if key == "detail" and scope.kind == "current_animals" and isinstance(value, str) and value in DETAILS:
-        return replace(scope, detail=value)
+    if (
+        key == "detail"
+        and scope.kind == "current_animals"
+        and scope.source != "quantity_sheets"
+        and isinstance(value, str)
+        and value in DETAILS
+    ):
+        return replace(scope, source="cage_map", detail=value)
     raise QueryError("助手追问操作无效")
 
 
@@ -267,8 +315,12 @@ def text_follow_up(scope, question):
             return follow_up(scope, {"month": matches[0]})
         raise Clarification("请从上次查询范围内选择一个月份。如有相同月份，请写明年份。")
     if scope.kind == "current_animals":
+        if source := source_reply(question):
+            return follow_up(scope, {"source": source})
         text = re.sub(r"^(?:那[就么]?|再)\s*", "", question).rstrip("？?。")
         if text in DETAIL_ACTIONS:
+            if scope.source == "quantity_sheets":
+                raise Clarification("数量统计表按整表记录结余。查看笼位缺项或按房间的实时只数，请回复「按笼位图」。")
             return follow_up(scope, {"detail": DETAIL_ACTIONS[text]})
     if (match := PROJECT_ACTION.fullmatch(question)) and is_valid_iacuc_number(match.group(1)):
         return follow_up(scope, {"iacuc": match.group(1)})

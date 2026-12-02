@@ -10,6 +10,7 @@ export type AssistantTarget = {
   slotId?: string;
   taskId?: string;
   workflowId?: string;
+  sheetId?: string;
 };
 
 export type AssistantCell = string | number | boolean | null;
@@ -36,6 +37,8 @@ export type AssistantFeeMonth = {
 };
 
 export type AssistantFeeMetric = "grossAmount" | "supportAmount" | "payableAmount";
+
+export type AssistantAnimalSource = "cage_map" | "quantity_sheets";
 
 export type AssistantFeeGroup = {
   pi: string;
@@ -66,8 +69,19 @@ export type AssistantSummary =
       kind: "current_animals";
       person: string;
       iacuc?: string;
-      period: { asOf: string };
-      groups: Array<{ pi: string; recordedAnimals: number | null; activeCages: number; missingCages: number }>;
+      source?: AssistantAnimalSource;
+      species?: string;
+      period: { asOf: string; month?: string; recordedThrough?: string | null };
+      groups: Array<{
+        pi: string;
+        recordedAnimals: number | null;
+        activeCages?: number | null;
+        missingCages?: number | null;
+        recordCount?: number;
+        missingCount?: number;
+      }>;
+      notes?: string[];
+      target?: AssistantTarget;
     };
 
 export type AssistantContext = {
@@ -78,15 +92,20 @@ export type AssistantContext = {
   months?: string[];
   cutoff?: string;
   detail?: "room" | "missing";
+  source?: AssistantAnimalSource;
+  species?: string;
 };
 
-export type AssistantAction = Pick<AssistantContext, "group" | "iacuc" | "detail"> & { month?: string };
+export type AssistantAction = Pick<AssistantContext, "group" | "iacuc" | "detail" | "source"> & { month?: string };
 
-export type AssistantFollowUp = { label: string; action: AssistantAction };
+export type AssistantFollowUp = { label: string } & ({ action: AssistantAction } | { question: string });
+
+export type AssistantClarification = { title: string; description?: string };
 
 export type AssistantAnswer = {
   answer: string;
   results: AssistantQueryResult[];
+  clarification?: AssistantClarification;
   summary?: AssistantSummary;
   context?: AssistantContext;
   followUps?: AssistantFollowUp[];
