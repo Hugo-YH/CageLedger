@@ -146,6 +146,40 @@ class CageTransactionTests(unittest.TestCase):
             {k: v for k, v in event.items() if k != "id"}, {k: v for k, v in expected_events[0].items() if k != "id"}
         )
 
+    def test_new_or_changed_strain_is_standardized_in_storage_and_audit(self):
+        item = {**self.original, "species": "mouse", "strainStandard": "b6j"}
+        saved = self.write("PUT", item, actor=STAFF)["item"]
+        self.assertEqual(saved["strainStandard"], "C57BL/6J")
+        payload = self.conn.execute("SELECT payload FROM occupancies WHERE id = 'current'").fetchone()[0]
+        event = self.conn.execute("SELECT payload FROM audit_events WHERE entity_id = 'current'").fetchone()[0]
+        self.assertEqual(json.loads(payload)["strainStandard"], "C57BL/6J")
+        self.assertEqual(json.loads(event)["after"]["strainStandard"], "C57BL/6J")
+
+        created = self.write(
+            "POST",
+            {"id": "new", "slotId": "a2", "status": "active", "species": "rabbit", "strainStandard": "NZW"},
+            actor=STAFF,
+        )["item"]
+        self.assertEqual(created["strainStandard"], "新西兰白兔")
+
+    def test_untouched_omitted_and_explicitly_cleared_strain_keep_their_meaning(self):
+        legacy = {**self.original, "species": "mouse", "strainStandard": "C57"}
+        oc.upsert_occupancy_record(self.conn, legacy)
+        self.conn.commit()
+        unchanged = self.write("PUT", {**legacy, "notes": "更新备注"})["item"]
+        self.assertEqual(unchanged["strainStandard"], "C57")
+
+        omitted = {name: value for name, value in unchanged.items() if name != "strainStandard"}
+        preserved = self.write("PUT", omitted, expected=unchanged["updatedAt"])["item"]
+        self.assertEqual(preserved["strainStandard"], "C57")
+
+        unknown = self.write("PUT", {**preserved, "strainStandard": "C57，3周龄"}, expected=preserved["updatedAt"])[
+            "item"
+        ]
+        self.assertEqual(unknown["strainStandard"], "C57，3周龄")
+        cleared = self.write("PUT", {**unknown, "strainStandard": None}, expected=unknown["updatedAt"])["item"]
+        self.assertIsNone(cleared["strainStandard"])
+
     def test_scope_does_not_decode_unrelated_payloads_or_load_audit_history(self):
         # Valid but large unrelated business history must not be read/decoded.
         for index in range(50):

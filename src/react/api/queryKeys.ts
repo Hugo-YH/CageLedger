@@ -20,6 +20,7 @@ export const queryKeys = {
   publicCageCard: (qrId: string) => ["public-cage-card", qrId] as const,
   bootstrap: (scope: string, roomId = "") => ["bootstrap", scope, roomId] as const,
   cageRoom: (roomId: string) => ["bootstrap", "room", roomId] as const,
+  cageStrains: (species: string, query: string | null) => ["cage-strains", species, query] as const,
   dashboardOverview: (month?: string) => ["dashboard-overview", month ?? "default"] as const,
   dashboardOverviewRoot: ["dashboard-overview"] as const,
   receptionRoot: ["reception"] as const,

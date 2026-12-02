@@ -2,8 +2,9 @@
 
 import re
 
-from server_app.domains.intake.rules import SPECIES_CODES, species_label
 from server_app.shared import clean_text
+
+from .rules import SPECIES_CODES, species_label
 
 SPECIES_ALIASES = {
     "mouse": ("小鼠", "mice"),
@@ -16,7 +17,7 @@ SPECIES_ALIASES = {
 }
 ALIASES = {alias: code for code, aliases in SPECIES_ALIASES.items() for alias in (code, *aliases)}
 LEGACY_LABELS = {
-    "mouse": re.compile(r"小鼠|\b(?:mouse|mice)\b"),
+    "mouse": re.compile(r"小白?鼠|\b(?:mouse|mice)\b"),
     "rat": re.compile(r"大鼠|\brats?\b"),
     "guinea_pig": re.compile(r"豚鼠|\bguinea[ _-]pigs?\b"),
     "rabbit": re.compile(r"兔|\brabbits?\b"),

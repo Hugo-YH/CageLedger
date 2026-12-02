@@ -11,7 +11,9 @@ from typing import Any
 from server_app.cache import invalidate_data_cache, invalidate_data_cache_prefixes, log_perf
 from server_app.db import connect_db
 from server_app.domains.administration import merge_audit_logs, write_audit_events
+from server_app.domains.billing import billing_profile_for_occupancy
 from server_app.domains.cages import sync_slot_statuses
+from server_app.domains.cages.strains import standardize_cage_strain
 from server_app.domains.state.audit_diff import build_audit_events, validate_state_write_permission
 from server_app.domains.state.occupancy import occupancy_structured_values, occupancy_with_snapshots
 from server_app.repositories.cage_transactions import read_cage_applications, read_cage_context
@@ -34,6 +36,18 @@ def upsert_occupancy_record(conn, occupancy):
     return upsert_occupancy_record_repository(conn, occupancy, occupancy_structured_values)
 
 
+def _normalize_changed_strain(item, previous, state):
+    if "strainStandard" not in item:
+        if previous and "strainStandard" in previous:
+            item["strainStandard"] = previous["strainStandard"]
+        return
+    value = item["strainStandard"]
+    if not isinstance(value, str) or (previous and value == previous.get("strainStandard")):
+        return
+    species = clean_text(item.get("species")) or billing_profile_for_occupancy(item, state)["species"]
+    item["strainStandard"] = standardize_cage_strain(value, species) or value
+
+
 def write_occupancy_entity_state(method, item_id, payload, actor, spec, ports):
     started_at = time.perf_counter()
     status = HTTPStatus.OK
@@ -46,10 +60,12 @@ def write_occupancy_entity_state(method, item_id, payload, actor, spec, ports):
         old_item = next((item for item in old_state.get("occupancies", []) if item.get("id") == item_id), None)
         item["updatedAt"] = updated_at
         if method == "POST":
+            _normalize_changed_strain(item, None, state)
             ports.insert_entity(state, "occupancies", item)
             status = HTTPStatus.CREATED
         elif method == "PUT":
             require_current_version(old_item or {}, payload.get("expectedUpdatedAt"), "笼位占用记录")
+            _normalize_changed_strain(item, old_item, state)
             ports.replace_entity(state, "occupancies", item_id, item)
         elif method == "DELETE":
             item = ports.delete_entity(state, "occupancies", item_id)

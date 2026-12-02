@@ -11,6 +11,7 @@ import json
 import re
 import unicodedata
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,8 @@ _INDEX_PATH = Path(__file__).resolve().parent.parent.parent / "resources" / "int
 _SEPARATOR_RE = re.compile(r"[\s\-_/\\.,;:·（）()【】\[\]<>]+")
 _TRAILING_MOUSE_RE = re.compile(r"(小鼠|小白鼠|mouse|mice)$")
 _NOTE_SEPARATOR_RE = re.compile(r"[，,、；;]")
+_DESCRIPTION_KEYS = frozenset(("3w", "黑鼠", "小黑鼠", "白鼠", "小白鼠", "小鼠", "小白", "mouse", "mice"))
 
-_entries: list[dict[str, Any]] | None = None
 _alias_map: dict[str, str] | None = None
 _index_map: dict[str, str] | None = None
 
@@ -31,13 +32,14 @@ def normalize_strain_key(raw: str) -> str:
     return _SEPARATOR_RE.sub("", text)
 
 
+@lru_cache(maxsize=1)
 def _load_entries() -> list[dict[str, Any]]:
     data = json.loads(_ALIAS_PATH.read_text(encoding="utf-8"))
     return data["entries"]
 
 
 def _alias_map_cached() -> dict[str, str]:
-    global _entries, _alias_map
+    global _alias_map
     if _alias_map is None:
         loaded = _load_entries()
         alias_map: dict[str, str] = {}
@@ -45,7 +47,6 @@ def _alias_map_cached() -> dict[str, str]:
             standard = entry["standard"]
             for alias in entry["aliases"]:
                 alias_map[normalize_strain_key(alias)] = standard
-        _entries = loaded
         _alias_map = alias_map
     return _alias_map
 
@@ -87,6 +88,44 @@ def standardize_strain(raw: str) -> str:
         if index_name:
             return index_name
     return ""
+
+
+def standardize_mouse_strain_exact(raw: str) -> str:
+    """Match an entire editable label, preserving an explicitly chosen MGI name."""
+    text = raw.strip()
+    key = normalize_strain_key(text)
+    shortened = _TRAILING_MOUSE_RE.sub("", key)
+    if not shortened or key in _DESCRIPTION_KEYS or shortened in _DESCRIPTION_KEYS:
+        return ""
+    aliases = _alias_map_cached()
+    index = _index_map_cached()
+    exact_name = index.get(key)
+    if exact_name and exact_name.casefold() == text.casefold():
+        return exact_name
+    return aliases.get(key) or aliases.get(shortened) or exact_name or index.get(shortened, "")
+
+
+def mouse_strain_options(query: str, limit: int) -> list[str]:
+    key = normalize_strain_key(query)
+    if not query:
+        return [entry["standard"] for entry in _load_entries()[:limit]]
+    if not key or key in _DESCRIPTION_KEYS:
+        return []
+    # Prefer curated aliases, then exact MGI prefixes and substrings. Dedupe
+    # canonical labels before counting against the bounded response.
+    matches = chain(
+        (standardize_mouse_strain_exact(query),),
+        (name for alias, name in _alias_map_cached().items() if key in alias and alias not in _DESCRIPTION_KEYS),
+        (name for normalized, name in _index_map_cached().items() if normalized.startswith(key)),
+        (name for normalized, name in _index_map_cached().items() if key in normalized),
+    )
+    names: dict[str, None] = {}
+    for match in matches:
+        if match:
+            names[match] = None
+            if len(names) == limit:
+                break
+    return list(names)
 
 
 _SUPPLIER_ALIAS_PATH = _ALIAS_PATH.with_name("supplier-aliases.json")

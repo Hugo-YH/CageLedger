@@ -2,7 +2,7 @@
 
 import re
 
-from .animal_species import requested_species
+from server_app.domains.intake.animal_species import requested_species
 
 ANIMAL_SOURCES = {
     "cage_map": ("笼位图", "笼位台账"),

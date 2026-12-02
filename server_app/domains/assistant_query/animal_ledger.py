@@ -7,9 +7,9 @@ from itertools import groupby
 
 from server_app.domains.billing.profiles import BILLING_RULES
 from server_app.domains.iacuc.rules import normalize_iacuc_number
+from server_app.domains.intake.animal_species import animal_label, canonical_species
 from server_app.repositories.person_names import split_person_names
 
-from .animal_species import animal_label, canonical_species
 from .model import QueryLimitError
 
 MAX_MONTH_SHEETS = 200

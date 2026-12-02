@@ -4,9 +4,9 @@ import json
 from dataclasses import replace
 
 from server_app.domains.iacuc.rules import is_valid_iacuc_number
+from server_app.domains.intake.animal_species import animal_label
 
 from .animal_ledger import build_ledger_answer, has_ledger_records
-from .animal_species import animal_label
 from .fee_summary import build_fee_answer
 from .feeding_fee import _keys, fee_owner_projects
 from .intent import PERSON_ROLES

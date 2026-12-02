@@ -8,8 +8,17 @@ import { ActionButton, ReadOnlyInput } from "../../../components/ui";
 import { animalAgeText, cageCode, cageSpecies, emptyOccupancy } from "../../../../domain/cages";
 import { animalSpeciesOptions, normalizeIntakeSex } from "../../../../domain/intake";
 import { Field, SexSelect, SlotStatusSelect } from "./CageFormControls";
+import { CageStrainInput } from "./CageStrainInput";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import { today } from "./cageWorkspaceDate";
+
+const strainDictionarySpecies = new Set(["mouse", "guinea_pig", "rabbit"]);
+
+function identifiedSpecies(occupancySpecies: string | undefined, roomSpecies: string) {
+  const source = occupancySpecies?.trim() || roomSpecies.trim();
+  const species = cageSpecies(occupancySpecies, roomSpecies);
+  return species === "mouse" && !/小白?鼠|\b(?:mouse|mice)\b/i.test(source) ? "" : species;
+}
 
 export function SlotEditor({
   slot,
@@ -40,7 +49,9 @@ export function SlotEditor({
     () => occupancy || emptyOccupancy(slot.id, cageCode(slot, rack.index, roomName), today),
   );
   const [confirmClear, setConfirmClear] = useState(false);
-  const species = cageSpecies(draft.species, roomSpecies);
+  const species = identifiedSpecies(draft.species, roomSpecies);
+  const strainSpecies = strainDictionarySpecies.has(species) ? species : "";
+  const strainValue = draft.strainStandard === null ? "" : draft.strainStandard || strain || "";
   const showMonkeyFields = species === "monkey";
   const intakeSex = normalizeIntakeSex(intakeDetails?.sex);
   const animalSex = draft.animalSex || (intakeSex === "雌性" ? "female" : intakeSex === "雄性" ? "male" : "unknown");
@@ -72,7 +83,10 @@ export function SlotEditor({
     const isCurrent = beginOperation();
     setError("");
     try {
-      await save.mutateAsync({ item: { ...draft, slotId: slot.id }, exists: Boolean(occupancy) });
+      await save.mutateAsync({
+        item: { ...draft, slotId: slot.id, species: draft.species?.trim() ? draft.species : species || undefined },
+        exists: Boolean(occupancy),
+      });
       if (!isCurrent()) return;
       feedback.success("笼位已保存", cageCode(slot, rack.index, roomName));
       onClose();
@@ -150,15 +164,23 @@ export function SlotEditor({
               id="cage-slot-species"
               disabled={save.isPending}
               options={animalSpeciesOptions}
+              placeholder="请选择物种"
               value={species || undefined}
-              onChange={(value) => update("species", value)}
+              onChange={(value) =>
+                setDraft((current) => ({
+                  ...current,
+                  species: value,
+                  ...(species && species !== value ? { strainStandard: null } : {}),
+                }))
+              }
             />
           </label>
           {showMonkeyFields ? null : sexSelect}
-          <Field
+          <CageStrainInput
+            key={species}
+            species={strainSpecies}
             disabled={save.isPending}
-            label="品系"
-            value={draft.strainStandard === null ? "" : draft.strainStandard || strain || ""}
+            value={strainValue}
             onChange={(value) => update("strainStandard", value ? value : null)}
           />
           <Field

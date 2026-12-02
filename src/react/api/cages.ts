@@ -1,8 +1,32 @@
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import type { CageSlot, Occupancy, OccupancyWriteResponse, PlacementWriteResponse, RoomWorkspace } from "./contracts";
 import { requestJson } from "./client";
 import { queryKeys } from "./queryKeys";
+
+export function useCageStrains(species: string, text: string | null) {
+  const [debounced, setDebounced] = useState(text);
+  useEffect(() => {
+    if (!text) return;
+    const timer = window.setTimeout(() => setDebounced(text), 250);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  // Release the previous query while the next input is debouncing, including on blur.
+  const query = text === "" || text === debounced ? text : null;
+  const enabled = Boolean(species) && query !== null;
+  const response = useQuery({
+    queryKey: queryKeys.cageStrains(species, query),
+    queryFn: ({ signal }) =>
+      requestJson<{ item: string; items: string[] }>(
+        `/api/cage-strains?${new URLSearchParams({ species, q: query ?? "" })}`,
+        { signal },
+      ),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+  return enabled ? response.data : undefined;
+}
 
 async function refreshCageRoom(client: QueryClient, roomId: string, changedSlots: CageSlot[] = []) {
   const rackIds = new Set(changedSlots.map((slot) => slot.rackId));

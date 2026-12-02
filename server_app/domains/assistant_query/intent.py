@@ -6,6 +6,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from server_app.domains.iacuc.rules import is_valid_iacuc_number, normalize_iacuc_number
+from server_app.domains.intake.animal_species import SPECIES_ALIASES, requested_species
 from server_app.repositories.person_names import split_person_names
 
 from .animal_question import (
@@ -17,7 +18,6 @@ from .animal_question import (
     person_role_reply,
     source_reply,
 )
-from .animal_species import SPECIES_ALIASES, requested_species
 from .feeding_fee import MAX_MONTHS
 from .model import QueryError
 

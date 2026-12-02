@@ -10,10 +10,10 @@ from pathlib import Path
 from time import monotonic
 
 from server_app.config import DB_PATH
+from server_app.domains.intake.animal_species import canonical_species
 from server_app.repositories.person_names import split_person_names
 from server_app.shared.money_fields import exact_cents
 
-from .animal_species import canonical_species
 from .catalog import DATASETS
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError

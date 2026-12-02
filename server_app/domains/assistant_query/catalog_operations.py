@@ -80,6 +80,7 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
             "owner": ("o.owner", "实验负责人", "people"),
             "species": ("o.species", "动物种类"),
             "speciesCode": ("assistant_animal_species(o.species)", "标准物种代码"),
+            "strain": ("NULLIF(json_extract(o.payload, '$.strainStandard'), '')", "占用登记品系"),
             "animalCount": ("NULLIF(json_extract(o.payload, '$.animalCount'), '')", "动物只数", "integer"),
             "startDate": ("o.start_date", "入驻日期", "date"),
             "endDate": ("o.end_date", "结束日期", "date"),
