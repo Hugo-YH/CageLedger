@@ -6,6 +6,7 @@ import { createQuantityRow } from "../../../../domain/quantitySheets";
 import { QuantityEntryCells } from "./QuantityEntryCells";
 import type { QuantityRowHandle } from "./quantityEntry";
 import { quantitySheetValidationIssues, normalizeQuantitySheet } from "../../../../domain/quantitySheets";
+import type { QuantitySheetOpeningBalance } from "../../../../contracts/quantity";
 
 afterEach(() => cleanup());
 
@@ -87,6 +88,109 @@ it("retains a saved first-row date when the month changes", () => {
   rerender(editor("2026-09"));
   expect(screen.getByLabelText("第 1 行日期")).toHaveValue("2026-10-01");
   expect(ref.current?.getRow()).toEqual(row);
+});
+
+it("prefills untouched day-one counts and removes only the source values when the date changes", () => {
+  const ref = createRef<QuantityRowHandle>();
+  const row = createQuantityRow("2026-10", true);
+  const changed = vi.fn();
+  const onOpeningApplied = vi.fn();
+  const opening = { date: "2026-09-28", animalCount: 0, cageCount: 7 };
+  const editor = (openingBalance?: QuantitySheetOpeningBalance) => (
+    <table>
+      <tbody>
+        <tr>
+          <QuantityEntryCells
+            ref={ref}
+            row={row}
+            index={0}
+            month="2026-10"
+            defaultDate="2026-10-01"
+            animalDetails
+            openingAnimalDetails
+            openingBalance={openingBalance}
+            onOpeningApplied={onOpeningApplied}
+            shortViewport={false}
+            showCalculatedPlaceholders
+            onChanged={changed}
+          />
+        </tr>
+      </tbody>
+    </table>
+  );
+  const { rerender } = render(editor());
+  const cage = screen.getByLabelText("第 1 行结余笼数");
+  const animal = screen.getByLabelText("第 1 行结余总数");
+  const date = screen.getByLabelText("第 1 行日期");
+  fireEvent.change(cage, { target: { value: "3" } });
+  fireEvent.change(cage, { target: { value: "" } });
+  rerender(editor(opening));
+  expect(animal).toHaveValue(0);
+  expect(cage).toHaveValue(null);
+  expect(ref.current?.getRow()).toMatchObject({
+    date: "2026-10-01",
+    animalCount: 0,
+    cageCount: null,
+    balanceSource: "manual",
+  });
+  expect(onOpeningApplied).toHaveBeenLastCalledWith(opening);
+  expect(changed).toHaveBeenCalledTimes(4);
+
+  fireEvent.change(date, { target: { value: "12" } });
+  expect(animal).toHaveValue(null);
+  expect(ref.current?.getRow()).toMatchObject({ date: "2026-10-12", animalCount: null, cageCount: null });
+  expect(onOpeningApplied).toHaveBeenLastCalledWith(undefined);
+  fireEvent.change(date, { target: { value: "1" } });
+  expect(animal).toHaveValue(0);
+  fireEvent.change(animal, { target: { value: "9" } });
+  rerender(editor({ date: "2026-09-29", animalCount: 12, cageCount: 4 }));
+  expect(animal).toHaveValue(9);
+  expect(cage).toHaveValue(null);
+  expect(onOpeningApplied).toHaveBeenLastCalledWith(undefined);
+});
+
+it("does not apply an opening animal count until the sheet enables animal details", () => {
+  const ref = createRef<QuantityRowHandle>();
+  const row = createQuantityRow("2026-10", true);
+  const opening = { date: "2026-09-28", animalCount: 8, cageCount: 2 };
+  const onOpeningApplied = vi.fn();
+  const changed = vi.fn();
+  const editor = (animalDetails: boolean, openingAnimalDetails = animalDetails) => (
+    <table>
+      <tbody>
+        <tr>
+          <QuantityEntryCells
+            ref={ref}
+            row={row}
+            index={0}
+            month="2026-10"
+            openingBalance={opening}
+            openingAnimalDetails={openingAnimalDetails}
+            onOpeningApplied={onOpeningApplied}
+            animalDetails={animalDetails}
+            shortViewport={false}
+            showCalculatedPlaceholders
+            onChanged={changed}
+          />
+        </tr>
+      </tbody>
+    </table>
+  );
+  const { rerender } = render(editor(false));
+  expect(screen.getByLabelText("第 1 行结余笼数")).toHaveValue(2);
+  expect(ref.current?.getRow()).toMatchObject({ animalCount: null, cageCount: 2 });
+  rerender(editor(true, false));
+  expect(screen.getByLabelText("第 1 行结余总数")).toHaveValue(null);
+  rerender(editor(true));
+  expect(screen.getByLabelText("第 1 行结余总数")).toHaveValue(8);
+  rerender(editor(false));
+  expect(ref.current?.getRow()).toMatchObject({ animalCount: null, cageCount: 2 });
+
+  rerender(editor(true));
+  fireEvent.change(screen.getByLabelText("第 1 行结余总数"), { target: { value: "4" } });
+  rerender(editor(false));
+  rerender(editor(true));
+  expect(screen.getByLabelText("第 1 行结余总数")).toHaveValue(4);
 });
 
 it("keeps date and transfer edits local while only numeric changes notify balance propagation", () => {

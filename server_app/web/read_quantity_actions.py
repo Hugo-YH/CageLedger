@@ -10,6 +10,7 @@ from server_app.domains.quantity.facade import (
     list_quantity_sheet_filter_options,
     list_quantity_sheets_page,
 )
+from server_app.domains.quantity.opening_balance import previous_month_opening_balance
 from server_app.repositories.billing import find_latest_quantity_sheet_pi as find_latest_quantity_sheet_pi_repository
 from server_app.repositories.payload import read_payloads
 from server_app.shared import clean_text
@@ -53,6 +54,20 @@ class ReadQuantityActionsMixin:
         with connect_db() as conn:
             self.send_json({"item": find_latest_quantity_sheet_pi_repository(conn, iacuc, before_month)})
         return
+
+    def get_quantity_sheet_opening_balance(self, path):
+        if not self.require_user():
+            return
+        query = parse_qs(urlparse(self.path).query)
+        month, iacuc, room_id = (clean_text(query.get(key, [""])[0]) for key in ("month", "iacuc", "roomId"))
+        try:
+            with connect_db() as conn:
+                conn.execute("BEGIN")
+                balance = previous_month_opening_balance(conn, month, iacuc, room_id)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self.send_json({"item": balance})
 
     def get_quantity_sheet_rooms(self, path):
         if not self.require_user():

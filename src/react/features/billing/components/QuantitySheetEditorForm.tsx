@@ -1,11 +1,11 @@
 import { InfoCircleFilled } from "@ant-design/icons";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, Button, DatePicker, Input, Popover, Select, Space, Tag, Typography, type InputRef } from "antd";
 import dayjs from "dayjs";
-import type { SessionUser } from "../../../api/contracts";
+import type { QuantitySheetOpeningBalance, SessionUser } from "../../../api/contracts";
 import { createQuantityRow } from "../../../../domain/quantitySheets";
 import { ActionButton, CommandBar, ReadOnlyInput } from "../../../components/ui";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
@@ -31,6 +31,7 @@ export function QuantitySheetEditorForm({
   const {
     draft,
     setDraft,
+    openingBalance,
     editorRows,
     setEditorRows,
     notice,
@@ -54,6 +55,7 @@ export function QuantitySheetEditorForm({
     validateEditor,
     restoreSourceField,
   } = editor;
+  const [appliedOpening, setAppliedOpening] = useState<QuantitySheetOpeningBalance>();
   const visibleNotice = iacucLookup.error || notice;
   const visibleNoticeKind = iacucLookup.error ? "error" : noticeKind;
   const sourceMatch =
@@ -242,10 +244,18 @@ export function QuantitySheetEditorForm({
           新增统计表页
         </ActionButton>
       </div>
+      {openingBalance && openingBalance === appliedOpening ? (
+        <Typography.Text type="secondary" role="status">
+          已带入上月结余（登记至 {openingBalance.date}）
+        </Typography.Text>
+      ) : null}
       <QuantityEditorPages
         rows={editorRows}
         month={draft.month}
         defaultFirstDate={mode === "entry" ? (draft.month ? `${draft.month}-01` : "") : undefined}
+        openingBalance={openingBalance}
+        openingAnimalDetails={animalDetails}
+        onOpeningApplied={setAppliedOpening}
         animalDetails={animalDetails || validationRowsExpanded}
         showCalculatedPlaceholders={mode === "entry"}
         rowRefs={rowRefs}

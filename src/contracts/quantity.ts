@@ -100,3 +100,9 @@ export interface QuantitySheetWriteResponse {
   item: QuantitySheet;
   affectedItems?: QuantitySheet[];
 }
+
+export interface QuantitySheetOpeningBalance {
+  date: string;
+  animalCount: number | null;
+  cageCount: number | null;
+}

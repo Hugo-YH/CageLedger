@@ -2,7 +2,7 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useRef, 
 import { Button, Calendar, Input, Popover, Select } from "antd";
 import dayjs from "dayjs";
 
-import type { QuantitySheetRow } from "../../../api/contracts";
+import type { QuantitySheetOpeningBalance, QuantitySheetRow } from "../../../api/contracts";
 import type { QuantitySheetValidationIssue } from "../../../../domain/quantitySheets";
 import { quantityValidationProps } from "../quantityValidation";
 import { QuantityFieldError } from "./QuantityFieldError";
@@ -28,6 +28,9 @@ export const QuantityEntryCells = memo(
       row: QuantitySheetRow;
       index: number;
       defaultDate?: string;
+      openingBalance?: QuantitySheetOpeningBalance;
+      openingAnimalDetails?: boolean;
+      onOpeningApplied?: (opening?: QuantitySheetOpeningBalance) => void;
       animalDetails: boolean;
       month: string;
       shortViewport: boolean;
@@ -35,12 +38,25 @@ export const QuantityEntryCells = memo(
       onChanged: () => void;
     }
   >(function QuantityEntryCells(
-    { row: initial, index, defaultDate, animalDetails, month, shortViewport, showCalculatedPlaceholders, onChanged },
+    {
+      row: initial,
+      index,
+      defaultDate,
+      openingBalance,
+      openingAnimalDetails = false,
+      onOpeningApplied,
+      animalDetails,
+      month,
+      shortViewport,
+      showCalculatedPlaceholders,
+      onChanged,
+    },
     ref,
   ) {
     // Animal inputs can unmount while the row draft and live save handle stay intact.
     const [row, setRow] = useState(initial);
     const [dateEdited, setDateEdited] = useState(false);
+    const [balanceEdited, setBalanceEdited] = useState({ animalCount: false, cageCount: false });
     const [validationIssues, setValidationIssues] = useState<QuantitySheetValidationIssue[]>([]);
     const clearValidationIssue = useCallback((field: QuantitySheetValidationIssue["field"]) => {
       setValidationIssues((current) =>
@@ -61,11 +77,28 @@ export const QuantityEntryCells = memo(
     const selectedCalendarDay = useRef<HTMLButtonElement>(null);
     const automaticDate = dateEdited ? undefined : defaultDate;
     const date = automaticDate ?? row.date;
+    const opening = date === `${month}-01` ? openingBalance : undefined;
+    const openingAnimals =
+      openingAnimalDetails && !balanceEdited.animalCount && row.animalCount == null ? opening?.animalCount : undefined;
+    const openingCages = !balanceEdited.cageCount && row.cageCount == null ? opening?.cageCount : undefined;
+    const appliedOpening = openingAnimals != null || openingCages != null ? opening : undefined;
+    const animalCount = row.animalCount ?? openingAnimals ?? null;
+    const cageCount = row.cageCount ?? openingCages ?? null;
     const calendarDate = date >= `${month}-01` && date <= monthEnd(month) ? date : `${month}-01`;
     useImperativeHandle(
       ref,
       () => ({
-        getRow: () => (automaticDate === undefined ? row : { ...row, date, rawDateInput: date }),
+        getRow: () =>
+          automaticDate === undefined && !appliedOpening
+            ? row
+            : {
+                ...row,
+                date,
+                rawDateInput: automaticDate ?? row.rawDateInput,
+                animalCount,
+                cageCount,
+                balanceSource: appliedOpening ? "manual" : row.balanceSource,
+              },
         setValidationIssues,
         clearValidationIssue,
         setCalculated: (animals, cages) =>
@@ -73,13 +106,16 @@ export const QuantityEntryCells = memo(
             current.animals === animals && current.cages === cages ? current : { animals, cages },
           ),
       }),
-      [row, automaticDate, date, clearValidationIssue],
+      [row, automaticDate, appliedOpening, date, animalCount, cageCount, clearValidationIssue],
     );
-    const { addedCount, removedCount, animalCount, cageCount } = row;
+    const { addedCount, removedCount } = row;
     useEffect(() => {
       onChanged();
     }, [addedCount, removedCount, animalCount, cageCount, onChanged]);
+    useEffect(() => onOpeningApplied?.(appliedOpening), [appliedOpening, onOpeningApplied]);
     const update = (key: keyof QuantitySheetRow, value: string | number | null) => {
+      const editsBalance = key === "animalCount" || key === "cageCount";
+      if (editsBalance && index === 0) setBalanceEdited((current) => ({ ...current, [key]: true }));
       const affected = (issue: QuantitySheetValidationIssue) =>
         issue.field === key || Boolean(relatedValidationFields[key]?.includes(issue.field));
       setValidationIssues((current) =>
@@ -88,7 +124,7 @@ export const QuantityEntryCells = memo(
       setRow((current) => ({
         ...current,
         [key]: value,
-        balanceSource: key === "animalCount" || key === "cageCount" ? "manual" : current.balanceSource,
+        balanceSource: editsBalance ? "manual" : current.balanceSource,
       }));
     };
     const count = (value: string) => (value === "" ? null : Math.max(Number(value), 0));
@@ -318,7 +354,7 @@ export const QuantityEntryCells = memo(
                 type="number"
                 min="0"
                 placeholder={showCalculatedPlaceholders && calculated.animals > 0 ? String(calculated.animals) : ""}
-                value={row.animalCount ?? ""}
+                value={animalCount ?? ""}
                 onChange={(event) => update("animalCount", count(event.target.value))}
                 onKeyDown={handleTab}
                 data-quantity-focusable="true"
@@ -337,7 +373,7 @@ export const QuantityEntryCells = memo(
             type="number"
             min="0"
             placeholder={showCalculatedPlaceholders && calculated.cages > 0 ? String(calculated.cages) : ""}
-            value={row.cageCount ?? ""}
+            value={cageCount ?? ""}
             onChange={(event) => update("cageCount", count(event.target.value))}
             onKeyDown={handleTab}
             data-quantity-focusable="true"

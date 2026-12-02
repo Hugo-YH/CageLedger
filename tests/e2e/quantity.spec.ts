@@ -4,6 +4,70 @@ import { ensureTestInfrastructure, expect, openQuantityEntry, openSavedQuantityS
 
 const bulkSheetIds = Array.from({ length: 7 }, (_, index) => `sheet-e2e-quantity-bulk-${index + 1}`);
 
+test("a new quantity sheet brings in an editable count from the previous month", async ({ page }) => {
+  const iacuc = "E2E-OPENING-BALANCE";
+  const roomId = "room-e2e-8014";
+  const sourceId = "quantity-opening-balance-source";
+  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
+  expect(login.ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
+  await page.goto("/app");
+  await ensureTestInfrastructure(page);
+  const source = await page.request.post("/api/quantity-sheets", {
+    data: {
+      sheet: {
+        id: sourceId,
+        month: "2026-11",
+        roomId,
+        roomName: "8014",
+        iacuc,
+        pi: "期初测试负责人",
+        billingUnit: "cage_day",
+        rows: [
+          { date: "2026-11-01", cageCount: 5 },
+          { date: "2026-11-30", cageCount: 8 },
+        ],
+      },
+    },
+  });
+  expect(source.status(), await source.text()).toBe(201);
+  let currentId: string | undefined;
+  try {
+    await openQuantityEntry(page);
+    await page.getByRole("combobox", { name: "房间号", exact: true }).click();
+    await page.locator(".ant-select-dropdown:visible").getByText("8014", { exact: true }).click();
+    await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
+    await expect(page.getByRole("textbox", { name: "第 1 行日期", exact: true })).toHaveValue("2026-12-01");
+    const cages = page.getByLabel("第 1 行结余笼数", { exact: true });
+    await expect(cages).toHaveValue("8");
+    await expect(page.getByText("已带入上月结余（登记至 2026-11-30）", { exact: true })).toBeVisible();
+    const currentList = new URLSearchParams({ month: "2026-12", iacuc, roomId });
+    const draftCheck = await page.request.get(`/api/quantity-sheets?${currentList}`);
+    expect((await draftCheck.json()).page.total).toBe(0);
+
+    await cages.fill("9");
+    await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("期初测试负责人");
+    await page.getByRole("button", { name: "保存统计表", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (result) => result.url().endsWith("/api/quantity-sheets") && result.request().method() === "POST",
+      ),
+      dialog.getByRole("button", { name: "确认保存", exact: true }).click(),
+    ]);
+    expect(response.status()).toBe(201);
+    const { item } = await response.json();
+    currentId = item.id;
+    expect(item.rows[0]).toMatchObject({ date: "2026-12-01", cageCount: 9 });
+    const prior = await (await page.request.get(`/api/quantity-sheets/${sourceId}`)).json();
+    expect(prior.item.rows.at(-1).cageCount).toBe(8);
+  } finally {
+    if (currentId) await page.request.delete(`/api/quantity-sheets/${currentId}`);
+    await page.request.delete(`/api/quantity-sheets/${sourceId}`);
+  }
+});
+
 test("a new quantity sheet keeps its cell values when changing month and saves the new date once", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date("2026-11-25T12:00:00Z"));

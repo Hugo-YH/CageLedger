@@ -371,7 +371,7 @@
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "server_app/web/route_definitions/operations.py": "9512452503f76f374d4742e17cb6bb28e9012cafacc0ffe8b19441b502c65502",
     "server_app/web/route_definitions/platform.py": "c7f0c78b1f6e1f32ea59a785400d2cc9aafae48c6a63bf1660f9c0326873c43e",
-    "server_app/web/route_definitions/settlement.py": "6204780e4c4b085d94dc6168f670793f7f284da27dc6eab540c1fce3b83d22ed",
+    "server_app/web/route_definitions/settlement.py": "93f798e924f7ebefb3049bcb32074dcec3fcdfdccf39a0650bebe8efbb6ec77f",
     "server_app/web/route_definitions/support.py": "da3848715fadefeec17cce2ade3a3824dde449e7ab68221620a7e29927f4c5ba"
   },
   "groups": [
@@ -1590,6 +1590,15 @@
           "purpose": "历史负责人",
           "request": "iacuc,beforeMonth",
           "response": "{item}",
+          "protection": "read",
+          "permission": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/api/quantity-sheets/opening-balance",
+          "purpose": "读取上一自然月的结余以填入新统计表草稿",
+          "request": "month,iacuc,roomId",
+          "response": "{item:{date,animalCount,cageCount}|null}；数量可分别为空",
           "protection": "read",
           "permission": "login"
         },

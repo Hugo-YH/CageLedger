@@ -1,6 +1,7 @@
 import json
 
 from server_app.cache import CACHE_MISS, cache_generation, cache_get, cache_key, cache_set
+from server_app.domains.iacuc.rules import normalize_iacuc_number
 from server_app.repositories.person_names import (
     column_predicate,
     individual_mode,
@@ -39,6 +40,26 @@ def find_latest_quantity_sheet_pi(conn, iacuc, before_month):
     if not row:
         return None
     return {"month": row["month"], "pi": row["pi"]}
+
+
+def find_quantity_sheet_opening_source(conn, month, previous_month, iacuc, room_id):
+    rows = conn.execute(
+        "SELECT id, month, iacuc FROM quantity_sheets WHERE month IN (?, ?) AND room_id = ?",
+        (month, previous_month, room_id),
+    )
+    source_id = None
+    for row in rows:
+        if normalize_iacuc_number(row["iacuc"]).upper() != iacuc:
+            continue
+        if row["month"] == month or source_id is not None:
+            return None
+        source_id = row["id"]
+    if source_id is None:
+        return None
+    try:
+        return get_quantity_sheet(conn, source_id)
+    except json.JSONDecodeError:
+        return None
 
 
 def list_quantity_sheets_by_month(conn, month):

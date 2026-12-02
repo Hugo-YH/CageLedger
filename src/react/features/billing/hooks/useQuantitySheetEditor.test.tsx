@@ -43,6 +43,7 @@ describe("quantity editor draft lifecycle", () => {
   let client: QueryClient;
   let saveResponse: (sheet: QuantitySheet) => Response | Promise<Response>;
   let lookupResponse: (() => Promise<Response>) | undefined;
+  let openingResponse: (search: URLSearchParams, signal?: AbortSignal | null) => Response | Promise<Response>;
   let writes: Array<{ url: string; method: string; body: { sheet: QuantitySheet; expectedUpdatedAt: string } }>;
   let memory: Map<string, unknown>;
   function wrapper({ children }: { children: ReactNode }) {
@@ -57,6 +58,7 @@ describe("quantity editor draft lifecycle", () => {
     memory = new Map();
     writes = [];
     lookupResponse = undefined;
+    openingResponse = () => Response.json({ item: null });
     saveResponse = (sheet) => Response.json({ item: { ...sheet, updatedAt: "server-version" } });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
@@ -68,6 +70,9 @@ describe("quantity editor draft lifecycle", () => {
       if (url === "/api/quantity-sheet-rooms") return Response.json({ items: rooms });
       if (url === "/api/principal-identities") return Response.json({ items: [{ pi: "PI", freeCageAllowance: 10 }] });
       if (url.includes("/pi-history?")) return Response.json({ item: null });
+      if (url.startsWith("/api/quantity-sheets/opening-balance?")) {
+        return openingResponse(new URL(url, "http://localhost").searchParams, init?.signal);
+      }
       if (url.includes("/iacuc-index?")) return lookupResponse ? lookupResponse() : Response.json({ items: [] });
       throw new Error(`Unexpected request: ${url}`);
     });
@@ -97,6 +102,55 @@ describe("quantity editor draft lifecycle", () => {
     expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url) === "/api/principal-identities")).toBe(
       true,
     );
+  });
+
+  it("requests a fresh opening balance for historical IACUC and ignores the result from a prior draft scope", async () => {
+    const initialItem = { date: "2026-09-26", animalCount: 8, cageCount: 2 };
+    const nextItem = { date: "2026-09-29", animalCount: 5, cageCount: null };
+    let finishMouse!: (value: Response) => void;
+    let previousSignal: AbortSignal | null | undefined;
+    const requests: Record<string, string>[] = [];
+    openingResponse = (search, signal) => {
+      requests.push(Object.fromEntries(search));
+      if (search.get("roomId") === "mouse") {
+        previousSignal = signal;
+        return new Promise((resolve) => {
+          finishMouse = resolve;
+        });
+      }
+      return Response.json({ item: nextItem });
+    };
+    const { result } = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
+    await waitFor(() => expect(result.current.metadataReady).toBe(true));
+    act(() => {
+      result.current.setField("month", "2026-16");
+      result.current.setField("iacuc", " historical-only ");
+      result.current.chooseRoom("mouse");
+    });
+    expect(requests).toHaveLength(0);
+    act(() => result.current.setField("month", "2026-10"));
+    await waitFor(() => expect(requests).toEqual([{ month: "2026-10", iacuc: "HISTORICAL-ONLY", roomId: "mouse" }]));
+    expect(result.current.iacucMatch).toBeUndefined();
+    act(() => result.current.chooseRoom("rabbit"));
+    await waitFor(() => expect(result.current.openingBalance).toEqual(nextItem));
+    expect(previousSignal?.aborted).toBe(true);
+    await act(() => {
+      finishMouse(Response.json({ item: initialItem }));
+      return Promise.resolve();
+    });
+    expect(result.current.openingBalance).toEqual(nextItem);
+    expect(result.current.draft.initialAnimalCount).toBe(0);
+    expect(result.current.draft.rows[0].animalCount).toBeNull();
+    expect(writes).toHaveLength(0);
+
+    act(() => result.current.setField("iacuc", "another"));
+    expect(result.current.openingBalance).toBeUndefined();
+    expect(requests).toHaveLength(2);
+    act(() => result.current.startNew());
+    expect(result.current.openingBalance).toBeUndefined();
+    act(() => result.current.loadForEdit(savedSheet()));
+    expect(result.current.openingBalance).toBeUndefined();
+    expect(requests).toHaveLength(2);
   });
 
   it("blocks saving after metadata failure and keeps the draft through retry", async () => {

@@ -36,6 +36,8 @@ export const queryKeys = {
     ["technical-services", "sheets", "summary", individualPeople(params)] as const,
   quantitySheetPiHistory: (iacuc: string, beforeMonth: string) =>
     ["quantity-sheets", "pi-history", iacuc, beforeMonth] as const,
+  quantitySheetOpeningBalance: (month: string, iacuc: string, roomId: string) =>
+    ["quantity-sheets", "opening-balance", month, iacuc, roomId] as const,
   quantitySheetRooms: ["quantity-sheet-rooms"] as const,
   settlementCandidatesRoot: ["billing-settlement-candidates"] as const,
   settlementCandidates: (filters: Record<string, unknown>) =>

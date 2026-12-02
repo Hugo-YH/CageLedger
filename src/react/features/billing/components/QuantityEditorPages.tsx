@@ -1,6 +1,6 @@
 import { memo } from "react";
 
-import type { QuantitySheetRow } from "../../../api/contracts";
+import type { QuantitySheetOpeningBalance, QuantitySheetRow } from "../../../api/contracts";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { QuantityEntryCells } from "./QuantityEntryCells";
 import { QUANTITY_ROWS_PER_PAGE, type QuantityRowHandle } from "./quantityEntry";
@@ -14,6 +14,9 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   rows,
   month,
   defaultFirstDate,
+  openingBalance,
+  openingAnimalDetails,
+  onOpeningApplied,
   animalDetails,
   showCalculatedPlaceholders,
   rowRefs,
@@ -22,6 +25,9 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   rows: QuantitySheetRow[];
   month: string;
   defaultFirstDate?: string;
+  openingBalance?: QuantitySheetOpeningBalance;
+  openingAnimalDetails?: boolean;
+  onOpeningApplied?: (opening?: QuantitySheetOpeningBalance) => void;
   animalDetails: boolean;
   showCalculatedPlaceholders: boolean;
   rowRefs: React.MutableRefObject<Array<QuantityRowHandle | null>>;
@@ -69,6 +75,9 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                             row={rows[leftIndex]}
                             index={leftIndex}
                             defaultDate={leftIndex === 0 ? defaultFirstDate : undefined}
+                            openingBalance={leftIndex === 0 ? openingBalance : undefined}
+                            openingAnimalDetails={openingAnimalDetails}
+                            onOpeningApplied={leftIndex === 0 ? onOpeningApplied : undefined}
                             animalDetails={animalDetails}
                             month={month}
                             shortViewport={shortViewport}

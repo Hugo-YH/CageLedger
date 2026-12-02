@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import type {
   CageRoom,
@@ -6,6 +7,7 @@ import type {
   QuantitySheet,
   QuantitySheetListItem,
   QuantitySheetListParams,
+  QuantitySheetOpeningBalance,
   QuantitySheetWriteResponse,
 } from "./contracts";
 import { requestJson } from "./client";
@@ -60,6 +62,29 @@ export function useQuantitySheetPiHistory(iacuc: string, beforeMonth: string, en
     enabled: enabled && Boolean(iacuc.trim()) && Boolean(beforeMonth),
     staleTime: 60 * 1000,
   });
+}
+
+export function useQuantitySheetOpeningBalance(month: string, iacucInput: string, roomId: string, enabled: boolean) {
+  const normalized = iacucInput.trim().toUpperCase();
+  const [iacuc, setIacuc] = useState(normalized);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIacuc(normalized), 250);
+    return () => window.clearTimeout(timer);
+  }, [normalized]);
+  const canLoad =
+    enabled && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month) && Boolean(iacuc && roomId) && iacuc === normalized;
+  const query = useQuery({
+    queryKey: queryKeys.quantitySheetOpeningBalance(month, iacuc, roomId),
+    queryFn: ({ signal }) =>
+      requestJson<{ item: QuantitySheetOpeningBalance | null }>(
+        `/api/quantity-sheets/opening-balance?${new URLSearchParams({ month, iacuc, roomId })}`,
+        { signal },
+      ),
+    enabled: canLoad,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  return canLoad && query.isSuccess && query.isFetchedAfterMount ? (query.data.item ?? undefined) : undefined;
 }
 
 export function listAllQuantitySheets(params: QuantitySheetListParams, signal?: AbortSignal) {

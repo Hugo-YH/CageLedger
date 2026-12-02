@@ -4,7 +4,12 @@ import { useWorkspaceMemory } from "../../../state/workspaceMemory";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CustomBillingSegment, QuantitySheet, QuantitySheetRow, SessionUser } from "../../../api/contracts";
 import { usePrincipalIdentities } from "../../../api/administration";
-import { useQuantitySheetPiHistory, useQuantitySheetRooms, useSaveQuantitySheet } from "../../../api/quantitySheets";
+import {
+  useQuantitySheetOpeningBalance,
+  useQuantitySheetPiHistory,
+  useQuantitySheetRooms,
+  useSaveQuantitySheet,
+} from "../../../api/quantitySheets";
 import {
   createQuantitySheet,
   createCustomBillingSegment,
@@ -67,6 +72,12 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   useEffect(() => saveRequest.invalidate(), [confirmSave, saveRequest]);
   const [optionsExpanded, setOptionsExpanded] = useState(false);
   const selectedRoom = rooms.find((room) => room.id === draft.roomId);
+  const openingBalance = useQuantitySheetOpeningBalance(
+    draft.month,
+    draft.iacuc,
+    draft.roomId,
+    mode === "entry" && !exists && Boolean(selectedRoom),
+  );
   const unit = roomBillingUnit(selectedRoom);
   const billingProfile = roomBillingProfile(selectedRoom);
   const animalDetails = unit === "animal_day" || draft.animalDetailEnabled;
@@ -396,6 +407,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     rooms,
     draft,
     setDraft,
+    openingBalance,
     editorRows,
     setEditorRows,
     notice,

@@ -75,6 +75,11 @@ ROUTE_GROUPS = {
             "action": "get_quantity_sheets_filter_options",
         },
         {"method": "GET", "paths": ("/api/quantity-sheets/pi-history",), "action": "get_quantity_sheets_pi_history"},
+        {
+            "method": "GET",
+            "paths": ("/api/quantity-sheets/opening-balance",),
+            "action": "get_quantity_sheet_opening_balance",
+        },
         {"method": "GET", "paths": ("/api/quantity-sheet-rooms",), "action": "get_quantity_sheet_rooms"},
         {
             "method": "GET",
