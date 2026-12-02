@@ -826,6 +826,8 @@ body:has([data-cage-map-fullscreen]) {
 }
 
 [data-feature="cages"].cage-workspace[data-cage-map-fullscreen] {
+  --cage-fullscreen-controls-top: calc(env(safe-area-inset-top, 0px) + var(--space-4));
+
   position: fixed;
   z-index: var(--z-raised);
   inset: 0;
@@ -839,7 +841,7 @@ body:has([data-cage-map-fullscreen]) {
 }
 
 [data-feature="cages"][data-cage-map-fullscreen] .cage-room-zoom {
-  inset-block-start: max(var(--space-2), env(safe-area-inset-top));
+  inset-block-start: var(--cage-fullscreen-controls-top);
   inset-inline-end: max(var(--space-2), env(safe-area-inset-right));
 }
 
@@ -886,6 +888,7 @@ body:has([data-cage-map-fullscreen]) {
   flex-direction: column;
   inline-size: 100%;
   block-size: var(--rack-map-view-height);
+  scroll-padding-block-start: calc(var(--cage-fullscreen-controls-top) + 50px + var(--space-2));
   overscroll-behavior: contain;
   border: 0;
   border-radius: 0;
