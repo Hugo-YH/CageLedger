@@ -43,12 +43,17 @@ features:
 | 确认到货、打印笼卡与安排入驻 | [笼卡与接收](/guide/cage-cards) → [笼位与房间](/guide/rooms-and-cages)          |
 | 录入月度数量并核算费用       | [数量统计表](/guide/quantity-sheets) → [饲养费核算](/guide/billing)             |
 | 交回单据、补录报销与归档     | [结算与报销](/guide/settlement-and-reimbursement)                               |
+| 查询在养动物、空笼位或饲养费 | [业务数据助手](/guide/navigation#业务数据助手)                                  |
 | 新部署或排查运行异常         | [运维导航](/operations/) → [故障排查](/operations/troubleshooting)              |
 | 修改代码或核对历史实现       | [当前版本与兼容边界](/development/current-baseline) → [开发导航](/development/) |
 
 ## 文档与当前版本
 
-本轮文档以 **v1.31.7（Build 276）** 的实际入口为基准。[更新日志](/releases/)记录各版本变化，[当前版本与兼容边界](/development/current-baseline)说明现役流程与保留实现。截图使用隔离环境中的虚构数据，图注说明演示范围；[图文与引用规范](/development/documentation-media)记录来源和维护方法。
+本站文档随应用版本发布。版本变化和当前工作区入口可分别查阅更新日志和兼容说明。 [更新日志](/releases/) · [当前版本与兼容边界](/development/current-baseline)
+
+仓库 `main` 分支中的 Markdown 随开发更新。Gitea Releases 提供正式版本与下载。 [文档源文件](https://git.cellnucle.us/hugo/cageledger/src/branch/main/wiki) · [Gitea Releases](https://git.cellnucle.us/hugo/cageledger/releases)
+
+截图使用隔离环境中的虚构数据，图注说明演示范围和来源。 [图文与引用规范](/development/documentation-media)
 
 系统入口与产品介绍见<a href="/" target="_self">项目门户</a>。开发者可通过页面底部的“编辑此页”更新源文件；AI 工具可读取 [llms.txt](/llms.txt)。
 

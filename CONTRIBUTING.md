@@ -1,6 +1,6 @@
 # 参与 CageLedger 开发
 
-本文说明开发环境、代码边界、质量检查和提交要求。日常开发、验收和定向测试以 [Codex 云端开发](docs/contracts/cloud-development.md) 为入口；明确交付任务的软件包也由云端构建，代码及 ARM64 产物推送到 Gitea。[Mac mini Runner](docs/contracts/macos-gitea-runner.md) 仅作可选手动备用。当前入口与历史兼容的判断先读 [current-baseline.md](docs/contracts/current-baseline.md)，业务约束见 `AGENTS.md` 和对应领域契约。
+本文提供开发环境、提交和验证入口。云端工作区从 [Codex 云端开发](docs/contracts/cloud-development.md) 开始。核对现役页面和兼容接口时，查阅 [当前实现与兼容边界](docs/contracts/current-baseline.md)。代理工作约束见 [AGENTS.md](AGENTS.md)。
 
 ## 环境
 
@@ -14,7 +14,7 @@
 npx --yes --package npm@11.21.1 npm ci
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
-npm run dev
+CAGELEDGER_EPHEMERAL_DB=1 npm run dev
 ```
 
 现有依赖基线已在 Node 22.23.3 / npm 11.21.1 下验证默认策略的干净安装；npm 10.9.9 的默认 `ci` 对既有 React peer 图仍报锁文件缺项。`antd-mobile` 间接使用的 `@react-spring/web` 声明尚未覆盖 React 19，严格 peer 检查仍失败；实际交互回归通过不能替代上游兼容声明。不要用自动降级移动组件或新增 `--force` 绕过。现有 Dockerfile 使用 `--legacy-peer-deps`，与本地默认安装策略的差异仍须在单独的依赖兼容任务中收敛。
@@ -45,24 +45,11 @@ Vite开发服务拒绝通过静态文件或raw模块读取本工程的`data/`目
 
 `npm run check:frontend-lifecycle` 从生产入口核对业务模块状态；保留清单在 `docs/contracts/frontend-lifecycle.json`。当前工作区未挂载的旧报销四页签与旧预约补充弹窗不能作为现役用户流程；后端兼容 API、导入和历史数据仍按实际调用维护，不直接删除。
 
-## 代码边界
+## 定位代码和文档
 
-| 改动                | 入口                           |
-| ------------------- | ------------------------------ |
-| React 页面和交互    | `src/react/features/`          |
-| 通用组件            | `src/react/components/`        |
-| typed API 和缓存    | `src/react/api/`               |
-| API 数据契约        | `src/contracts/`               |
-| 纯业务函数          | `src/domain/`                  |
-| 打印、二维码和 PDF  | `src/react/print/`             |
-| HTTP 与应用装配     | `server.py`、`server_app/web/` |
-| 领域业务            | `server_app/domains/`          |
-| SQLite 访问         | `server_app/repositories/`     |
-| 迁移期 service 兼容 | `server_app/services/`         |
+在 [项目结构](wiki/项目结构.md) 中查找页面、服务、测试和工具位置，按改动在 [工程契约索引](docs/contracts/README.md) 中选择适用规则。跨层改动首先核对 [模块边界](docs/contracts/module-boundaries.md)。
 
-跨边界数据使用显式 TypeScript 类型或可序列化 JSON 契约。服务端业务数据由 TanStack Query 管理，本地 reducer 只保存 UI 偏好。
-
-通知、操作结果与长任务反馈按[通知与操作反馈契约](docs/contracts/ui-feedback.md)选择 Notification、Message 或 Alert；现有业务反馈的盘点与待迁移点由该契约提供入口。
+用户指南和运维步骤在 `wiki/`，工程约束在 `docs/contracts/`，当前计划见 [开发路线图](docs/ROADMAP.md)。Gitea Wiki 复用仓库源文件与应用文档链接。变更文档导航或页面路径时，按 [文档系统契约](docs/contracts/documentation-system.md) 检查 VitePress 路由并同步 Wiki 入口。
 
 ## 格式和 lint
 
@@ -118,8 +105,4 @@ Codex 云端负责日常开发、验收、按影响范围的测试和交付任�
 
 ## 发布
 
-云端正式交付在最终源码相关验收、版本提交推送、ARM64 构建与冒烟、附注标签推送和 Packages 核验后，运行 `npm run release:cloud -- --publish`。它校验已有准备结果并发表 Release。发布最新正式版还须更新 `latest`，回读核对其摘要与版本镜像一致。
-
-普通开发修改和提交按日常开发范围处理。默认 Release 附带来源与镜像摘要和拉取指引，显式 `--offline-image` 才上传完整离线镜像。离线源码包由 Gitea 本地另行构建。生产部署需要单独授权。操作见 [云端交付](docs/contracts/cloud-development.md) 与 [发布说明](wiki/发布与CI-CD.md)。
-
-Mac mini 的 `release:local`、`doctor` 和 `status` 仍是手动备用配置，保留平台专用转换器信任和完整验证，不作为云端日常开发的前置条件。恢复、签名与状态目录见 [发布工程](docs/contracts/release-engineering.md)。
+云端交付的命令与顺序见 [云端开发与交付](docs/contracts/cloud-development.md)，签名、续传和 Mac 手动备用见 [发布工程](docs/contracts/release-engineering.md)。正式版本、镜像与生产部署按各自授权执行。

@@ -4,106 +4,84 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-  cat <<'EOF'
-Usage:
-  bash scripts/sync_wiki_local.sh
-
-Authentication:
-  Uses CAGELEDGER_GITEA_TOKEN when set. Otherwise uses the configured Git
-  credentials for the origin remote.
-EOF
+  echo 'Usage: bash scripts/sync_wiki_local.sh [--dry-run]'
 }
 
-if [[ "${1:-}" = "-h" || "${1:-}" = "--help" ]]; then
-  usage
-  exit 0
+case "${1:-}" in
+  '') dry_run=0 ;;
+  --dry-run) dry_run=1 ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then
+  usage >&2
+  exit 2
 fi
 
-origin_url="$(git -C "$ROOT" remote get-url --push origin)"
-gitea_url="${CAGELEDGER_GITEA_URL:-}"
-repository="${CAGELEDGER_GITEA_REPOSITORY:-}"
-
-if [[ -z "$repository" ]]; then
-  case "$origin_url" in
-    http://*|https://*)
-      repository="$(printf '%s' "$origin_url" | sed -E 's#^https?://[^/]+/##; s#\.git$##')"
-      ;;
-    *@*:*)
-      repository="$(printf '%s' "$origin_url" | sed -E 's#^[^:]+:##; s#\.git$##')"
-      ;;
-    *)
-      echo "Unable to derive the Gitea repository from origin: $origin_url" >&2
-      exit 1
-      ;;
-  esac
+remote_url="$(git -C "$ROOT" remote get-url --push gitea 2>/dev/null || git -C "$ROOT" remote get-url --push origin 2>/dev/null || true)"
+default_origin=https://git.cellnucle.us
+if [[ "$remote_url" =~ ^(https://git\.cellnucle\.us|http://ddns\.cellnucle\.us:3333)/ ]]; then
+  default_origin="${BASH_REMATCH[1]}"
 fi
-
-if [[ -z "$gitea_url" ]]; then
-  case "$origin_url" in
-    http://*|https://*)
-      gitea_url="$(printf '%s' "$origin_url" | sed -E 's#^(https?://[^/]+).*#\1#')"
-      ;;
-    *@*:*)
-      gitea_host="$(printf '%s' "$origin_url" | sed -E 's#^[^@]+@([^:]+):.*#\1#')"
-      gitea_url="https://${gitea_host}"
-      ;;
-  esac
-fi
-
-if [[ -z "$gitea_url" ]]; then
-  echo "Set CAGELEDGER_GITEA_URL when the Gitea server cannot be derived from origin." >&2
+gitea_url="${CAGELEDGER_GITEA_URL:-$default_origin}"
+gitea_url="${gitea_url%/}"
+repository="${CAGELEDGER_GITEA_REPOSITORY:-hugo/cageledger}"
+if [[ ! "$gitea_url" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$ || ! "$repository" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*/[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+  echo 'Configure an HTTP(S) Gitea origin and an owner/repository path.' >&2
   exit 1
 fi
 
-git_args=()
-if [[ -n "${CAGELEDGER_GITEA_AUTHORIZATION:-}" ]]; then
-  git_args=(-c "http.extraHeader=Authorization: ${CAGELEDGER_GITEA_AUTHORIZATION}")
-elif [[ -n "${CAGELEDGER_GITEA_TOKEN:-}" ]]; then
-  git_args=(-c "http.extraHeader=Authorization: token ${CAGELEDGER_GITEA_TOKEN}")
-fi
+wiki_git() (
+  set +x
+  local auth="${CAGELEDGER_GITEA_AUTHORIZATION:-}"
+  if [[ -z "$auth" && "$gitea_url" == https://* && -n "${CAGELEDGER_GITEA_TOKEN:-}" ]]; then
+    auth="token ${CAGELEDGER_GITEA_TOKEN}"
+  fi
+  if [[ -n "$auth" ]]; then
+    local count="${GIT_CONFIG_COUNT:-0}"
+    if [[ ! "$count" =~ ^(0|[1-9][0-9]*)$ || "$auth" == *$'\n'* || "$auth" == *$'\r'* ]]; then
+      echo 'Invalid Git config count or Gitea authorization.' >&2
+      exit 1
+    fi
+    export "GIT_CONFIG_KEY_${count}=http.${gitea_url}/.extraHeader"
+    export "GIT_CONFIG_VALUE_${count}=Authorization: ${auth}"
+    export "GIT_CONFIG_KEY_$((count + 1))=http.${gitea_url}/.followRedirects"
+    export "GIT_CONFIG_VALUE_$((count + 1))=false"
+    export GIT_CONFIG_COUNT=$((count + 2))
+  fi
+  export GIT_TRACE_REDACT=1 GIT_TERMINAL_PROMPT=0
+  git "$@"
+)
 
 workspace="$(mktemp -d)"
-cleanup() {
-  rm -rf "$workspace"
-}
-trap cleanup EXIT
-
-wiki_url="${gitea_url%/}/${repository}.wiki.git"
+trap 'rm -rf "$workspace"' EXIT
 target="$workspace/wiki"
-documentation_url="${CAGELEDGER_DOCUMENTATION_URL:-https://cl.cellnucle.us/docs}"
+wiki_url="${gitea_url}/${repository}.wiki.git"
+documentation_url="${CAGELEDGER_DOCUMENTATION_URL:-https://cl.cellnucle.us/docs/}"
 
-if ! git "${git_args[@]+"${git_args[@]}"}" clone --depth 1 "$wiki_url" "$target"; then
-  echo "Unable to clone the Gitea Wiki. Create the Wiki once in Gitea, then retry." >&2
+if ! wiki_git clone --depth 1 "$wiki_url" "$target"; then
+  echo 'Unable to clone the Gitea Wiki. Check access and whether Git-backed Wiki is enabled.' >&2
   exit 1
 fi
+branch="$(git -C "$target" symbolic-ref --short HEAD)"
+node "$ROOT/scripts/render_wiki_links.mjs" "$target" "$documentation_url" "${gitea_url}/${repository}"
+git -C "$target" add -A
 
-find "$target" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-cp -R "$ROOT/wiki-redirect/." "$target/"
-
-while IFS= read -r source; do
-  page_name="$(basename "$source")"
-  if [[ "$page_name" = "Home.md" ]]; then
-    continue
-  fi
-  cat >"$target/$page_name" <<EOF
-# 文档已迁移
-
-本页内容已迁移到 CageLedger VitePress 文档站。
-
-[打开当前文档](${documentation_url%/}/)
-EOF
-done < <(find "$ROOT/wiki" -maxdepth 1 -type f -name '*.md' -print)
-
-git -C "$target" config user.name "cageledger-release"
-git -C "$target" config user.email "release@cellnucle.us"
-
-if [[ -z "$(git -C "$target" status --porcelain)" ]]; then
-  echo "Gitea Wiki already exposes the VitePress migration entry."
+if git -C "$target" diff --cached --quiet; then
+  echo 'Gitea Wiki links are up to date.'
+  exit 0
+fi
+git -C "$target" diff --cached --stat
+if (( dry_run )); then
   exit 0
 fi
 
-git -C "$target" add .
-git -C "$target" -c commit.gpgsign=false commit --no-gpg-sign -m "docs: update VitePress migration entry from $(git -C "$ROOT" rev-parse --short HEAD)"
-git -C "$target" "${git_args[@]+"${git_args[@]}"}" push origin HEAD:main
-
-echo "Updated Gitea Wiki migration pages at ${gitea_url%/}/${repository}/wiki"
+git -C "$target" -c user.name=cageledger-release -c user.email=release@cellnucle.us \
+  -c commit.gpgsign=false commit --no-gpg-sign -m "docs: sync Wiki links from $(git -C "$ROOT" rev-parse --short HEAD)"
+wiki_git -C "$target" push --no-follow-tags origin "HEAD:refs/heads/${branch}"
+remote_head="$(wiki_git -C "$target" ls-remote --exit-code origin "refs/heads/${branch}" | cut -f1)"
+if [[ "$remote_head" != "$(git -C "$target" rev-parse HEAD)" ]]; then
+  echo 'Gitea Wiki branch does not match the pushed commit.' >&2
+  exit 1
+fi
+echo "Verified Gitea Wiki at ${gitea_url}/${repository}/wiki"
