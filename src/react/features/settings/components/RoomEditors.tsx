@@ -3,9 +3,18 @@ import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import type { CageRack, CageRoom, CageSlot } from "../../../api/contracts";
 import { Alert, Button, Form, Input, Select as AntSelect } from "antd";
 import { ModalShell } from "../../../components/WorkspaceUi";
-import { checkManualSlotCodes, generateSlots, validRackSize, type RackNumberingDraft, type RoomDraft } from "../model";
+import {
+  checkManualSlotCodes,
+  generateAxisSlotCodes,
+  generateSlots,
+  validRackSize,
+  type RackAxisNumberingDraft,
+  type RackNumberingDraft,
+  type RoomDraft,
+} from "../model";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import { ManualSlotFields } from "./ManualSlotFields";
+import { RackAxisFields } from "./RackAxisFields";
 
 const facilityOptions = [
   ["zhujiang", "珠江新城设施"],
@@ -152,9 +161,12 @@ export function RackEditor({
   const [numbering, setNumbering] = useState(draft.slotNumbering ?? (draft.slotNumberStart ? "sequence" : "grid"));
   const [slotNumberStart, setSlotNumberStart] = useState<number | null>(1);
   const [manualCodes, setManualCodes] = useState<Record<string, string>>({});
+  const [axisDraft, setAxisDraft] = useState<RackAxisNumberingDraft>({ rowLabels: "", colLabels: "", order: "auto" });
   const startHelpId = useId();
   const sizeValid = validRackSize(draft);
   const sequential = !existing && numbering === "sequence";
+  const axes = !existing && numbering === "axes";
+  const axisResult = axes && sizeValid ? generateAxisSlotCodes(draft, axisDraft) : undefined;
   const manual = numbering === "manual";
   const manualSlots =
     manual && sizeValid ? generateSlots({ ...draft, slotNumbering: "manual" }, existingSlots, manualCodes) : [];
@@ -170,7 +182,10 @@ export function RackEditor({
   const title = existing ? "编辑笼架" : "新增笼架";
   const busy = pending || action.pending;
   const confirmLeave = useUnsavedChanges(
-    JSON.stringify(draft) !== initial || (!existing && numbering !== "grid") || Object.keys(manualCodes).length > 0,
+    JSON.stringify(draft) !== initial ||
+      (!existing &&
+        (numbering !== "grid" || Boolean(axisDraft.rowLabels || axisDraft.colLabels) || axisDraft.order !== "auto")) ||
+      Object.keys(manualCodes).length > 0,
     busy,
   );
   const close = () => {
@@ -238,10 +253,12 @@ export function RackEditor({
               options={[
                 ["grid", "字母＋行号（A1、B1、C1）"],
                 ["sequence", "连续数字（自然序号）"],
+                ["axes", "按行列标签组合"],
                 ["manual", "自由编号"],
               ]}
               onChange={setNumbering}
             />
+            {axes ? <RackAxisFields draft={axisDraft} result={axisResult} onChange={setAxisDraft} /> : null}
             {sequential ? (
               <Form component={false} layout="vertical">
                 <Form.Item
@@ -286,7 +303,14 @@ export function RackEditor({
           取消
         </Button>
         <Button
-          disabled={busy || !sizeValid || Boolean(startError) || missingCount > 0 || duplicates.size > 0}
+          disabled={
+            busy ||
+            !sizeValid ||
+            (axes && !axisResult?.codes) ||
+            Boolean(startError) ||
+            missingCount > 0 ||
+            duplicates.size > 0
+          }
           loading={busy}
           type="primary"
           onClick={() =>
@@ -294,7 +318,7 @@ export function RackEditor({
               () =>
                 onSave({
                   slotNumberStart: sequential ? (slotNumberStart ?? undefined) : undefined,
-                  manualCodes: manual ? manualCodes : undefined,
+                  manualCodes: axes ? axisResult?.codes : manual ? manualCodes : undefined,
                 }),
               onClose,
             )

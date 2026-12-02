@@ -12,6 +12,20 @@ export type RackNumberingDraft = {
   manualCodes?: Record<string, string>;
 };
 
+export type RackAxisNumberingDraft = {
+  rowLabels: string;
+  colLabels: string;
+  order: "auto" | "col-row" | "row-col";
+};
+
+type AxisSlotCodes = {
+  rowError?: string;
+  colError?: string;
+  codeError?: string;
+  codes?: Record<string, string>;
+  preview?: { first: string; last: string };
+};
+
 export function newRoomDraft(): RoomDraft {
   return {
     id: `room-${createClientId()}`,
@@ -44,6 +58,49 @@ export function newRackDraft(room: CageRoom, racks: CageRack[]): CageRack {
 
 export function validRackSize({ rows, cols }: Pick<CageRack, "rows" | "cols">) {
   return [rows, cols, rows * cols].every((value) => Number.isSafeInteger(value) && value >= 1);
+}
+
+function readAxisLabels(value: string, count: number) {
+  const text = value.trim();
+  if (count > 1 && /^[A-Za-z0-9]+$/.test(text)) return Array.from(text);
+  return text.split(/[\s,，、;；]+/).filter(Boolean);
+}
+
+function axisLabelError(labels: string[], count: number) {
+  if (labels.length !== count) return `需要 ${count} 个标签，已输入 ${labels.length} 个`;
+  if (new Set(labels).size !== labels.length) return "同一方向的标签不能重复";
+  return undefined;
+}
+
+export function generateAxisSlotCodes(
+  size: Pick<CageRack, "rows" | "cols">,
+  draft: RackAxisNumberingDraft,
+): AxisSlotCodes {
+  if (!validRackSize(size)) return {};
+  const rows = readAxisLabels(draft.rowLabels, size.rows);
+  const columns = readAxisLabels(draft.colLabels, size.cols);
+  const rowError = axisLabelError(rows, size.rows);
+  const colError = axisLabelError(columns, size.cols);
+  if (rowError || colError) return { rowError, colError };
+  const rowFirst =
+    draft.order === "row-col" ||
+    (draft.order === "auto" &&
+      rows.every((label) => /^[A-Za-z]+$/.test(label)) &&
+      columns.every((label) => /^[0-9]+$/.test(label)));
+  const codes: Record<string, string> = {};
+  const used = new Set<string>();
+  for (const [row, rowLabel] of rows.entries()) {
+    for (const [col, colLabel] of columns.entries()) {
+      const code = rowFirst ? rowLabel + colLabel : colLabel + rowLabel;
+      if (used.has(code)) return { codeError: `组合后出现重复编号「${code}」，请调整标签或拼接顺序` };
+      used.add(code);
+      codes[slotKey({ row: row + 1, col: col + 1 })] = code;
+    }
+  }
+  return {
+    codes,
+    preview: { first: codes[slotKey({ row: 1, col: 1 })], last: codes[slotKey({ row: size.rows, col: size.cols })] },
+  };
 }
 
 export function generateSlots(
