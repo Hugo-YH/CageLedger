@@ -2,7 +2,15 @@
 
 import re
 
-from server_app.domains.intake.animal_species import requested_species
+from server_app.domains.intake.animal_species import ALIASES, requested_species
+
+SPECIES_TERMS = re.compile(
+    "|".join(
+        rf"(?<![a-z0-9_]){re.escape(term)}(?![a-z0-9_])" if term.isascii() else re.escape(term)
+        for term in sorted(ALIASES, key=len, reverse=True)
+    ),
+    re.IGNORECASE | re.ASCII,
+)
 
 ANIMAL_SOURCES = {
     "cage_map": ("笼位图", "笼位台账"),
@@ -33,6 +41,10 @@ METRIC_REPLY = re.compile(
 )
 COMBINED_SUBJECT = re.compile(r"[\u3400-\u9fff]{2}(?:和|与|及|同|跟)[\u3400-\u9fff]{2}")
 SUBJECT_REFERENCE = re.compile(r"(?:[他她它我你]们?(?:自己)?|[上前]面(?:提到的)?|[这那](?:里|边|个|些)|该|前者|后者)")
+
+
+def mentioned_species(text):
+    return {ALIASES[match[0].casefold()] for match in SPECIES_TERMS.finditer(text)}
 
 
 def is_subject_reference(value):

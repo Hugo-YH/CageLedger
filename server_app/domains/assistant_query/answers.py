@@ -376,7 +376,8 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
             )
             billing_subject = f"IACUC {scope.iacuc}" if scope.iacuc else subject
             if progress:
-                progress("read_billing", f"读取{billing_subject} {period} 的饲养费记录")
+                species = animal_label(scope.species) if scope.species else ""
+                progress("read_billing", f"读取{billing_subject} {period} 的{species}饲养费记录")
             reply = build_fee_answer(
                 conn,
                 months=list(scope.months),
@@ -384,6 +385,7 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
                 group=scope.group,
                 iacuc=scope.iacuc,
                 person_role=scope.person_role,
+                species=scope.species,
                 as_of=today,
                 cutoff=scope.cutoff,
                 check_deadline=check_deadline,

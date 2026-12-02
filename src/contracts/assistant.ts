@@ -67,6 +67,7 @@ export type AssistantFeeGroup = {
 export type AssistantSummary =
   | {
       kind: "feeding_fee";
+      species?: string;
       feeMetric?: AssistantFeeMetric;
       person: string;
       personRole?: AssistantPersonRole;

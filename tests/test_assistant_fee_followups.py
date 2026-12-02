@@ -4,7 +4,16 @@ import unittest
 from dataclasses import replace
 from datetime import date
 
-from server_app.domains.assistant_query.intent import Clarification, Scope, follow_up, text_follow_up
+from server_app.domains.assistant_query.intent import (
+    Clarification,
+    Scope,
+    follow_up,
+    planned_follow_up,
+    planned_scope,
+    read_context,
+    resume_intent,
+    text_follow_up,
+)
 from server_app.domains.assistant_query.model import QueryError
 
 TODAY = date(2026, 12, 2)
@@ -12,6 +21,49 @@ SCOPE = Scope("feeding_fee", "林示例", group="林示例、宋示例", iacuc="
 
 
 class AssistantFeeFollowupTests(unittest.TestCase):
+    def test_species_metric_and_month_each_change_only_the_requested_dimension(self):
+        scope = replace(SCOPE, person_role="pi", fee_metric="payableAmount")
+        for kind in ("feeding_fee", "current_animals"):
+            original = (
+                scope
+                if kind == "feeding_fee"
+                else Scope(kind, scope.person, source="quantity_sheets", ledger_period="2026-10-30")
+            )
+            for label, code in (
+                ("猴子呢", "monkey"),
+                ("那兔子的呢？", "rabbit"),
+                ("只看小鼠", "mouse"),
+                ("大鼠", "rat"),
+            ):
+                with self.subTest(kind=kind, label=label):
+                    result = text_follow_up(original, label, today=TODAY)
+                    self.assertEqual(result, replace(original, species=code))
+                    self.assertEqual(read_context(result.payload(), TODAY), result)
+                    self.assertEqual(text_follow_up(result, "全部物种呢"), original)
+        monkeys = text_follow_up(scope, "猴子呢")
+        october = text_follow_up(monkeys, "10月份呢", today=TODAY)
+        support = text_follow_up(october, "单位支持呢？")
+        self.assertEqual(support, replace(scope, months=("2026-10",), species="monkey", fee_metric="supportAmount"))
+        self.assertIsNone(text_follow_up(support, "那兔子现在有多少只？"))
+
+    def test_model_can_change_species_alongside_other_fee_conditions(self):
+        question = "如果换成大鼠，想看上个季度应缴的那部分"
+        update = {
+            "species": "rat",
+            "period": {"text": "上个季度", "startMonth": "2026-07", "endMonth": "2026-09"},
+            "feeMetric": "payableAmount",
+        }
+        scope = replace(SCOPE, species="monkey")
+        expected = replace(scope, months=("2026-07", "2026-08", "2026-09"), species="rat", fee_metric="payableAmount")
+        self.assertEqual(planned_follow_up(scope, update, question, TODAY), expected)
+        self.assertEqual(resume_intent(scope, {"kind": "feeding_fee", **update}, question, TODAY), expected)
+        with self.assertRaises(Clarification):
+            planned_follow_up(scope, {"species": "rabbit"}, question, TODAY)
+        initial = planned_scope(
+            {"kind": "feeding_fee", "person": "林示例", "species": "monkey"}, "林示例教授11月的猴子饲养费", [], TODAY
+        )
+        self.assertEqual((initial.species, initial.months), ("monkey", ("2026-11",)))
+
     def test_relative_follow_up_uses_the_current_calendar_and_keeps_billing_scope(self):
         self.assertEqual(
             text_follow_up(SCOPE, "上上个月呢", today=TODAY),

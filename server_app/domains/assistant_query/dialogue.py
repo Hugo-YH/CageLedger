@@ -53,6 +53,8 @@ def scope_hint(scope):
     return {
         "confirmedFields": confirmed,
         **({"countMetric": scope.count_metric} if scope.count_metric else {}),
+        **({"feeMetric": scope.fee_metric} if scope.fee_metric else {}),
+        **({"species": scope.species} if scope.species else {}),
         **({"months": list(scope.months)} if scope.months else {}),
         **({"ledgerPeriod": scope.ledger_period} if scope.ledger_period else {}),
     }

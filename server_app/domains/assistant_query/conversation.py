@@ -13,6 +13,7 @@ from .animal_question import (
     explicit_person_roles,
     inherit_headcount_subject,
     is_person_reference,
+    mentioned_species,
     recognize_headcount,
     selected_count_metric,
 )
@@ -42,7 +43,7 @@ PLANNER = """
 按项目负责人或实验负责人查在养只数、占用笼数或月度饲养费时，优先生成一个标准意图：
 {"intent":{"kind":"current_animals","person":"张三"}} 或 {"intent":{"kind":"feeding_fee","person":"张三"}}。
 「张三组」的项目负责人为「张三」，「张三教授」只表示姓名为「张三」。后端按提问识别角色并核对人员匹配。
-在养查询可传 species，例如「兔子」对应 rabbit、「猕猴」对应 monkey。若用户问具体品系或多个物种，使用通用资料查询或澄清。
+在养和饲养费查询都可传 species，例如「兔子」对应 rabbit、「猴子」「猕猴」对应 monkey。若用户问具体品系或多个物种，使用能区分该口径的资料查询或澄清。
 问用了几笼、笼位个数时传 countMetric:"cages"，问几只可传 "animals"。同一来源同时展示笼数和只数。
 空笼位、笼架数和笼日有各自口径，请按对应目录查询。不要用表张数、明细行数或累计每日结余回答在养笼数。
 提问明确提供伦理编号或原始负责人组合时，可分别传 iacuc 或 group。不要猜姓名、编号或金额。后端执行实际查询和计算。
@@ -57,7 +58,11 @@ PLANNER = """
 处理本轮前，先判断是回答上轮澄清、修改既有查询，还是新提问。dialogue.question 是当前话题的原问题，
 dialogue.clarification 是待回答的澄清，dialogue.datasets 是上一答复的数据集，contextScope 说明已确认的条件类型。
 已确认的姓名和项目保留在站内。承接标准范围且 contextKind 存在时，输出 {"followUp":{需要更新的条件}}。
-可更新 person、personRole（pi 或 owner）、iacuc、group。feeding_fee 可更新 period。
+可更新 person、personRole（pi 或 owner）、iacuc、group、species。feeding_fee 可更新 period 和 feeMetric。
+contextScope.requireSpeciesFeeIntent 表示全物种汇总无法回答本轮问题，请使用含物种的标准意图、修改已有费用条件的 followUp 或提出澄清。
+上一轮查了饲养费，接着只问某种动物，是在原负责人和月份内筛选该物种的费用。保留费用主题。
+例如「如果只算他们组养猕猴那部分呢」返回 {"followUp":{"species":"monkey"}}。若同时改月份或金额口径，在同一 followUp 中提交。
+由后端核对实际账单是否有物种明细。不要自行断言数据缺失、要求重报已确认的条件或改查在养只数。
 current_animals 可更新 countMetric、ledgerPeriod、source（cage_map 或 quantity_sheets）、species、detail（room 或 missing）。
 例如上一轮问某组的小鼠，只追问「那用掉多少个笼子」，返回 {"followUp":{"countMetric":"cages"}}。
 可以修改同一问法明确提出的多个条件，省略要沿用的字段。用户只补日期时不要要求重报负责人或物种。
@@ -95,7 +100,8 @@ isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原
   {"op":"countMissing","field":"animalCount","as":"missingCages"}。
   如有缺项可另查询 isNull 的笼位。预留和历史占用不计入。数量统计表用于最近已保存的台账结余。
 - 找空笼位用 slots 的 available 等于 true。待进驻用 placement_tasks，筛 pending 或 reserved。
-- 饲养费使用 feeding_fee_monthly，必须明确月份，过去 N 个月默认最近 N 个完整自然月。
+- 按物种筛选饲养费必须用 feeding_fee 标准意图。通用 feeding_fee_monthly 是全物种金额。
+  饲养费必须明确月份，过去 N 个月默认最近 N 个完整自然月。
   实验负责人查饲养费须用标准意图或提出澄清。按项目负责人和 IACUC 核对金额，避免把项目金额归给实验负责人个人。
   按 pi 筛选后逐月返回月份、完整 pi、产生饲养费、单位支持、应缴金额、状态与来源。
   需要合计时增加独立查询，按完整 pi 分组，并分别用 grossTotal、supportTotal、payableTotal
@@ -206,6 +212,30 @@ def _answer(results):
     return "查询结果如下。"
 
 
+def _loses_fee_species(plan, context, question):
+    if not isinstance(plan, dict):
+        return False
+    previous = (
+        context if context and context.kind == "feeding_fee" and plan.get("continuesPrevious") is not False else None
+    )
+    intent = plan.get("intent")
+    subject = intent.get("person") if isinstance(intent, dict) else None
+    for person in (subject, previous.person if previous else None):
+        if isinstance(person, str) and person:
+            question = question.replace(person, "")
+    species = mentioned_species(question)
+    if isinstance(intent, dict) and intent.get("kind") == "feeding_fee":
+        return bool(species and "species" not in intent)
+    if previous and isinstance(update := plan.get("followUp"), dict):
+        return bool(species - {previous.species} and "species" not in update)
+    queries = plan.get("queries")
+    return bool(
+        (species or (previous and previous.species))
+        and isinstance(queries, list)
+        and any(isinstance(q, dict) and q.get("dataset") == "feeding_fee_monthly" for q in queries)
+    )
+
+
 def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     require_account(actor)
     question, history, dialogue = _question(body)
@@ -223,7 +253,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         return complete(clarify_scope(scope, message), continues=continues)
 
     def answer_scope(scope, *, continues=False):
-        if scope.kind == "feeding_fee":
+        if scope.kind == "feeding_fee" and scope.fee_metric is None:
             metrics = {
                 metric
                 for term, metric in (("应缴", "payableAmount"), ("单位支持", "supportAmount"), ("产生", "grossAmount"))
@@ -231,7 +261,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             }
             if len(metrics) == 1:
                 metric = metrics.pop()
-                if scope.fee_metric or metric != "grossAmount":
+                if metric != "grossAmount":
                     scope = replace(scope, fee_metric=metric)
         reply = business_answer(actor, scope, today, database_path=database_path, progress=progress, room_id=room_id)
         return complete(reply, continues=continues)
@@ -320,14 +350,32 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     if progress is not None:
         progress("plan_query", "使用 DeepSeek 理解提问并规划查询")
     try:
-        plan = _plan(
-            catalog,
-            question,
-            history,
-            context.kind if context else None,
-            dialogue,
-            {**(scope_hint(context) or {}), **focus} if focus else scope_hint(context),
-        )
+        planner_args = (catalog, question, history, context.kind if context else None, dialogue)
+        hint = {**(scope_hint(context) or {}), **focus}
+        plan = _plan(*planner_args, hint or None)
+        if _loses_fee_species(plan, context, question):
+            if progress:
+                progress("plan_query", "按物种重新规划饲养费明细查询")
+            retry = _plan(*planner_args, {**hint, "requireSpeciesFeeIntent": True})
+            intent = retry.get("intent") if isinstance(retry, dict) else None
+            update = retry.get("followUp") if isinstance(retry, dict) else None
+            if (
+                (isinstance(intent, dict) and intent.get("kind") == "feeding_fee" and "species" in intent)
+                or (
+                    isinstance(update, dict)
+                    and context
+                    and context.kind == "feeding_fee"
+                    and ("species" in update or context.species)
+                    and not _loses_fee_species(retry, context, question)
+                )
+                or (isinstance(retry, dict) and "clarification" in retry)
+            ):
+                plan = retry
+            else:
+                plan = {
+                    "clarification": "请确认要单独核对哪个物种的饲养费。",
+                    "continuesPrevious": bool(context and plan.get("continuesPrevious") is not False),
+                }
     except AssistantUnavailable:
         if (
             not pinned
@@ -353,7 +401,10 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     if not isinstance(plan, dict):
         raise AssistantModelError("模型返回的查询格式无效")
     explicit_continuation = plan.get("continuesPrevious")
-    continues = plan.get("continuesPrevious", bool(dialogue and dialogue.get("clarification")))
+    continues = plan.get(
+        "continuesPrevious",
+        bool(dialogue and dialogue.get("clarification")) or bool(context and "clarification" in plan),
+    )
     if not isinstance(continues, bool):
         raise AssistantModelError("模型返回的对话范围无效")
     plan = {key: value for key, value in plan.items() if key != "continuesPrevious"}
@@ -392,7 +443,17 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 and context
                 and isinstance(intent, dict)
                 and intent.get("kind") == context.kind
-                and is_person_reference(intent.get("person"))
+                and (
+                    is_person_reference(intent.get("person"))
+                    or (
+                        context.person
+                        and (
+                            intent.get("person") is None
+                            or (intent.get("person") == context.person and context.person not in question)
+                        )
+                        and bool(intent.keys() & {"species", "feeMetric", "countMetric", "ledgerPeriod", "period"})
+                    )
+                )
             ):
                 continues = True
             if continues and context and isinstance(intent, dict) and intent.get("kind") == context.kind:

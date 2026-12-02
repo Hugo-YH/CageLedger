@@ -56,7 +56,7 @@ class AssistantFeedingFeeTests(unittest.TestCase):
         }
         self.conn.execute(
             "INSERT INTO quantity_sheets(id,month,pi,iacuc,room_id,room_name,updated_at,payload) VALUES (?,?,?,?,?,?,?,?)",
-            (record, month, pi, value["iacuc"], "mouse", "饲养间一", "v1", json.dumps(value)),
+            (record, month, pi, value["iacuc"], value["roomId"], value["roomName"], "v1", json.dumps(value)),
         )
 
     def frozen(self, month, pi="张三", *, complete=True, damaged=False):
@@ -86,7 +86,7 @@ class AssistantFeedingFeeTests(unittest.TestCase):
             (f"line-{month}", f"version-{month}", month + "-01", json.dumps(line)),
         )
 
-    def summary(self, *months, person="张三", group=None, cutoff=None, iacuc=None):
+    def summary(self, *months, person="张三", group=None, cutoff=None, iacuc=None, species=None):
         self.conn.commit()
         self.conn.execute("PRAGMA query_only=ON")
         before = self.conn.total_changes
@@ -99,9 +99,149 @@ class AssistantFeedingFeeTests(unittest.TestCase):
             cutoff=cutoff,
             check_deadline=Mock(),
             iacuc=iacuc,
+            species=species,
         )
         self.assertEqual(self.conn.total_changes, before)
         return result
+
+    def test_live_species_and_project_filters_use_the_allocated_daily_charges(self):
+        insert_room_record(
+            self.conn,
+            {
+                "id": "monkey",
+                "name": "饲养间二",
+                "defaultBillingItem": "monkey",
+                "defaultSpecies": "monkey",
+                "billingProfileConfigured": True,
+                "billingProfileConfirmed": True,
+            },
+        )
+        self.sheet("1", "2026-09", initialCageCount=8)
+        self.sheet("2", "2026-09", initialCageCount=8)
+        self.sheet(
+            "3", "2026-09", iacuc="Z2", roomId="monkey", roomName="饲养间二", initialCageCount=0, initialAnimalCount=2
+        )
+        combined = self.summary("2026-09", iacuc="Z2")["summary"]["groups"][0]["rows"][0]
+        mouse = self.summary("2026-09", iacuc="Z2", species="mouse")["summary"]["groups"][0]["rows"][0]
+        monkeys = self.summary("2026-09", iacuc="Z2", species="monkey")["summary"]
+        self.assertEqual(monkeys["species"], "猴")
+        monkey = monkeys["groups"][0]["rows"][0]
+        self.assertEqual((monkey["source"], monkey["status"]), ("live", "ready"))
+        self.assertEqual([mouse[f] for f in ("grossAmount", "supportAmount", "payableAmount")], [1080, 270, 810])
+        self.assertEqual([monkey[f] for f in ("grossAmount", "supportAmount", "payableAmount")], [2100, 0, 2100])
+        for field in ("grossAmount", "supportAmount", "payableAmount"):
+            self.assertEqual(combined[field], mouse[field] + monkey[field])
+        self.assertEqual(self.summary("2026-09", species="rabbit")["summary"]["groups"], [])
+
+    def test_species_reads_frozen_evidence_including_historical_billing_items_and_legitimate_zero(self):
+        self.frozen("2026-10")
+        self.sheet("other", "2026-10", initialCageCount=999)
+        line = {
+            "amount": 12.34,
+            "iacucBreakdown": [
+                {
+                    "iacuc": "Z1",
+                    "billingItem": "mouse_standard",
+                    "amount": 15.34,
+                    "supportAmount": 3,
+                    "payableAmount": 12.34,
+                },
+                {"iacuc": "Z1", "species": "猕猴", "amount": 7, "supportAmount": 7, "payableAmount": 0},
+                {"iacuc": "Z2", "billingItem": "monkey", "amount": 2, "supportAmount": 2, "payableAmount": 0},
+            ],
+        }
+        self.conn.execute("UPDATE billing_statement_version_lines SET payload = ?", (json.dumps(line),))
+        row = self.summary("2026-10", species="monkey")["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((row["source"], row["status"], row["payableAmount"]), ("frozen", "ready", 0))
+        self.assertEqual((row["grossAmount"], row["supportAmount"]), (9, 9))
+        project = self.summary("2026-10", species="monkey", iacuc="Z1")["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((project["grossAmount"], project["supportAmount"], project["payableAmount"]), (7, 7, 0))
+
+    def test_unknown_or_conflicting_species_and_incomplete_frozen_splits_stay_unavailable(self):
+        for month, other in (
+            ("2026-09", {}),
+            ("2026-10", {"species": "猴", "billingItem": "rabbit"}),
+            ("2026-11", {"species": "兔", "payableAmount": 9}),
+        ):
+            self.frozen(month)
+            line = {
+                "amount": 12.34,
+                "iacucBreakdown": [
+                    {"species": "monkey", "amount": 10, "supportAmount": 5, "payableAmount": 5},
+                    {"amount": 7.34, "supportAmount": 0, "payableAmount": 7.34, **other},
+                ],
+            }
+            self.conn.execute(
+                "UPDATE billing_statement_version_lines SET payload=? WHERE id=?", (json.dumps(line), f"line-{month}")
+            )
+        self.frozen("2026-12", complete=False)
+        result = self.summary("2026-09", "2026-10", "2026-11", "2026-12", species="monkey")
+        group = result["summary"]["groups"][0]
+        self.assertEqual([row["status"] for row in group["rows"]], ["partial"] * 4)
+        self.assertTrue(all(row["grossAmount"] is None and row["payableAmount"] is None for row in group["rows"]))
+        self.assertIn("物种", group["rows"][0]["note"])
+        self.assertIsNone(group["amounts"]["grossAmount"]["knownSubtotal"])
+
+    def test_species_split_checks_free_units_and_missing_days_even_when_the_payable_still_matches(self):
+        month = "2026-10"
+        self.frozen(month)
+        self.conn.execute(
+            """UPDATE billing_statement_versions SET payload=json_set(payload,'$.statement.sourceType',
+            'pi_merged_quantity_sheet','$.statement.totalAmount',310,'$.statement.totalFreeCageDays',31)"""
+        )
+        self.conn.execute("DELETE FROM billing_statement_version_lines")
+        mouse = {
+            "species": "mouse",
+            "iacuc": "Z1",
+            "amount": 10,
+            "supportAmount": 0,
+            "payableAmount": 10,
+            "freeCages": 0,
+        }
+        monkey = {
+            "species": "monkey",
+            "iacuc": "Z1",
+            "amount": 35,
+            "supportAmount": 35,
+            "payableAmount": 0,
+            "freeCages": 1,
+        }
+        for day in range(1, 32):
+            when = f"{month}-{day:02d}"
+            line = {
+                "date": when,
+                "freeCages": 1,
+                "amount": 10,
+                "cumulative": 10 * day,
+                "iacucBreakdown": [mouse, monkey],
+            }
+            self.conn.execute(
+                "INSERT INTO billing_statement_version_lines(id,version_id,line_date,payload) VALUES(?,?,?,?)",
+                (when, f"version-{month}", when, json.dumps(line)),
+            )
+
+        def check(cutoff=None):
+            return self.summary(month, iacuc="Z1", species="monkey", cutoff=cutoff)["summary"]["groups"][0]["rows"][0]
+
+        row = check()
+        self.assertEqual((row["status"], row["grossAmount"], row["payableAmount"]), ("ready", 1085, 0))
+        self.conn.execute("PRAGMA query_only=OFF")
+        self.conn.execute(
+            "UPDATE billing_statement_version_lines SET payload=json_remove(payload,'$.iacucBreakdown[1]') WHERE line_date='2026-10-31'"
+        )
+        damaged = check()
+        self.assertEqual((damaged["status"], damaged["payableAmount"]), ("partial", None))
+        self.assertIn("逐日减免", damaged["note"])
+        prefix = check(cutoff=date(2026, 10, 2))
+        self.assertEqual((prefix["status"], prefix["grossAmount"], prefix["payableAmount"]), ("ready", 70, 0))
+        self.conn.execute("PRAGMA query_only=OFF")
+        self.conn.execute("DELETE FROM billing_statement_version_lines WHERE line_date='2026-10-31'")
+        self.assertIn("完整逐日", check()["note"])
+
+    def test_missing_live_room_does_not_turn_a_default_rate_into_a_species_assignment(self):
+        self.sheet("missing-room", "2026-10", roomId="missing", roomName="未知房间")
+        row = self.summary("2026-10", species="mouse")["summary"]["groups"][0]["rows"][0]
+        self.assertEqual((row["source"], row["status"], row["grossAmount"]), ("live", "partial", None))
 
     def test_three_months_keep_frozen_and_live_amounts_and_missing_month_separate(self):
         self.frozen("2026-09")

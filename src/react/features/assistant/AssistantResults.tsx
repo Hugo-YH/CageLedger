@@ -138,6 +138,7 @@ function FeeSummary({
         <Flex vertical gap={token.marginXXS}>
           <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
             {byOwner ? "项目饲养费" : `${person}的饲养费`}
+            {summary.species ? ` · ${speciesLabel(summary.species)}` : ""}
           </Typography.Title>
         </Flex>
         {groups.length !== 1 ? basis : null}
@@ -153,7 +154,11 @@ function FeeSummary({
             />
           ))
         ) : (
-          <Typography.Text>未查到所选月份的饲养费记录。</Typography.Text>
+          <Typography.Text>
+            {summary.species
+              ? `所选月份没有${speciesLabel(summary.species)}的饲养费记录。`
+              : "未查到所选月份的饲养费记录。"}
+          </Typography.Text>
         )}
       </Flex>
     </Card>

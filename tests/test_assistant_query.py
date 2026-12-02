@@ -660,6 +660,82 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(first["summary"]["feeMetric"], "payableAmount")
         self.assertEqual(second["summary"]["feeMetric"], "payableAmount")
 
+    def test_fee_species_followup_preserves_the_original_question_through_later_turns(self):
+        question = "刘胜教授10月份饲养费多少？"
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(
+                conversation, "_plan", return_value={"intent": {"kind": "feeding_fee", "person": "刘胜"}}
+            ) as planner,
+        ):
+            reply = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+            for text, species, month in (
+                ("猴子呢", "monkey", "2026-10"),
+                ("9月呢", "monkey", "2026-09"),
+                ("那兔子的呢？", "rabbit", "2026-09"),
+            ):
+                reply = conversation.ask(
+                    ADMIN,
+                    {"question": text, "context": reply["context"], "dialogue": reply["dialogue"]},
+                    database_path=self.db,
+                )
+                self.assertEqual(
+                    reply["context"], {"kind": "feeding_fee", "person": "刘胜", "months": [month], "species": species}
+                )
+                self.assertEqual(reply["dialogue"]["question"], question)
+                self.assertEqual(reply["summary"]["kind"], "feeding_fee")
+                self.assertNotIn("clarification", reply)
+            planner.assert_called_once()
+
+    def test_unfiltered_model_fee_query_is_replanned_before_reading_amounts(self):
+        context = {"kind": "feeding_fee", "person": "张三", "months": ["2026-10"], "species": "monkey"}
+        raw = {"queries": [{"dataset": "feeding_fee_monthly"}]}
+        body = {
+            "question": "只想看单位给他们承担的那部分",
+            "context": context,
+            "dialogue": {"question": "张三10月的猴子饲养费多少"},
+        }
+        with patch.object(
+            conversation, "_plan", side_effect=[raw, {"followUp": {"feeMetric": "supportAmount"}}]
+        ) as planner:
+            reply = conversation.ask(ADMIN, body, database_path=self.db)
+            self.assertTrue(planner.call_args.args[5]["requireSpeciesFeeIntent"])
+            self.assertEqual(reply["context"], {**context, "feeMetric": "supportAmount"})
+        with (
+            patch.object(conversation, "_plan", return_value=raw),
+            patch.object(conversation, "run_queries") as execute,
+        ):
+            pending = conversation.ask(ADMIN, body, database_path=self.db)
+            self.assertIn("clarification", pending)
+            self.assertEqual(pending["context"], context)
+            execute.assert_not_called()
+
+    def test_partial_model_intent_refines_the_scope_and_explicit_new_topic_starts_fresh(self):
+        context = {"kind": "feeding_fee", "person": "张三", "months": ["2026-10"], "iacuc": "Z2026001"}
+        plan = {"intent": {"kind": "feeding_fee", "species": "monkey", "feeMetric": "supportAmount"}}
+        body = {
+            "question": "想单独核一下猕猴由单位承担的那部分",
+            "context": context,
+            "dialogue": {"question": "张三10月的饲养费"},
+        }
+        with patch.object(conversation, "_plan", return_value=plan) as planner:
+            answer = conversation.ask(ADMIN, body, database_path=self.db)
+            self.assertEqual(answer["context"], {**context, "species": "monkey", "feeMetric": "supportAmount"})
+            planner.return_value = {**plan, "continuesPrevious": False}
+            fresh = conversation.ask(ADMIN, body, database_path=self.db)
+            self.assertNotIn("person", fresh["context"])
+            self.assertNotIn("iacuc", fresh["context"])
+
+    def test_initial_fee_plan_cannot_silently_drop_a_requested_species(self):
+        intent = {"kind": "feeding_fee", "person": "张三"}
+        with patch.object(
+            conversation, "_plan", side_effect=[{"intent": intent}, {"intent": {**intent, "species": "monkey"}}]
+        ) as planner:
+            reply = conversation.ask(ADMIN, {"question": "张三教授10月养猴子的费用是多少？"}, database_path=self.db)
+        self.assertEqual(planner.call_count, 2)
+        self.assertEqual(reply["context"]["species"], "monkey")
+        self.assertEqual(reply["summary"]["species"], "猴")
+
     def test_typed_fee_carries_month_scope_into_follow_up_without_calling_the_model(self):
         with (
             patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),

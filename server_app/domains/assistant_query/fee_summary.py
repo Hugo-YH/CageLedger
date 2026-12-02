@@ -4,8 +4,10 @@ from datetime import date
 
 from server_app.domains.billing.charging import dates_in_month
 from server_app.domains.iacuc import normalize_iacuc_number
+from server_app.domains.intake.animal_species import animal_label, requested_species
 from server_app.repositories.person_names import split_person_names
 
+from .fee_species import frozen_species_issue, species_entries
 from .feeding_fee import FEEDING_FEE_DATASET, MAX_GROUPS, SOURCE_ERRORS, _cents, _fee_sources, _keys, _months
 from .model import QueryError, QueryLimitError
 
@@ -106,7 +108,7 @@ def _project_breakdown(breakdown, project):
     return selected
 
 
-def _evidence_row(key, evidence, cutoff, project):
+def _evidence_row(key, evidence, cutoff, project, species):
     lines = evidence.lines
     if lines is None:
         return _row(key, "error", evidence=evidence, note="来源记录需核查。")
@@ -120,6 +122,7 @@ def _evidence_row(key, evidence, cutoff, project):
                 return _row(key, "no_record")
             return _row(key, "partial", evidence=evidence, note="来源缺少截至日期的完整逐日明细。")
     breakdown = _breakdown(lines)
+    selected = breakdown
     if project:
         selected = _project_breakdown(breakdown, project)
         if selected is None:
@@ -128,20 +131,33 @@ def _evidence_row(key, evidence, cutoff, project):
             return _row(key, "partial", evidence=evidence, note="来源未保存可核对的项目费用明细。")
         if selected and membership is False:
             return _row(key, "partial", evidence=evidence, note="冻结账单的项目范围与明细不一致。")
-        if not selected and membership is not True:
+        if not selected and membership is not True and (not species or membership is False):
             return _row(key, "no_record")
-        if evidence.source == "frozen":
-            expected, note = _payable(evidence, lines, cutoff=cutoff)
-            allocated_payable = _cents(entry.get("payableAmount") for entry in breakdown)
-            if note or (expected is not None and allocated_payable is not None and expected != allocated_payable):
-                return _row(key, "partial", evidence=evidence, note=note or "冻结账单的应缴金额与项目拆分不一致。")
-        breakdown = selected
+    if species and breakdown is None:
+        return _row(key, "partial", evidence=evidence, note="账单缺少可按物种拆分的饲养费明细。")
+    if (project or species) and evidence.source == "frozen":
+        if species and (issue := frozen_species_issue(evidence.statement, lines, key[0], cutoff)):
+            return _row(key, "partial", evidence=evidence, note=issue)
+        expected, note = _payable(evidence, lines, cutoff=cutoff)
+        allocated_payable = _cents(entry.get("payableAmount") for entry in breakdown)
+        if species and (expected is None or allocated_payable is None):
+            return _row(key, "partial", evidence=evidence, note="冻结账单缺少可核对的应缴金额，物种费用待核对。")
+        if note or (expected is not None and allocated_payable is not None and expected != allocated_payable):
+            return _row(key, "partial", evidence=evidence, note=note or "冻结账单的应缴金额与逐项拆分不一致。")
+    if species:
+        selected = species_entries(selected, species, evidence.rooms)
+        if selected is None:
+            return _row(
+                key, "partial", evidence=evidence, note="账单明细的物种缺失或与计费项目不一致，物种费用待核对。"
+            )
+        if not selected:
+            return _row(key, "no_record")
     amounts = {
-        key: _cents(entry.get(field) for entry in breakdown) if breakdown is not None else None
+        key: _cents(entry.get(field) for entry in selected) if selected is not None else None
         for key, field in AMOUNTS.items()
     }
     note = None
-    if not project:
+    if not project and not species:
         amounts["payableAmount"], note = _payable(evidence, lines, cutoff=cutoff)
     gross, support, payable = (amounts[field] for field in AMOUNTS)
     if None not in (gross, support, payable) and gross - support != payable:
@@ -212,6 +228,7 @@ def build_fee_answer(
     check_deadline,
     iacuc: str | None = None,
     person_role: str | None = None,
+    species: str | None = None,
 ):
     months = _months([{"field": "month", "op": "in", "value": months}])
     person = person.strip()
@@ -228,6 +245,10 @@ def build_fee_answer(
         raise QueryError("请提供有效的 IACUC 编号")
     if owner and not project:
         raise QueryError("按实验负责人查饲养费时，请先指定关联的 IACUC")
+    if species is not None:
+        species = requested_species(species)
+        if not species:
+            raise QueryError("请选择有效的饲养费物种")
     keys = _keys(
         conn,
         months,
@@ -239,7 +260,7 @@ def build_fee_answer(
     data = {}
     for key, evidence in _fee_sources(conn, keys, check_deadline):
         try:
-            row = _evidence_row(key, evidence, cutoff if key[0] == cutoff_month else None, project)
+            row = _evidence_row(key, evidence, cutoff if key[0] == cutoff_month else None, project, species)
         except SOURCE_ERRORS:
             row = _row(key, "error", evidence=evidence, note="来源记录需核查。")
         if row["status"] != "no_record":
@@ -257,6 +278,7 @@ def build_fee_answer(
             "period": {"months": months, "asOf": as_of.isoformat(), "cutoff": cutoff.isoformat() if cutoff else None},
             "person": person,
             **({"iacuc": project} if project else {}),
+            **({"species": animal_label(species)} if species else {}),
             **(
                 {"notes": ["实验负责人用于定位关联项目，以下金额为该 IACUC 按原始项目负责人组合核算的费用。"]}
                 if owner

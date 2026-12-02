@@ -45,6 +45,7 @@ FEEDING_FEE_DATASET = Dataset(
         "仅饲养费。月份条件须限定至多 24 个月。人员可用 person 精确匹配，仍按原始负责人组合出账。"
         "ready 表示金额齐全，partial 表示缺少部分历史明细，error 表示需核查，no_record 表示该月没有匹配记录。"
         "frozen 是已发起账单的冻结快照，live 是数量统计表实时核算。"
+        "按物种查饲养费使用 feeding_fee 标准意图中的 species，由后端按已分配的逐日费用明细核算。"
     ),
 )
 
@@ -277,6 +278,7 @@ class FeeSource:
     lines: list[dict] | None = None
     statement: dict | None = None
     sheets: list[dict] | None = None
+    rooms: list[dict] | None = None
 
 
 def _fee_sources(conn, keys, check_deadline):
@@ -327,7 +329,7 @@ def _fee_sources(conn, keys, check_deadline):
                     lines = quantity_sheet_statement_lines(
                         sheets, billing_free_cages_for_pi(principals, key[1]), rooms, applications
                     )
-                    yield key, FeeSource(source, lines, sheets=sheets)
+                    yield key, FeeSource(source, lines, sheets=sheets, rooms=rooms)
             except SOURCE_ERRORS:
                 yield key, FeeSource(source)
 
