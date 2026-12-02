@@ -25,15 +25,16 @@ class PageReference:
     access: ReadAccess
     present: Callable[[dict], dict] | None
     expires_at: float
+    record_keys: tuple = ()
 
 
 _references: OrderedDict[str, PageReference] = OrderedDict()
 _lock = Lock()
 
 
-def remember_query(request, access, present):
+def remember_query(request, access, present, *, record_keys=()):
     request_json = json.dumps(request, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    if len(request_json.encode()) > MAX_PAGE_REQUEST_BYTES:
+    if len(request_json.encode()) + len(json.dumps(record_keys, ensure_ascii=False).encode()) > MAX_PAGE_REQUEST_BYTES:
         return None
     token = token_hex(16)
     with _lock:
@@ -43,7 +44,9 @@ def remember_query(request, access, present):
             if oldest.expires_at > now and len(_references) < MAX_PAGE_REFERENCES:
                 break
             _references.popitem(last=False)
-        _references[token] = PageReference(request_json, access, present, now + PAGE_LIFETIME_SECONDS)
+        _references[token] = PageReference(
+            request_json, access, present, now + PAGE_LIFETIME_SECONDS, tuple(record_keys)
+        )
     return token
 
 

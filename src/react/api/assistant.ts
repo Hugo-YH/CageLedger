@@ -3,6 +3,7 @@ import type {
   AssistantAnswer,
   AssistantContext,
   AssistantDialogue,
+  AssistantFocus,
   AssistantMessage,
   AssistantQueryEvent,
   AssistantQueryProgress,
@@ -77,13 +78,14 @@ export function askAssistant(
   action?: AssistantAction,
   onProgress?: (progress: AssistantQueryProgress) => void,
   dialogue?: AssistantDialogue,
+  focus?: AssistantFocus,
 ) {
   return requestJson<AssistantAnswer>(
     "/api/assistant/ask",
     {
       method: "POST",
       headers: onProgress ? { Accept: progressMediaType } : undefined,
-      body: JSON.stringify({ question, history, context, action, dialogue }),
+      body: JSON.stringify({ question, history, context, action, dialogue, ...focus }),
       signal,
     },
     (response) => {

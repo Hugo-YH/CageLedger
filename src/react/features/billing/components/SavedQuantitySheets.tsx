@@ -5,6 +5,7 @@ import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { Alert, Button, Checkbox, Flex, Pagination, Space, Tag, Typography, type TableProps } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { memo, useEffect, useMemo, useState } from "react";
+import type { AssistantTarget } from "../../../../contracts/assistant";
 import { iacucExpiryStatus } from "../../../../domain/iacucValidity";
 import type { QuantitySheetListItem } from "../../../api/contracts";
 import { useIacucExpiry } from "../../../api/iacuc";
@@ -38,9 +39,11 @@ const remainingColumns = [
 export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   onEdit,
   navigationAction,
+  target,
 }: {
   onEdit: (id: string) => void;
   navigationAction?: React.ReactNode;
+  target?: AssistantTarget;
 }) {
   const narrow = useMediaQuery("(width < 768px)");
   const { setPage, setPageSize, setSort, filters, setFilters, params, list, data, blocked, loading } =
@@ -50,6 +53,9 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   useSelectionScope(JSON.stringify(filters), clear, selected.length > 0 || selectingAll);
   const [viewId, setViewId] = useState("");
+  useEffect(() => {
+    if (target?.sheetId) setViewId(target.sheetId);
+  }, [target]);
   const [deleteId, setDeleteId] = useState("");
   const deleteRequest = useLatestRequest(Boolean(deleteId));
   useEffect(() => deleteRequest.invalidate(), [deleteId, deleteRequest]);

@@ -10,6 +10,7 @@ export type AssistantResultNavigation = {
   mobile: boolean;
   canLocate: (target: AssistantTarget) => boolean;
   locate: (target: AssistantTarget) => Promise<void>;
+  onReference?: (result: AssistantQueryResult, row?: number) => void;
 };
 
 export function RecordButton({
@@ -18,7 +19,10 @@ export function RecordButton({
   locate,
   label,
 }: Omit<AssistantResultNavigation, "canLocate"> & { target: AssistantTarget; label?: string }) {
-  const exact = (target.view === "cages" && target.roomId) || (target.view === "workflow-center" && target.workflowId);
+  const exact =
+    (target.view === "cages" && target.roomId) ||
+    (target.view === "workflow-center" && target.workflowId) ||
+    (target.view === "billing-quantity-saved" && target.sheetId);
   return (
     <Button
       type="link"
@@ -36,6 +40,7 @@ export function AssistantResultTable({
   mobile,
   canLocate,
   locate,
+  onReference,
 }: AssistantResultNavigation & { initial: AssistantQueryResult }) {
   const [result, setResult] = useState(initial);
   const [pendingOffset, setPendingOffset] = useState<number | null>(null);
@@ -58,13 +63,29 @@ export function AssistantResultTable({
       <span style={{ overflowWrap: "anywhere" }}>{formatCell(result.dataset, column, row.cells[column.key])}</span>
     ),
   }));
-  if (rows.some(({ target }) => target && canLocate(target))) {
-    columns.push({
+  if ((onReference && result.reference) || rows.some(({ target }) => target && canLocate(target))) {
+    const operation: (typeof columns)[number] = {
       key: "location",
       title: "操作",
-      render: (_, { target }) =>
-        target && canLocate(target) ? <RecordButton target={target} mobile={mobile} locate={locate} /> : null,
-    });
+      render: (_, { target, index }) => (
+        <>
+          {target && canLocate(target) ? <RecordButton target={target} mobile={mobile} locate={locate} /> : null}
+          {onReference && result.reference ? (
+            <Button
+              type="link"
+              size="small"
+              style={{ minHeight: mobile ? 44 : undefined }}
+              aria-label={`追问本页第 ${index + 1} 条`}
+              onClick={() => onReference(result, index + 1)}
+            >
+              追问这条
+            </Button>
+          ) : null}
+        </>
+      ),
+    };
+    if (mobile) columns.unshift(operation);
+    else columns.push(operation);
   }
 
   async function goTo(offset: number | null) {
@@ -75,7 +96,10 @@ export function AssistantResultTable({
     setError(null);
     try {
       const reply = await loadAssistantPage(page.token, offset, controller.signal);
-      if (!controller.signal.aborted) setResult(reply);
+      if (!controller.signal.aborted) {
+        setResult(reply);
+        onReference?.(reply);
+      }
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason : new Error("分页查询失败，请重试。"));
     } finally {

@@ -16,6 +16,8 @@ from .animal_question import (
     count_term,
     explicit_person_role,
     explicit_person_roles,
+    is_person_reference,
+    is_subject_reference,
     person_role_reply,
     source_reply,
 )
@@ -217,6 +219,8 @@ class Scope:
     source: str | None = None
     person_role: str | None = None
     ledger_period: str | None = None
+    room_id: str | None = None  # Bound by the visible room chip for this request.
+    fee_metric: str | None = None
 
     def payload(self):
         return {
@@ -231,6 +235,7 @@ class Scope:
             **({"species": self.species} if self.species else {}),
             **({"source": self.source} if self.source else {}),
             **({"ledgerPeriod": self.ledger_period} if self.ledger_period else {}),
+            **({"feeMetric": self.fee_metric} if self.fee_metric else {}),
         }
 
 
@@ -268,12 +273,16 @@ def planned_scope(value, question, history, today, *, previous_question=None):
         role = explicit_person_role(previous_question, person)
     if role:
         value["personRole"] = role
-    scope = _base_scope(value, ("species", "period", "ledgerPeriod", "source"))
+    if person and is_subject_reference(person):
+        raise Clarification("请说明指的是哪位负责人或哪个课题组。")
+    scope = _base_scope(value, ("species", "period", "ledgerPeriod", "source", "sourceText", "feeMetric"))
+    if "feeMetric" in value:
+        scope = replace(scope, fee_metric=_fee_metric(scope.kind, value["feeMetric"]))
     user_text = "\n".join((*history, previous_question or "", question))
     if any(value not in user_text for value in (scope.person, scope.group, scope.iacuc) if value):
         raise Clarification("请确认负责人姓名。如需按项目查询，请同时提供 IACUC 编号。")
     if scope.kind == "feeding_fee":
-        if {"species", "ledgerPeriod", "source"} & value.keys():
+        if {"species", "ledgerPeriod", "source", "sourceText"} & value.keys():
             raise Clarification("月度饲养费按负责人组合和月份核算。请确认查询范围。")
         try:
             if "period" in value:
@@ -316,7 +325,9 @@ def planned_scope(value, question, history, today, *, previous_question=None):
     planned_source = value.get("source")
     if "source" in value and (not isinstance(planned_source, str) or planned_source not in ANIMAL_SOURCES):
         raise QueryError("模型返回的动物数量来源无效")
-    source = animal_source(question) or planned_source
+    source = animal_source(question)
+    if "sourceText" in value and planned_source and _name(value["sourceText"], limit=80) in question:
+        source = source or planned_source
     scope = replace(scope, species=species, source=source)
     try:
         period = (
@@ -338,7 +349,9 @@ def planned_scope(value, question, history, today, *, previous_question=None):
 def read_context(value, today):
     if value is None:
         return None
-    scope = _base_scope(value, ("months", "cutoff", "detail", "species", "source", "ledgerPeriod"))
+    scope = _base_scope(value, ("months", "cutoff", "detail", "species", "source", "ledgerPeriod", "feeMetric"))
+    if "feeMetric" in value:
+        scope = replace(scope, fee_metric=_fee_metric(scope.kind, value["feeMetric"]))
     months = value.get("months", [])
     cutoff, detail = value.get("cutoff"), value.get("detail")
     if scope.kind == "current_animals":
@@ -458,15 +471,21 @@ def text_follow_up(scope, question, *, today=None):
 
 
 def planned_follow_up(scope, value, question, today):
-    if scope is None or not isinstance(value, dict) or not value:
+    if scope is None or not isinstance(value, dict):
         raise QueryError("缺少可继续查询的范围")
     allowed = {"person", "personRole", "iacuc", "group"}
-    allowed.update({"period"} if scope.kind == "feeding_fee" else {"source", "detail", "species", "ledgerPeriod"})
+    allowed.update(
+        {"period", "feeMetric"} if scope.kind == "feeding_fee" else {"source", "detail", "species", "ledgerPeriod"}
+    )
     if value.keys() - allowed:
         raise QueryError("模型返回的追问操作无效")
     if "person" in value:
         person = _principal_name(_name(value["person"]))
-        if not person or person not in question or split_person_names(person) != (person,):
+        if is_person_reference(person) and scope.person:
+            person = scope.person
+        elif is_subject_reference(person):
+            raise Clarification("请说明指的是哪位负责人，或选中要查询的饲养间。", scope)
+        elif not person or person not in question or split_person_names(person) != (person,):
             raise QueryError("请提供明确的负责人姓名")
         if person != scope.person:
             scope = replace(
@@ -478,10 +497,16 @@ def planned_follow_up(scope, value, question, today):
     if "period" in value:
         months, cutoff = _planned_fee_period(value["period"], question, today, scope)
         scope = replace(scope, months=months, cutoff=cutoff)
-    if "ledgerPeriod" in value:
+    if "feeMetric" in value:
+        scope = replace(scope, fee_metric=_fee_metric(scope.kind, value["feeMetric"]))
+    if "ledgerPeriod" in value and value["ledgerPeriod"] is None:
+        scope = replace(scope, ledger_period=None, source=None, detail=None)
+    elif "ledgerPeriod" in value:
         period = planned_ledger_period(value["ledgerPeriod"], question, today, scope.ledger_period)
         scope = replace(scope, ledger_period=period, source="quantity_sheets", detail=None)
-    if "species" in value:
+    if "species" in value and value["species"] is None:
+        scope = replace(scope, species=None)
+    elif "species" in value:
         species = requested_species(_name(value["species"], limit=40))
         if species is None or not any(term in question for term in (*SPECIES_ALIASES[species], species)):
             raise Clarification("请确认要统计的物种。")
@@ -492,9 +517,19 @@ def planned_follow_up(scope, value, question, today):
     return scope
 
 
+def _fee_metric(kind, value):
+    if kind != "feeding_fee" or value not in ("grossAmount", "supportAmount", "payableAmount"):
+        raise QueryError("饲养费金额口径无效")
+    return value
+
+
 def resume_intent(scope, value, question, today):
     """An intent describing a continuation cannot erase conditions already confirmed."""
-    changes = {key: item for key, item in value.items() if key != "kind" and item is not None}
+    changes = {
+        key: item
+        for key, item in value.items()
+        if key != "kind" and (item is not None or key in {"species", "ledgerPeriod"})
+    }
     repeated = {
         "person": scope.person,
         "personRole": scope.person_role,
@@ -505,9 +540,9 @@ def resume_intent(scope, value, question, today):
     }
     if "person" in changes and _principal_name(_name(changes["person"])) == scope.person:
         changes.pop("person")
-    if "species" in changes and requested_species(_name(changes["species"], limit=40)) == scope.species:
+    if changes.get("species") is not None and requested_species(_name(changes["species"], limit=40)) == scope.species:
         changes.pop("species")
-    changes = {key: item for key, item in changes.items() if item != repeated.get(key)}
+    changes = {key: item for key, item in changes.items() if key not in repeated or item != repeated[key]}
     for key, confirmed in (("period", scope.months), ("ledgerPeriod", scope.ledger_period)):
         period = changes.get(key)
         if (

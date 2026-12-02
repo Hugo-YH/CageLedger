@@ -160,6 +160,7 @@ it("starts a fee reply at the scoped headline and discloses monthly sources and 
     ...reply,
     summary: {
       kind: "feeding_fee",
+      feeMetric: "payableAmount",
       person: "张三",
       period: { months: ["2026-09", "2026-10", "2026-11"], asOf: "2026-12-02", cutoff: null },
       groups: [
@@ -212,10 +213,11 @@ it("starts a fee reply at the scoped headline and discloses monthly sources and 
   });
   try {
     render(<AssistantDrawer mobile canLocate={() => true} locate={locate} />);
-    fireEvent.change(await open(), { target: { value: "查询张三过去三个月的饲养费" } });
+    fireEvent.change(await open(), { target: { value: "张三过去三个月应缴多少饲养费" } });
     fireEvent.click(screen.getByRole("button", { name: "查询" }));
 
     expect(await screen.findByRole("heading", { name: "张三的饲养费" })).toBeVisible();
+    expect(screen.getByLabelText("本次查询金额")).toHaveTextContent("应缴饲养费¥30.00已知小计");
     expect(screen.getByText("2026 年 9 月至2026 年 11 月")).toBeVisible();
     expect(screen.getByText("¥40.00")).toBeVisible();
     expect(screen.getAllByText("已知小计 · 2 个月")).toHaveLength(2);

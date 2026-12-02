@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Flex, Switch, Typography } from "antd";
 import { CheckCircleOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../api/contracts";
+import type { AssistantTarget } from "../../../contracts/assistant";
 import { useQuantitySheetDetail } from "../../api/quantitySheets";
 import { Tooltip } from "../../components/Tooltip";
 import { ActionIcon } from "../../components/ui/ActionIcon";
@@ -17,10 +18,12 @@ export function QuantitySheetView({
   user,
   mode,
   navigationAction,
+  target,
 }: {
   user: SessionUser;
   mode: "entry" | "saved";
   navigationAction?: ReactNode;
+  target?: AssistantTarget;
 }) {
   const [editingId, setEditingId] = useState("");
   const editor = useQuantitySheetEditor(user, mode, Boolean(editingId));
@@ -169,7 +172,7 @@ export function QuantitySheetView({
       {mode === "entry" ? (
         <QuantitySheetEditorForm editor={editor} user={user} mode={mode} />
       ) : (
-        <SavedQuantitySheets onEdit={openEditor} navigationAction={navigationAction} />
+        <SavedQuantitySheets onEdit={openEditor} navigationAction={navigationAction} target={target} />
       )}
       <ModalPresence>
         {mode === "saved" && (editingId || editingDialog) ? (

@@ -6,7 +6,7 @@ import { Alert, Button, Card, Empty, Flex, Select, Tooltip, Typography, theme } 
 
 import { useRooms, useRoomWorkspace } from "../../api/infrastructure";
 import type { CageRoom } from "../../api/contracts";
-import type { AssistantTarget } from "../../../contracts/assistant";
+import type { AssistantRoom, AssistantTarget } from "../../../contracts/assistant";
 import { cageCode, currentOccupancyIndex } from "../../../domain/cages";
 import { localToday } from "../../../domain/iacucValidity";
 import { arrangeRoomRacks } from "../../../domain/rackLayout";
@@ -78,7 +78,13 @@ function animateRoomMap(board: Element, before: DOMRect, timing: KeyframeAnimati
   );
 }
 
-export function CagesView({ target }: { target?: AssistantTarget }) {
+export function CagesView({
+  target,
+  onRoomChange,
+}: {
+  target?: AssistantTarget;
+  onRoomChange?: (room?: AssistantRoom) => void;
+}) {
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
   const mobile = useMediaQuery("(width < 768px)");
@@ -95,6 +101,11 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
   );
   const selectedRoomId = visibleRooms.some((room) => room.id === roomId) ? roomId : "";
   const selectedRoom = visibleRooms.find((room) => room.id === selectedRoomId);
+  const roomName = selectedRoom?.name;
+  useEffect(() => {
+    onRoomChange?.(selectedRoomId && roomName ? { id: selectedRoomId, name: roomName } : undefined);
+    return () => onRoomChange?.(undefined);
+  }, [onRoomChange, selectedRoomId, roomName]);
   const roomQuery = useRoomWorkspace(selectedRoomId, "cages");
   const data = roomQuery.data;
   const racks = useMemo(

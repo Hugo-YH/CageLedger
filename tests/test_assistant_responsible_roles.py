@@ -135,6 +135,18 @@ class AssistantResponsibleRolesTests(unittest.TestCase):
         self.assertEqual(result["summary"]["groups"][0]["recordedAnimals"], 13)
         self.assertEqual(explicit_person_role(f"实验负责人{NAME}组目前养了多少只动物？", NAME), "owner")
 
+    def test_only_verifiable_source_includes_zero_and_honors_an_explicit_empty_source(self):
+        self.cage("missing", None, pi=NAME)
+        self.sheet("zero", "Z1001", "示例实验员", 0, pi=NAME)
+        scope = Scope("current_animals", NAME, person_role="pi")
+        selected = self.answer(scope)
+        self.assertEqual(selected["context"]["source"], "quantity_sheets")
+        self.assertEqual(selected["summary"]["groups"][0]["recordedAnimals"], 0)
+        self.assertEqual(selected["summary"]["target"], {"view": "billing-quantity-saved", "sheetId": "zero"})
+        explicit = self.answer(follow_up(scope, {"source": "cage_map"}))
+        self.assertEqual(explicit["summary"]["source"], "cage_map")
+        self.assertIsNone(explicit["summary"]["groups"][0]["recordedAnimals"])
+
     def test_inferred_role_survives_source_change_and_ledger_preserves_separate_business_scopes(self):
         self.cage("owner", 6)
         self.sheet("owner", "Z1001", NAME, 8)

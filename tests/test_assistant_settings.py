@@ -211,7 +211,16 @@ class AssistantSettingsTests(unittest.TestCase):
         self.assertEqual(query.query_page(ROOM_ADMIN, page, database_path=self.path)["rows"], [{"id": "other-room"}])
         with self.assertRaises(paging.PageExpired):
             query.query_page(OTHER_ADMIN, page, database_path=self.path)
+        record = {"question": "追问这条", "record": {"token": first["reference"], "row": 1}}
+        with self.assertRaises(paging.PageExpired):
+            conversation.ask(OTHER_ADMIN, record, database_path=self.path)
         self.save(policy(all_data=False))
+        with self.assertRaisesRegex(PermissionError, "数据范围已变化"):
+            conversation.ask(ROOM_ADMIN, record, database_path=self.path)
+        with self.assertRaisesRegex(query.QueryError, "饲养间不可用"):
+            conversation.ask(
+                ROOM_ADMIN, {"question": "这里有哪些笼位", "roomId": "other-room"}, database_path=self.path
+            )
         with self.assertRaisesRegex(PermissionError, "数据范围已变化"):
             query.query_page(ROOM_ADMIN, page, database_path=self.path)
         self.assertEqual(

@@ -4,6 +4,7 @@ import { CommandBar } from "../../components/ui";
 
 import { QuantitySheetView } from "./QuantitySheetView";
 import type { SessionUser } from "../../api/contracts";
+import type { AssistantTarget } from "../../../contracts/assistant";
 import type { WorkspaceView } from "../../state/ui";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
@@ -16,9 +17,11 @@ export function BillingView({
   user,
   mode,
   navigate,
+  target,
 }: {
   user: SessionUser;
   mode: BillingMode;
+  target?: AssistantTarget;
   navigate: (view: WorkspaceView) => void;
 }) {
   const visible = useViewVisibility();
@@ -36,7 +39,7 @@ export function BillingView({
         <QuantitySheetView user={user} mode="entry" navigationAction={navigationAction} />
       ) : null}
       {mode === "quantity-saved" ? (
-        <QuantitySheetView user={user} mode="saved" navigationAction={navigationAction} />
+        <QuantitySheetView user={user} mode="saved" navigationAction={navigationAction} target={target} />
       ) : null}
       {mode === "cage-map" ? (
         <section className="panel billing-unavailable-panel" aria-label="动态笼位图核算">

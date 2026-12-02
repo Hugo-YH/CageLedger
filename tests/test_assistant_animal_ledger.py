@@ -74,7 +74,15 @@ class AnimalLedgerTests(unittest.TestCase):
             {"asOf": "2026-12-15", "month": "2026-11", "recordedThrough": "2026-11-24"},
         )
         self.assertEqual(result["summary"]["source"], "quantity_sheets")
-        self.assertEqual(result["summary"]["target"], {"view": "billing-quantity-saved"})
+        self.assertNotIn("target", result["summary"])
+        self.assertEqual(
+            result["results"][0]["targets"],
+            [
+                {"view": "billing-quantity-saved", "sheetId": "recent"},
+                {"view": "billing-quantity-saved", "sheetId": "joint"},
+            ],
+        )
+        self.assertEqual(self.answer(iacuc="Z102")["summary"]["target"]["sheetId"], "old-project")
         self.assertEqual(
             [(group["pi"], group["recordedAnimals"]) for group in result["summary"]["groups"]],
             [("张三", 12), ("张三、李四", 8)],

@@ -26,6 +26,30 @@ HEADCOUNT = re.compile(
 )
 COUNT_TERM = re.compile(r"(?:多少|几)\s*只\s*([\u3400-\u9fffA-Za-z_ -]{1,24})\s*[，,？?。！!]*$")
 COMBINED_SUBJECT = re.compile(r"[\u3400-\u9fff]{2}(?:和|与|及|同|跟)[\u3400-\u9fff]{2}")
+SUBJECT_REFERENCE = re.compile(r"(?:[他她它我你]们?(?:自己)?|[上前]面(?:提到的)?|[这那](?:里|边|个|些)|该|前者|后者)")
+
+
+def is_subject_reference(value):
+    return bool(SUBJECT_REFERENCE.fullmatch(value))
+
+
+def is_person_reference(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[他她]们?(?:自己)?(?:的?(?:课题组|研究组|组|团队))?", value))
+
+
+def inherit_headcount_subject(question, person):
+    """Offline fallback for an explicit reference to the last confirmed group."""
+    text = SOURCE_QUALIFIER.sub("", question).strip(" ,，:：。！!？?").strip()
+    reference = re.match(r"^(?:[他她]们?(?:的)?|[该这那](?:个)?)(?:课题组|研究组|团队|组)", text)
+    if not reference:
+        return None
+    remainder = text[reference.end() :]
+    source = animal_source(question)
+    if parsed := recognize_headcount(f"{person}组{remainder}"):
+        return parsed[1], source
+    if species := requested_species(_animal_term(remainder.removeprefix("的"))):
+        return species, source
+    return None
 
 
 def animal_source(text):
@@ -86,7 +110,8 @@ def recognize_headcount(question):
     if term and term not in {"动物", "实验动物"} and species is None:
         return None
     if (
-        COMBINED_SUBJECT.search(person)
+        is_subject_reference(person)
+        or COMBINED_SUBJECT.search(person)
         or person.endswith(("房", "室", "区", "中心", "项目", "楼"))
         or re.search(
             r"昨天|上月|本月|目前|现在|当前|今天|饲养间|笼位|合计|所有|总共|该组|哪个|全院|我们|全站|这个|那个|这些|上述",

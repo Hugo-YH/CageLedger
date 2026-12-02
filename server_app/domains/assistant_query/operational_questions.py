@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from .answers import clarify_scope
-from .query import DATASETS, Query, authorize_use, authorized_snapshot, execute_pageable
+from .query import DATASETS, Query, authorize_use, authorized_snapshot, execute_pageable, in_room
 from .read_catalog import visible_catalog
 
 _REQUEST_PREFIX = re.compile(r"^(?:(?:请帮我|帮我|请)\s*)?(?:查询|查一下|查看|统计一下|统计|看看|查)?\s*")
@@ -197,18 +197,20 @@ def _fee_clarification(question):
     return {**clarify_scope(None, answer), "followUps": follow_ups}
 
 
-def operational_answer(actor, question, today, *, database_path=None, progress=None, clarify_fee=True):
+def operational_answer(actor, question, today, *, database_path=None, progress=None, clarify_fee=True, room_id=None):
     """Resolve a narrow operational question without using the model."""
     if not isinstance(question, str) or not 0 < len(question) <= 500:
         return None
     question = _REQUEST_PREFIX.sub("", question.strip().rstrip("？?。").strip(), count=1)
+    if room_id:
+        question = question.removeprefix("这里").removeprefix("的")
     scope = _placement_scope(question)
     if scope is not None:
         with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
             catalog = visible_catalog(DATASETS, access)
 
             def run(*, present=None, **request):
-                query = Query(request, catalog)
+                query = Query(in_room(request, room_id), catalog)
                 if present is not None:
                     return execute_pageable(query, conn, check_deadline, {}, access, present=present)
                 return query.execute(conn, check_deadline, {})

@@ -1,5 +1,6 @@
 import { RightOutlined } from "@ant-design/icons";
 import { Card, Collapse, Flex, Tag, Typography, theme } from "antd";
+import type { ReactNode } from "react";
 
 import type {
   AssistantFeeGroup,
@@ -115,6 +116,28 @@ function FeeSummary({
   const { token } = theme.useToken();
   const { period, groups, person, iacuc, personRole, notes } = summary;
   const byOwner = personRole === "owner";
+  const basis = (
+    <Flex vertical gap={token.marginXXS}>
+      {personRole ? (
+        <Typography.Text type="secondary">
+          {personRoleLabel[personRole]} {person}
+        </Typography.Text>
+      ) : null}
+      <Typography.Text type="secondary">
+        {periodLabel(period.months)}
+        {iacuc ? ` · IACUC ${iacuc}` : ""}
+      </Typography.Text>
+      <Typography.Text type="secondary">
+        查询日期 {period.asOf}
+        {period.cutoff ? ` · 核算截至 ${period.cutoff}` : ""}
+      </Typography.Text>
+      {notes?.map((note) => (
+        <Typography.Text key={note} type="secondary">
+          {note}
+        </Typography.Text>
+      ))}
+    </Flex>
+  );
 
   return (
     <Card size="small" style={{ minWidth: 0 }}>
@@ -123,30 +146,15 @@ function FeeSummary({
           <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
             {byOwner ? "项目饲养费" : `${person}的饲养费`}
           </Typography.Title>
-          {personRole ? (
-            <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
-              {personRoleLabel[personRole]} {person}
-            </Typography.Text>
-          ) : null}
-          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
-            {periodLabel(period.months)}
-            {iacuc ? ` · IACUC ${iacuc}` : ""}
-          </Typography.Text>
-          <Typography.Text type="secondary">
-            查询日期 {period.asOf}
-            {period.cutoff ? ` · 核算截至 ${period.cutoff}` : ""}
-          </Typography.Text>
         </Flex>
-        {notes?.map((note, index) => (
-          <Typography.Text key={index} type="secondary" style={{ overflowWrap: "anywhere" }}>
-            {note}
-          </Typography.Text>
-        ))}
+        {groups.length !== 1 ? basis : null}
         {groups.length ? (
           groups.map((group) => (
             <FeeGroup
               key={group.pi}
               group={group}
+              primaryMetric={summary.feeMetric ?? "grossAmount"}
+              basis={groups.length === 1 ? basis : undefined}
               showTitle={byOwner || groups.length > 1 || group.pi !== person}
               {...navigation}
             />
@@ -161,13 +169,31 @@ function FeeSummary({
 
 function FeeGroup({
   group,
+  primaryMetric,
+  basis,
   showTitle,
   mobile,
   canLocate,
   locate,
-}: Navigation & { group: AssistantFeeGroup; showTitle: boolean }) {
+}: Navigation & {
+  group: AssistantFeeGroup;
+  primaryMetric: AssistantFeeMetric;
+  basis?: ReactNode;
+  showTitle: boolean;
+}) {
   const { token } = theme.useToken();
   const { amounts, coverage, rows } = group;
+  const metrics = feeMetrics.map(({ key, label }) => {
+    const { completeTotal, knownSubtotal, knownMonths } = amounts[key];
+    const amount = completeTotal ?? knownSubtotal;
+    return {
+      key,
+      label,
+      value: amount == null ? "待核实" : yuan.format(amount),
+      qualifier: completeTotal == null && amount != null ? `已知小计 · ${knownMonths} 个月` : undefined,
+    };
+  });
+  const primary = metrics.find(({ key }) => key === primaryMetric) ?? metrics[0];
   const missingMonths = rows.filter(({ status }) => status === "no_record").map(({ month }) => monthLabel(month));
   const partialMonths = rows.filter(({ status }) => status === "partial").length;
   const firstNote = rows.find(({ note }) => note);
@@ -196,18 +222,16 @@ function FeeGroup({
           负责人组合 {group.pi}
         </Typography.Text>
       ) : null}
+      <Flex align="baseline" gap={token.marginXS} wrap aria-label="本次查询金额">
+        <Typography.Text>{primary.label}</Typography.Text>
+        <Typography.Text strong style={{ fontSize: token.fontSizeHeading4 }}>
+          {primary.value}
+        </Typography.Text>
+        {primary.qualifier ? <Typography.Text>{primary.qualifier}</Typography.Text> : null}
+      </Flex>
       {incompleteTotal ? <Typography.Text strong>完整合计待确认。</Typography.Text> : null}
-      <Metrics
-        values={feeMetrics.map(({ key, label }) => {
-          const { completeTotal, knownSubtotal, knownMonths } = amounts[key];
-          const amount = completeTotal ?? knownSubtotal;
-          return {
-            label,
-            value: amount == null ? "待核实" : yuan.format(amount),
-            qualifier: completeTotal == null && amount != null ? `已知小计 · ${knownMonths} 个月` : undefined,
-          };
-        })}
-      />
+      <Metrics values={metrics.filter(({ key }) => key !== primary.key)} />
+      {basis}
       <Typography.Text type="secondary">{sources}</Typography.Text>
       {firstNote ? (
         <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>

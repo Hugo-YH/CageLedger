@@ -318,6 +318,14 @@ class Query:
         sort = _ordering(request.get("orderBy", []), fields, self.output, aggregated, group)
         projection = [f"{expr} AS {_identifier(name)}" for name, (expr, _) in self.output.items()]
         self.target = None if aggregated else self.spec.target
+        self.record_key_sql = (
+            []
+            if aggregated
+            else [
+                f"{fields.get(name)[0]} AS {_identifier(f'__record{index}')}"
+                for index, name in enumerate(self.spec.key)
+            ]
+        )
         if self.target:
             projection.extend(
                 f"{fields.get(column)[0]} AS {_identifier(f'__target{index}')}"
@@ -329,7 +337,7 @@ class Query:
         self.projection = ", ".join(projection)
         self.params = [*params, *related_params, self.limit + 1, self.offset]
 
-    def execute(self, conn, check_deadline, fee_sources):
+    def execute(self, conn, check_deadline, fee_sources, *, record_keys=None):
         source, params = self.spec.source, self.params
         if self.name == "feeding_fee_monthly":
             projected = ", ".join(f"value ->> '$.{name}' AS {_identifier(name)}" for name in self.spec.fields)
@@ -339,7 +347,8 @@ class Query:
             if scope_key not in fee_sources:
                 fee_sources[scope_key] = json.dumps(feeding_fee_rows(conn, scopes, check_deadline), ensure_ascii=False)
             params = [fee_sources[scope_key], *params]
-        cursor = conn.execute(f"SELECT {self.projection} FROM ({source}) {self.sql_suffix}", params)
+        projection = ", ".join([self.projection, *self.record_key_sql]) if record_keys is not None else self.projection
+        cursor = conn.execute(f"SELECT {projection} FROM ({source}) {self.sql_suffix}", params)
         columns = [{"key": name, "label": field.label, "type": field.kind} for name, (_, field) in self.output.items()]
         rows, targets, size = [], [], 0
         has_more = False
@@ -363,6 +372,8 @@ class Query:
             if size > MAX_RESULT_BYTES:
                 raise QueryLimitError("查询结果超过大小限制，请缩小条件或减少结果列")
             rows.append(values)
+            if record_keys is not None and self.record_key_sql:
+                record_keys.append(tuple(record[f"__record{i}"] for i in range(len(self.record_key_sql))))
             targets.append(target)
         next_offset = self.offset + self.limit
         return {
@@ -430,20 +441,51 @@ def authorize_use(actor, *, database_path=None):
         pass
 
 
+def record_result(result, keys, access):
+    if keys and len(keys) == len(result["rows"]):
+        token = remember_query({"dataset": result["dataset"]}, access, None, record_keys=keys)
+        if token:
+            result["reference"] = token
+    return result
+
+
 def execute_pageable(query, conn, check_deadline, fee_sources, access, *, present=None):
-    result = query.execute(conn, check_deadline, fee_sources)
+    keys = []
+    result = query.execute(conn, check_deadline, fee_sources, record_keys=keys)
     if present is not None:
         result = present(result)
     if result["nextOffset"] is not None:
         if token := remember_query(query.request, access, present):
             result["page"] = {"token": token, "offset": query.offset, "previousOffset": None}
-    return result
+    return record_result(result, keys, access)
 
 
-def run_queries(actor, requests, *, database_path=None, progress=None):
+def in_room(request, room_id):
+    if room_id is None:
+        return request
+    _object(request, REQUEST_KEYS, "查询", ("dataset",))
+    dataset = _string(request["dataset"], "数据集", 64)
+    spec = DATASETS.get(dataset)
+    if not spec:
+        raise QueryError("查询数据集未登记")
+    field = "id" if dataset == "rooms" else "roomId"
+    if field not in spec.fields:
+        links = [
+            f"{key}.roomId"
+            for key, rel in spec.relations.items()
+            if not rel.many and "roomId" in DATASETS[rel.dataset].fields
+        ]
+        field = links[0] if len(links) == 1 else None
+    if not field:
+        raise QueryError("这类记录无法按饲养间筛选，请移除当前饲养间范围后查询。")
+    filters = _array(request.get("filters", []), MAX_FILTERS, "筛选条件")
+    return {**request, "filters": [*filters, {"field": field, "op": "eq", "value": room_id}]}
+
+
+def run_queries(actor, requests, *, database_path=None, progress=None, room_id=None):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
         catalog = visible_catalog(DATASETS, access)
-        queries = [Query(request, catalog) for request in _array(requests, 4, "查询")]
+        queries = [Query(in_room(request, room_id), catalog) for request in _array(requests, 4, "查询")]
         if progress is not None:
             labels = "、".join(dict.fromkeys(query.spec.label for query in queries))
             progress("read_business_data", f"读取{labels}记录")
@@ -460,12 +502,15 @@ def query_page(actor, body, *, database_path=None):
     offset = _integer(body["offset"], 0, MAX_OFFSET, "分页偏移")
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
         reference = read_reference(body["token"], access)
+        if reference.record_keys:
+            raise QueryError("请使用查询的分页标识")
         request = json.loads(reference.request_json)
         start, limit = request.get("offset", 0), request.get("limit", DEFAULT_ROWS)
         if offset < start or (offset - start) % limit:
             raise QueryError("分页偏移不属于原查询")
         query = Query({**request, "offset": offset}, visible_catalog(DATASETS, access))
-        result = query.execute(conn, check_deadline, {})
+        keys = []
+        result = query.execute(conn, check_deadline, {}, record_keys=keys)
         if reference.present is not None:
             result = reference.present(result)
         result["page"] = {
@@ -473,4 +518,4 @@ def query_page(actor, body, *, database_path=None):
             "offset": offset,
             "previousOffset": offset - limit if offset > start else None,
         }
-        return result
+        return record_result(result, keys, access)

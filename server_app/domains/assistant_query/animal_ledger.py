@@ -51,6 +51,9 @@ def _matching_sheets(conn, scope, today, check_deadline, *, restricted):
     params = [(period or today.isoformat())[:7], scope.person]
     if restricted:
         conditions.append("assistant_room_allowed(q.room_id)")
+    if room_id := getattr(scope, "room_id", None):
+        conditions.append("q.room_id = ?")
+        params.append(room_id)
     if scope.group:
         conditions.append("q.pi = ?")
         params.append(scope.group)
@@ -59,7 +62,7 @@ def _matching_sheets(conn, scope, today, check_deadline, *, restricted):
         params.append(scope.iacuc)
     where = " AND ".join(conditions)
     rows = conn.execute(
-        f"""SELECT q.month, q.pi, q.owner, q.iacuc, q.room_id, q.room_name, q.payload, r.payload AS room_payload
+        f"""SELECT q.id, q.month, q.pi, q.owner, q.iacuc, q.room_id, q.room_name, q.payload, r.payload AS room_payload
             FROM quantity_sheets q LEFT JOIN rooms r ON r.id = q.room_id
             WHERE {where}
             ORDER BY q.month DESC, q.pi, q.iacuc, q.room_id, q.id""",
@@ -224,6 +227,7 @@ def build_ledger_answer(conn, scope, today, check_deadline, *, restricted=False)
     month, sheets, unclassified = _latest_month(conn, scope, today, check_deadline, restricted=restricted)
     scopes = _scope_counts(conn, month, sheets, owner, check_deadline, restricted=restricted)
     rows = list(_records(month, sheets, scopes, cutoff, check_deadline, owner=owner))
+    targets = [{**SOURCE_TARGET, "sheetId": row["id"]} for row, _ in sheets]
     dates = {row["balanceDate"] for row in rows if row["recordedAnimals"] is not None}
     notes = []
     if owner:
@@ -251,7 +255,7 @@ def build_ledger_answer(conn, scope, today, check_deadline, *, restricted=False)
         },
         "groups": _groups(rows),
         **({"notes": notes} if notes else {}),
-        **({"target": SOURCE_TARGET} if month else {}),
+        **({"target": targets[0]} if len(targets) == 1 else {}),
     }
     results = []
     if rows:
@@ -265,6 +269,7 @@ def build_ledger_answer(conn, scope, today, check_deadline, *, restricted=False)
                 "grain": "每行一张数量统计表",
                 "columns": [{"key": key, "label": label, "type": kind} for key, label, kind in columns],
                 "rows": rows,
+                "targets": targets,
                 "nextOffset": None,
             }
         )

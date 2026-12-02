@@ -1,12 +1,19 @@
 """Translate natural-language questions into bounded business queries."""
 
 import json
+from dataclasses import replace
 from threading import BoundedSemaphore
 
 from server_app.config import DEEPSEEK_API_KEY
 from server_app.services.ai import deepseek_chat_json
 
-from .animal_question import explicit_person_role, explicit_person_roles, recognize_headcount
+from .animal_question import (
+    explicit_person_role,
+    explicit_person_roles,
+    inherit_headcount_subject,
+    is_person_reference,
+    recognize_headcount,
+)
 from .answers import business_answer, clarify_scope
 from .dialogue import MAX_MESSAGE_LENGTH, read_dialogue, read_message, scope_hint, with_dialogue
 from .intent import (
@@ -23,6 +30,7 @@ from .intent import (
 from .model import QueryError
 from .operational_questions import operational_answer
 from .query import authorize_use, describe_catalog, run_queries
+from .references import read_focus, record_answer
 from .settings import require_account
 
 MAX_HISTORY = 8
@@ -48,6 +56,15 @@ dialogue.clarification 是待回答的澄清，dialogue.datasets 是上一答复
 可更新 person、personRole（pi 或 owner）、iacuc、group。feeding_fee 可更新 period。
 current_animals 可更新 ledgerPeriod、source（cage_map 或 quantity_sheets）、species、detail（room 或 missing）。
 可以修改同一问法明确提出的多个条件，省略要沿用的字段。用户只补日期时不要要求重报负责人或物种。
+“他们组”“她那边”“同一个项目”等指代沿用已确认的对象。不要把代词作为 person。完全沿用时可返回 {"followUp":{}}。
+换物种只提交 species，明确改查全部动物时可提交 species:null。从历史日期改查当前时提交 ledgerPeriod:null。
+用户未指定数量来源时省略 source，系统会核对可用来源。指定来源时可用 sourceText 逐字引用本轮的来源说法。
+饲养费可用 feeMetric 指出本轮最关心的金额：产生额 grossAmount、应缴额 payableAmount、单位支持 supportAmount。
+contextScope.currentRoom 表示用户选中了当前饲养间，“这里”即该房间。服务端会加房间条件，勿猜房间名或标识。
+contextScope.resultPage 给出当前明细数据集、该页行数和可选的 selectedRow（从 1 开始）。
+用户引用已选记录或“本页第一条”等明确指代时，输出 {"record":{"row":1,"select":["room.name","rack.name"]}}。
+从该数据集的目录选择能回答问题的字段，可用单值关联。selectedRow 已存在时沿用它，多种指代可能时请澄清。
+仅有 resultPage 且问题没有引用页面或记录时照常处理其他话题。
 承接没有结构化范围的对话时，用原问题和澄清补全 intent 或 queries，并在顶层加 "continuesPrevious":true。
 新主题在顶层加 "continuesPrevious":false，并依据本轮内容重新规划。无法确定指代时，提出一个针对性澄清。
 其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。intent、followUp、queries、clarification 只选一种。
@@ -90,7 +107,15 @@ class AssistantUnavailable(AssistantModelError):
 
 
 def _question(body):
-    if not isinstance(body, dict) or body.keys() - {"question", "history", "context", "action", "dialogue"}:
+    if not isinstance(body, dict) or body.keys() - {
+        "question",
+        "history",
+        "context",
+        "action",
+        "dialogue",
+        "roomId",
+        "record",
+    }:
         raise QueryError("助手请求格式无效")
     question = read_message(body.get("question"))
     history = body.get("history", [])
@@ -179,6 +204,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     question, history, dialogue = _question(body)
     today = business_today()
     context = read_context(body.get("context"), today)
+    room_id, record = body.get("roomId"), body.get("record")
+    focus = read_focus(actor, room_id, record, database_path) if room_id is not None or record is not None else {}
+    pinned = record is not None and "row" in record
 
     def complete(reply, *, continues=False):
         return with_dialogue(reply, question, dialogue, continues=continues)
@@ -187,50 +215,115 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         authorize_use(actor, database_path=database_path)
         return complete(clarify_scope(scope, message), continues=continues)
 
+    def answer_scope(scope, *, continues=False):
+        if scope.kind == "feeding_fee":
+            metrics = {
+                metric
+                for term, metric in (("应缴", "payableAmount"), ("单位支持", "supportAmount"), ("产生", "grossAmount"))
+                if term in question
+            }
+            if len(metrics) == 1:
+                metric = metrics.pop()
+                if scope.fee_metric or metric != "grossAmount":
+                    scope = replace(scope, fee_metric=metric)
+        reply = business_answer(actor, scope, today, database_path=database_path, progress=progress, room_id=room_id)
+        return complete(reply, continues=continues)
+
     if progress is not None:
         authorize_use(actor, database_path=database_path)
         progress("resolve_question", "识别提问与查询范围")
     try:
         scope = (
-            follow_up(context, body["action"]) if "action" in body else text_follow_up(context, question, today=today)
+            follow_up(context, body["action"])
+            if "action" in body
+            else (None if pinned else text_follow_up(context, question, today=today))
         )
     except Clarification as exc:
         return clarify(str(exc), exc.scope or context, continues=True)
     if scope is not None:
-        return complete(
-            business_answer(actor, scope, today, database_path=database_path, progress=progress), continues=True
-        )
-    if headcount := recognize_headcount(question):
-        person, species, source = headcount
-        if len(explicit_person_roles(question)) > 1:
-            return clarify(
-                "请确认按项目负责人还是实验负责人查询。",
-                Scope("current_animals", person, source=source, species=species),
-            )
-        scope = Scope(
-            "current_animals",
-            person,
-            species=species,
-            source=source,
-            person_role=explicit_person_role(question, person),
-        )
-        return complete(business_answer(actor, scope, today, database_path=database_path, progress=progress))
-    if operational := operational_answer(
-        actor, question, today, database_path=database_path, progress=progress, clarify_fee=context is None
-    ):
-        return complete(operational)
+        return answer_scope(scope, continues=True)
+    standalone = not (context or dialogue or history or focus)
 
+    def local_answer():
+        if headcount := recognize_headcount(question):
+            person, species, source = headcount
+            if len(explicit_person_roles(question)) > 1:
+                return clarify(
+                    "请确认按项目负责人还是实验负责人查询。",
+                    Scope("current_animals", person, source=source, species=species),
+                )
+            role = explicit_person_role(question, person)
+            if context and context.kind == "current_animals" and context.person == person:
+                # A standalone local parse cannot safely choose between a previous ledger date and today.
+                if context.ledger_period:
+                    return None
+                return answer_scope(
+                    replace(
+                        context,
+                        species=species or context.species,
+                        source=source or context.source,
+                        person_role=role or context.person_role,
+                    ),
+                    continues=True,
+                )
+            return answer_scope(Scope("current_animals", person, species=species, source=source, person_role=role))
+        if room_id and question.rstrip("？?。") == "这里还有几个空笼位":
+            counts = run_queries(
+                actor,
+                [
+                    {
+                        "dataset": "slots",
+                        "filters": [{"field": "available", "op": "eq", "value": True}],
+                        "metrics": [{"op": "count", "as": "slots"}],
+                    }
+                ],
+                room_id=room_id,
+                database_path=database_path,
+                progress=progress,
+            )
+            return complete({"answer": f"所选饲养间有 {counts[0]['rows'][0]['slots']} 个空笼位。", "results": []})
+        operational = operational_answer(
+            actor,
+            question,
+            today,
+            database_path=database_path,
+            progress=progress,
+            clarify_fee=context is None,
+            room_id=room_id,
+        )
+        return complete(operational) if operational else None
+
+    if standalone and (reply := local_answer()):
+        return reply
     catalog = describe_catalog(actor, database_path=database_path)
     if progress is not None:
         progress("plan_query", "使用 DeepSeek 理解提问并规划查询")
-    plan = _plan(
-        catalog,
-        question,
-        history,
-        context.kind if context else None,
-        dialogue,
-        scope_hint(context),
-    )
+    try:
+        plan = _plan(
+            catalog,
+            question,
+            history,
+            context.kind if context else None,
+            dialogue,
+            {**(scope_hint(context) or {}), **focus} if focus else scope_hint(context),
+        )
+    except AssistantUnavailable:
+        if (
+            not pinned
+            and context
+            and context.kind == "current_animals"
+            and context.person
+            and not context.ledger_period
+        ):
+            if changes := inherit_headcount_subject(question, context.person):
+                species, source = changes
+                return answer_scope(
+                    replace(context, species=species or context.species, source=source or context.source),
+                    continues=True,
+                )
+        if not standalone and not pinned and (reply := local_answer()):
+            return reply
+        raise
     if not isinstance(plan, dict):
         raise AssistantModelError("模型返回的查询格式无效")
     explicit_continuation = plan.get("continuesPrevious")
@@ -245,6 +338,14 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             raise PermissionError("会话已变更，请重新发起查询")
         actor = current
     requests = plan.get("queries")
+    if "record" in plan:
+        if plan.keys() != {"record"}:
+            raise AssistantModelError("模型返回多个查询方案，请重新提问")
+        if progress:
+            progress("read_record", "核对所选记录的最新信息")
+        return complete(record_answer(actor, record, plan["record"], room_id, database_path), continues=True)
+    if pinned and plan.keys() != {"clarification"}:
+        return clarify("请说明要查看所选记录的哪个字段，或移除记录引用以查询其他内容。", continues=True)
     if "followUp" in plan:
         if plan.keys() != {"followUp"} or explicit_continuation is False:
             raise AssistantModelError("模型返回多个查询方案，请重新提问")
@@ -254,14 +355,20 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             return clarify(str(exc), exc.scope or context, continues=True)
         except QueryError as exc:
             raise AssistantModelError("模型未识别出有效的追问范围，请补充要更改的条件") from exc
-        return complete(
-            business_answer(actor, scope, today, database_path=database_path, progress=progress), continues=True
-        )
+        return answer_scope(scope, continues=True)
     if "intent" in plan:
         if requests not in (None, []):
             raise AssistantModelError("模型返回多个查询方案，请重新提问")
         try:
             intent = plan["intent"]
+            if (
+                explicit_continuation is None
+                and context
+                and isinstance(intent, dict)
+                and intent.get("kind") == context.kind
+                and is_person_reference(intent.get("person"))
+            ):
+                continues = True
             if continues and context and isinstance(intent, dict) and intent.get("kind") == context.kind:
                 scope = resume_intent(context, intent, question, today)
             else:
@@ -276,9 +383,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             return clarify(str(exc), exc.scope or (context if continues else None), continues=continues)
         except QueryError as exc:
             raise AssistantModelError("模型未识别出有效的查询范围，请补充负责人或 IACUC 编号") from exc
-        return complete(
-            business_answer(actor, scope, today, database_path=database_path, progress=progress), continues=continues
-        )
+        return answer_scope(scope, continues=continues)
     if requests in (None, []):
         clarification = plan.get("clarification")
         if not isinstance(clarification, str) or not clarification.strip() or len(clarification) > MAX_MESSAGE_LENGTH:
@@ -303,7 +408,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             context if owner_fee_context else None,
             continues=continues or owner_fee_context,
         )
-    results = run_queries(actor, requests, database_path=database_path, progress=progress)
+    results = run_queries(actor, requests, database_path=database_path, progress=progress, room_id=room_id)
     if progress is not None:
         progress("summarize", "整理查询结果")
     return complete({"answer": _answer(results), "results": results}, continues=continues)

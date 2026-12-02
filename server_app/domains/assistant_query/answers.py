@@ -11,7 +11,7 @@ from .fee_summary import build_fee_answer
 from .feeding_fee import _keys, fee_owner_projects
 from .intent import PERSON_ROLES
 from .model import QueryLimitError
-from .query import DATASETS, MAX_RESULT_BYTES, Query, authorized_snapshot, execute_pageable
+from .query import DATASETS, MAX_RESULT_BYTES, Query, authorized_snapshot, execute_pageable, record_result
 from .read_catalog import visible_catalog
 
 ANIMAL_METRICS = [
@@ -35,6 +35,8 @@ def _people(scope):
 
 def _animal_filters(scope):
     filters = [_condition("status", "eq", "active"), *_people(scope)]
+    if scope.room_id:
+        filters.append(_condition("roomId", "eq", scope.room_id))
     if scope.iacuc:
         filters.append(_condition("iacuc", "eq", scope.iacuc))
     if scope.species:
@@ -55,21 +57,59 @@ def clarify_scope(scope, title, description=None):
     }
 
 
-def _source_options(exclude=None):
-    return [_option(label, source=source) for source, label in SOURCE_LABELS.items() if source != exclude]
-
-
-def _clarify_source(scope):
+def _clarify_source(scope, ledger_date):
     title = "按哪个来源统计动物数量？"
+    ledger = f"数量统计表最近登记于 {ledger_date}。" if ledger_date else "数量统计表有匹配记录，登记结余仍待核对。"
     return {
         "answer": title,
         "clarification": {
             "title": title,
-            "description": "笼位图统计当前在用笼位的登记只数。数量统计表查看最近保存月份的台账结余。",
+            "description": "笼位图统计当前在用笼位的登记只数。" + ledger,
         },
         "results": [],
         "context": scope.payload(),
-        "followUps": _source_options(),
+        "followUps": [_option(label, source=source) for source, label in SOURCE_LABELS.items()],
+    }
+
+
+def _resolve_animal_source(scope, run, ledger_for):
+    found, counted = set(), set()
+    ledger_date = None
+    for role in (scope.person_role,) if scope.person_role else PERSON_ROLES:
+        candidate = replace(scope, person_role=role)
+        cages = run({"dataset": "occupancies", "filters": _animal_filters(candidate), "metrics": ANIMAL_METRICS})[
+            "rows"
+        ][0]
+        if cages["activeCages"]:
+            found.add("cage_map")
+            if cages["recordedAnimals"] is not None:
+                counted.add("cage_map")
+        ledger = ledger_for(candidate)["summary"]
+        if ledger["groups"]:
+            found.add("quantity_sheets")
+            if any(group["recordedAnimals"] is not None for group in ledger["groups"]):
+                counted.add("quantity_sheets")
+                ledger_date = max(ledger_date or "", ledger["period"].get("recordedThrough") or "")
+    choices = counted or found
+    if len(choices) == 1:
+        return replace(scope, source=next(iter(choices))), None
+    if choices:
+        return scope, _clarify_source(scope, ledger_date)
+    subject = " · ".join(
+        filter(
+            None,
+            (
+                PERSON_ROLES.get(scope.person_role),
+                scope.group or scope.person,
+                animal_label(scope.species) if scope.species else None,
+                scope.iacuc,
+            ),
+        )
+    )
+    return scope, {
+        "answer": f"在当前可查范围内，笼位图和数量统计表都没有符合「{subject}」的记录。",
+        "context": scope.payload(),
+        "results": [],
     }
 
 
@@ -143,6 +183,8 @@ def _clarify_person(conn, scope, run):
             filters = _animal_filters(scope)
         elif scope.ledger_period:
             filters.append(_condition("month", "eq", scope.ledger_period[:7]))
+        if dataset == "quantity_sheets" and scope.room_id:
+            filters.append(_condition("roomId", "eq", scope.room_id))
     projects = run(
         {
             "dataset": dataset,
@@ -239,11 +281,24 @@ def _animals(run, scope, today):
     }
 
 
-def business_answer(actor, scope, today, *, database_path=None, progress=None):
+def business_answer(actor, scope, today, *, database_path=None, progress=None, room_id=None):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
         catalog = visible_catalog(DATASETS, access)
         if scope.kind == "feeding_fee" and "feeding_fee_monthly" not in catalog:
             raise PermissionError("当前账号需要结算汇总授权才能查询跨饲养间饲养费")
+        if room_id:
+            if scope.kind == "feeding_fee":
+                return clarify_scope(scope, "饲养费按项目负责人组合核算，请移除当前饲养间范围后查询。")
+            scope = replace(scope, room_id=room_id)
+        ledgers = {}
+
+        def ledger_for(candidate):
+            role = candidate.person_role or "pi"
+            if role not in ledgers:
+                ledgers[role] = build_ledger_answer(
+                    conn, candidate, today, check_deadline, restricted=access.restricted
+                )
+            return ledgers[role]
 
         def run(request, *, present=None):
             query = Query(request, catalog)
@@ -264,7 +319,9 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
         if scope.kind == "current_animals" and scope.source is None:
             if progress:
                 progress("resolve_source", f"确认{scope.person}的动物数量来源")
-            return _clarify_source(scope)
+            scope, choice = _resolve_animal_source(scope, run, ledger_for)
+            if choice:
+                return choice
         if progress:
             progress("resolve_person", f"核对{scope.person}的负责人角色和查询范围")
         if not scope.person_role:
@@ -301,6 +358,8 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
                 cutoff=scope.cutoff,
                 check_deadline=check_deadline,
             )
+            if scope.fee_metric:
+                reply["summary"]["feeMetric"] = scope.fee_metric
             reply["answer"] = (
                 "以下是该 IACUC 在各原始项目负责人组合下的饲养费。"
                 if scope.person_role == "owner"
@@ -313,7 +372,9 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
             if progress:
                 period = f" {scope.ledger_period} 的" if scope.ledger_period else "最近保存的"
                 progress("read_quantity_sheets", f"读取{subject}{period}数量统计表")
-            reply = build_ledger_answer(conn, scope, today, check_deadline, restricted=access.restricted)
+            reply = ledger_for(scope)
+            for result in reply["results"]:
+                record_result(result, [(target["sheetId"],) for target in result["targets"]], access)
             if not reply["summary"]["groups"]:
                 reply["answer"] = "没有找到符合该范围的数量统计表。"
             elif scope.ledger_period:
@@ -326,16 +387,26 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None):
             reply = _animals(run, scope, today)
         if access.restricted and scope.kind == "current_animals" and "summary" in reply:
             reply["summary"].setdefault("notes", []).append("本次按当前账号获授权的饲养间统计。")
+        if scope.kind == "current_animals" and not scope.ledger_period:
+            alternative = "quantity_sheets" if scope.source == "cage_map" else "cage_map"
+            has_alternative = (
+                has_ledger_records(conn, scope, today, check_deadline, restricted=access.restricted)
+                if alternative == "quantity_sheets"
+                else bool(
+                    run({"dataset": "occupancies", "filters": _animal_filters(scope), "select": ["id"], "limit": 1})[
+                        "rows"
+                    ]
+                )
+            )
+            if has_alternative:
+                reply.setdefault("followUps", []).append(_option(SOURCE_LABELS[alternative], source=alternative))
     if progress:
         if scope.kind == "feeding_fee":
             progress("summarize", f"整理{billing_subject} {period} 的饲养费结果")
         else:
             progress("summarize", f"整理{subject}的数量统计结果")
     reply["context"] = scope.payload()
-    if scope.kind == "current_animals" and not scope.ledger_period:
-        reply.setdefault("followUps", []).extend(_source_options(scope.source))
-    else:
-        reply.setdefault("followUps", [])
+    reply.setdefault("followUps", [])
     if summary := reply.get("summary"):
         if scope.person_role:
             summary["personRole"] = scope.person_role

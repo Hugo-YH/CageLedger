@@ -28,7 +28,7 @@ import { Button, Layout, Menu, Tooltip, Typography, type MenuProps } from "antd"
 import { lazy, memo, Suspense, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import type { SessionUser } from "../../api/contracts";
-import type { AssistantTarget } from "../../../contracts/assistant";
+import type { AssistantRoom, AssistantTarget } from "../../../contracts/assistant";
 import { useSystemInfo } from "../../api/administration";
 import { useAssistantAccess } from "../../api/assistantSettings";
 import { useSystemFeatures } from "../../api/systemFeatures";
@@ -188,6 +188,7 @@ function Workspace({ user }: { user: SessionUser }) {
   const canUseAssistant = user.active && !assistantAccess.isError && assistantAccess.data?.canUse === true;
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [assistantTarget, setAssistantTarget] = useState<AssistantTarget>();
+  const [assistantRoom, setAssistantRoom] = useState<AssistantRoom>();
   const [lastWorkView, setLastWorkView] = useState<WorkspaceView>(
     ui.activeView === "feedback" ? "dashboard" : ui.activeView,
   );
@@ -432,6 +433,7 @@ function Workspace({ user }: { user: SessionUser }) {
             navigate={navigate}
             feedbackPage={lastWorkView}
             assistantTarget={assistantTarget}
+            onRoomChange={setAssistantRoom}
           />
           {isMobileLayout ? null : (
             <footer className="workspace-footer ant-workspace-footer">
@@ -466,6 +468,7 @@ function Workspace({ user }: { user: SessionUser }) {
             key={`${user.id}:${assistantAccess.data?.dataScope}`}
             mobile={isMobileLayout}
             canLocate={canLocate}
+            room={ui.activeView === "cages" ? assistantRoom : undefined}
             locate={locate}
           />
         </Suspense>
@@ -482,17 +485,19 @@ const ActiveWorkspaceView = memo(function ActiveWorkspaceView({
   navigate,
   feedbackPage,
   assistantTarget,
+  onRoomChange,
 }: {
   view: WorkspaceView;
   user: SessionUser;
   navigate: (view: WorkspaceView) => void;
   feedbackPage: WorkspaceView;
   assistantTarget?: AssistantTarget;
+  onRoomChange: (room?: AssistantRoom) => void;
 }) {
   return (
     <WorkspaceErrorBoundary resetKey={view}>
       <Suspense fallback={<WorkspaceLoading />}>
-        {renderActiveView(view, user, navigate, feedbackPage, assistantTarget)}
+        {renderActiveView(view, user, navigate, feedbackPage, onRoomChange, assistantTarget)}
       </Suspense>
     </WorkspaceErrorBoundary>
   );
@@ -507,6 +512,7 @@ function renderActiveView(
   user: SessionUser,
   navigate: (view: WorkspaceView) => void,
   feedbackPage: WorkspaceView,
+  onRoomChange: (room?: AssistantRoom) => void,
   assistantTarget?: AssistantTarget,
 ) {
   if (
@@ -521,7 +527,7 @@ function renderActiveView(
   if (view === "intake-batches") return <IntakeView mode="batches" user={user} navigate={navigate} />;
   if (view === "reception-list") return <ReceptionView />;
   if (view === "cage-card-scanner") return <ScannerView navigate={navigate} />;
-  if (view === "cages") return <CagesView target={assistantTarget} />;
+  if (view === "cages") return <CagesView target={assistantTarget} onRoomChange={onRoomChange} />;
   if (view === "animal-inspection-entry") return <AnimalManagementView mode="entry" user={user} navigate={navigate} />;
   if (view === "animal-inspection-findings")
     return <AnimalManagementView mode="findings" user={user} navigate={navigate} />;
@@ -548,7 +554,8 @@ function renderActiveView(
   if (view === "technical-service-settlement") return <BillingView mode="settlement" user={user} navigate={navigate} />;
   if (view === "billing-cage-map") return <BillingView mode="cage-map" user={user} navigate={navigate} />;
   if (view === "billing-quantity-entry") return <BillingView mode="quantity-entry" user={user} navigate={navigate} />;
-  if (view === "billing-quantity-saved") return <BillingView mode="quantity-saved" user={user} navigate={navigate} />;
+  if (view === "billing-quantity-saved")
+    return <BillingView mode="quantity-saved" user={user} navigate={navigate} target={assistantTarget} />;
   if (view === "billing-settlement") return <BillingView mode="settlement" user={user} navigate={navigate} />;
   if (view === "billing-monthly-summary" && (user.role === "admin" || user.billingLockAllowed))
     return <BillingView mode="monthly-summary" user={user} navigate={navigate} />;

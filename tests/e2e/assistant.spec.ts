@@ -11,8 +11,34 @@ test("administrator opens the assistant, queries business data and locates a slo
 
   // Substitute the external model's plan. Use the real authorized query API for
   // the result and its navigation identifiers.
+  let secondPageReference = "";
   await page.route("**/api/assistant/ask", async (route) => {
-    expect(route.request().postDataJSON().question).toBe("8014 饲养间有哪些空笼位？");
+    const body = route.request().postDataJSON();
+    if (body.question === "这页第一条在哪个笼架？" || body.question === "这条在哪个房间？") {
+      expect(body.record).toEqual(
+        body.question.startsWith("这页") ? { token: secondPageReference } : { token: secondPageReference, row: 1 },
+      );
+      await route.fulfill({ json: { answer: "已核对本页所指记录", results: [] } });
+      return;
+    }
+    if (body.question === "这里还有几个空笼位？") {
+      expect(body.roomId).toBe("room-e2e-8014");
+      const response = await page.request.post("/api/assistant/query", {
+        data: {
+          dataset: "slots",
+          filters: [
+            { field: "roomId", op: "eq", value: body.roomId },
+            { field: "available", op: "eq", value: true },
+          ],
+          metrics: [{ op: "count", as: "free" }],
+        },
+      });
+      await expect(response).toBeOK();
+      const result = await response.json();
+      await route.fulfill({ json: { answer: `所选饲养间有 ${result.rows[0].free} 个空笼位。`, results: [] } });
+      return;
+    }
+    expect(body.question).toBe("8014 饲养间有哪些空笼位？");
     const response = await page.request.post("/api/assistant/query", {
       data: {
         dataset: "slots",
@@ -38,9 +64,23 @@ test("administrator opens the assistant, queries business data and locates a slo
   const previous = assistant.getByRole("button", { name: "上一页", exact: true });
   const next = assistant.getByRole("button", { name: "下一页", exact: true });
   await expect(previous).toBeDisabled();
+  const pageResponse = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/assistant/query/page",
+  );
   await next.click();
+  secondPageReference = (await (await pageResponse).json()).reference;
+  expect(secondPageReference).toBeTruthy();
   await expect(assistant.getByRole("cell", { name: "slot-e2e-8014-a02" })).toBeVisible();
   await expect(next).toBeDisabled();
+  const input = assistant.getByRole("textbox", { name: "业务查询问题" });
+  await input.fill("这页第一条在哪个笼架？");
+  await input.press("Enter");
+  await expect(assistant.getByText("已核对本页所指记录")).toHaveCount(1);
+  await assistant.getByRole("button", { name: "追问本页第 1 条" }).click();
+  await expect(input).toBeFocused();
+  await input.fill("这条在哪个房间？");
+  await input.press("Enter");
+  await expect(assistant.getByText("已核对本页所指记录")).toHaveCount(2);
   await previous.click();
   await expect(assistant.getByRole("cell", { name: "slot-e2e-8014-a01" })).toBeVisible();
 
@@ -60,6 +100,12 @@ test("administrator opens the assistant, queries business data and locates a slo
   await expect(assistant).toBeVisible();
   await expect.poll(async () => (await assistant.boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(390);
   await expect(next).toHaveCSS("min-height", "44px");
+  await expect(assistant.getByText(/当前饲养间 · .*8014/)).toBeVisible();
+  await input.fill("这里还有几个空笼位？");
+  await input.press("Enter");
+  await expect(assistant.getByText("所选饲养间有 2 个空笼位。")).toBeVisible();
+  await assistant.getByLabel("移除当前饲养间").click();
+  await expect(assistant.getByLabel("移除当前饲养间")).toHaveCount(0);
 });
 
 test("mobile assistant shows the fee subtotal, continues the scope and opens a clean feedback draft", async ({
@@ -166,6 +212,7 @@ test("mobile assistant shows the fee subtotal, continues the scope and opens a c
       )
       .toEqual({ overflow: false, display: "grid", hasTracks: true });
     await expect(assistant.getByText("完整合计待确认。")).toBeInViewport();
+    await expect(assistant.locator('[aria-label="本次查询金额"]').getByText("¥250.00")).toBeInViewport();
     await assistant.screenshot({
       path: testInfo.outputPath(`assistant-${viewport.width}x${viewport.height}.png`),
       animations: "disabled",
@@ -537,6 +584,19 @@ test("a room administrator can query another room and finish a historical clarif
     await expect(assistant.getByText(/截至 2026-10-30.*小鼠/)).toBeVisible();
     await expect(assistant.getByText("最近记录日期 2026-10-29", { exact: true })).toBeVisible();
     await expect(assistant.getByText("9 只", { exact: true })).toBeVisible();
+    await assistant.getByRole("button", { name: "打开数量统计表", exact: true }).click();
+    const preview = page.getByRole("dialog", { name: "2026-10 · E2E-ASSISTANT-HISTORY" });
+    await expect(preview).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preview).not.toBeVisible();
+    await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+    await assistant.getByRole("button", { name: "清空对话" }).click();
+    await submit(`${person}组目前养了多少只小鼠`);
+    await expect(assistant.getByText("9 只", { exact: true })).toBeVisible();
+    await expect(assistant.getByText("数据来源 数量统计表", { exact: true })).toBeVisible();
+    await submit("他们组的兔子呢");
+    await expect(assistant.getByRole("heading", { name: `${person}的动物数量` })).toHaveCount(2);
+    await expect(assistant.getByText("未查到符合范围的数量统计表记录。")).toBeVisible();
   } finally {
     await page.request.post("/api/auth/login", { data: credentials });
     await page.request.delete(`/api/quantity-sheets/${sheetId}`);

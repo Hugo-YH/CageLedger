@@ -14,6 +14,9 @@ export type AssistantTarget = {
 };
 
 export type AssistantCell = string | number | boolean | null;
+export type AssistantRoom = { id: string; name: string };
+export type AssistantRecord = { token: string; row?: number };
+export type AssistantFocus = { roomId?: string; record?: AssistantRecord };
 
 export type AssistantQueryResult = {
   dataset: string;
@@ -23,6 +26,7 @@ export type AssistantQueryResult = {
   rows: Array<Record<string, AssistantCell>>;
   targets?: Array<AssistantTarget | null>;
   nextOffset: number | null;
+  reference?: string;
   page?: { token: string; offset: number; previousOffset: number | null };
 };
 
@@ -62,6 +66,7 @@ export type AssistantFeeGroup = {
 export type AssistantSummary =
   | {
       kind: "feeding_fee";
+      feeMetric?: AssistantFeeMetric;
       person: string;
       personRole?: AssistantPersonRole;
       iacuc?: string;
@@ -101,6 +106,7 @@ export type AssistantContext = {
   source?: AssistantAnimalSource;
   species?: string;
   ledgerPeriod?: string;
+  feeMetric?: AssistantFeeMetric;
 };
 
 export type AssistantDialogue = {

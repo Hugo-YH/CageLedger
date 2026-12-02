@@ -180,7 +180,7 @@ class AssistantQueryTests(unittest.TestCase):
                 )
             ]
             self.assertTrue(any(f"{index} (slot_id=?)" in step for step in plan), plan)
-            self.assertEqual(self.query(**request), before)
+            self.assertEqual({**self.query(**request), "reference": None}, {**before, "reference": None})
 
     def test_cross_module_receipt_to_quarantine_uses_optional_source_ids(self):
         receipt = {"id": "arrival", "actualReceiptDate": "2026-11-02", "cardCount": 2}
@@ -379,6 +379,86 @@ class AssistantQueryTests(unittest.TestCase):
             )
         self.assertEqual(fresh["dialogue"], {"question": "有哪些账号角色？", "datasets": ["system_users"]})
 
+    def test_model_resolves_references_before_a_shortcut_can_treat_them_as_names(self):
+        first = conversation.ask(ADMIN, {"question": "张三组目前养了多少只小鼠"}, database_path=self.db)
+        self.assertEqual(first["summary"]["groups"][0]["recordedAnimals"], 12)
+        self.assertEqual(first["summary"]["groups"][0]["missingCages"], 1)
+        for question, delta, species in (
+            ("按笼位图，他们组目前养了多少只小鼠", {}, "mouse"),
+            ("他们组的兔子呢", {"species": "rabbit"}, "rabbit"),
+            ("他们组的全部动物呢", {"person": "他们", "species": None}, None),
+        ):
+            with (
+                self.subTest(question=question),
+                patch.object(conversation, "_plan", return_value={"followUp": delta}) as planner,
+            ):
+                answer = conversation.ask(
+                    ADMIN,
+                    {"question": question, "context": first["context"], "dialogue": first["dialogue"]},
+                    database_path=self.db,
+                )
+                planner.assert_called_once()
+                self.assertEqual(answer["context"]["person"], "张三")
+                self.assertEqual(answer["context"]["source"], "cage_map")
+                self.assertEqual(answer["context"].get("species"), species)
+                self.assertEqual(answer["dialogue"]["question"], first["dialogue"]["question"])
+        with patch.object(
+            conversation,
+            "_plan",
+            return_value={"intent": {"kind": "current_animals", "person": "他们组", "species": "rabbit"}},
+        ):
+            resumed = conversation.ask(
+                ADMIN,
+                {"question": "他们组的兔子呢", "context": first["context"], "dialogue": first["dialogue"]},
+                database_path=self.db,
+            )
+            self.assertEqual(resumed["context"], {**first["context"], "species": "rabbit"})
+        with patch.object(conversation, "DEEPSEEK_API_KEY", ""):
+            for question in ("按笼位图，他们组目前养了多少只小鼠", "他们组的兔子呢"):
+                answer = conversation.ask(
+                    ADMIN, {"question": question, "context": first["context"]}, database_path=self.db
+                )
+                self.assertEqual(answer["context"]["person"], "张三")
+                self.assertEqual(answer["context"]["species"], "rabbit" if "兔子" in question else "mouse")
+
+    def test_asking_about_a_displayed_row_uses_its_original_key_after_reordering(self):
+        first = self.query(dataset="rooms", select=["name"], orderBy=[{"field": "name"}], limit=1)
+        page = query.query_page(ADMIN, {"token": first["page"]["token"], "offset": 1}, database_path=self.db)
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.execute("UPDATE rooms SET name='A' WHERE id='other-room'")
+            conn.commit()
+        body = {"question": "这一页第一条是哪个房间？", "record": {"token": page["reference"]}}
+        with patch.object(
+            conversation, "_plan", return_value={"record": {"row": 1, "select": ["id", "name"]}}
+        ) as planner:
+            answer = conversation.ask(ADMIN, body, database_path=self.db)
+            self.assertEqual(planner.call_args.args[-1]["resultPage"], {"dataset": "rooms", "rows": 1})
+            self.assertEqual(answer["results"][0]["rows"], [{"id": "other-room", "name": "A"}])
+        with patch.object(conversation, "_plan", return_value={"queries": [{"dataset": "rooms"}]}):
+            reply = conversation.ask(ADMIN, {**body, "record": {**body["record"], "row": 1}}, database_path=self.db)
+            self.assertIn("所选记录", reply["clarification"]["title"])
+
+    def test_current_room_scopes_counts_and_does_not_broaden_an_unsupported_question(self):
+        plan = {
+            "queries": [
+                {
+                    "dataset": "slots",
+                    "filters": [{"field": "available", "op": "eq", "value": True}],
+                    "metrics": [{"op": "count", "as": "free"}],
+                }
+            ]
+        }
+        for room, count in (("room", 2), ("other-room", 0)):
+            with patch.object(conversation, "_plan", return_value=plan) as planner:
+                answer = conversation.ask(
+                    ADMIN, {"question": "这里还有几个空笼位？", "roomId": room}, database_path=self.db
+                )
+                self.assertEqual(planner.call_args.args[-1], {"currentRoom": True})
+                self.assertEqual(answer["results"][0]["rows"], [{"free": count}])
+        with patch.object(conversation, "_plan", return_value={"queries": [{"dataset": "feeding_fee_monthly"}]}):
+            with self.assertRaisesRegex(QueryError, "移除当前饲养间"):
+                conversation.ask(ADMIN, {"question": "算饲养费", "roomId": "room"}, database_path=self.db)
+
     def test_model_can_complete_missing_fields_and_preserve_unmentioned_conditions(self):
         with (
             patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
@@ -432,7 +512,8 @@ class AssistantQueryTests(unittest.TestCase):
             conversation, "_plan", return_value={"intent": {"kind": "current_animals", "person": "张三"}}
         ):
             first = conversation.ask(ADMIN, {"question": "张三教授目前养了多少只动物？"}, database_path=self.db)
-        self.assertEqual(first["clarification"]["title"], "按哪个来源统计动物数量？")
+        self.assertEqual(first["summary"]["source"], "cage_map")
+        self.assertNotIn("clarification", first)
         reply = conversation.ask(
             ADMIN,
             {"question": "按笼位图", "context": first["context"], "action": {"source": "cage_map"}},
@@ -510,6 +591,7 @@ class AssistantQueryTests(unittest.TestCase):
             patch.object(conversation, "_plan") as planner,
         ):
             first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
+            self.assertIn("2026-11-28", first["clarification"]["description"])
             self.assertEqual(
                 first["context"],
                 {"kind": "current_animals", "person": "王小明", "personRole": "pi", "species": "rabbit"},
@@ -542,7 +624,7 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(ledger["context"]["source"], "quantity_sheets")
         self.assertEqual(self.db.read_bytes(), before)
 
-    def test_model_plan_normalizes_lone_group_name_before_asking_for_source(self):
+    def test_model_plan_normalizes_lone_group_name_and_reports_no_available_source(self):
         with patch.object(
             conversation,
             "_plan",
@@ -554,7 +636,19 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(
             answer["context"], {"kind": "current_animals", "person": "王小明", "personRole": "pi", "species": "rabbit"}
         )
-        self.assertEqual(answer["clarification"]["title"], "按哪个来源统计动物数量？")
+        self.assertIn("都没有", answer["answer"])
+        self.assertNotIn("clarification", answer)
+
+    def test_fee_headline_keeps_the_requested_metric_when_changing_months(self):
+        with patch.object(
+            conversation,
+            "_plan",
+            return_value={"intent": {"kind": "feeding_fee", "person": "张三", "feeMetric": "payableAmount"}},
+        ):
+            first = conversation.ask(ADMIN, {"question": "张三组10月应缴多少饲养费？"}, database_path=self.db)
+        second = conversation.ask(ADMIN, {"question": "9月呢", "context": first["context"]}, database_path=self.db)
+        self.assertEqual(first["summary"]["feeMetric"], "payableAmount")
+        self.assertEqual(second["summary"]["feeMetric"], "payableAmount")
 
     def test_typed_fee_carries_month_scope_into_follow_up_without_calling_the_model(self):
         with (
@@ -815,5 +909,7 @@ class AssistantQueryTests(unittest.TestCase):
             self.assertIsNone(second["nextOffset"])
             handler.read_json_body.return_value["offset"] = second["page"]["previousOffset"]
             self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/query/page", handler))
-            self.assertEqual(handler.send_json.call_args.args[0], first)
+            revisited = handler.send_json.call_args.args[0]
+            self.assertTrue(revisited["reference"])
+            self.assertEqual({**revisited, "reference": first["reference"]}, first)
             planner.assert_called_once()
