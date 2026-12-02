@@ -53,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function showEditor(occupancy: Partial<Occupancy>, strain?: string) {
+function showEditor(occupancy: Partial<Occupancy> | null, strain?: string, roomSpecies = "mouse") {
   return render(
     <QueryClientProvider client={client}>
       <SlotEditor
@@ -61,8 +61,8 @@ function showEditor(occupancy: Partial<Occupancy>, strain?: string) {
         rack={{ id: "rack-1", roomId: "room-1", name: "笼架一", index: 1, rows: 1, cols: 1 }}
         roomId="room-1"
         roomName="饲养间一"
-        roomSpecies="mouse"
-        occupancy={{ ...emptyOccupancy("slot-1", "01-A1", "2026-12-02"), ...occupancy }}
+        roomSpecies={roomSpecies}
+        occupancy={occupancy && { ...emptyOccupancy("slot-1", "01-A1", "2026-12-02"), ...occupancy }}
         strain={strain}
         onClose={vi.fn()}
         beginOperation={() => () => true}
@@ -128,7 +128,7 @@ it("uses an edited exact alias on blur and preserves manual entries and explicit
   );
 });
 
-it("discards a held guinea pig lookup and clears the previous strain after choosing rabbit", async () => {
+it("discards a held guinea pig lookup and prefills the strain after choosing rabbit", async () => {
   let finishGuinea!: (response: Response) => void;
   let guineaSignal: AbortSignal | null | undefined;
   fetchMock.mockImplementation((input, init) => {
@@ -147,7 +147,7 @@ it("discards a held guinea pig lookup and clears the previous strain after choos
 
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "物种" }));
   fireEvent.click(await screen.findByText("兔", { exact: true }));
-  expect(strainInput()).toHaveValue("");
+  expect(strainInput()).toHaveValue("新西兰白兔");
   expect(guineaSignal?.aborted).toBe(true);
   fireEvent.focus(strainInput());
   expect(await screen.findAllByText("新西兰白兔")).not.toHaveLength(0);
@@ -163,8 +163,44 @@ it("discards a held guinea pig lookup and clears the previous strain after choos
   fireEvent.click(screen.getByRole("button", { name: "保存笼位" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith({
-      item: expect.objectContaining({ species: "rabbit", strainStandard: null }),
+      item: expect.objectContaining({ species: "rabbit", strainStandard: "新西兰白兔" }),
       exists: true,
+    }),
+  );
+});
+
+it("saves the rabbit room default with a new occupancy without a strain lookup", async () => {
+  showEditor(null, undefined, "rabbit");
+  expect(strainInput()).toHaveValue("新西兰白兔");
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "保存笼位" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      item: expect.objectContaining({ species: "rabbit", strainStandard: "新西兰白兔" }),
+      exists: false,
+    }),
+  );
+});
+
+it.each([
+  { saved: "日本大耳白兔", inherited: "新西兰白兔", displayed: "日本大耳白兔" },
+  { saved: undefined, inherited: "Crl:KBL(NZW)", displayed: "Crl:KBL(NZW)" },
+  { saved: undefined, inherited: undefined, displayed: "" },
+  { saved: null, inherited: "新西兰白兔", displayed: "" },
+])("keeps the saved or inherited strain on an existing rabbit occupancy ($saved, $inherited)", (example) => {
+  showEditor({ species: "rabbit", strainStandard: example.saved }, example.inherited, "rabbit");
+  expect(strainInput()).toHaveValue(example.displayed);
+});
+
+it("lets the user clear the prefilled strain before saving a rabbit", async () => {
+  showEditor(null, undefined, "rabbit");
+  fireEvent.change(strainInput(), { target: { value: "" } });
+  expect(strainInput()).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "保存笼位" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      item: expect.objectContaining({ species: "rabbit", strainStandard: null }),
+      exists: false,
     }),
   );
 });

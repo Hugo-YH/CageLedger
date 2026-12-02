@@ -13,6 +13,7 @@ import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import { today } from "./cageWorkspaceDate";
 
 const strainDictionarySpecies = new Set(["mouse", "guinea_pig", "rabbit"]);
+const defaultStrainBySpecies: Record<string, string | undefined> = { rabbit: "新西兰白兔" };
 
 function identifiedSpecies(occupancySpecies: string | undefined, roomSpecies: string) {
   const source = occupancySpecies?.trim() || roomSpecies.trim();
@@ -46,7 +47,11 @@ export function SlotEditor({
   const feedback = useOperationFeedback();
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(
-    () => occupancy || emptyOccupancy(slot.id, cageCode(slot, rack.index, roomName), today),
+    () =>
+      occupancy ?? {
+        ...emptyOccupancy(slot.id, cageCode(slot, rack.index, roomName), today),
+        strainStandard: defaultStrainBySpecies[identifiedSpecies(undefined, roomSpecies)],
+      },
   );
   const [confirmClear, setConfirmClear] = useState(false);
   const species = identifiedSpecies(draft.species, roomSpecies);
@@ -68,6 +73,16 @@ export function SlotEditor({
   };
   const update = (key: keyof Occupancy, value: string | number | null) =>
     setDraft((current) => ({ ...current, [key]: value }));
+  const changeSpecies = (value: string) =>
+    setDraft((current) => {
+      const replaceStrain =
+        species !== value && (Boolean(species) || (!strain && current.strainStandard === undefined));
+      return {
+        ...current,
+        species: value,
+        strainStandard: replaceStrain ? (defaultStrainBySpecies[value] ?? null) : current.strainStandard,
+      };
+    });
   const sexSelect = (
     <SexSelect
       disabled={save.isPending}
@@ -166,13 +181,7 @@ export function SlotEditor({
               options={animalSpeciesOptions}
               placeholder="请选择物种"
               value={species || undefined}
-              onChange={(value) =>
-                setDraft((current) => ({
-                  ...current,
-                  species: value,
-                  ...(species && species !== value ? { strainStandard: null } : {}),
-                }))
-              }
+              onChange={changeSpecies}
             />
           </label>
           {showMonkeyFields ? null : sexSelect}

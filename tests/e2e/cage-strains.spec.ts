@@ -1,6 +1,6 @@
 import { chooseCageRoom, ensureTestInfrastructure, expect, test } from "./fixtures";
 
-test("mobile cage editor filters strains by species and saves the standard name", async ({ page }) => {
+test("mobile cage editor defaults a rabbit strain and keeps a different selection after saving", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
@@ -29,12 +29,14 @@ test("mobile cage editor filters strains by species and saves the standard name"
 
   await species.click();
   await options.getByText("兔", { exact: true }).click();
-  await expect(strain).toHaveValue("");
+  await expect(strain).toHaveValue("新西兰白兔");
   await strain.click();
   await expect(options.getByText("新西兰白兔", { exact: true })).toBeVisible();
   await expect(options.getByText("Hartley", { exact: true })).toHaveCount(0);
-  await strain.fill("NZW");
-  await expect(editor.getByText("标准品系 新西兰白兔", { exact: true })).toBeVisible();
+  await strain.fill("日本大耳白");
+  await expect(editor.getByText("标准品系 日本大耳白兔", { exact: true })).toBeVisible();
+  await options.getByText("日本大耳白兔", { exact: true }).click();
+  await expect(strain).toHaveValue("日本大耳白兔");
 
   const saved = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/occupancies" && response.request().method() === "POST",
@@ -44,10 +46,10 @@ test("mobile cage editor filters strains by species and saves the standard name"
   expect(response.status()).toBe(201);
   const { item } = (await response.json()) as { item: { id: string; species: string; strainStandard: string } };
   try {
-    expect(item).toMatchObject({ species: "rabbit", strainStandard: "新西兰白兔" });
+    expect(item).toMatchObject({ species: "rabbit", strainStandard: "日本大耳白兔" });
     await expect(editor).toBeHidden();
     await cage.click();
-    await expect(strain).toHaveValue("新西兰白兔");
+    await expect(strain).toHaveValue("日本大耳白兔");
   } finally {
     await page.request.delete(`/api/occupancies/${item.id}`);
   }
