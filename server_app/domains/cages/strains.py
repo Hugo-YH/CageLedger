@@ -19,6 +19,7 @@ _REGISTERED_STRAINS = {
         "Slac:Hartley": (),
     },
     "rabbit": {
+        "新西兰兔": (),
         "新西兰白兔": ("NZW", "New Zealand White", "New Zealand White Rabbit", "新西兰白化兔"),
         "日本大耳白兔": ("日本大耳白",),
         "Crl:KBL(NZW)": (),

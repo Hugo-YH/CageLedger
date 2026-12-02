@@ -71,7 +71,7 @@ export function identifiedCageSpecies(occupancySpecies: string | undefined, room
   return species === "mouse" && !/小白?鼠|\b(?:mouse|mice)\b/i.test(source) ? "" : species;
 }
 
-const defaultStrainBySpecies: Record<string, string | undefined> = { rabbit: "新西兰白兔" };
+const defaultStrainBySpecies: Record<string, string | undefined> = { rabbit: "新西兰兔" };
 
 export function defaultCageStrain(species: string) {
   return defaultStrainBySpecies[species];

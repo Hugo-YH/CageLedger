@@ -138,7 +138,7 @@ it("discards a held guinea pig lookup and prefills the strain after choosing rab
         finishGuinea = resolve;
       });
     }
-    return Promise.resolve(Response.json({ item: "", items: ["新西兰白兔"] }));
+    return Promise.resolve(Response.json({ item: "", items: ["新西兰兔"] }));
   });
   showEditor({ species: "guinea_pig" }, "Hartley");
   expect(strainInput()).toHaveValue("Hartley");
@@ -147,10 +147,10 @@ it("discards a held guinea pig lookup and prefills the strain after choosing rab
 
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "物种" }));
   fireEvent.click(await screen.findByText("兔", { exact: true }));
-  expect(strainInput()).toHaveValue("新西兰白兔");
+  expect(strainInput()).toHaveValue("新西兰兔");
   expect(guineaSignal?.aborted).toBe(true);
   fireEvent.focus(strainInput());
-  expect(await screen.findAllByText("新西兰白兔")).not.toHaveLength(0);
+  expect(await screen.findAllByText("新西兰兔")).not.toHaveLength(0);
   await act(() => {
     finishGuinea(Response.json({ item: "", items: ["Crl:HA"] }));
     return Promise.resolve();
@@ -163,7 +163,7 @@ it("discards a held guinea pig lookup and prefills the strain after choosing rab
   fireEvent.click(screen.getByRole("button", { name: "保存笼位" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith({
-      item: expect.objectContaining({ species: "rabbit", strainStandard: "新西兰白兔" }),
+      item: expect.objectContaining({ species: "rabbit", strainStandard: "新西兰兔" }),
       exists: true,
     }),
   );
@@ -171,12 +171,12 @@ it("discards a held guinea pig lookup and prefills the strain after choosing rab
 
 it("saves the rabbit room default with a new occupancy without a strain lookup", async () => {
   showEditor(null, undefined, "rabbit");
-  expect(strainInput()).toHaveValue("新西兰白兔");
+  expect(strainInput()).toHaveValue("新西兰兔");
   expect(fetchMock).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "保存笼位" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith({
-      item: expect.objectContaining({ species: "rabbit", strainStandard: "新西兰白兔" }),
+      item: expect.objectContaining({ species: "rabbit", strainStandard: "新西兰兔" }),
       exists: false,
     }),
   );
@@ -184,6 +184,7 @@ it("saves the rabbit room default with a new occupancy without a strain lookup",
 
 it.each([
   { saved: "日本大耳白兔", inherited: "新西兰白兔", displayed: "日本大耳白兔" },
+  { saved: "新西兰白兔", inherited: undefined, displayed: "新西兰白兔" },
   { saved: undefined, inherited: "Crl:KBL(NZW)", displayed: "Crl:KBL(NZW)" },
   { saved: undefined, inherited: undefined, displayed: "" },
   { saved: null, inherited: "新西兰白兔", displayed: "" },

@@ -30,24 +30,41 @@ test("mobile cage editor defaults a rabbit strain and keeps a different selectio
 
   await species.click();
   await options.getByText("兔", { exact: true }).click();
-  await expect(strain).toHaveValue("新西兰白兔");
+  await expect(strain).toHaveValue("新西兰兔");
   await strain.click();
-  await expect(options.getByText("新西兰白兔", { exact: true })).toBeVisible();
+  await expect(options.getByText("新西兰兔", { exact: true })).toBeVisible();
   await expect(options.getByText("Hartley", { exact: true })).toHaveCount(0);
-  await strain.fill("日本大耳白");
-  await expect(editor.getByText("标准品系 日本大耳白兔", { exact: true })).toBeVisible();
-  await options.getByText("日本大耳白兔", { exact: true }).click();
-  await expect(strain).toHaveValue("日本大耳白兔");
+  await editor.getByLabel("规格（体重/日龄）", { exact: true }).focus();
 
-  const saved = page.waitForResponse(
+  const save = editor.getByRole("button", { name: "保存笼位", exact: true });
+  const created = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/occupancies" && response.request().method() === "POST",
   );
-  await editor.getByRole("button", { name: "保存笼位", exact: true }).click();
-  const response = await saved;
+  await save.click();
+  const response = await created;
   expect(response.status()).toBe(201);
   const { item } = (await response.json()) as { item: { id: string; species: string; strainStandard: string } };
   try {
-    expect(item).toMatchObject({ species: "rabbit", strainStandard: "日本大耳白兔" });
+    expect(item).toMatchObject({ species: "rabbit", strainStandard: "新西兰兔" });
+    await expect(editor).toBeHidden();
+    await cage.click();
+    await expect(strain).toHaveValue("新西兰兔");
+
+    await strain.fill("日本大耳白");
+    await expect(editor.getByText("标准品系 日本大耳白兔", { exact: true })).toBeVisible();
+    await options.getByText("日本大耳白兔", { exact: true }).click();
+    await expect(strain).toHaveValue("日本大耳白兔");
+
+    const updated = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/occupancies/${item.id}` && response.request().method() === "PUT",
+    );
+    await save.click();
+    const updatedResponse = await updated;
+    expect(updatedResponse.status()).toBe(200);
+    expect(await updatedResponse.json()).toMatchObject({
+      item: { id: item.id, species: "rabbit", strainStandard: "日本大耳白兔" },
+    });
     await expect(editor).toBeHidden();
     await cage.click();
     await expect(strain).toHaveValue("日本大耳白兔");
@@ -81,7 +98,7 @@ test("desktop batch editor saves rabbit animal fields on both cages with their o
   await expect(editor.getByText(/保留各笼物种/)).toBeVisible();
   await species.click();
   await page.locator(".ant-select-dropdown:visible .ant-select-item-option").getByText("兔", { exact: true }).click();
-  await expect(strain).toHaveValue("新西兰白兔");
+  await expect(strain).toHaveValue("新西兰兔");
   await strain.fill("日本大耳白");
   await expect(editor.getByText("标准品系 日本大耳白兔", { exact: true })).toBeVisible();
   await editor.getByLabel("动物数量", { exact: true }).fill("2");

@@ -184,7 +184,7 @@ it("preserves individual animal data when saving without filling the new fields"
     animalSex: guineaPig.animalSex,
     specification: guineaPig.specification,
   });
-  expect(save.mock.calls[2][0].item).toMatchObject({ species: "rabbit", strainStandard: "新西兰白兔" });
+  expect(save.mock.calls[2][0].item).toMatchObject({ species: "rabbit", strainStandard: "新西兰兔" });
 });
 
 it("only uses the default for new or reclassified rabbits unless a common strain is supplied", async () => {
@@ -199,14 +199,14 @@ it("only uses the default for new or reclassified rabbits unless a common strain
   await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
   expect(save.mock.calls.map(([input]) => [input.item.species, input.item.strainStandard])).toEqual([
     ["rabbit", "日本大耳白兔"],
-    ["rabbit", "新西兰白兔"],
-    ["rabbit", "新西兰白兔"],
+    ["rabbit", "新西兰兔"],
+    ["rabbit", "新西兰兔"],
   ]);
 });
 
 it("prefills empty rabbit cages and keeps an explicit clear and a count of zero", async () => {
   showBatch([]);
-  expect(screen.getByLabelText("品系")).toHaveValue("新西兰白兔");
+  expect(screen.getByLabelText("品系")).toHaveValue("新西兰兔");
   fireEvent.change(screen.getByLabelText("品系"), { target: { value: "" } });
   fireEvent.change(screen.getByLabelText("动物数量"), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "批量保存" }));

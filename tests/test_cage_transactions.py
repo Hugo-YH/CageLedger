@@ -162,6 +162,16 @@ class CageTransactionTests(unittest.TestCase):
         )["item"]
         self.assertEqual(created["strainStandard"], "新西兰白兔")
 
+    def test_new_rabbit_default_saves_the_exact_catalog_name(self):
+        created = self.write(
+            "POST",
+            {"id": "new", "slotId": "a2", "status": "active", "species": "rabbit", "strainStandard": "新西兰兔"},
+            actor=STAFF,
+        )["item"]
+        self.assertEqual(created["strainStandard"], "新西兰兔")
+        payload = self.conn.execute("SELECT payload FROM occupancies WHERE id = 'new'").fetchone()[0]
+        self.assertEqual(json.loads(payload)["strainStandard"], "新西兰兔")
+
     def test_untouched_omitted_and_explicitly_cleared_strain_keep_their_meaning(self):
         legacy = {**self.original, "species": "mouse", "strainStandard": "C57"}
         oc.upsert_occupancy_record(self.conn, legacy)
