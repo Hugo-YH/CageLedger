@@ -785,6 +785,7 @@ export function CagesView({ target }: { target?: AssistantTarget }) {
             slots={selectedSlots}
             rack={selectedRack}
             roomName={selectedRoom?.name || ""}
+            roomSpecies={selectedRoom?.defaultSpecies || ""}
             occupancies={occupancies}
             roomId={selectedRoomId}
             onClose={() => {

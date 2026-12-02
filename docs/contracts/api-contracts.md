@@ -22,7 +22,7 @@ JSON、multipart上传及失败的下载请求共用前端 `ApiError`，保留�
 
 笼位图使用 `/api/infrastructure/rooms/{id}?view=cages`。该视图只返回 `active`／`reserved` 占用和状态不为 `active`／`cancelled` 的进驻任务，保持原排序，并提供 `rackLayout: {placements,updatedAt}`。有品系记录时，另附以占用 ID 为键的 `occupancyStrains`，优先使用占用记录及其关联进驻任务的品系，再读取任务对应的接收批次。`occupancyIntakeDetails` 用于回显同一关联任务和批次提供的规格及性别。编辑单笼保存 `strainStandard`、`specification` 和 `animalSex`，优先使用单笼的值，品系及规格显式保存 `null` 表示清空。省略 `view` 返回该房间完整占用历史。笼位图使用独立查询键，单项操作只失效目标房间及关联笼架，批量操作在本轮结束时统一刷新一次。
 
-登录后可通过 `GET /api/cage-strains?species=mouse&q=b6j` 查询该物种的品系。`item` 是完整输入的确定匹配，无匹配时为空字符串。`items` 提供至多 12 条可选品系。空关键词返回该物种的常用项。目录包含 MGI 小鼠品系和已核对的豚鼠、兔常用品系。供应商种群代码保留各自的名称。单笼保存只标准化新填或改过的明确别名，保留未知名称、包含附注的输入及显式清空。编辑请求省略 `strainStandard` 时保留原值。
+登录后可通过 `GET /api/cage-strains?species=mouse&q=b6j` 查询该物种的品系。`item` 是完整输入的确定匹配，无匹配时为空字符串。`items` 提供至多 12 条可选品系。空关键词返回该物种的常用项。目录包含 MGI 小鼠品系和已核对的豚鼠、兔常用品系。供应商种群代码保留各自的名称。单笼和批量编辑经同一占用接口保存，只标准化新填或改过的明确别名，保留未知名称、包含附注的输入及显式清空。编辑请求省略 `strainStandard` 时保留原值。
 
 系统管理员和获授权的房间管理员通过 `PUT /api/infrastructure/rooms/{id}/rack-layout` 保存 `{placements,expectedUpdatedAt}`，响应为 `{placements,updatedAt}`。每个摆放记录包含 `rackId`、从 0 开始的 `column` 和 `row`，以及 `0` 或 `90` 的 `rotation`。坐标步长为 `0.125`，已有坐标继续有效。占地在原有 4 × 2 范围内为标题和内边距留出空间，按方形笼位网格收紧到 `0.25` 的倍数，旋转 90° 时交换宽高。首次保存使用空字符串版本。坐标未对齐、越界、重叠或笼架不属于房间返回 400，版本过期返回 409。
 

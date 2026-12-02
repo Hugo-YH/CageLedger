@@ -1,5 +1,6 @@
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { Input, InputNumber, Select } from "antd";
+import type { Occupancy } from "../../../api/contracts";
 import { DateInput } from "../../../components/ui";
 
 export function Field({
@@ -58,7 +59,7 @@ export function Field({
 const SLOT_STATUS_OPTIONS = [
   { value: "active", label: "在用" },
   { value: "reserved", label: "已预约" },
-];
+] satisfies { value: Occupancy["status"]; label: string }[];
 
 export function SlotStatusSelect({
   disabled = false,
@@ -67,14 +68,14 @@ export function SlotStatusSelect({
   onChange,
 }: {
   id: string;
-  value: string;
-  onChange: (value: string) => void;
+  value: Occupancy["status"];
+  onChange: (value: Occupancy["status"]) => void;
   disabled?: boolean;
 }) {
   return (
     <label htmlFor={id}>
       状态
-      <Select
+      <Select<Occupancy["status"]>
         disabled={disabled}
         aria-label="状态"
         id={id}
@@ -92,11 +93,13 @@ export function SexSelect({
   value,
   onChange,
   disabled = false,
+  preserveExisting = false,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  preserveExisting?: boolean;
 }) {
   return (
     <label htmlFor={id}>
@@ -106,7 +109,8 @@ export function SexSelect({
         disabled={disabled}
         id={id}
         options={[
-          { value: "unknown", label: "请选择" },
+          ...(preserveExisting ? [{ value: "", label: "保留各笼性别" }] : []),
+          { value: "unknown", label: preserveExisting ? "未填写" : "请选择" },
           { value: "male", label: "雄" },
           { value: "female", label: "雌" },
           { value: "mixed", label: "雌性/雄性" },

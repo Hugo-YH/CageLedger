@@ -13,6 +13,7 @@ vi.mock("../../../hooks/useUnsavedChanges", () => ({ useUnsavedChanges: () => ()
 vi.mock("../../../api/cages", () => ({
   useSaveOccupancy: () => ({ mutateAsync: save, isPending: false }),
   useRefreshCageRoom: () => refresh,
+  useCageStrains: () => undefined,
 }));
 vi.mock("../../../components/WorkspaceUi", () => ({ ModalShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock("../../../components/ui", () => ({
@@ -37,12 +38,53 @@ vi.mock("./CageFormControls", () => ({
     <input aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
   ),
   SlotStatusSelect: () => null,
+  SexSelect: () => null,
 }));
 vi.mock("antd", () => ({
   Alert: ({ title }: { title: ReactNode }) => <div role="alert">{title}</div>,
   Input: { TextArea: () => null },
   Progress: ({ percent }: { percent: number }) => <div role="progressbar" aria-valuenow={percent} />,
   Typography: { Text: ({ children }: { children: ReactNode }) => <span>{children}</span> },
+  Select: ({
+    "aria-label": label,
+    value,
+    onChange,
+    options,
+  }: {
+    "aria-label": string;
+    value: string;
+    onChange: (value: string) => void;
+    options: { value: string; label: string }[];
+  }) => (
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  ),
+  AutoComplete: ({
+    "aria-label": label,
+    id,
+    value,
+    onChange,
+    disabled,
+  }: {
+    "aria-label": string;
+    id: string;
+    value: string;
+    onChange: (value: string) => void;
+    disabled: boolean;
+  }) => (
+    <input
+      id={id}
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
 }));
 afterEach(() => {
   cleanup();
@@ -59,6 +101,7 @@ it("keeps a partial write visible and does not report the whole batch as saved",
       slots={slots}
       rack={rack}
       roomName="房间"
+      roomSpecies=""
       roomId="room"
       occupancies={[]}
       onClose={vi.fn()}
@@ -98,6 +141,80 @@ function occupancy(number: number): Occupancy {
   };
 }
 
+function showBatch(occupancies: Occupancy[], roomSpecies = "rabbit") {
+  save.mockResolvedValue({});
+  return render(
+    <BatchSlotEditor
+      slots={slots}
+      rack={rack}
+      roomName="房间"
+      roomSpecies={roomSpecies}
+      roomId="room"
+      occupancies={occupancies}
+      onClose={vi.fn()}
+      onDone={vi.fn()}
+      beginOperation={() => () => true}
+    />,
+  );
+}
+
+it("preserves individual animal data when saving without filling the new fields", async () => {
+  const rabbit = { ...occupancy(1), species: "rabbit", strainStandard: "日本大耳白兔", animalCount: 1 };
+  const guineaPig = {
+    ...occupancy(2),
+    species: "guinea_pig",
+    strainStandard: "Hartley",
+    animalCount: 2,
+    animalSex: "female",
+    specification: "600 g",
+  };
+  showBatch([rabbit, guineaPig]);
+  expect(screen.getByLabelText("品系")).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "批量保存" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+  expect(save.mock.calls[0][0].item).toMatchObject({
+    species: rabbit.species,
+    strainStandard: rabbit.strainStandard,
+    animalCount: rabbit.animalCount,
+  });
+  expect(save.mock.calls[1][0].item).toMatchObject({
+    species: guineaPig.species,
+    strainStandard: guineaPig.strainStandard,
+    animalCount: guineaPig.animalCount,
+    animalSex: guineaPig.animalSex,
+    specification: guineaPig.specification,
+  });
+  expect(save.mock.calls[2][0].item).toMatchObject({ species: "rabbit", strainStandard: "新西兰白兔" });
+});
+
+it("only uses the default for new or reclassified rabbits unless a common strain is supplied", async () => {
+  showBatch([
+    { ...occupancy(1), species: "rabbit", strainStandard: "日本大耳白兔" },
+    { ...occupancy(2), species: "guinea_pig", strainStandard: "Hartley" },
+  ]);
+  fireEvent.change(screen.getByLabelText("物种"), { target: { value: "rabbit" } });
+  expect(screen.getByLabelText("品系")).toBeEnabled();
+  expect(screen.getByLabelText("品系")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "批量保存" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+  expect(save.mock.calls.map(([input]) => [input.item.species, input.item.strainStandard])).toEqual([
+    ["rabbit", "日本大耳白兔"],
+    ["rabbit", "新西兰白兔"],
+    ["rabbit", "新西兰白兔"],
+  ]);
+});
+
+it("prefills empty rabbit cages and keeps an explicit clear and a count of zero", async () => {
+  showBatch([]);
+  expect(screen.getByLabelText("品系")).toHaveValue("新西兰白兔");
+  fireEvent.change(screen.getByLabelText("品系"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("动物数量"), { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "批量保存" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+  for (const [input] of save.mock.calls)
+    expect(input.item).toMatchObject({ species: "rabbit", strainStandard: null, animalCount: 0 });
+});
+
 it("retains exact versions and retries only the unfinished frozen items after partial success", async () => {
   const done = vi.fn();
   const originals = slots.map((_, index) => occupancy(index + 1));
@@ -112,6 +229,7 @@ it("retains exact versions and retries only the unfinished frozen items after pa
     occupancies: originals,
     roomId: "room",
     roomName: "房间",
+    roomSpecies: "",
     onClose: vi.fn(),
     onDone: done,
     beginOperation: () => () => true,
@@ -208,6 +326,7 @@ it("ends occupied slots using their original versions and refreshes once while s
       occupancies={[occupancy(1)]}
       roomId="room"
       roomName="房间"
+      roomSpecies=""
       onClose={vi.fn()}
       onDone={done}
       beginOperation={() => () => true}
@@ -248,6 +367,7 @@ it("blocks closing during a batch and reports confirmed progress instead of esti
       slots={slots.slice(0, 2)}
       rack={rack}
       roomName="房间"
+      roomSpecies=""
       roomId="room"
       occupancies={[]}
       onClose={close}

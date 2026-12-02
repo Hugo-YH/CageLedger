@@ -3,21 +3,25 @@ import { useId, useState } from "react";
 
 import { useCageStrains } from "../../../api/cages";
 
+const strainDictionarySpecies = new Set(["mouse", "guinea_pig", "rabbit"]);
+
 export function CageStrainInput({
   species,
   value,
   disabled,
+  placeholder,
   onChange,
 }: {
   species: string;
   value: string;
   disabled: boolean;
+  placeholder?: string;
   onChange: (value: string) => void;
 }) {
   const id = useId();
   const [query, setQuery] = useState<string | null>(null);
   const [wantsOptions, setWantsOptions] = useState(false);
-  const matches = useCageStrains(species, disabled ? null : query);
+  const matches = useCageStrains(strainDictionarySpecies.has(species) ? species : "", disabled ? null : query);
   const canonical = query && query === value.trim() && matches?.item !== value ? matches?.item : undefined;
   const names = new Set(matches?.items);
   if (matches?.item) names.add(matches.item);
@@ -36,6 +40,7 @@ export function CageStrainInput({
         aria-label="品系"
         aria-describedby={canonical ? `${id}-standard` : undefined}
         disabled={disabled}
+        placeholder={placeholder}
         value={value}
         options={options}
         open={!disabled && wantsOptions && options.length > 0}

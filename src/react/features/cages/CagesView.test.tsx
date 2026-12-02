@@ -63,6 +63,7 @@ vi.mock("../../api/cages", () => ({
   useReservePlacement: () => ({ mutateAsync: reserve, isPending: false }),
   useSaveOccupancy: () => ({ mutateAsync: save, isPending: false }),
   useRefreshCageRoom: () => () => Promise.resolve(),
+  useCageStrains: () => undefined,
   useMoveInPlacement: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("antd", async (importOriginal) => ({

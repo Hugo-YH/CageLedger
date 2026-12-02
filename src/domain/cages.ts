@@ -65,6 +65,18 @@ export function cageSpecies(occupancySpecies: string | undefined, roomSpecies: s
   return species ? inferSpecies(species) : "";
 }
 
+export function identifiedCageSpecies(occupancySpecies: string | undefined, roomSpecies: string) {
+  const source = occupancySpecies?.trim() || roomSpecies.trim();
+  const species = cageSpecies(occupancySpecies, roomSpecies);
+  return species === "mouse" && !/小白?鼠|\b(?:mouse|mice)\b/i.test(source) ? "" : species;
+}
+
+const defaultStrainBySpecies: Record<string, string | undefined> = { rabbit: "新西兰白兔" };
+
+export function defaultCageStrain(species: string) {
+  return defaultStrainBySpecies[species];
+}
+
 export function cageOccupancyPeople(occupancy: Occupancy) {
   const pi = formatPersonNames(occupancy.pi);
   const owner = formatPersonNames(occupancy.owner);

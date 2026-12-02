@@ -5,21 +5,18 @@ import type { CageRack, CageSlot, Occupancy, OccupancyIntakeDetails } from "../.
 import { useSaveOccupancy } from "../../../api/cages";
 import { ModalShell } from "../../../components/WorkspaceUi";
 import { ActionButton, ReadOnlyInput } from "../../../components/ui";
-import { animalAgeText, cageCode, cageSpecies, emptyOccupancy } from "../../../../domain/cages";
+import {
+  animalAgeText,
+  cageCode,
+  defaultCageStrain,
+  emptyOccupancy,
+  identifiedCageSpecies,
+} from "../../../../domain/cages";
 import { animalSpeciesOptions, normalizeIntakeSex } from "../../../../domain/intake";
 import { Field, SexSelect, SlotStatusSelect } from "./CageFormControls";
 import { CageStrainInput } from "./CageStrainInput";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import { today } from "./cageWorkspaceDate";
-
-const strainDictionarySpecies = new Set(["mouse", "guinea_pig", "rabbit"]);
-const defaultStrainBySpecies: Record<string, string | undefined> = { rabbit: "新西兰白兔" };
-
-function identifiedSpecies(occupancySpecies: string | undefined, roomSpecies: string) {
-  const source = occupancySpecies?.trim() || roomSpecies.trim();
-  const species = cageSpecies(occupancySpecies, roomSpecies);
-  return species === "mouse" && !/小白?鼠|\b(?:mouse|mice)\b/i.test(source) ? "" : species;
-}
 
 export function SlotEditor({
   slot,
@@ -50,12 +47,11 @@ export function SlotEditor({
     () =>
       occupancy ?? {
         ...emptyOccupancy(slot.id, cageCode(slot, rack.index, roomName), today),
-        strainStandard: defaultStrainBySpecies[identifiedSpecies(undefined, roomSpecies)],
+        strainStandard: defaultCageStrain(identifiedCageSpecies(undefined, roomSpecies)),
       },
   );
   const [confirmClear, setConfirmClear] = useState(false);
-  const species = identifiedSpecies(draft.species, roomSpecies);
-  const strainSpecies = strainDictionarySpecies.has(species) ? species : "";
+  const species = identifiedCageSpecies(draft.species, roomSpecies);
   const strainValue = draft.strainStandard === null ? "" : draft.strainStandard || strain || "";
   const showMonkeyFields = species === "monkey";
   const intakeSex = normalizeIntakeSex(intakeDetails?.sex);
@@ -80,7 +76,7 @@ export function SlotEditor({
       return {
         ...current,
         species: value,
-        strainStandard: replaceStrain ? (defaultStrainBySpecies[value] ?? null) : current.strainStandard,
+        strainStandard: replaceStrain ? (defaultCageStrain(value) ?? null) : current.strainStandard,
       };
     });
   const sexSelect = (
@@ -187,7 +183,7 @@ export function SlotEditor({
           {showMonkeyFields ? null : sexSelect}
           <CageStrainInput
             key={species}
-            species={strainSpecies}
+            species={species}
             disabled={save.isPending}
             value={strainValue}
             onChange={(value) => update("strainStandard", value ? value : null)}
