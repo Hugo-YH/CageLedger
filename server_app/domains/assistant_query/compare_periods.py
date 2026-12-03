@@ -5,9 +5,16 @@ import re
 from calendar import monthrange
 from datetime import date
 
-from .comparison_calendar import align_pair, asks_comparison, month_phase_windows, period_pair, prior_period
+from .comparison_calendar import (
+    align_pair,
+    asks_comparison,
+    month_phase_windows,
+    period_pair,
+    prior_period,
+    prior_phase_window,
+)
 from .comparison_measures import DIMS, classify, describe_key, dimension, qualifiers, receipt_units, wants_breakdown
-from .comparison_results import collect_period, render
+from .comparison_results import collect_period, render, render_single_period
 from .grounding import Period, calendar_periods, period_filters, resolve_room
 from .model import QueryError, QueryLimitError
 from .paging import read_reference, remember_query
@@ -64,7 +71,9 @@ def _previous_period(state, scopes, metric, today):
 def _periods_with_history(question, today, state, scopes, metric, previous_question):
     periods = calendar_periods(question, today)
     if not periods and state:
-        return tuple(Period(p[0], date.fromisoformat(p[1]), date.fromisoformat(p[2])) for p in state["periods"])
+        if len(state["periods"]) == 2:
+            return tuple(Period(p[0], date.fromisoformat(p[1]), date.fromisoformat(p[2])) for p in state["periods"])
+        return None
     if not periods and scopes and wants_breakdown(question):
         windows = [_scope_period(s, metric, today) for s in scopes]
         if any(p is None for p in windows):
@@ -237,8 +246,11 @@ def comparison_answer(
     wants_groups = wants_breakdown(question)
     spoken = classify(question)
     periods = calendar_periods(question, today)
+    single = prior_phase_window(question, today)
+    if single == ():
+        return _clarify("请指定要核对的日期，或确认从期初累计到哪一天。")
     ellipsis = bool(dialogue and dialogue.get("queryToken") and (not spoken or _CARRY.match(question)))
-    if not (asks_comparison(question) or intent or ellipsis and (wants_groups or periods)):
+    if not (single or asks_comparison(question) or intent or ellipsis and (wants_groups or periods)):
         return None
     if not spoken and not ellipsis and not intent and not (context and context.kind == "feeding_fee"):
         if re.search("费用|收费", question) and asks_comparison(question):
@@ -256,11 +268,13 @@ def comparison_answer(
         state = saved.get("comparison", {})
         generic = (
             _generic_subject(saved.get("queryScopes", []))
-            if not state and (asks_comparison(question) or wants_groups)
+            if not state and (single or asks_comparison(question) or wants_groups)
             else None
         )
         # A generic date-only follow-up should stay in the ordinary refinement flow.
-        if ellipsis and not state and not (generic and (asks_comparison(question) or wants_groups)):
+        if ellipsis and not state and not (generic and (single or asks_comparison(question) or wants_groups)):
+            if single:
+                return _clarify("要按上轮哪个指标核对这段期间的合计？")
             return None
         keys = spoken or tuple(state.get("metrics", ())) or (generic[0] if generic else ())
         if keys and not spoken and keys[0].startswith("receipt_"):
@@ -273,6 +287,8 @@ def comparison_answer(
             )
         if not keys and intent and isinstance(intent.get("metric"), str) and describe_key(intent["metric"]):
             keys = (intent["metric"],)
+        if single and len(keys) > 1 and not receipt_units(question):
+            return _clarify("要核对这段期间的实际接收次数、笼数还是只数？")
         if not keys or len(keys) > 3:
             return None
         if intent and (not isinstance(intent.get("metric"), str) or intent["metric"] not in keys):
@@ -294,7 +310,7 @@ def comparison_answer(
             # An ordinary single-scope total can be regrouped without inventing a comparison period.
             if len({_scope_period(scope, metric, today) for scope in scopes}) <= 1:
                 return None
-        pair = _periods_with_history(
+        pair = single or _periods_with_history(
             question, today, state, saved.get("queryScopes", []), metric, (dialogue or {}).get("question", "")
         )
         if pair is None:
@@ -309,6 +325,8 @@ def comparison_answer(
             p.start.day != 1 or p.end.day != monthrange(p.end.year, p.end.month)[1] for p in pair
         )
         if month_only:
+            if single:
+                return _clarify("报销单只登记结算月份，无法核实所问日期内的部分月金额。要查看整月登记金额吗？")
             if month_phase_windows(question, today) or re.search(r"截至|截止|统计到|算到", question):
                 return _clarify(
                     "报销单只登记结算月份，无法核实各月指定截止日前的差额。要比较这两个月的整月登记金额吗？"
@@ -338,6 +356,8 @@ def comparison_answer(
             grounded_subject=bool(spoken or generic or state or context and context.kind == "feeding_fee"),
         )
         if new_filters is None:
+            if single:
+                return _clarify("已确定所问日期，请确认这项合计要限定的业务对象或状态。")
             if intent:
                 return _clarify("这项比较还需确认筛选条件。请说明要限定的对象或状态。")
             return None
@@ -364,20 +384,38 @@ def comparison_answer(
         if wants_groups or group:
             suggested = "room" if room and metric.dataset == "intake_receipts" else next(iter(metric.groups))
             group = group or proposed or state.get("group") or (generic[3] if generic else None) or suggested
-        elif ellipsis:
+        elif ellipsis and not single:
             group = state.get("group")
         if progress:
-            progress("read_business_data", "核实两期业务记录及比较口径")
+            progress("read_business_data", "核实所选期间的业务记录")
         try:
             sides = [
-                collect_period(conn, check, access, catalog, keys, p, filters, related, group, room, ctx) for p in pair
+                collect_period(
+                    conn,
+                    check,
+                    access,
+                    catalog,
+                    keys,
+                    p,
+                    filters,
+                    related,
+                    group,
+                    room,
+                    ctx,
+                    include_month_context=not single,
+                )
+                for p in pair
             ]
         except QueryLimitError:
             raise
         except QueryError as exc:
             return _clarify(str(exc))
         labels = _comparison_scope(metric.dataset, filters, related, room, ctx)
-        reply = render(question, keys, pair, sides, group, scope_labels=labels)
+        reply = (
+            render_single_period(keys, single[0], sides[0], labels)
+            if single
+            else render(question, keys, pair, sides, group, scope_labels=labels)
+        )
         if month_only:
             reply["answer"] = "按结算月份已登记的整月单据核对，" + reply["answer"]
             reply["evidence"]["basis"] = "来源仅登记结算月份，按所列整月的已登记单据比较，无法拆至同一日。"

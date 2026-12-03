@@ -183,7 +183,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         if not grounding.clarification and record is None:
             grounding = ground_month_comparison(grounding, question, today)
             if grounding is None:
-                return clarify("想把两个月都统计到各自的几号？请指定一个已发生的截止日。", continues=bool(dialogue))
+                return clarify("请确认要核对哪一天，或从期初累计到哪个截止日。", continues=bool(dialogue))
             if reply := workflow_answer(
                 actor,
                 question,

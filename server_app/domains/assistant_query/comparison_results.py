@@ -103,16 +103,32 @@ def _summary_table(metric, period, keys, stats, whole_months=None):
     return result
 
 
-def collect_period(conn, check, access, catalog, keys, period, filters, related, dimension, room, context):
+def collect_period(
+    conn,
+    check,
+    access,
+    catalog,
+    keys,
+    period,
+    filters,
+    related,
+    dimension,
+    room,
+    context,
+    *,
+    include_month_context=True,
+):
     metric = describe_key(keys[0])
     basis = catalog[metric.dataset].label
     if metric.dataset == "feeding_fee_monthly":
         if room or related:
             raise QueryError("跨房间饲养费不能按当前房间或这组关联条件核算。")
-        whole_months = {}
+        whole_months = {} if include_month_context else None
         values, groups, note, basis = fee_period(
             conn, check, period, metric.field, filters, context, whole_months=whole_months
         )
+        if not include_month_context and "冻结账单仅能核实整月金额" in note:
+            note = "冻结账单只提供整月金额，无法核实指定日期内的合计。"
         value, missing, rows, known = values
         total = Values(value, missing, rows, known=known)
         total.groups = {group: v for group, (v, _, _) in groups.items()}
@@ -190,6 +206,46 @@ def _number(value):
     if value is None:
         return "待核实"
     return f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float | Decimal) else f"{value:,}"
+
+
+def render_single_period(keys, period, side, labels):
+    values, tables, source, notes = side
+    facts, items, gaps = [], [], list(notes)
+    for key in keys:
+        metric, value = describe_key(key), values[key]
+        facts.append(
+            f"{metric.title}为 {_number(value.total)} {metric.unit}"
+            if value.total is not None
+            else f"{metric.title}待核实"
+        )
+        if value.total is None:
+            gaps.append(
+                "没有对应期间的业务记录。" if not value.rows else f"{metric.title}有 {value.missing} 项待核实。"
+            )
+        field = catalog_field(metric.dataset, metric.date_field).label
+        rule = "逐条计数" if not metric.field else f"合计{catalog_field(metric.dataset, metric.field).label}"
+        items.append(
+            {
+                "label": metric.title,
+                "unit": metric.unit,
+                "basis": f"{source}，按{field}取数并{rule}。",
+                "period": span(period),
+                "resultIndexes": [0],
+            }
+        )
+    if all(value.total is None for value in values.values()):
+        facts.append("要改查有完整登记的期间吗？")
+    return {
+        "answer": "，".join([*labels, span(period), *facts]) + "。" + "".join(gaps),
+        "results": tables,
+        "evidence": {
+            "basis": source,
+            "scopeLabels": [*labels, span(period)],
+            "items": items,
+            "completeness": "partial" if gaps else "complete",
+            **({"missing": gaps} if gaps else {}),
+        },
+    }
 
 
 def _delta(a, b):

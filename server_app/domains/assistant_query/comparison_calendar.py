@@ -95,6 +95,64 @@ def _month_period(p):
     return not p.bound and p.start.day == 1 and p.end == p.start.replace(day=monthrange(p.start.year, p.start.month)[1])
 
 
+_PREVIOUS = re.compile(r"上(?:一个|一|个)?(?P<unit>月|周|星期|礼拜)")
+_PROGRESS = re.compile(
+    r"(?:只(?:要|看)?(?:算|统计|累计)?到?|算到|累计到|截至|截止到?|对齐|按|照)?(?:跟|与|和)?"
+    r"(?:今[天日]|本[月周]|这个月|这周)(?:的|这个|相同的?|一样的?|同样的?|一致的?)?"
+    r"(?:月内进度|日号|号数|进度|已过天数)"
+)
+_NEGATED_WEEK = re.compile(r"(?:不(?:要|用)?|别)(?:按|比|看|算|取)?(?:整个?周|全周)")
+_PRIOR_PHASE = re.compile(
+    _PREVIOUS.pattern + r"(?:的)?"
+    r"(?P<until>截至|截止到?|算到|到)?(?:与|跟)?(?:今(?:天|日)|本(?:月|周))?(?:的)?"
+    r"(?P<phase>同期(?:进度|的?(?:这一天|那一天|同一天|当天|那天))?|今天|今日|同一(?:日|天|个星期几)|"
+    r"相同进度|同进度|这个日号|这个号数|这一天|同一工作日)"
+)
+
+
+def prior_phase_window(question, today):
+    """One previous month/week to the same elapsed day. A named single day stays a point."""
+    attached = _PRIOR_PHASE.search(question)
+    match = attached or _PREVIOUS.search(question)
+    if not match or len(_PREVIOUS.findall(question)) != 1:
+        return None
+    negative = _NEGATED_MONTH.search(question) or _NEGATED_WEEK.search(question)
+    progress = _PROGRESS.search(question)
+    unresolved = re.search(r"(?:同(?:样|一|等)?|相同|对齐)(?:的|日)?进度|截[至止].{0,8}进度", question)
+    if not (attached or progress or negative or unresolved):
+        return None
+    before, after = question[: match.start()], question[match.end() :]
+    if progress:
+        before, after = (part.replace(progress[0], " ") for part in (before, after))
+    rest = before + " " + after
+    if (
+        asks_comparison(rest)
+        or re.search(r"(?:和|与|跟|比|对照|相较)\s*$", before)
+        or re.match(r"\s*(?:相比|比较|作比较|比起来)", after)
+    ):
+        return None
+    if others := calendar_periods(rest, today):
+        return () if all(p.text in {"今天", "今日"} for p in others) else None
+    if negative:
+        rest = rest.replace(negative[0], " ")
+    if not (attached or progress) or _WHOLE.search(rest) or "工作日" in question:
+        return ()
+    exact = (
+        attached
+        and not attached["until"]
+        and re.search(r"今日|今天|日号|号数|一天|那天|当天|同一日|星期几", attached["phase"])
+    )
+    if match["unit"] == "月":
+        last = today.replace(day=1) - timedelta(days=1)
+        if exact and today.day > last.day:
+            return ()
+        start, end = last.replace(day=1), last.replace(day=min(today.day, last.day))
+    else:
+        end = today - timedelta(days=7)
+        start = end - timedelta(days=end.weekday())
+    return (Period(match[0], end if exact else start, end),)
+
+
 def month_phase_windows(question, today):
     """None means ordinary calendar rules; an empty tuple means the requested day needs clarification."""
     matches = list(_MONTH_PHASE.finditer(question))
@@ -147,7 +205,9 @@ def month_phase_windows(question, today):
 
 def ground_month_comparison(grounding, question, today):
     """Apply identical, locally verified windows to the workflow and the generic fallback."""
-    windows = month_phase_windows(question, today)
+    windows = prior_phase_window(question, today)
+    if windows is None:
+        windows = month_phase_windows(question, today)
     if windows is None:
         return grounding
     return replace(grounding, periods=windows) if windows else None
@@ -156,6 +216,11 @@ def ground_month_comparison(grounding, question, today):
 def calendar_mentions(question, today):
     """Remove complete date literals longest-first so a month cannot eat the prefix of its cutoff."""
     mentions = [p.text for p in calendar_periods(question, today)]
+    if single := prior_phase_window(question, today):
+        mentions.append(single[0].text)
+        mentions.extend(
+            m[0] for pattern in (_PROGRESS, _NEGATED_MONTH, _NEGATED_WEEK) for m in pattern.finditer(question)
+        )
     mentions.extend(m[0] for m in _CUTOFF_DAY.finditer(question))
     if month_phase_windows(question, today):
         mentions.extend(m[0] for pattern in (_MONTH_PHASE, _NEGATED_MONTH) for m in pattern.finditer(question))
