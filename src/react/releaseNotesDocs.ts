@@ -3,6 +3,17 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.37.1",
+    build: "302",
+    releasedAt: "2026-12-03",
+    title: "CageLedger 助手",
+    items: [
+      "查询修正后仍无法核实时，说明卡在筛选范围、数据来源或统计口径，并提示可以补充的条件。",
+      "追问失败后可沿用已确认的查询范围。新问题失败后，补充条件接在这个新话题下。",
+      "模型未提供可用查询或澄清时，助手会先尝试修正一次。",
+    ],
+  },
+  {
     version: "1.37.0",
     build: "301",
     releasedAt: "2026-12-03",
