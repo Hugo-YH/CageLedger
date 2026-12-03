@@ -146,6 +146,7 @@ export type AssistantFollowUp = { label: string } & (
 export type AssistantEvidence = {
   basis: string;
   completeness: "complete" | "partial" | "empty" | "unknown";
+  scopeLabels?: string[];
   missing?: string[];
   detailMode?: "collapsed" | "expanded";
 };

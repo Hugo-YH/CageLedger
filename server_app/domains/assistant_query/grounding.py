@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -24,9 +25,23 @@ _DAYS = {"前天": -2, "昨天": -1, "昨日": -1, "今天": 0, "今日": 0, "�
 _ROOM_TOKEN = re.compile(r"(?<![\w.-])[a-z0-9]+(?:[-.][a-z0-9]+)*(?![\w.-])", re.ASCII)
 _ROOM_WORD = r"(?:饲养间|动物房|饲养房|房间|房号)"
 _OTHER_ID = re.compile(
-    r"(?:批次|申请单?|采购单?|订单|iacuc|伦理|笼架|笼位|笼卡|编号|笼号|项目)(?:号|编号|代码|为|是)?[\s:：#-]*$"
+    r"(?:批次|批号|申请单?|采购单?|订单|报销单?|单据|单号|编号|账单|凭证|发票|报告|文件|合格证|工单|项目|iacuc|伦理|笼架|笼位|笼卡|笼号)"
+    r"(?:的|号|编号|代码|为|是|等于|叫|名为)*[\s:：#‘’“”「」\-]*$"
 )
-_NOT_ROOM_UNIT = re.compile(r"\s*(?:年|月|日|号批次|元|只|笼(?!位|架|卡)|个笼|张|条|天|周|小时|分钟|%|％)")
+_DOCUMENT = re.compile(r"报销|单据|单号|发票|凭证|报告|合格证|订单|批号|登记号|编号|工单|伦理|iacuc")
+_ROOM_ACTIVITY = re.compile(
+    r"饲养间|房间|动物间|房号|进房|入房|空位|笼位|巡检|分配|入驻|进驻|会到|会来|将到|到.*动物|来.*动物"
+)
+# A document noun elsewhere in the sentence need not describe this token. For
+# example, a room may be the subject and a batch number the requested column.
+_ROOM_SUBJECT = re.compile(
+    r"^\s*(?:(?:的|里|内|目前|当前|本周|这周|上周|下周|本月|上月|下月)\s*)*"
+    r"(?:巡检|巡查|空位|笼位|笼架|待进驻|进驻|入驻|进房|入房|实际入房|会到|会来|预计到|动物|在养)"
+)
+_ROOM_LIKE = re.compile(r"(?:[0-9]{3,6}|[a-z]{1,2}[-.]?[0-9]{2,6})")
+_NOT_ROOM_UNIT = re.compile(
+    r"\s*(?:财年|年|月|日|[qQ][1-4]|号批次|元|只|笼(?!位|架|卡)|个笼|张|条|天|周|小时|分钟|%|％)"
+)
 _FACILITIES = {"zhujiang": "珠江新城", "bioisland": "生物岛"}
 
 
@@ -35,9 +50,14 @@ class Period:
     text: str
     start: date
     end: date
+    bound: str | None = None
+
+    @property
+    def cutoff(self):
+        return self.end if self.bound in {"gt", "lte"} else self.start
 
 
-def relative_periods(question, today):
+def _relative_matches(question, today):
     """Resolve the full stated period; a named weekday is one date, not the whole week."""
     ranges = []
     for match in _WEEK.finditer(question):
@@ -51,8 +71,10 @@ def relative_periods(question, today):
             start, end = monday, monday + timedelta(days=6)
         if match["end_day"]:
             end = monday + timedelta(days="一二三四五六日".index(match["end_day"].replace("天", "日")))
+        if match["to_date"]:
+            end = today
         if end >= start:
-            ranges.append((match, Period(match[0], start, min(today, end) if match["to_date"] else end)))
+            ranges.append((match, Period(match[0], start, end)))
     for match in _MONTH.finditer(question):
         idx = today.year * 12 + today.month - 1 + _OFFSETS[match["offset"]]
         year, month = divmod(idx, 12)
@@ -65,14 +87,200 @@ def relative_periods(question, today):
                 continue
         elif match["last"]:
             start = end
-        if not re.match("初|底|中旬|上旬|下旬|之前|以前|以后|之后", question[match.end() :]):
-            ranges.append((match, Period(match[0], start, min(today, end) if match["to_date"] else end)))
+        if not re.match("初|底|中旬|上旬|下旬", question[match.end() :]):
+            end = today if match["to_date"] else end
+            if end >= start:
+                ranges.append((match, Period(match[0], start, end)))
     for match in _DAY.finditer(question):
         if any(outer.start() <= match.start() < outer.end() for outer, _ in ranges):
             continue
         target = today + timedelta(days=_DAYS[match[0]])
         ranges.append((match, Period(match[0], target, target)))
-    return tuple(period for _, period in sorted(ranges, key=lambda part: part[0].start()))
+    return ranges
+
+
+def relative_periods(question, today):
+    return tuple(period for _, period in sorted(_relative_matches(question, today), key=lambda part: part[0].start()))
+
+
+_NUMERAL = r"(?:[0-9]{1,2}|[一二三四五六七八九十]{1,3})"
+_YEAR_DIGITS = str.maketrans("〇零一二三四五六七八九", "00123456789")
+_YEAR_WORD = {"前年": -2, "去年": -1, "今年": 0, "明年": 1, "后年": 2}
+_NAMED_DATE = re.compile(
+    rf"(?<![A-Za-z0-9_.一二三四五六七八九十-])(?:(?:(?P<year>[0-9]{{4}}|[〇零一二三四五六七八九]{{4}})年|(?P<yearWord>前年|去年|今年|明年|后年))?"
+    rf"(?P<month>{_NUMERAL})(?:月(?!龄)(?:(?P<day>{_NUMERAL})[号日]|份)?|(?=\s*[至到～~—]\s*{_NUMERAL}月))|"
+    r"(?P<iso>[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?)(?![A-Za-z0-9_.-]))"
+)
+_DAY_ONLY = re.compile(rf"(?P<day>{_NUMERAL})[号日]")
+_RANGE_JOIN = re.compile(r"\s*(?:到|至|~|～|—)\s*")
+_DATE_MODIFIER = re.compile(r"初|底|[上中下]旬|之?[内外]|[号日]房")
+_OPEN_PERIOD = re.compile(r"(?:最近|近|过去|未来|满|提前)\s*$")
+_NAMED_ID = re.compile(
+    r'(?:编号|批号|单号|房号|笼号|伦理号|代码|标题|文件名)(?:叫|是|为|等于|含有?|包含)?[\s：:"“「]*$'
+)
+_NUMBERS = {key: i for i, key in enumerate("零一二三四五六七八九")}
+
+
+def _small_number(text):
+    if text.isascii():
+        return int(text)
+    if text in _NUMBERS:
+        return _NUMBERS[text]
+    parts = text.split("十")
+    if len(parts) == 2 and all(not part or part in _NUMBERS for part in parts):
+        return 10 * _NUMBERS.get(parts[0], 1) + _NUMBERS.get(parts[1], 0)
+    raise ValueError("invalid calendar number")
+
+
+def _named_period(match, reference):
+    if iso := match["iso"]:
+        start = date.fromisoformat(iso if len(iso) == 10 else iso + "-01")
+        whole_month = len(iso) == 7
+    else:
+        year = (
+            int(match["year"].translate(_YEAR_DIGITS))
+            if match["year"]
+            else reference.year + _YEAR_WORD.get(match["yearWord"], 0)
+        )
+        start = date(year, _small_number(match["month"]), _small_number(match["day"]) if match["day"] else 1)
+        whole_month = not match["day"]
+    end = start.replace(day=monthrange(start.year, start.month)[1]) if whole_month else start
+    return Period(match[0], start, end)
+
+
+_SCOPED_DAY = re.compile(
+    rf"(?:那(?:么)?|如果)?(?:只(?:看|查|算|要|留)|换成|改到|改成|看|查)?\s*(?P<text>(?P<day>{_NUMERAL})[号日])(?:当天)?(?:的)?(?:呢|吧)?[？?！!。]*"
+)
+
+
+def scoped_day_number(question):
+    """Recognize a bare-day refinement, without guessing its month."""
+    if match := _SCOPED_DAY.fullmatch(question.strip()):
+        try:
+            return _small_number(match["day"])
+        except ValueError:
+            pass
+    return None
+
+
+def scoped_day_period(question, anchor):
+    """A bare day needs an authenticated, single-month conversation scope."""
+    if match := _SCOPED_DAY.fullmatch(question.strip()):
+        try:
+            day = anchor.replace(day=_small_number(match["day"]))
+        except ValueError:
+            return None
+        return Period(match["text"], day, day)
+    return None
+
+
+_PREFIX_BOUND = re.compile(r"(?:不早于|不晚于|不迟于|早于|晚于|迟于|截至到?|截止到?|从|自)\s*$")
+_SUFFIX_BOUND = re.compile(r"\s*(?:及(?:以|之)?前|及(?:以|之)?后|以前|之前|以后|之后|起|前|后)")
+_BOUND = {
+    "不早于": "gte",
+    "及以后": "gte",
+    "及之后": "gte",
+    "及后": "gte",
+    "起": "gte",
+    "从": "gte",
+    "自": "gte",
+    "不晚于": "lte",
+    "不迟于": "lte",
+    "截至": "lte",
+    "截至到": "lte",
+    "截止": "lte",
+    "截止到": "lte",
+    "及以前": "lte",
+    "及之前": "lte",
+    "及前": "lte",
+    "早于": "lt",
+    "之前": "lt",
+    "以前": "lt",
+    "前": "lt",
+    "迟于": "gt",
+    "晚于": "gt",
+    "之后": "gt",
+    "以后": "gt",
+    "后": "gt",
+}
+
+
+def _bound_period(question, period, end):
+    start = end - len(period.text)
+    prefix = _PREFIX_BOUND.search(question[:start])
+    suffix = _SUFFIX_BOUND.match(question[end:])
+    ops = {_BOUND[m[0].strip()] for m in (prefix, suffix) if m}
+    # 从X到Y and 自X以来 are finite intervals, not open lower bounds.
+    if (
+        prefix
+        and prefix[0].strip() in {"自", "从"}
+        and (_RANGE_JOIN.search(period.text) or period.text.endswith(("以来", "至今", "到今天")))
+    ):
+        ops.discard("gte")
+    if len(ops) > 1 or re.search(r"不是|并非|排除", question[max(0, start - 3) : start]):
+        return None
+    text = (prefix[0] if prefix else "") + period.text + (suffix[0] if suffix else "")
+    return Period(text, period.start, period.end, next(iter(ops), None))
+
+
+def calendar_periods(question, today):
+    """Bind the requested local days and their inclusive or exclusive boundary."""
+    found = [
+        (match, period)
+        for match, period in _relative_matches(question, today)
+        if not _DATE_MODIFIER.match(question[match.end() :]) and not _OPEN_PERIOD.search(question[: match.start()])
+    ]
+    for match in _NAMED_DATE.finditer(question):
+        if (
+            _NAMED_ID.search(question[: match.start()])
+            or _OPEN_PERIOD.search(question[: match.start()])
+            or _DATE_MODIFIER.match(question[match.end() :])
+        ):
+            continue
+        if not match["iso"] and not match["day"] and re.match(_NUMERAL, question[match.end() :]):
+            continue
+        if any(match.start() < old.end() and old.start() < match.end() for old, _ in found):
+            continue
+        try:
+            found.append((match, _named_period(match, today)))
+        except ValueError:
+            continue
+    periods = []
+    ends = []
+    previous_end = None
+    for match, period in sorted(found, key=lambda part: part[0].start()):
+        if previous_end is not None and _RANGE_JOIN.fullmatch(question[previous_end : match.start()]):
+            first = periods.pop()
+            ends.pop()
+            if match.re is _NAMED_DATE and match["month"] and not (match["year"] or match["yearWord"]):
+                year = first.start.year + (_small_number(match["month"]) < first.start.month)
+                try:
+                    period = _named_period(match, first.start.replace(day=1, year=year))
+                except ValueError:
+                    return ()
+            if period.end < first.start:
+                return ()
+            period = Period(first.text + question[previous_end : match.start()] + period.text, first.start, period.end)
+        previous_end = match.end()
+        ending = re.match(r"以来|至今", question[previous_end:])
+        if ending:
+            if today < period.start:
+                return ()
+            period = Period(period.text + ending[0], period.start, today)
+            previous_end += len(ending[0])
+        # "10月29日至31日" has a deliberately abbreviated second endpoint.
+        if (join := _RANGE_JOIN.match(question, previous_end)) and (last := _DAY_ONLY.match(question, join.end())):
+            try:
+                end = period.start.replace(day=_small_number(last["day"]))
+            except ValueError:
+                return ()
+            if end < period.start:
+                return ()
+            period = Period(period.text + question[previous_end : last.end()], period.start, end)
+            previous_end = last.end()
+        periods.append(period)
+        ends.append(previous_end)
+    return tuple(b for p, end in zip(periods, ends, strict=True) if (b := _bound_period(question, p, end)))
 
 
 @dataclass(frozen=True)
@@ -98,7 +306,7 @@ def _contains_room_name(text, name):
     return bool(re.search(left + re.escape(name) + right, text))
 
 
-def _room_tokens(text):
+def _room_tokens(text, *, arrival_subject=False):
     tokens = []
     for match in _ROOM_TOKEN.finditer(text):
         before, after = text[: match.start()], text[match.end() :]
@@ -106,9 +314,17 @@ def _room_tokens(text):
         if not explicit and (_OTHER_ID.search(before) or _NOT_ROOM_UNIT.match(after) or match[0].startswith("iacuc")):
             continue
         token = match[0]
-        if not explicit and not (
-            re.fullmatch(r"[0-9]{3,6}", token) or (re.search(r"[a-z]", token) and re.search(r"[0-9]", token))
-        ):
+        matches_alias_format = _ROOM_LIKE.fullmatch(token) or (
+            arrival_subject and re.fullmatch(r"[a-z]{1,4}[-.]?[0-9]{1,6}[a-z]?", token)
+        )
+        if not explicit and not matches_alias_format:
+            continue
+        room_context = arrival_subject or _ROOM_ACTIVITY.search(text)
+        short_room = _ROOM_LIKE.fullmatch(token) and re.fullmatch(
+            r"那?\s*" + re.escape(token) + r"(?:的)?(?:呢)?[？?。!！ ]*", text
+        )
+        governs_room_query = _ROOM_LIKE.fullmatch(token) and _ROOM_SUBJECT.match(after)
+        if not explicit and (not (room_context or short_room) or (_DOCUMENT.search(text) and not governs_room_query)):
             continue
         tokens.append((token, explicit))
     return tokens
@@ -120,16 +336,12 @@ def _room_aliases(name):
     return {name, *(m[0] for m in (code, number) if m)}
 
 
-def resolve_room(conn, access, question, *, room_id=None, room_text=None):
+def resolve_room(conn, access, question, *, room_id=None, room_text=None, arrival_subject=False):
     text = _norm(question)
     literal = _norm(room_text) if room_text else None
-    tokens = _room_tokens(text)
+    tokens = _room_tokens(text, arrival_subject=arrival_subject)
     if literal:
-        if (
-            literal in text
-            and re.fullmatch(r"[a-z]*[0-9]+", literal)
-            and not any(token == literal for token, _ in tokens)
-        ):
+        if literal in text and _ROOM_TOKEN.fullmatch(literal) and not any(token == literal for token, _ in tokens):
             literal = None
         else:
             tokens = [(literal, True)]
@@ -181,8 +393,9 @@ def resolve_room(conn, access, question, *, room_id=None, room_text=None):
     if not matches:
         for token, explicit in tokens:
             candidates = [r for r in rooms if token in _room_aliases(_norm(r["name"]))]
-            room_business = bool(re.search(r"房|空位|笼位|巡检|分配|入驻|进驻|来.*动物|到.*动物", text))
-            if not candidates and (explicit or room_business):
+            if not candidates and (
+                explicit or (_ROOM_LIKE.fullmatch(token) and (arrival_subject or _ROOM_ACTIVITY.search(text)))
+            ):
                 return RoomResolution(
                     mentioned=True, clarification="当前可查范围内没有匹配的饲养间，请核对房号或名称。"
                 )
@@ -235,7 +448,12 @@ class QuestionGrounding:
             hints["currentRoom"] = True
         if self.periods:
             hints["calendarPeriods"] = [
-                {"text": p.text, "start": p.start.isoformat(), "end": p.end.isoformat()} for p in self.periods
+                (
+                    {"text": p.text, "bound": p.bound, "date": p.cutoff.isoformat()}
+                    if p.bound
+                    else {"text": p.text, "start": p.start.isoformat(), "end": p.end.isoformat()}
+                )
+                for p in self.periods
             ]
         return hints
 
@@ -267,12 +485,38 @@ class QuestionGrounding:
 def ground_question(actor, question, today, *, room_id=None, database_path=None):
     with authorized_snapshot(actor, database_path=database_path) as (conn, _, access):
         room = resolve_room(conn, access, question, room_id=room_id)
-    return QuestionGrounding(room, relative_periods(question, today), question)
+    return QuestionGrounding(room, calendar_periods(question, today), question)
+
+
+def query_room_labels(conn, access, requests):
+    """Resolve inherited room predicates for display within the same authorized snapshot."""
+    ids = {
+        f["value"]
+        for request in requests
+        for f in request.get("filters", ())
+        if f["op"] == "eq"
+        and isinstance(f.get("value"), str)
+        and (
+            f["field"].split(".")[-1] == "roomId"
+            or f["field"] == "room.id"
+            or (request["dataset"] == "rooms" and f["field"] == "id")
+        )
+    }
+    if not ids:
+        return []
+    rooms = visible_catalog({"rooms": DATASETS["rooms"]}, access).get("rooms")
+    if rooms is None:
+        return []
+    slots = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"SELECT name, facility FROM ({rooms.source}) WHERE id IN ({slots}) ORDER BY facility, name, id", tuple(ids)
+    )
+    return ["饲养间 " + " ".join(filter(None, (_FACILITIES.get(r["facility"]), r["name"]))) for r in rows if r["name"]]
 
 
 # These are dates of business events. Update timestamps are only relevant when the user asks about updates.
 _EVENTS = {
-    "intake_receipts": (("计划|预计.*进驻", "plannedMoveInDate"), ("接收|到货", "receiptDate")),
+    "intake_receipts": (("计划|预计.*进驻", "plannedMoveInDate"), ("接收|到货|收货|签收", "receiptDate")),
     "intake_batches": (("预约", "intakeDate"),),
     "reception_registrations": (("确认|登记", "confirmedAt"),),
     "reception_registration_lines": (("接收|到货", "receipt.receiptDate"), ("确认|登记", "registration.confirmedAt")),
@@ -326,8 +570,23 @@ def period_filters(dataset, field, period):
     spec = _field(dataset, field)
     if not spec:
         raise QueryError("查询日期字段与业务事件不符")
+    if period.bound:
+        day, op = period.cutoff, period.bound
+        if spec.kind == "month":
+            if period.start.day != 1 or period.end.day != monthrange(period.end.year, period.end.month)[1]:
+                raise QueryError("月份汇总无法按单日界线筛选，请使用逐日明细")
+            return [{"field": field, "op": op, "value": day.isoformat()[:7]}]
+        if spec.kind == "date":
+            return [{"field": field, "op": op, "value": day.isoformat()}]
+        # Timestamp comparisons must use the Shanghai business day across all stored UTC offsets.
+        try:
+            boundary = day + timedelta(days={"gt": 1, "lt": -1}.get(op, 0))
+        except OverflowError as exc:
+            raise QueryError("所选业务日超出可查询范围") from exc
+        bounds = [boundary.isoformat(), None] if op in {"gt", "gte"} else [None, boundary.isoformat()]
+        return [{"field": field, "op": "during", "value": bounds}]
     if spec.kind == "month":
-        if period.start.day != 1 or (period.end + timedelta(days=1)).day != 1:
+        if period.start.day != 1 or period.end.day != monthrange(period.end.year, period.end.month)[1]:
             raise QueryError("月份汇总无法核对这段日期，请使用逐日明细")
         if (period.start.year, period.start.month) == (period.end.year, period.end.month):
             return [{"field": field, "op": "eq", "value": period.start.isoformat()[:7]}]
@@ -339,8 +598,20 @@ def period_filters(dataset, field, period):
 
 
 def _matches_period(predicates, period, *, monthly):
+    if period.bound:
+        op, day = period.bound, period.cutoff
+        bound = day.isoformat()[:7] if monthly else day.isoformat()
+        accepted = [(op, bound)]
+        if not monthly:
+            try:
+                edge = (day + timedelta(days={"gt": 1, "lt": -1}.get(op, 0))).isoformat()
+            except OverflowError:
+                return False
+            lower = op in {"gt", "gte"}
+            accepted.extend([("gte" if lower else "lte", edge), ("during", [edge, None] if lower else [None, edge])])
+        return all((f.get("op"), f.get("value")) in accepted for f in predicates)
     start, end = period.start.isoformat(), period.end.isoformat()
-    after = (period.end + timedelta(days=1)).isoformat()
+    after = (period.end + timedelta(days=1)).isoformat() if period.end < date.max else ""
     if monthly:
         start, end, after = start[:7], end[:7], after[:7]
     for predicate in predicates:
@@ -426,7 +697,9 @@ def _scope_filters(request, scope, covered):
             covered.add(periods[0])
         return {**request, "filters": filters}
     field = expected or next(iter(fields), None)
-    if not field and all(_MONTH.fullmatch(period.text) for period in scope.periods):
+    if not field and all(
+        p.start.day == 1 and p.end.day == monthrange(p.end.year, p.end.month)[1] for p in scope.periods
+    ):
         months = [key for key, spec in DATASETS[dataset].fields.items() if spec.kind == "month"]
         field = months[0] if len(months) == 1 else None
     if not field:

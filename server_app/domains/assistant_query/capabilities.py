@@ -184,6 +184,26 @@ CAPABILITIES = (
     ),
 )
 
+# The schema lists what can be read. These rules describe which business fact a read establishes.
+_SOURCE_GUIDE = {
+    "intake_receipts": "实际收货、签收或接收次数按 receiptDate 筛选后 count；到货笼数 sum(cardCount)。用户问所有到货时，无需批号。",
+    "reception_registrations": "confirmedAt 是人工登记确认时间；只数以当前有效版本 verifiedQuantity 核实。",
+    "reception_registration_lines": "按品种或逐批明细核实只数时用 verifiedQuantity。筛实际接收日期用 receipt.receiptDate。",
+    "placement_tasks": "计划进驻看 plannedMoveInDate；已经入房的任务用 actualMoveInDate notNull。统计任务条数用 count；任务全设施汇总无需房号。问题要日期时直接返回日期字段。",
+    "rooms": "饲养间个数 count；列饲养间名称返回 name。笼架、笼位分别按各自的记录统计。",
+    "quarantine_batches": "已整批完成筛 completed=true，未整批完成筛 false。用户可见批号取 batchNo。",
+    "inspection_findings": "等待复查筛 status=pending_recheck；最迟应复查日期用 max(recheckDueDate)，最早则 min。",
+    "quantity_sheets": "月度表按 month 筛选。表登记在哪些房间看 roomName，同名值可分组列出。",
+    "feeding_fee_monthly": "产生额、支持额、应缴额对应 grossAmount、supportAmount、payableAmount；优先使用人员月份饲养费意图。",
+    "technical_service_sheets": "已保存技术服务费用 sum(amount)；各个设施分别计费须 groupBy facility。日级费用要按逐日明细。",
+    "billing_reimbursement_forms": "交回报销单的单号 documentNumber，登记金额 amount。登记金额和到账金额分开核实。",
+    "legacy_reimbursement_claims": "旧台账报销单查 documentNumber，经费负责人是 owner；未分配金额是 unallocated。",
+    "researchers": "实验人员按 name 或 alias 匹配；询问所在部门返回 department。保留同名和无匹配结果。",
+    "feedback": "反馈条数 count；按模块分组用 module。评论数和遇到人数来自各自的来源。",
+    "system_users": "按账号是否启用 active 布尔值筛选；显示姓名是 displayName。",
+    "data_quality_scans": "历次扫描记录的发现条数用 sum(findingCount)，扫描次数用 count。当前问题去重后需另查问题目录。",
+}
+
 _CONTEXT_SOURCES = {"current_animals": ("occupancies", "quantity_rows"), "feeding_fee": ("feeding_fee_monthly",)}
 
 
@@ -226,6 +246,7 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
             if source in schemas:
                 entry["example"] = {"question": question_example, "dataset": source, "basis": rule}
 
+    guide = {name: rule for name, rule in _SOURCE_GUIDE.items() if name in selected}
     if selected:
         # Keep the join fields of referenced datasets, including cross-module queries.
         related = {link["dataset"] for name in selected for link in schemas[name]["relations"]}
@@ -235,6 +256,7 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
     return {
         "capabilities": directory,
         "selectedCapabilities": selected_groups,
+        "sourceGuide": guide,
         "datasets": [item for name, item in schemas.items() if name in selected],
         "limit": catalog["limit"],
     }

@@ -2,15 +2,40 @@
 
 import json
 import re
+from datetime import date, timedelta
 
 from .animal_question import mentioned_species
-from .grounding import period_filters
+from .grounding import _requested_event, period_filters, scoped_day_number, scoped_day_period
 from .model import QueryError
 from .paging import read_reference, remember_query
 from .query import DATASETS, authorized_snapshot, in_room
 from .read_catalog import visible_catalog
 
-_SCOPE_KEYS = ("dataset", "filters", "whereRelated", "groupBy", "metrics")
+
+def bind_implicit_refinement(plan, dialogue, question):
+    """Keep same-source elliptical changes attached to their authenticated previous query."""
+    if not isinstance(plan, dict) or not dialogue or not dialogue.get("queryToken"):
+        return plan
+    if not re.match(
+        r"^(?:那(?:么)?只|只(?:看|要|算|留)|按.{1,10}(?:分组|比较).{0,3}呢|各自|其中|(?:那|改看|换成)(?:最早|最晚|最迟|全部))",
+        question,
+    ):
+        return plan
+    # A compact update can only operate on the preceding query. Even an
+    # inconsistent new-topic flag must not detach the repair from that scope.
+    if "followUp" in plan:
+        return {**plan, "continuesPrevious": True}
+    requests = plan.get("queries")
+    if (
+        not isinstance(requests, list)
+        or not requests
+        or not all(isinstance(q, dict) and q.get("dataset") in dialogue.get("datasets", ()) for q in requests)
+    ):
+        return plan
+    return {**plan, "continuesPrevious": True}
+
+
+_SCOPE_KEYS = ("dataset", "filters", "whereRelated", "groupBy", "metrics", "select", "orderBy", "limit", "extreme")
 
 # User-facing concepts can have multiple field names across business sources.
 _CLEAR_TERMS = {
@@ -25,19 +50,30 @@ _CLEAR_TERMS = {
     "strain": "品系",
 }
 _TIME_TERMS = re.compile(
-    r"今天|昨天|明天|上旬|中旬|下旬|季度|周|星期|礼拜|去年|今年|明年|上月|本月|下月|个月|\d+[年月日天]|\d{4}-\d{2}"
+    r"今天|昨天|明天|上旬|中旬|下旬|季度|周|星期|礼拜|去年|今年|明年|上月|本月|下月|个月|[0-9一二两三四五六七八九十]+[年月日号天]|\d{4}-\d{2}"
 )
-_STATUS_TERMS = re.compile(r"状态|已入|未入|待入|进驻|入驻|占用|预留|空闲|在用|取消|完成|处理中|未处理|已处理")
+_STATUS_WORDS = {
+    "active": r"在用|已(?:经)?(?:进驻|入驻|入房)",
+    "pending": r"待分配|待处理|未处理",
+    "reserved": r"(?:已)?预留",
+    "cancelled": r"(?:已)?取消",
+    "in_progress": r"处理中",
+    "pending_recheck": r"待复查|等复查",
+    "resolved": r"已结案|已解决",
+    "ended": r"已结束",
+}
 
 
-def remember_scope(actor, requests, *, room_id=None, database_path=None, expected_access=None):
-    """Return an opaque handle for the server-side predicates of a successful read."""
+def remember_scope(actor, requests, *, room_id=None, database_path=None, expected_access=None, question=None):
+    """Remember the verified predicates and presentation; a refinement starts on page one."""
     scopes = [{key: request[key] for key in _SCOPE_KEYS if request.get(key)} for request in requests]
+    if question:
+        for scope in scopes:
+            if field := _requested_event(scope["dataset"], question):
+                scope["_eventField"] = field
     with authorized_snapshot(actor, database_path=database_path) as (_, _, access):
         if expected_access is not None and access != expected_access:
             raise PermissionError("查询数据范围已变化，请重新提问。")
-        if not room_id and not any(scope.keys() - {"dataset"} for scope in scopes):
-            return None
         return remember_query({"queryScopes": scopes, "roomId": room_id}, access, None, dialogue_scope=True)
 
 
@@ -71,13 +107,49 @@ def _explicit_change(field, kind, items, question):
         species = mentioned_species(question)
         if species and all(isinstance(item.get("value"), str) and item["value"] in species for item in items):
             return True
-    if leaf == "status" and _STATUS_TERMS.search(question):
+    if leaf == "status":
+        # A request to group by status doesn't specify a new status. Verify
+        # both the named state and inclusion/exclusion before replacing it.
+        for item in items:
+            value, op = item.get("value"), item.get("op")
+            states = value if isinstance(value, list) and op == "in" else [value]
+            if op not in ("eq", "in", "ne") or not states:
+                return False
+            for state in states:
+                if not isinstance(state, str) or not 1 <= len(state) <= 256:
+                    return False
+                phrase = _STATUS_WORDS.get(state)
+                term = rf"(?:{phrase}|{re.escape(state)})" if phrase else re.escape(state)
+                excluded = re.search(rf"(?:排除|不含|不看|不包括|除了?)\s*{term}", question, re.I)
+                if not re.search(term, question, re.I) or (op == "ne") != bool(excluded):
+                    return False
         return True
+    if kind == "boolean" and len(items) == 1 and items[0].get("op") == "eq":
+        stated = _stated_boolean(leaf, question)
+        return stated is not None and items[0].get("value") is stated
     values = []
     for item in items:
         value = item.get("value")
         values.extend(value if isinstance(value, list) else [value])
     return bool(values) and all(isinstance(value, int | str) and str(value) in question for value in values)
+
+
+# Each matched status phrase is interpreted once; adjacent opposites are a comparison.
+_BOOLEAN_TERMS = {
+    "active": re.compile(
+        r"(?P<on>(?:未|没(?:有)?)(?:被)?(?:停|禁)用|启用|在用)|(?P<off>(?:未|没(?:有)?)启用|(?:停|禁)用)"
+    ),
+    "completed": re.compile(r"(?P<off>(?:未|没(?:有)?)(?:整批)?完成)|(?P<on>完成)"),
+    "available": re.compile(r"(?P<on>(?:未|没(?:有)?)(?:被)?占用|可用|空闲)|(?P<off>不可用|占用|无空闲)"),
+}
+
+
+def _stated_boolean(field, question):
+    if pattern := _BOOLEAN_TERMS.get(field):
+        values = {m.lastgroup == "on" for m in pattern.finditer(question)}
+        if len(values) == 1:
+            return values.pop()
+    return None
 
 
 def _filters(previous, current, spec, catalog, question):
@@ -95,6 +167,11 @@ def _filters(previous, current, spec, catalog, question):
         elif not new:
             merged.extend(old)
         elif new != old and not _explicit_change(field, kind, new, question):
+            if field.rsplit(".", 1)[-1] == "status" and re.search(
+                r"分组|分别|各自|各有|按.{1,12}(?:统计|比较)", question
+            ):
+                merged = [item for item in merged if item["field"] != field] + old
+                continue
             # The planner may echo one edge of a previous range. Retain the other edge.
             if all(item in old for item in new):
                 merged.extend(item for item in old if item not in new)
@@ -168,6 +245,48 @@ def _time_fields(scope, dataset, catalog):
     return fields
 
 
+def _predicate_group(request, relation):
+    if relation is None:
+        return request.get("filters", [])
+    groups = [g for g in request.get("whereRelated", []) if g["relation"] == relation]
+    if len(groups) != 1:
+        raise QueryError("要更改上轮哪一组关联记录的日期范围？")
+    return groups[0].get("filters", [])
+
+
+def _month_anchor(predicates, field):
+    """A day number alone can refer only to a previously bounded single month."""
+    lower, upper = [], []
+    for item in predicates:
+        if item["field"] != field:
+            continue
+        op, value = item["op"], item.get("value")
+        if op == "during" and isinstance(value, list) and len(value) == 2:
+            if isinstance(value[0], str):
+                lower.append(value[0])
+            if isinstance(value[1], str):
+                upper.append(value[1])
+        elif op == "eq" and isinstance(value, str):
+            lower.append(value)
+            upper.append(value)
+        elif op == "gte" and isinstance(value, str):
+            lower.append(value)
+        elif op == "lte" and isinstance(value, str):
+            upper.append(value)
+        elif op == "lt" and isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?", value):
+            try:
+                first_excluded = date.fromisoformat(value if len(value) == 10 else value + "-01")
+                upper.append((first_excluded - timedelta(days=1)).isoformat())
+            except (ValueError, OverflowError):
+                return None
+    if lower and upper and max(lower)[:7] == min(upper)[:7] and max(lower) <= min(upper):
+        try:
+            return date.fromisoformat(max(lower)[:7] + "-01")
+        except ValueError:
+            pass
+    return None
+
+
 def _rebind_period(scope, request, period, catalog):
     dataset = request["dataset"]
     fields = _time_fields(scope, dataset, catalog)
@@ -190,10 +309,51 @@ def _rebind_period(scope, request, period, catalog):
     return {
         **request,
         "whereRelated": [
-            {**item, "filters": rebind(item["filters"])} if item.get("relation") == relation else item
+            {**item, "filters": rebind(item.get("filters", []))} if item.get("relation") == relation else item
             for item in related
         ],
     }
+
+
+def _clear_ranking(question):
+    if re.search(r"(?:不限(?:定)?|不(?:再)?只(?:看|查)|取消|去掉).{0,5}(?:最[早晚迟]|排名|并列)", question):
+        return True
+    if re.search(r"最[早晚迟]|并列|其中|这(?:些|几|组)|它们|他们", question):
+        return False
+    return bool(
+        re.search(
+            r"(?:改|换)(?:为|成|看|查|回)(?:全部|所有)(?:记录|数据|任务|明细|批次|[？?。！!呢吧]|$)|(?:列出|查看|查)(?:所有|全部)(?:记录|批次|任务|数据)",
+            question,
+        )
+    )
+
+
+def _inherit_ranking(scope, request, question, clear):
+    previous = scope.get("extreme")
+    if not previous:
+        return request
+    if clear:
+        return {k: v for k, v in request.items() if k != "extreme"}
+    if (
+        request.get("groupBy")
+        or request.get("metrics")
+        or re.search(r"多少(?:条|项|个|笔|批)|几(?:条|项|个|笔|批)|合计|总共多少", question)
+    ):
+        raise QueryError("上轮只列出了日期并列的记录。要按原筛选范围重新统计全部记录吗？")
+    ranking = previous
+    words = re.findall(r"最早|最先|最晚|最迟", question)
+    if words:
+        if len({"min" if word in ("最早", "最先") else "max" for word in words}) > 1 and not re.search(
+            r"(?:改|换)(?:查|看|为|成)", question
+        ):
+            raise QueryError("要继续看最早还是最晚的并列记录？")
+        field = _requested_event(request["dataset"], question) or previous["field"]
+        ranking = {"field": field, "op": "min" if words[-1] in ("最早", "最先") else "max"}
+    if request.get("orderBy") and re.search(r"排序|升序|降序", question):
+        raise QueryError("要继续查看并列记录，还是按新的顺序列出全部记录？")
+    # Equal-ranked records use their stable record key for ordering.
+    result = {k: v for k, v in request.items() if k != "orderBy"}
+    return {**result, "extreme": ranking}
 
 
 def _merge_request(scopes, request, catalog, question, replacement_room_id, period):
@@ -204,7 +364,15 @@ def _merge_request(scopes, request, catalog, question, replacement_room_id, peri
     ):
         raise QueryError("追问的数据集不可用")
     spec = catalog[request["dataset"]]
+    clear_rank = _clear_ranking(question)
+    if (
+        all(s["dataset"] != request["dataset"] for s in scopes)
+        and any(s.get("extreme") for s in scopes)
+        and not clear_rank
+    ):
+        raise QueryError("上轮只列出了日期并列的记录。请确认切换来源后要查的范围。")
     scope = _source_scope(scopes, request, spec)
+    request = _inherit_ranking(scope, request, question, clear_rank)
     prior_filters = scope.get("filters", [])
     if replacement_room_id:
         # New room is already grounded locally. The caller applies its stable ID after merging.
@@ -237,13 +405,41 @@ def _merge_request(scopes, request, catalog, question, replacement_room_id, peri
             carry["metrics"] = scope["metrics"]
         if scope.get("groupBy") and not request.get("groupBy") and not re.search(r"整体|总计|合并|总共|不分", question):
             carry["groupBy"] = scope["groupBy"]
+    if not (carry.keys() | request.keys()) & {"metrics", "groupBy", "select"} and scope.get("select"):
+        carry["select"] = scope["select"]
+    # Sorting (especially top-N) belongs to the previous readout. Alias-based orders
+    # cannot be applied to a different aggregation or to a detail projection.
+    previous_shape = [scope.get(key, []) for key in ("groupBy", "metrics", "select")]
+    next_shape = [request.get(key, carry.get(key, [])) for key in ("groupBy", "metrics", "select")]
+    if previous_shape == next_shape:
+        for key in ("orderBy", "limit"):
+            if key in scope and key not in request:
+                carry[key] = scope[key]
     merged = {
         **request,
         **carry,
         **({"filters": filters} if filters or "filters" in request else {}),
         **({"whereRelated": related} if related else {}),
     }
+    if not period and scoped_day_number(question) is not None:
+        fields = _time_fields(scope, request["dataset"], catalog)
+        if len(fields) != 1:
+            raise QueryError("请确认这一天所属的月份和业务日期。")
+        relation, _, field = fields.pop()
+        anchor = _month_anchor(_predicate_group(scope, relation), field)
+        period = scoped_day_period(question, anchor) if anchor else None
+        if period is None:
+            raise QueryError("请确认这一天所属的月份和有效日期。")
     return _rebind_period(scope, merged, period, catalog) if period else merged
+
+
+def _authorized_scopes(actor, dialogue, room_id, database_path):
+    with authorized_snapshot(actor, database_path=database_path) as (_, _, access):
+        reference = read_reference(dialogue["queryToken"], access, dialogue_scope=True)
+        saved = json.loads(reference.request_json)
+        if saved["roomId"] != room_id and saved["roomId"] is not None:
+            raise QueryError("所选饲养间已变化，请选回上次房间或独立发起新查询。")
+        return saved["queryScopes"], visible_catalog(DATASETS, access)
 
 
 def continue_queries(
@@ -252,22 +448,14 @@ def continue_queries(
     """Inherit prior predicates only after the caller has selected a continuation."""
     if not dialogue or "queryToken" not in dialogue:
         return requests
-    with authorized_snapshot(actor, database_path=database_path) as (_, _, access):
-        reference = read_reference(dialogue["queryToken"], access, dialogue_scope=True)
-        saved = json.loads(reference.request_json)
-        if saved["roomId"] != room_id and saved["roomId"] is not None:
-            raise QueryError("所选饲养间已变化，请选回上次房间或独立发起新查询。")
-        if not isinstance(requests, list) or not 1 <= len(requests) <= 4:
-            raise QueryError("每轮可规划一到四项查询")
-        catalog = visible_catalog(DATASETS, access)
-        # Only a period-only refinement inherits the event field automatically.
-        period = None
-        if len(periods) == 1 and re.fullmatch(
-            rf"(?:那(?:么)?|如果)?(?:换成|换到|换|改成|改到|查|看)?\s*{re.escape(periods[0].text)}\s*(?:的)?(?:呢|吧|怎么样)?[？?。！!]*",
-            question.strip(),
-        ):
-            period = periods[0]
-        return [
-            _merge_request(saved["queryScopes"], request, catalog, question, replacement_room_id, period)
-            for request in requests
-        ]
+    scopes, catalog = _authorized_scopes(actor, dialogue, room_id, database_path)
+    if not isinstance(requests, list) or not 1 <= len(requests) <= 4:
+        raise QueryError("每轮可规划一到四项查询")
+    # Only a period-only refinement inherits the event field automatically.
+    period = None
+    if len(periods) == 1 and re.fullmatch(
+        rf"(?:那(?:么)?|如果)?(?:只)?(?:换成|换到|换|改成|改到|查|看)?\s*{re.escape(periods[0].text)}\s*(?:的)?(?:呢|吧|怎么样)?[？?。！!]*",
+        question.strip(),
+    ):
+        period = periods[0]
+    return [_merge_request(scopes, request, catalog, question, replacement_room_id, period) for request in requests]

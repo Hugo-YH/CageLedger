@@ -8,6 +8,7 @@ from datetime import date
 from server_app.domains.assistant_query.grounding import (
     QuestionGrounding,
     RoomResolution,
+    query_room_labels,
     relative_periods,
     resolve_room,
 )
@@ -40,6 +41,18 @@ class RoomGroundingTests(unittest.TestCase):
 
     def resolve(self, question, **kwargs):
         return resolve_room(self.conn, self.access, question, **kwargs)
+
+    def test_private_room_scope_labels_are_resolved_from_visible_rooms(self):
+        restricted = ReadAccess("staff", frozenset({"east"}), False)
+        bind_read_access(self.conn, restricted)
+        scopes = [
+            {"dataset": "placement_tasks", "filters": [{"field": "room.id", "op": "eq", "value": key}]}
+            for key in ("east", "island")
+        ]
+        labels = query_room_labels(self.conn, restricted, scopes)
+        self.assertEqual(len(labels), 1)
+        self.assertIn("东区饲养间", labels[0])
+        self.assertNotIn("生物岛", labels[0])
 
     def test_number_and_facility_use_visible_rooms_only(self):
         duplicate = self.resolve("8103这周有多少空位")

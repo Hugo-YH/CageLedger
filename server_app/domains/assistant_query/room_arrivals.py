@@ -8,7 +8,7 @@ from server_app.domains.intake.animal_species import SPECIES_ALIASES, animal_lab
 from .animal_question import SPECIES_TERMS, mentioned_species
 from .answers import clarify_scope
 from .arrival_records import ARRIVAL_PAGE_SIZE, arrival_counts, arrival_result
-from .grounding import relative_periods, resolve_room
+from .grounding import calendar_periods, resolve_room
 from .model import QueryError
 from .paging import remember_query
 from .query import authorized_snapshot
@@ -28,6 +28,9 @@ _OTHER = re.compile(
 _FOLLOW = re.compile(
     r"那么|那|换成|改为|改查|只查|只看|换|再看|看|请问|呢|吧|的|有|多少|几|只|笼|个|动物|当前房间|房间|饲养间|设施|全部|所有|物种|按|继续|查|这里|珠江新城|生物岛|[？?，,。\s]|[A-Za-z]?\d{1,8}"
 )
+_TASK_RECORD = re.compile(r"任务|(?:入房|进驻|入驻|转移|转入|调房)记录")
+_RECORD_COUNT = re.compile(r"(?:多少|几)\s*[条项笔次]|(?:记录|任务)总?数")
+_ANIMAL_QUANTITY = re.compile(r"几[只笼]|多少(?:只|笼|动物)|动物.{0,3}(?:只数|数量)|笼数|只数")
 _MODE_LABEL = {"all": "预计转入", "moved": "实际入房", "remaining": "仍待入房"}
 _ALLOWED_CONTEXT = {"weekStart", "roomId", "roomText", "facility", "mode", "detail", "species"}
 
@@ -88,7 +91,7 @@ def _choice(label, question, **options):
 
 
 def _natural_week(period):
-    return period.start.weekday() == 0 and period.end - period.start == timedelta(days=6)
+    return period.bound is None and period.start.weekday() == 0 and period.end - period.start == timedelta(days=6)
 
 
 def _reply(conn, deadline, access, room, week, context, today):
@@ -158,11 +161,13 @@ def room_arrival_answer(
 ):
     previous = _context(arrival_context)
     planned = _model(intent, question) if intent is not None else {}
+    if (_TASK_RECORD.search(question) or _RECORD_COUNT.search(question)) and not _ANIMAL_QUANTITY.search(question):
+        return None
     if _OTHER.search(question):
         if intent is not None:
             raise QueryError("该条件需要使用其他业务查询")
         return None
-    periods = relative_periods(question, today)
+    periods = calendar_periods(question, today)
     species = mentioned_species(question)
     follow = bool(previous) and _is_short_followup(question, periods)
     standalone = _ARRIVAL.search(question) and re.search(r"多少|几[笼只]|数量|笼数|只数|批次|动物|明细", question)
@@ -186,7 +191,16 @@ def room_arrival_answer(
         return None
     with authorized_snapshot(actor, database_path=database_path) as (conn, deadline, access):
         room_text = planned.get("roomText")
-        room = resolve_room(conn, access, question, room_id=room_id, room_text=room_text)
+        # This route already established the room-arrival subject. The resolver
+        # still checks identifier context, visibility and conflicts with the page.
+        room = resolve_room(
+            conn,
+            access,
+            question,
+            room_id=room_id,
+            room_text=room_text,
+            arrival_subject=bool(standalone or follow or intent),
+        )
         if named_reply and not follow:
             names = [room.name, *(option["name"] for option in room.choices)]
             follow = any(
@@ -226,11 +240,15 @@ def room_arrival_answer(
         context = {"weekStart": week.isoformat(), "mode": mode, "detail": detail}
         if kind:
             context["species"] = kind
-        code = re.search(r"(?<![A-Za-z0-9])[A-Za-z]?[0-9０-９]{3,6}(?![0-9０-９])", question)
-        if code and not room.mentioned and not room.clarification:
-            room = resolve_room(conn, access, question, room_id=room_id, room_text=code[0])
         if follow and not room.mentioned and not room.clarification:
-            if prior.get("roomText") and not prior.get("roomId"):
+            # A bare replacement code in an existing room discussion must not fall
+            # back to the old room if the new code is absent from the visible directory.
+            replacement = re.fullmatch(
+                r"(?:那|换成|改查)?\s*([A-Za-z]?[0-9０-９]{3,6})\s*(?:的)?(?:呢)?[？?。 ]*", question
+            )
+            if replacement:
+                room = resolve_room(conn, access, question, room_id=room_id, room_text=replacement[1])
+            elif prior.get("roomText") and not prior.get("roomId"):
                 room = resolve_room(conn, access, question, room_id=room_id, room_text=prior["roomText"])
             elif not room_id and prior.get("roomId"):
                 room = resolve_room(conn, access, question, room_id=prior["roomId"])

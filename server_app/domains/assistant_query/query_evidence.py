@@ -4,6 +4,19 @@ import re
 
 from server_app.domains.billing.monthly_summary import FACILITY_LABELS
 
+from .answer_shape import PlanMismatch as PlanMismatch
+from .answer_shape import (
+    QueryShapes,
+    amount_components,
+    amount_fields,
+    counts_records,
+    independently_matched_unit,
+    matched_periods,
+    relative_rank_matches,
+    resolve_output_shapes,
+    shape_for,
+)
+from .answer_shape import normalize_answer_queries as normalize_answer_queries
 from .model import QueryError
 from .query import DATASETS, MAX_COLUMNS, Query
 
@@ -20,14 +33,6 @@ _ANIMAL_FIELDS = {
 }
 _CAGE_FIELDS = {"cardCount", "cageCount"}
 _CAGE_DATASETS = {"cage_cards", "slots"}
-
-
-class PlanMismatch(QueryError):
-    """A validation failure that can be sent to the planner as a fixed diagnostic code."""
-
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
 
 
 def _has_filter(request, field, allowed):
@@ -248,9 +253,16 @@ def prepare_queries(question, requests):
     return prepared
 
 
-def _value_text(value, field):
+def _value_text(value, field, *, dataset=None, path=None):
     if value is None or value == "":
         return "未登记"
+    if dataset and path:
+        origin = dataset
+        parts = path.split(".")
+        for step in parts[:-1]:
+            origin = DATASETS[origin].relations[step].dataset
+        if label := _POLICY_MEANINGS.get((origin, parts[-1]), {}).get(value):
+            return label
     if field.kind == "money":
         return f"¥{value:,.2f}"
     if field.kind == "boolean":
@@ -267,11 +279,13 @@ def _value_text(value, field):
     return text if len(text) <= 96 else text[:95] + "…"
 
 
-def _metric_text(dataset, metric, row, missing_fields):
+def _metric_text(dataset, metric, row, missing_fields, question=""):
     op, field = metric["op"], metric.get("field")
     value = row[metric["as"]]
     spec = _field(dataset, field) if field else None
     if op == "count":
+        if not spec and (dataset == "intake_receipts" or re.search(r"(?:多少|几)次|次数", question)):
+            return f"{DATASETS[dataset].label}共 {value} 次"
         if not spec and dataset == "slots":
             return f"符合条件的笼位有 {value} 个"
         return f"{spec.label + '有值的记录' if spec else DATASETS[dataset].label} {value} 条"
@@ -293,10 +307,30 @@ def _metric_text(dataset, metric, row, missing_fields):
         "min": "最早为" if temporal else "已登记最低值",
         "max": "最晚为" if temporal else "已登记最高值",
     }
+    if (
+        dataset == "intake_receipts"
+        and field == "cardCount"
+        and op == "sum"
+        and question
+        and not re.search(r"笼卡|卡片|几张|多少张", question)
+    ):
+        return f"实际接收{operation[op]} {value} 笼"
     return f"{spec.label}{operation[op]} {_value_text(value, spec)}"
 
 
-def _describe_rows(request, rows, paged):
+def _grouped_entity(groups):
+    """An identity plus its own label describe one grouping dimension."""
+    if len(groups) != 2:
+        return None
+    for key, label in (groups, reversed(groups)):
+        owner, _, leaf = key.rpartition(".")
+        other, _, name = label.rpartition(".")
+        if owner == other and leaf == "id" and name in {"name", "displayName", "batchNo", "title", "code"}:
+            return key, label
+    return None
+
+
+def _describe_rows(request, rows, paged, shape, question):
     dataset = request["dataset"]
     spec = DATASETS[dataset]
     metrics, groups = request.get("metrics", ()), request.get("groupBy", ())
@@ -307,23 +341,21 @@ def _describe_rows(request, rows, paged):
         return f"{spec.label}没有匹配记录。", "empty", []
     if not metrics and not groups:
         scope = "本页列出" if paged else "查到"
-        missing = [_field(dataset, path).label for path in selected if any(row[path] in (None, "") for row in rows)]
-        text = f"{scope} {len(rows)} 条{spec.label}记录。"
-        fields = [path for path in selected if path.split(".")[-1] not in spec.key and not path.endswith("Id")]
-        if len(fields) == 1 and len(rows) > 1:
-            path = fields[0]
-            field = _field(dataset, path)
-            shown = "、".join(_value_text(row[path], field) for row in rows[:3])
-            lead = "前三条的" if len(rows) > 3 else ""
-            text += f"{lead}{field.label}分别为{shown}。"
-        elif len(rows) == 1:
-            values = [
-                f"{_field(dataset, path).label}为{_value_text(rows[0][path], _field(dataset, path))}"
-                for path in fields[:2]
-            ]
-            if values:
-                text += "，".join(values) + "。"
-        return text, "partial" if missing else "complete", missing
+        available = [path for path in selected if path not in spec.key and not path.endswith("Id")]
+        fields = [path for path in shape.fields if path in selected] or (available or list(selected))[:3]
+        gaps = [_field(dataset, path).label for path in fields if any(row[path] in (None, "") for row in rows)]
+        details = []
+        for row in rows[:5]:
+            details.append(
+                "，".join(
+                    f"{_field(dataset, path).label}为{_value_text(row[path], _field(dataset, path), dataset=dataset, path=path)}"
+                    for path in fields
+                )
+            )
+        summary = "；".join(details) + "。"
+        if len(rows) > 5:
+            summary += "其余记录见明细。"
+        return summary + f"{scope} {len(rows)} 条{spec.label}记录。", "partial" if gaps else "complete", gaps
 
     missing_counters = {m["field"]: m["as"] for m in metrics if m["op"] == "countMissing"}
     value_metrics = [m for m in metrics if m["op"] in _VALUE_OPS]
@@ -334,18 +366,46 @@ def _describe_rows(request, rows, paged):
     ):
         return f"{spec.label}没有匹配记录。", "empty", []
     missing = [field for field, alias in missing_counters.items() if any(row[alias] for row in rows)]
+    visible_metrics = [m for m in metrics if m["op"] != "countMissing"]
+    entity = _grouped_entity(groups)
+    if (len(groups) == 1 and len(rows) > 1 or entity) and len(visible_metrics) == 1 and not missing:
+        group = entity[1] if entity else groups[0]
+        metric = visible_metrics[0]
+        op, source = metric["op"], metric.get("field")
+        if op in {"count", "sum"} and all(row[metric["as"]] is not None for row in rows):
+            label = _field(dataset, source).label if source else spec.label
+            label += "合计" if op == "sum" else "记录数"
+            values = []
+            for row in rows[:6]:
+                name = _value_text(row[group], _field(dataset, group), dataset=dataset, path=group)
+                if entity and (
+                    paged or row[group] in (None, "") or sum(item[group] == row[group] for item in rows) > 1
+                ):
+                    identity = _value_text(row[entity[0]], _field(dataset, entity[0]))
+                    name += f"（{identity}）"
+                value = (
+                    f"{row[metric['as']]} 条"
+                    if op == "count"
+                    else _value_text(row[metric["as"]], _field(dataset, source))
+                )
+                values.append(f"{name} {value}")
+            text = f"按{_field(dataset, group).label}统计{label}，" + "，".join(values) + "。"
+            if len(rows) > 6 or paged:
+                text += "其余分组可在依据中查看。"
+            return text, "complete", []
     lines = []
-    for row in rows[:2]:
+    for row in rows[:6]:
         row_missing = {field for field, alias in missing_counters.items() if row[alias]}
-        measures = [part for m in metrics if (part := _metric_text(dataset, m, row, row_missing))]
+        measures = [part for m in metrics if (part := _metric_text(dataset, m, row, row_missing, question))]
         if not measures and metrics:
             measures = ["所查字段均无缺项"]
         group = "、".join(
-            f"{_field(dataset, path).label}为{_value_text(row[path], _field(dataset, path))}" for path in groups
+            f"{_field(dataset, path).label}为{_value_text(row[path], _field(dataset, path), dataset=dataset, path=path)}"
+            for path in groups
         )
         lines.append("，".join(filter(None, [group, *measures])))
-    if len(rows) > 2 or paged:
-        lines.append("其余分组可在依据中查看" if len(rows) > 2 or request.get("offset", 0) == 0 else "仅显示当前页分组")
+    if len(rows) > 6 or paged:
+        lines.append("其余分组可在依据中查看" if len(rows) > 6 or request.get("offset", 0) == 0 else "仅显示当前页分组")
     return (
         "。".join(lines) + "。",
         "partial" if missing else "complete",
@@ -365,6 +425,12 @@ _POLICY_MEANINGS = {
         "cancelled": "已取消",
     },
     ("system_users", "active"): {True: "账号启用", False: "账号停用"},
+    ("inspection_findings", "status"): {
+        "pending": "待处理",
+        "in_progress": "处理中",
+        "pending_recheck": "待复查",
+        "resolved": "已结案",
+    },
     ("quarantine_batches", "completed"): {True: "检疫整批完成", False: "检疫尚未整批完成"},
     ("receptions", "registrationStatus"): {
         "confirmed": "来源版本已确认",
@@ -406,7 +472,12 @@ def _date_basis(dataset, filters):
             continue
         if op == "during":
             start, end = item["value"]
-            notes.append(f"{field.label} {start} 至 {end}")
+            if start is None:
+                notes.append(f"{field.label}截至 {end}")
+            elif end is None:
+                notes.append(f"{field.label}自 {start}")
+            else:
+                notes.append(f"{field.label} {start} 至 {end}")
         elif op in operators:
             notes.append(f"{field.label}{operators[op]} {item['value']}")
         else:
@@ -437,14 +508,116 @@ def public_results(requests, results):
     return visible
 
 
-def query_outcome(requests, results):
+def selected_record_answer(question, reply):
+    """Summarize only the projections returned by the authorized record lookup."""
+    if len(reply.get("results", ())) != 1:
+        return reply
+    result = reply["results"][0]
+    if len(result.get("rows", ())) != 1:
+        return reply
+    dataset = result["dataset"]
+    selected = [c["key"] for c in result["columns"]]
+    wanted = amount_fields(question, dataset, selected)
+    if not wanted and not amount_components(question):
+        return reply
+    absent = [p for p in wanted if p not in selected]
+    if absent or not wanted:
+        field = "、".join(_field(dataset, p).label for p in absent) or "所问的分项金额"
+        return {
+            **reply,
+            "answer": f"这条记录返回的字段还无法核实{field}。",
+            "evidence": {
+                "basis": DATASETS[dataset].label,
+                "completeness": "unknown",
+                "detailMode": "expanded",
+                "missing": [f"{field}尚未核实。"],
+            },
+        }
+    # Only values already returned after reference authorization can appear here.
+    row = result["rows"][0]
+    parts = [f"{_field(dataset, p).label}为{_value_text(row[p], _field(dataset, p))}" for p in wanted]
+    missing = [_field(dataset, p).label for p in wanted if row[p] is None]
+    evidence = {
+        "basis": DATASETS[dataset].label,
+        "completeness": "partial" if missing else "complete",
+        "detailMode": "expanded",
+    }
+    if missing:
+        evidence["missing"] = ["尚未登记：" + "、".join(missing)]
+    return {**reply, "answer": "，".join(parts) + "。", "evidence": evidence}
+
+
+def _scope_labels(dataset, filters):
+    labels = _date_basis(dataset, filters)
+    for condition in filters:
+        field, op = condition["field"], condition["op"]
+        if op not in {"eq", "person"}:
+            continue
+        value = condition["value"]
+        meaning = _POLICY_MEANINGS.get((dataset, field), {}).get(value)
+        if meaning:
+            labels.append(meaning)
+        elif field in {"roomId", "room.id"}:
+            labels.append("已选饲养间")
+        elif field in {"roomName", "room.name", "facility", "room.facility", "pi", "owner", "iacuc", "species"}:
+            spec = _field(dataset, field)
+            labels.append(f"{spec.label} {_value_text(value, spec)}")
+    return labels
+
+
+def query_outcome(requests, results, *, question="", expectation=None, periods=(), today=None, output_requests=None):
     """Only the third return value may leave the site. Its vocabulary is validated query metadata."""
-    answers, reviews, missing, sources, statuses = [], [], [], [], []
-    for request, result in zip(requests, results, strict=True):
+    answers, supplemental, reviews, missing, sources, statuses = [], [], [], [], [], []
+    declarations = resolve_output_shapes(expectation, requests if output_requests is None else output_requests)
+    scope_labels = []
+    for request, result, declared in zip(requests, results, declarations, strict=True):
         dataset = request["dataset"]
         spec = DATASETS[dataset]
         paged = result["nextOffset"] is not None or request.get("offset", 0) > 0
-        text, status, gaps = _describe_rows(request, result["rows"], paged)
+        shape = shape_for("" if isinstance(expectation, QueryShapes) else question, request, declared)
+        text, status, gaps = _describe_rows(request, result["rows"], paged, shape, question)
+        # Names in coverage are validated catalog fields. Values, row text,
+        # model-chosen aliases and local filter labels never go to the reviewer.
+        output = (
+            set(request.get("select", spec.key))
+            if not (request.get("groupBy") or request.get("metrics"))
+            else {
+                *request.get("groupBy", ()),
+                *(m["field"] for m in request.get("metrics", ()) if "field" in m and m["op"] != "countMissing"),
+            }
+        )
+        operation_matches = (
+            shape.operation in {"", "list"}
+            or shape.operation == "compare"
+            and bool(request.get("groupBy"))
+            or any(
+                m["op"] == shape.operation or shape.operation == "count" and counts_records(request, question)
+                for m in request.get("metrics", ())
+            )
+        )
+        computed = {(m["op"], m.get("field")) for m in request.get("metrics", ())}
+        for op, field in declared.metric_targets:
+            if (op, field) in computed and op == "countMissing":
+                output.add(field)
+                operation_matches = operation_matches or shape.operation == "count"
+        rendered = operation_matches and set(shape.fields) <= output and set(declared.metric_targets) <= computed
+        if (len(requests) == 1 or isinstance(expectation, QueryShapes)) and not rendered:
+            raise PlanMismatch("answer_field", "尚未在答复中涵盖所问字段或统计指标。")
+        coverage = {"rendered": rendered, "fields": list(shape.fields)}
+        if declared.metric_targets:
+            coverage["metricTargets"] = [
+                {"op": op, **({"field": field} if field else {})} for op, field in declared.metric_targets
+            ]
+        if shape.operation:
+            coverage["operation"] = shape.operation
+        if independently_matched_unit(request, shape, question):
+            coverage["unitMatched"] = True
+        period_match = matched_periods(request, periods, question)
+        if not periods:
+            period_match = relative_rank_matches(request, question, declared, today)
+        if period_match is not None:
+            coverage["periodMatched"] = period_match
+        scope_labels.extend(_scope_labels(dataset, request.get("filters", ())))
         if paged and status == "complete":
             status = "partial"
         statuses.append(status)
@@ -456,7 +629,7 @@ def query_outcome(requests, results):
             ]
             if persons:
                 text = f"{'、'.join(persons)}，{text}"
-        answers.append(text)
+        (answers if rendered else supplemental).append(text)
         missing.extend(gaps)
         basis = f"{spec.label}（{spec.grain}）"
         dates = _date_basis(dataset, request.get("filters", ()))
@@ -471,6 +644,7 @@ def query_outcome(requests, results):
                 "metrics": [{k: m[k] for k in ("op", "field") if k in m} for m in request.get("metrics", ())],
                 "filters": _field_filters(dataset, request.get("filters", ())),
                 "orderBy": _order_metadata(request),
+                **({"extreme": request["extreme"]} if "extreme" in request else {}),
                 "whereRelated": [
                     {
                         "relation": r["relation"],
@@ -479,16 +653,27 @@ def query_outcome(requests, results):
                     for r in request.get("whereRelated", ())
                 ],
                 "coverage": status,
+                "answerCoverage": coverage,
                 "window": "page" if paged else "all",
                 "missingFields": gaps,
             }
         )
+    if not answers:
+        raise PlanMismatch("answer_field", "查询尚未给出所问结果，请核对统计指标和展示字段。")
     status = "partial" if "partial" in statuses or len(set(statuses)) > 1 else statuses[0]
     evidence = {
         "basis": "。".join(dict.fromkeys(sources)),
         "completeness": status,
         "detailMode": "collapsed" if any(r.get("metrics") or r.get("groupBy") for r in requests) else "expanded",
     }
+    if scope_labels:
+        evidence["scopeLabels"] = list(dict.fromkeys(scope_labels))[:8]
     if missing:
         evidence["missing"] = ["未完整登记：" + "、".join(dict.fromkeys(missing))]
-    return " ".join(answers), evidence, {"queries": reviews}
+    return (
+        " ".join(
+            answers if any(item["answerCoverage"].get("operation") for item in reviews) else [*answers, *supplemental]
+        ),
+        evidence,
+        {"queries": reviews},
+    )

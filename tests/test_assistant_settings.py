@@ -5,6 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing, contextmanager
+from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -466,6 +467,57 @@ class AssistantSettingsTests(unittest.TestCase):
             self.assertFalse(handler.send_json.call_args.args[0]["item"]["enabled"])
             self.assertTrue(API_ROUTER.handle("PUT", SETTINGS_PATH, handler))
             self.assertEqual(handler.send_json.call_args.args[1], 409)
+
+    def test_ranked_date_details_retain_all_visible_ties_and_paging_access(self):
+        with self.connect() as conn:
+            conn.execute("UPDATE users SET room_ids = ? WHERE id = ?", ('["east"]', ROOM_ADMIN["id"]))
+            for room in ("east", "west"):
+                conn.execute("INSERT INTO rooms(id,name,payload) VALUES (?,?,?)", (room, room, "{}"))
+            conn.executemany(
+                "INSERT INTO placement_tasks(id,source_batch_id,source_receipt_id,target_room_id,planned_move_in_date,status,payload) "
+                "VALUES (?, 'b', 'r', ?, ?, 'pending', '{}')",
+                [
+                    ("hidden", "west", "2026-12-03"),
+                    ("earlier", "east", "2026-11-01"),
+                    ("e1", "east", "2026-12-08"),
+                    ("e2", "east", "2026-12-08"),
+                    ("later", "east", "2027-01-02"),
+                    ("blank", "east", ""),
+                ],
+            )
+        self.save(policy(all_data=False))
+        q = {"dataset": "placement_tasks", "select": ["id", "plannedMoveInDate"], "limit": 1}
+
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 3)),
+            patch.object(conversation, "_plan", return_value={"queries": [q]}),
+            patch.object(conversation, "_review", return_value={"status": "ok"}) as review,
+        ):
+            answer = conversation.ask(
+                ROOM_ADMIN, {"question": "下一个计划进驻的任务是哪个？列出并列的任务编号。"}, database_path=self.path
+            )
+        page = answer["results"][0]
+        self.assertIn("e1", answer["answer"])
+        self.assertEqual(page["rows"], [{"id": "e1", "plannedMoveInDate": "2026-12-08"}])
+        self.assertEqual(page["nextOffset"], 1)
+        self.assertEqual(
+            review.call_args.args[-1]["queries"][0]["extreme"], {"field": "plannedMoveInDate", "op": "min"}
+        )
+        following = {"token": page["page"]["token"], "offset": 1}
+        next_page = query.query_page(ROOM_ADMIN, following, database_path=self.path)
+        self.assertEqual(next_page["rows"], [{"id": "e2", "plannedMoveInDate": "2026-12-08"}])
+        self.assertIsNone(next_page["nextOffset"])
+        with self.connect() as conn:
+            conn.execute("UPDATE users SET room_ids='[]' WHERE id=?", (ROOM_ADMIN["id"],))
+        with self.assertRaises((PermissionError, paging.PageExpired)):
+            query.query_page(ROOM_ADMIN, following, database_path=self.path)
+        for bad in (
+            {"field": "plannedMoveInDate", "op": "sum"},
+            {"field": "id", "op": "min"},
+            {"field": "bad", "op": "max"},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(QueryError):
+                query.Query({**q, "extreme": bad})
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-import { ArrowUpOutlined, MessageOutlined, RobotOutlined, StopOutlined } from "@ant-design/icons";
+import { ArrowUpOutlined, DeleteOutlined, MessageOutlined, RobotOutlined, StopOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, FloatButton, Input, Spin, Tag, Typography, theme, type GetRef } from "antd";
 import { useEffect, useRef, useState } from "react";
 
@@ -86,6 +86,7 @@ export function AssistantDrawer({
   const [pending, setPending] = useState("");
   const [progressLabel, setProgressLabel] = useState("");
   const [error, setError] = useState("");
+  const [newTopic, setNewTopic] = useState(false);
   const [dismissedRoom, setDismissedRoom] = useState<AssistantRoom>();
   const [focus, setFocus] = useState<ResultFocus>();
   const currentRoom = room !== dismissedRoom ? room : undefined;
@@ -113,7 +114,7 @@ export function AssistantDrawer({
     setPending(question);
     setProgressLabel("");
     setError("");
-    const standalone = followUp && "standalone" in followUp;
+    const standalone = followUp ? "standalone" in followUp : newTopic;
     const scoped = followUp && "context" in followUp ? followUp : undefined;
     const anchored = followUp && "turnIndex" in followUp ? followUp : undefined;
     const anchor = anchored?.turnIndex ?? focus?.turnIndex ?? turns.length - 1;
@@ -125,7 +126,7 @@ export function AssistantDrawer({
       setDismissedRoom(room);
       selectedRoom = undefined;
     }
-    const record = !followUp && focus ? focus.record : undefined;
+    const record = !standalone && !followUp ? focus?.record : undefined;
     const arrivalContext = standalone ? undefined : turns[anchor]?.arrivalContext;
     const requestFocus =
       selectedRoom || record || arrivalContext ? [{ roomId: selectedRoom?.id, record, arrivalContext }] : [];
@@ -166,6 +167,7 @@ export function AssistantDrawer({
             : undefined,
       );
       if (!followUp) setDraft("");
+      setNewTopic(false);
     } catch (reason) {
       if (!controller.signal.aborted) {
         setError(queryError(reason));
@@ -216,18 +218,40 @@ export function AssistantDrawer({
         styles={{ body: { padding: token.padding } }}
         extra={
           turns.length || draft || pending ? (
-            <Button
-              type="text"
-              onClick={() => {
-                stop();
-                setTurns([]);
-                setFocus(undefined);
-                setDraft("");
-                setError("");
-              }}
-            >
-              清空对话
-            </Button>
+            <Flex gap={token.marginXXS} wrap>
+              {turns.length > 0 ? (
+                <Button
+                  type="text"
+                  className="assistant-topic"
+                  aria-pressed={newTopic}
+                  disabled={Boolean(pending)}
+                  style={{ minHeight: mobile ? 44 : undefined }}
+                  onClick={() => {
+                    setNewTopic(!newTopic);
+                    questionInput.current?.focus();
+                  }}
+                >
+                  新话题
+                </Button>
+              ) : null}
+              <Button
+                type="text"
+                aria-label="清空对话"
+                title={mobile ? "清空对话" : undefined}
+                icon={mobile ? <DeleteOutlined aria-hidden /> : undefined}
+                style={mobile ? { minWidth: 44, minHeight: 44 } : undefined}
+                onClick={() => {
+                  stop();
+                  setTurns([]);
+                  setFocus(undefined);
+                  setNewTopic(false);
+                  setDraft("");
+                  setError("");
+                }}
+              >
+                {mobile ? null : "清空对话"}
+              </Button>
+            </Flex>
           ) : undefined
         }
         footer={
@@ -238,14 +262,14 @@ export function AssistantDrawer({
             }}
           >
             <Flex vertical gap={token.marginXS} style={{ paddingBlockEnd: "env(safe-area-inset-bottom)" }}>
-              {currentRoom || focus?.visible ? (
+              {currentRoom || (!newTopic && focus?.visible) ? (
                 <Flex gap={token.marginXS} wrap aria-label="本次查询范围">
                   {currentRoom ? (
                     <Tag closable={{ "aria-label": "移除当前饲养间" }} onClose={() => setDismissedRoom(currentRoom)}>
                       当前饲养间 · {currentRoom.name}
                     </Tag>
                   ) : null}
-                  {focus?.visible ? (
+                  {!newTopic && focus?.visible ? (
                     <Tag closable={{ "aria-label": "移除结果引用" }} onClose={() => setFocus(undefined)}>
                       {focus.label}
                     </Tag>
@@ -261,7 +285,7 @@ export function AssistantDrawer({
                   maxLength={QUESTION_LIMIT}
                   value={draft}
                   disabled={Boolean(pending)}
-                  placeholder="输入业务查询问题"
+                  placeholder={newTopic ? "输入新话题" : "输入业务查询问题"}
                   style={{ fontSize: mobile ? token.fontSizeLG : undefined }}
                   onChange={(event) => setDraft(event.target.value)}
                   onPressEnter={(event) => {
@@ -360,7 +384,10 @@ export function AssistantDrawer({
                         ? undefined
                         : (result, row) => {
                             setFocus(resultFocus(result, index, true, row));
-                            if (row) questionInput.current?.focus();
+                            if (row) {
+                              setNewTopic(false);
+                              questionInput.current?.focus();
+                            }
                           }
                     }
                   />

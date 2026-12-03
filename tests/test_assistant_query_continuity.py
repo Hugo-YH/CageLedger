@@ -7,12 +7,17 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from server_app.domains.assistant_query import paging
+from server_app.domains.assistant_query import conversation, paging
 from server_app.domains.assistant_query.dialogue import planner_dialogue, read_dialogue, with_dialogue
 from server_app.domains.assistant_query.grounding import ground_question
 from server_app.domains.assistant_query.model import QueryError
 from server_app.domains.assistant_query.query import authorized_snapshot, query_page
 from server_app.domains.assistant_query.query_continuity import continue_queries, remember_scope
+from server_app.domains.assistant_query.query_refinement import (
+    FollowUpClarification,
+    corrected_calendar_question,
+    generic_follow_up_queries,
+)
 from server_app.domains.assistant_query.references import read_focus
 from server_app.persistence.bootstrap import initialize_schema
 
@@ -169,4 +174,375 @@ class GenericContinuityTests(unittest.TestCase):
                 paging.read_reference(token, other, dialogue_scope=True)
             with patch.object(paging, "monotonic", return_value=10**12), self.assertRaises(paging.PageExpired):
                 self.resume(token, {"dataset": "rooms"}, "上周呢", room="a")
-        self.assertIsNone(self.save({"dataset": "rooms", "select": ["name"]}))
+        self.assertTrue(self.save({"dataset": "rooms", "select": ["name"]}))
+
+    def change(self, token, update, question, *, room=None):
+        dialogue = {"question": "之前的查询", "queryToken": token}
+        proposals = generic_follow_up_queries(
+            ACTOR,
+            dialogue,
+            update,
+            question,
+            date(2026, 12, 2),
+            room_id=room,
+            database_path=self.db,
+        )
+        return continue_queries(ACTOR, dialogue, proposals, question, room_id=room, database_path=self.db)
+
+    def test_plain_detail_token_retains_select_order_and_limit_but_starts_at_first_page(self):
+        initial = {
+            "dataset": "system_users",
+            "select": ["displayName", "role"],
+            "orderBy": [{"field": "displayName", "direction": "asc"}],
+            "limit": 9,
+            "offset": 9,
+        }
+        token = self.save(initial)
+        follow = self.change(token, {"active": False}, "只看停用的")
+        self.assertEqual(
+            follow[0], {k: v for k, v in initial.items() if k != "offset"} | {"filters": [condition("active", False)]}
+        )
+        follow = self.change(token, {"active": False}, "只看停用的，给我显示姓名。")
+        self.assertEqual(follow[0]["select"], ["displayName"])
+        with self.assertRaisesRegex(QueryError, "不一致"):
+            self.change(token, {"active": True}, "只看停用的")
+        with self.assertRaisesRegex(QueryError, "来源"):
+            self.change(token, {"dataset": "feedback", "fields": ["module"]}, "换成模块")
+
+    def test_summary_and_its_evidence_change_the_right_readout_and_the_authenticated_receipt_date(self):
+        time = [condition("receiptDate", "2025-11-01", "gte"), condition("receiptDate", "2025-12-01", "lt")]
+        base = {"dataset": "intake_receipts", "filters": time}
+        metric = {"op": "sum", "field": "cardCount", "as": "cages"}
+        token = self.save({**base, "select": ["receiptDate", "cardCount"]}, {**base, "metrics": [metric]})
+        result = self.change(token, {"period": {"text": "24日", "startDate": "2026-12-24"}}, "只看24日呢？")
+        self.assertEqual(
+            result,
+            [
+                {
+                    "dataset": "intake_receipts",
+                    "metrics": [metric],
+                    "filters": [condition("receiptDate", ["2025-11-24", "2025-11-24"], "during")],
+                }
+            ],
+        )
+        # The complete-plan path is subject to the same local date binding.
+        wrong = {**base, "filters": [condition("receiptDate", "2026-12-24")], "metrics": [metric]}
+        self.assertEqual(self.resume(token, wrong, "只看24日呢？"), result[0])
+        no_month = self.save({"dataset": "intake_receipts", "filters": [condition("receiptDate", "2025-01-01", "gte")]})
+        with self.assertRaisesRegex(FollowUpClarification, "月份"):
+            self.change(no_month, {"period": {"startDate": "2025-01-24"}}, "只看24日呢？")
+        with self.assertRaisesRegex(QueryError, "月份"):
+            self.resume(no_month, wrong, "只看24日呢？")
+
+    def test_detail_month_and_relative_dates_bind_to_previous_event_in_aggregate_or_relation(self):
+        token = self.save({"dataset": "quantity_sheets", "select": ["roomName", "month"]})
+        result = self.change(token, {"period": {"text": "11月"}}, "只看11月登记的呢？")
+        self.assertEqual(result[0]["filters"], [condition("month", "2026-11")])
+        nested = {"relation": "receipts", "filters": [condition("receiptDate", "2026-11-24")]}
+        token = self.save({"dataset": "intake_batches", "whereRelated": [nested]})
+        result = self.change(token, {"period": {"text": "下周"}}, "那下周呢？")
+        self.assertEqual(
+            result[0]["whereRelated"],
+            [{"relation": "receipts", "filters": [condition("receiptDate", ["2026-12-07", "2026-12-13"], "during")]}],
+        )
+        initial = {"dataset": "intake_receipts", "select": ["receiptDate", "plannedMoveInDate"]}
+        token = remember_scope(ACTOR, [initial], question="实际到货的日期有哪些？", database_path=self.db)
+        result = self.change(token, {"period": {"text": "下周"}}, "那下周呢？")
+        self.assertEqual(result[0]["filters"], [condition("receiptDate", ["2026-12-07", "2026-12-13"], "during")])
+        self.assertNotIn("_eventField", result[0])
+
+    def test_explicit_status_change_can_also_switch_date_and_replace_projection(self):
+        order = {"field": "plannedMoveInDate", "direction": "asc"}
+        token = self.save({"dataset": "placement_tasks", "select": ["plannedMoveInDate"], "orderBy": [order]})
+        result = self.change(token, {"status": "moved"}, "哪些已经入房，实际是哪天？")
+        self.assertEqual(
+            result,
+            [
+                {
+                    "dataset": "placement_tasks",
+                    "select": ["actualMoveInDate"],
+                    "filters": [condition("status", "active")],
+                }
+            ],
+        )
+        token = self.save({"dataset": "quarantine_batches", "select": ["batchNo"]})
+        result = self.change(token, {"completed": True}, "只留整批完成的")
+        self.assertEqual(
+            result,
+            [{"dataset": "quarantine_batches", "select": ["batchNo"], "filters": [condition("completed", True)]}],
+        )
+        token = self.save({"dataset": "system_users", "groupBy": ["active"], "metrics": [{"op": "count", "as": "n"}]})
+        result = self.change(
+            token, {"filters": [condition("active", False)], "fields": ["displayName"]}, "只留停用的，显示姓名"
+        )
+        self.assertEqual(
+            result, [{"dataset": "system_users", "select": ["displayName"], "filters": [condition("active", False)]}]
+        )
+
+    def test_compact_follow_up_keeps_independent_scopes_separate(self):
+        token = self.save(
+            {"dataset": "rooms", "filters": [condition("id", "a")]},
+            {"dataset": "rooms", "filters": [condition("id", "b")]},
+        )
+        with self.assertRaisesRegex(FollowUpClarification, "哪一组"):
+            self.change(token, {"fields": ["name"]}, "各自叫什么名字")
+        token = self.save({"dataset": "system_users", "select": ["displayName"]}, room="a")
+        with self.assertRaisesRegex(QueryError, "饲养间已变化"):
+            self.change(token, {"active": False}, "只看已停用的")
+
+
+class GenericAskScopeTests(unittest.TestCase):
+    def setUp(self):
+        from tests.assistant_acceptance_corpus import ADMIN, create_database
+
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.actor = ADMIN
+        self.db = Path(root.name) / "scope-ask.sqlite"
+        create_database(self.db)
+
+    def seed_turn(self, query):
+        with (
+            patch.object(conversation, "_plan", return_value={"queries": [query]}),
+            patch.object(conversation, "_review", return_value={"status": "ok"}),
+        ):
+            return conversation.ask(self.actor, {"question": "看看当前选定范围的明细"}, database_path=self.db)[
+                "dialogue"
+            ]
+
+    def test_contradictory_compact_continuation_and_its_repair_stay_within_the_original_role(self):
+        original = {"dataset": "system_users", "select": ["role"], "filters": [condition("role", "admin")]}
+        dialogue = self.seed_turn(original)
+        correction = {
+            "queries": [{"dataset": "system_users", "select": ["role"], "filters": [condition("active", True)]}]
+        }
+        for change, calls in [({"active": True}, 1), ({"unknownField": True}, 2)]:
+            with (
+                self.subTest(change=change),
+                patch.object(
+                    conversation, "_plan", side_effect=[{"followUp": change, "continuesPrevious": False}, correction]
+                ) as planner,
+                patch.object(conversation, "_review", return_value={"status": "ok"}),
+            ):
+                answer = conversation.ask(
+                    self.actor, {"question": "只看已启用的。", "dialogue": dialogue}, database_path=self.db
+                )
+                self.assertEqual(planner.call_count, calls)
+                self.assertEqual(answer["results"][0]["rows"], [{"role": "admin"}])
+
+    def test_regrouping_only_changes_presentation_and_can_explicitly_replace_a_named_status(self):
+        original = {"dataset": "placement_tasks", "select": ["status"], "filters": [condition("status", "pending")]}
+        dialogue = self.seed_turn(original)
+        grouped = {"dataset": "placement_tasks", "groupBy": ["status"], "metrics": [{"op": "count", "as": "n"}]}
+        for question, condition_value, expected in [
+            ("按状态分组呢", condition("status", "cancelled", "ne"), {"status": "pending", "n": 2}),
+            ("只看已经入房的，按状态分组呢", condition("status", "active"), {"status": "active", "n": 1}),
+        ]:
+            with (
+                self.subTest(question=question),
+                patch.object(
+                    conversation,
+                    "_plan",
+                    return_value={"queries": [{**grouped, "filters": [condition_value]}], "continuesPrevious": True},
+                ),
+                patch.object(conversation, "_review", return_value={"status": "ok"}),
+            ):
+                answer = conversation.ask(
+                    self.actor, {"question": question, "dialogue": dialogue}, database_path=self.db
+                )
+                self.assertEqual(answer["results"][0]["rows"], [expected])
+
+    def test_malformed_follow_up_replans_once_and_expired_scope_cannot_be_retried_as_global(self):
+        dialogue = self.seed_turn({"dataset": "rooms", "select": ["name"]})
+        malformed = {"followUp": {"filters": [{"field": {}, "op": "eq", "value": "ignored"}]}}
+        body = {"question": "只看名字呢？", "dialogue": dialogue}
+        with (
+            patch.object(conversation, "_plan", return_value=malformed) as planner,
+            patch.object(conversation, "run_queries") as run,
+        ):
+            reply = conversation.ask(self.actor, body, database_path=self.db)
+            self.assertEqual(planner.call_count, 2)
+            self.assertEqual(reply["results"], [])
+            run.assert_not_called()
+        with (
+            patch.object(paging, "monotonic", return_value=10**12),
+            patch.object(
+                conversation, "_plan", return_value={"followUp": {"fields": ["name"]}, "continuesPrevious": False}
+            ) as planner,
+            patch.object(conversation, "run_queries") as run,
+            self.assertRaises(paging.PageExpired),
+        ):
+            conversation.ask(self.actor, body, database_path=self.db)
+        self.assertEqual(planner.call_count, 1)
+        run.assert_not_called()
+
+    def test_tied_records_survive_refinement_and_clear_only_on_explicit_request(self):
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            for suffix, stamp in (
+                ("a", "2026-12-01T08:00:00+08:00"),
+                ("b", "2026-12-01T00:00:00Z"),
+                ("c", "2026-12-01T01:00:00Z"),
+            ):
+                conn.execute(
+                    "INSERT INTO quarantine_batches (id, payload, updated_at) VALUES (?,?,?)",
+                    ("tz-" + suffix, json.dumps({"batchNo": "TZ-" + suffix, "completedAt": stamp}), stamp),
+                )
+        query = {
+            "dataset": "quarantine_batches",
+            "select": ["batchNo"],
+            "filters": [
+                condition("batchNo", "TZ-", "contains"),
+                condition("completedAt", ["2026-12-01", None], "during"),
+            ],
+            "extreme": {"field": "completedAt", "op": "min"},
+        }
+        dialogue = self.seed_turn(query)
+        for text, expected in (
+            ("其中的批号呢？", ["TZ-a", "TZ-b"]),
+            ("换成最晚的呢？", ["TZ-c"]),
+            ("改看全部记录。", ["TZ-a", "TZ-b", "TZ-c"]),
+        ):
+            with (
+                self.subTest(text=text),
+                patch.object(
+                    conversation,
+                    "_plan",
+                    return_value={
+                        "queries": [{"dataset": "quarantine_batches", "select": ["batchNo"]}],
+                        "continuesPrevious": True,
+                    },
+                ),
+                patch.object(conversation, "_review", return_value={"status": "ok"}),
+            ):
+                answer = conversation.ask(self.actor, {"question": text, "dialogue": dialogue}, database_path=self.db)
+                self.assertEqual([r["batchNo"] for r in answer["results"][0]["rows"]], expected)
+        with (
+            patch.object(
+                conversation,
+                "_plan",
+                return_value={
+                    "queries": [{"dataset": "quarantine_batches", "metrics": [{"op": "count", "as": "n"}]}],
+                    "continuesPrevious": True,
+                },
+            ),
+            patch.object(conversation, "run_queries") as run,
+        ):
+            answer = conversation.ask(
+                self.actor, {"question": "其中有几条？", "dialogue": dialogue}, database_path=self.db
+            )
+            self.assertIn("并列", answer["clarification"]["title"])
+            run.assert_not_called()
+        with patch.object(conversation, "_plan", return_value={"followUp": {"period": {"text": "3日"}}}):
+            answer = conversation.ask(
+                self.actor, {"question": "只看3日呢？", "dialogue": dialogue}, database_path=self.db
+            )
+            self.assertIn("月份", answer["clarification"]["title"])
+
+    def test_in_turn_calendar_correction_reaches_authorized_ask_as_a_single_period(self):
+        current = date(2026, 12, 3)
+        question = "请列一下批号 R-11 这批11月接收的实际到货日期，不对，改看12月。"
+
+        def planned(catalog, phrasing, *args):
+            self.assertIn("批号 R-11", phrasing)
+            self.assertIn("实际到货日期", phrasing)
+            self.assertNotIn("11月", phrasing)
+            self.assertEqual([p["text"] for p in args[-1]["calendarPeriods"]], ["12月"])
+            return {
+                "queries": [
+                    {
+                        "dataset": "intake_receipts",
+                        "select": ["receiptDate"],
+                        "filters": [
+                            condition("batch.batchNo", "R-11"),
+                            condition("receiptDate", ["2026-12-01", "2026-12-31"], "during"),
+                        ],
+                    }
+                ]
+            }
+
+        with (
+            patch.object(conversation, "business_today", return_value=current),
+            patch.object(conversation, "_plan", side_effect=planned),
+            patch.object(conversation, "_review", return_value={"status": "ok"}),
+        ):
+            result = conversation.ask(self.actor, {"question": question}, database_path=self.db)
+        self.assertEqual(result["results"][0]["rows"], [{"receiptDate": "2026-12-01"}])
+        self.assertIn("2026-12-01", result["answer"])
+
+    def test_in_turn_corrections_preserve_independent_dates_and_rejected_scope(self):
+        today = date(2026, 12, 3)
+        examples = (
+            ("列出2024年8月登记的部门，改看9月。", "列出2024年9月登记的部门。"),
+            (
+                "生物岛3月24日登记的单据有哪些？改成只看4月的单号和金额。",
+                "生物岛4月登记的单据有哪些。只看该期间的单号和金额。",
+            ),
+            ("请查2025年4月8日登记的单子。改成仅查5月", "请查2025年5月登记的单子"),
+            ("查3月11日，不，改成15号的明细", "查2026-03-15的明细"),
+            ("不是上周，而是本周的生物岛检疫记录", "本周的生物岛检疫记录"),
+            ("查上月提交的，今年6月，不对，是7月完成的事项", "查上月提交的，2026年7月完成的事项"),
+            ("先看前天，改查昨天，哦不，是今天", "先看今天"),
+            ("改查本月登记的任务", "改查本月登记的任务"),
+            ("上周采样、本周检测，各有多少？", "上周采样、本周检测，各有多少？"),
+            ("上月登记，改查本月入房的任务", "上月登记，改查本月入房的任务"),
+            ("查预约日期从9月 改到10月的记录", "查预约日期从9月 改到10月的记录"),
+        )
+        for question, expected in examples:
+            with self.subTest(question=question):
+                self.assertEqual(corrected_calendar_question(question, today), expected)
+
+    def test_local_group_dimension_preserves_the_saved_authorized_measure_and_filters(self):
+        datasets = (
+            (
+                "feedback",
+                [{"op": "count", "as": "n"}],
+                [],
+                "分模块列一下各有几条？",
+                "module",
+                {"reports": 2, "help": 1},
+            ),
+            (
+                "technical_service_sheets",
+                [{"op": "sum", "field": "amount", "as": "n"}],
+                [condition("facility", "bioisland")],
+                "按设施比较一下呢？",
+                "facility",
+                {"bioisland": 18.25},
+            ),
+            ("quantity_sheets", [{"op": "count", "as": "n"}], [], "按项目负责人分别统计呢？", "pi", {"周辛": 2}),
+        )
+        for ds, metrics, filters, question, group, totals in datasets:
+            with self.subTest(dataset=ds):
+                dialogue = self.seed_turn({"dataset": ds, "metrics": metrics, "filters": filters})
+                with (
+                    patch.object(
+                        conversation, "_plan", side_effect=AssertionError("deterministic dimension called model")
+                    ),
+                    patch.object(
+                        conversation, "_review", side_effect=AssertionError("verified grouping called reviewer")
+                    ),
+                ):
+                    answer = conversation.ask(
+                        self.actor, {"question": question, "dialogue": dialogue}, database_path=self.db
+                    )
+                self.assertEqual({row[group]: row["n"] for row in answer["results"][0]["rows"]}, totals)
+
+    def test_group_fallback_for_ambiguous_multiple_or_mismatched_units(self):
+        from server_app.domains.assistant_query.query_refinement import local_group_follow_up
+
+        count = {"op": "count", "as": "n"}
+        total = {"op": "sum", "field": "amount", "as": "cost"}
+        sum_query = {"dataset": "technical_service_sheets", "metrics": [total]}
+        for question, scopes in (
+            ("按设施各有几条？", [sum_query]),
+            ("按设施比较一下呢？", [{**sum_query, "metrics": [count, total]}]),
+            ("按负责人分别统计呢？", [{"dataset": "quantity_sheets", "metrics": [count]}]),
+            ("按设施统计，只要11月的呢？", [sum_query]),
+            ("按项目负责人分别统计呢？", [{"dataset": "quantity_sheets", "select": ["pi"]}]),
+            ("按设施比较呢？", [sum_query, {"dataset": "feedback", "metrics": [count]}]),
+        ):
+            with self.subTest(question=question, scopes=scopes):
+                token = remember_scope(self.actor, scopes, database_path=self.db)
+                self.assertIsNone(
+                    local_group_follow_up(self.actor, {"queryToken": token}, question, database_path=self.db)
+                )

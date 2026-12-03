@@ -463,3 +463,38 @@ def business_answer(actor, scope, today, *, database_path=None, progress=None, r
     if len(json.dumps(reply, ensure_ascii=False, allow_nan=False).encode()) > MAX_RESULT_BYTES:
         raise QueryLimitError("查询结果超过大小限制，请缩小月份或指定负责人组合")
     return reply
+
+
+def legacy_answer(results):
+    for result in results:
+        rows = result["rows"]
+        if len(rows) != 1 or result["nextOffset"] is not None:
+            continue
+        if (
+            result["dataset"] == "occupancies"
+            and all(type(rows[0].get(key)) in (int, float) for key in ("activeCages", "missingCages"))
+            and (rows[0].get("recordedAnimals") is None or type(rows[0]["recordedAnimals"]) in (int, float))
+        ):
+            row = rows[0]
+            if not row["activeCages"]:
+                return "没有查到符合条件的在用笼位。"
+            if row.get("recordedAnimals") is None:
+                return f"查到 {row['activeCages']} 个在用笼位，动物只数尚未登记。"
+            summary = f"系统登记 {row['recordedAnimals']} 只动物，分布在 {row['activeCages']} 个在用笼位。"
+            if row.get("pi"):
+                summary = f"负责人 {row['pi']}。{summary}"
+            return summary + (f"其中 {row['missingCages']} 个笼位未填只数。" if row["missingCages"] else "")
+        if (
+            result["dataset"] == "feeding_fee_monthly"
+            and {"grossTotal", "supportTotal", "payableTotal"} <= rows[0].keys()
+        ):
+            row = rows[0]
+            if all(type(row[key]) in (int, float) for key in ("grossTotal", "supportTotal", "payableTotal")):
+                return (
+                    f"产生饲养费 ¥{row['grossTotal']:,.2f}，"
+                    f"单位支持 ¥{row['supportTotal']:,.2f}，应缴 ¥{row['payableTotal']:,.2f}。"
+                )
+            return "金额有缺项，请查看逐月状态和账单来源。"
+    if not any(result["rows"] for result in results):
+        return "没有查到符合条件的记录。"
+    return "查询结果如下。"

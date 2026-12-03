@@ -370,7 +370,11 @@ class AssistantQueryTests(unittest.TestCase):
                 database_path=self.db,
             )
             self.assertEqual(planner.call_args.args[4], {"question": prompt, "clarification": "要查看哪个饲养间？"})
-            self.assertEqual(resumed["dialogue"], {"question": prompt, "datasets": ["rooms"]})
+            first_token = resumed["dialogue"]["queryToken"]
+            self.assertRegex(first_token, r"^[0-9a-f]{32}$")
+            self.assertEqual(
+                resumed["dialogue"], {"question": prompt, "datasets": ["rooms"], "queryToken": first_token}
+            )
             planner.return_value = {
                 "queries": [{"dataset": "system_users", "select": ["role"]}],
                 "continuesPrevious": False,
@@ -378,7 +382,12 @@ class AssistantQueryTests(unittest.TestCase):
             fresh = conversation.ask(
                 ADMIN, {"question": "有哪些账号角色？", "dialogue": resumed["dialogue"]}, database_path=self.db
             )
-        self.assertEqual(fresh["dialogue"], {"question": "有哪些账号角色？", "datasets": ["system_users"]})
+        next_token = fresh["dialogue"]["queryToken"]
+        self.assertNotEqual(first_token, next_token)
+        self.assertNotIn(first_token, str(planner.call_args))
+        self.assertEqual(
+            fresh["dialogue"], {"question": "有哪些账号角色？", "datasets": ["system_users"], "queryToken": next_token}
+        )
 
     def test_model_resolves_references_before_a_shortcut_can_treat_them_as_names(self):
         first = conversation.ask(ADMIN, {"question": "张三组目前养了多少只小鼠"}, database_path=self.db)

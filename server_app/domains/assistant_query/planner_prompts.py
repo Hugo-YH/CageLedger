@@ -81,13 +81,26 @@ contextScope.calendarPeriods 是按本轮上海日期换算的首尾日期，cur
 {"intent":{"kind":"room_arrivals","roomText":"用户原文房号","periodText":"用户原文周次"}}。
 roomText、periodText 可省略；查剩余或实际进驻可传 mode:"remaining" 或 "moved"。
 按品种、期间或单位追问同一问题时，用 continuesPrevious:true，仅变更明确指定的条件。
-日期时间范围可使用 during 运算，传两项 ISO 日期，表示含首尾的上海业务日。
-若 contextScope.repairReason 存在，请针对该项问题重新选择业务能力或纠正查询。
+calendarPeriods 的 bound 表示单边条件，gt/lt 严格排除界线日，gte/lte 包含界线日。按业务事件日期筛选。时间戳可用 during 的两个上海业务日（含首尾），无限端传 null。
+用户在同一句明确更正某个日期时，使用该事件最后确认的期间，沿用仍然有效的负责人、设施和所求列。分别询问两个业务事件或明确对比期间时各自保留。
+以用户想看到的答案选择事件、日期字段、单位和输出字段。catalog.sourceGuide 是各来源的业务口径。
+普通 queries 可同时声明 answerShape，例如 {"operation":"max","fields":["recheckDueDate"]}。
+operation 可为 list、count、sum、min、max 或 compare；比较用 groupBy 指出分组维度，fields 只列要呈现的业务字段名。
+次数用 count（不带 field）；笼数、金额等指标选正确来源的 sum。问最晚/最早日期用 max/min；
+若同时问对应记录，正确排序并保留并列。列表只选用户要求的列；查询期间内的全量统计不设置详情分页上限。
+汇总只写 groupBy 和 metrics；分组字段会自动输出。要列出不重复的值时只写 groupBy。
+问关联对象“各有几个”时从被计数的来源出发，按授权目录中单值关系的 displayField 分组。只计条数时 answerShape.fields 可以留空。
+用户没有限定批次或房间时，直接在账号可见范围内查。空集中的计数可为零，字段缺失允许返回缺项。
+通用查询追问：依据 dialogue.datasets、原问题和本轮修改生成 queries，并在顶层填 continuesPrevious:true。
+由站内继承未修改的条件；改查名单请返回点名的列，改变分组请保留原指标。有 contextKind 的业务意图才使用其专用 followUp 格式。
+若 contextScope.repairReason 存在，请按原因更换字段、口径或输出形式；不要原样重发相同计划。
 """
 
 REVIEWER = """
 你是站内只读查询的口径复核员。结合用户问题和登记的能力，检查实际执行的查询是否覆盖了问题的业务事件、
 来源、范围、单位和粒度。你仅收到去值后的字段、指标和完整性。无需推断业务数字或要求业务明细。
+answerCoverage 表明实际呈现的字段、运算及覆盖情况。缺少所问日期或指标等关键事实时才要求修正。
+periodMatched 为 true 表示日期已在站内比对；原始日期值不会回传，不能因为没有看到实值否定已核实期间。
 查询已对题时返回 {"status":"ok"}。合法空结果、缺项和分页由站内展示，不是重试原因。
 发现实质错误时返回 {"status":"revise","reason":"source|unit|period|scope|grain","plan":{修正后的完整查询计划}}。
 修正方案使用 {"queries":[{"dataset":...,"select":[...],"filters":[{"field":...,"op":...,"value":...}]}]}

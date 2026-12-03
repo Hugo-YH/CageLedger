@@ -35,7 +35,29 @@ MAX_OFFSET = 100_000
 NUMERIC = {"integer", "number", "money"}
 COMPARISONS = {"eq": "=", "ne": "<>", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
 METRICS = {"sum", "count", "countDistinct", "countMissing", "min", "max"}
-REQUEST_KEYS = {"dataset", "select", "filters", "whereRelated", "groupBy", "metrics", "orderBy", "limit", "offset"}
+REQUEST_KEYS = {
+    "dataset",
+    "select",
+    "filters",
+    "whereRelated",
+    "groupBy",
+    "metrics",
+    "orderBy",
+    "limit",
+    "offset",
+    "extreme",
+}
+
+
+def _describe_relation(name, relation, catalog):
+    entry = {"key": name, "dataset": relation.dataset, "many": relation.many}
+    target = catalog.get(relation.dataset)
+    if target and not relation.many:
+        for field in ("name", "displayName", "batchNo", "documentNumber", "title", "code"):
+            if field in target.fields:
+                entry["displayField"] = f"{name}.{field}"
+                break
+    return entry
 
 
 def describe_catalog(actor, *, database_path=None):
@@ -51,10 +73,7 @@ def describe_catalog(actor, *, database_path=None):
                 "fields": [
                     {"key": key, "label": field.label, "type": field.kind} for key, field in spec.fields.items()
                 ],
-                "relations": [
-                    {"key": key, "dataset": relation.dataset, "many": relation.many}
-                    for key, relation in spec.relations.items()
-                ],
+                "relations": [_describe_relation(key, relation, catalog) for key, relation in spec.relations.items()],
             }
             for name, spec in sorted(catalog.items())
         ],
@@ -191,13 +210,19 @@ def _filters(items, fields):
             if len(bounds) != 2:
                 raise QueryError("业务日期范围需包含起止日")
             date_field = Field("业务日期", "date")
-            start, end = (_value(date_field, bound) for bound in bounds)
-            if start > end:
-                raise QueryError("业务日期范围的起日不能晚于止日")
+            start, end = (None if bound is None else _value(date_field, bound) for bound in bounds)
+            if start is None and end is None:
+                raise QueryError("业务日期范围至少需要一端")
             # Timestamp records carry offsets; SQLite normalizes them to UTC first.
             day = expr if field.kind == "date" else f"date({expr}, '+8 hours')"
-            predicates.append(f"{day} BETWEEN ? AND ?")
-            params.extend([start, end])
+            if start is None or end is None:
+                predicates.append(f"{day} {'<=' if start is None else '>='} ?")
+                params.append(end if start is None else start)
+            else:
+                if start > end:
+                    raise QueryError("业务日期范围的起日不能晚于止日")
+                predicates.append(f"{day} BETWEEN ? AND ?")
+                params.extend([start, end])
         elif op in COMPARISONS:
             predicates.append(f"{expr} {COMPARISONS[op]} ?")
             params.append(_value(field, value))
@@ -254,6 +279,12 @@ def _metrics(items, fields, output):
         if any(existing.casefold() == name.casefold() for existing in output):
             raise QueryError("统计列名称重复")
         expr, field = fields.get(item["field"]) if "field" in item else ("*", Field(""))
+        # Raw timestamps may carry different UTC offsets. Chronological MIN/MAX
+        # and their missing-value probe must compare the same Shanghai instant.
+        if op in {"min", "max", "countMissing"} and field.label.endswith("时间"):
+            expr = f"strftime('%Y-%m-%dT%H:%M:%f+08:00', {expr}, '+8 hours')"
+        elif op in {"min", "max", "countMissing"} and field.kind == "date":
+            expr = f"NULLIF({expr}, '')"
         if ("field" not in item and op != "count") or (op == "sum" and field.kind not in NUMERIC):
             raise QueryError("字段不支持该统计运算")
         label = {
@@ -344,9 +375,24 @@ class Query:
                 f"{fields.get(column)[0]} AS {_identifier(f'__target{index}')}"
                 for index, column in enumerate(self.target[1].values())
             )
+        # Compare all visible rows before paging, preserving equal dates. The
+        # same room/actor projections and bound WHERE predicates feed the window.
+        self.extreme_projection = None
+        if "extreme" in request:
+            extreme = request["extreme"]
+            _object(extreme, {"field", "op"}, "并列日期", ("field", "op"))
+            op = _string(extreme["op"], "日期极值", 3)
+            if aggregated or request.get("orderBy") or op not in {"min", "max"}:
+                raise QueryError("并列日期只支持按最早或最晚日期列出明细")
+            expr, kind = fields.get(extreme["field"])
+            if kind.kind != "date" and not kind.label.endswith("时间"):
+                raise QueryError("并列日期需使用业务日期字段")
+            rank_value = f"julianday({expr})"
+            self.extreme_projection = f"{rank_value} AS __dateValue, {op.upper()}({rank_value}) OVER () AS __extreme"
         where = f"WHERE {' AND '.join(filters + related)}" if filters or related else ""
         group_sql = f"GROUP BY {', '.join(value[0] for value in group.values())}" if group else ""
-        self.sql_suffix = f"{fields.alias} {fields.join_sql()} {where} {group_sql} {sort} LIMIT ? OFFSET ?"
+        self.row_scope = f"{fields.alias} {fields.join_sql()} {where}"
+        self.sql_suffix = f"{self.row_scope} {group_sql} {sort} LIMIT ? OFFSET ?"
         self.projection = ", ".join(projection)
         self.params = [*params, *related_params, self.limit + 1, self.offset]
 
@@ -361,7 +407,16 @@ class Query:
                 fee_sources[scope_key] = json.dumps(feeding_fee_rows(conn, scopes, check_deadline), ensure_ascii=False)
             params = [fee_sources[scope_key], *params]
         projection = ", ".join([self.projection, *self.record_key_sql]) if record_keys is not None else self.projection
-        cursor = conn.execute(f"SELECT {projection} FROM ({source}) {self.sql_suffix}", params)
+        if self.extreme_projection:
+            inner = ", ".join([self.projection, *self.record_key_sql, self.extreme_projection])
+            keys = ", ".join(_identifier(f"__record{i}") for i in range(len(self.spec.key)))
+            sql = (
+                f"SELECT * FROM (SELECT {inner} FROM ({source}) {self.row_scope}) "
+                f"WHERE __dateValue = __extreme ORDER BY {keys} LIMIT ? OFFSET ?"
+            )
+        else:
+            sql = f"SELECT {projection} FROM ({source}) {self.sql_suffix}"
+        cursor = conn.execute(sql, params)
         columns = [{"key": name, "label": field.label, "type": field.kind} for name, (_, field) in self.output.items()]
         rows, targets, size = [], [], 0
         has_more = False

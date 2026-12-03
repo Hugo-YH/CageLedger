@@ -669,3 +669,63 @@ it("removes a conflicting page room only when the user selects the offered scope
   expect(ask.mock.calls[1][7]?.roomId).toBeUndefined();
   expect(screen.queryByText("当前饲养间 · 8104")).not.toBeInTheDocument();
 });
+
+it("shows the scoped list before its evidence and starts a new topic without discarding the transcript", async () => {
+  const firstQuestion = "看一下十一月的服务费明细";
+  const evidence = {
+    basis: "已保存的技术服务费明细",
+    completeness: "complete" as const,
+    detailMode: "expanded" as const,
+    scopeLabels: ["服务月份 2026-11"],
+  };
+  ask
+    .mockResolvedValueOnce({
+      answer: "珠江新城设施有一笔 18.50 元的服务费。",
+      dialogue: { question: firstQuestion, queryToken: "prior-scope" },
+      evidence,
+      results: [
+        {
+          dataset: "technical_service_sheets",
+          label: "服务费明细",
+          grain: "单据",
+          columns: [
+            { key: "facility", label: "设施", type: "text" },
+            { key: "amount", label: "金额", type: "money" },
+          ],
+          rows: [{ facility: "zhujiang", amount: 18.5 }],
+          nextOffset: null,
+          reference: "prior-row",
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ answer: "已切换到巡检。", results: [] });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={vi.fn()} />);
+  const input = await open();
+  fireEvent.change(input, { target: { value: firstQuestion } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  expect(await screen.findByLabelText("已应用的查询范围")).toHaveTextContent("服务月份 2026-11");
+  const list = screen.getByRole("list", { name: "服务费明细" });
+  expect(list).toHaveTextContent("珠江新城设施");
+  expect(list).toHaveTextContent("¥18.50");
+  const disclose = screen.getByRole("button", { name: "查看依据" });
+  expect(disclose).toHaveAttribute("aria-expanded", "false");
+  expect(list.compareDocumentPosition(disclose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "追问本页第 1 条" }));
+  expect(screen.getByText("服务费明细 · 第 1 条")).toBeVisible();
+  fireEvent.change(input, { target: { value: "下次巡检在几号？" } });
+  const topicButton = screen.getByRole("button", { name: "新话题" });
+  fireEvent.click(topicButton);
+  expect(topicButton).toHaveAttribute("aria-pressed", "true");
+  expect(input).toHaveValue("下次巡检在几号？");
+  expect(screen.queryByText("服务费明细 · 第 1 条")).not.toBeInTheDocument();
+  fireEvent.click(topicButton);
+  expect(screen.getByText("服务费明细 · 第 1 条")).toBeVisible();
+  fireEvent.click(topicButton);
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  expect(await screen.findByText("已切换到巡检。")).toBeVisible();
+  expect(list).toBeVisible();
+  expect(topicButton).toHaveAttribute("aria-pressed", "false");
+  const [, history, , context, , , dialogue, focus] = ask.mock.calls[1];
+  expect(history).toEqual([]);
+  expect([context, dialogue, focus]).toEqual([undefined, undefined, undefined]);
+});

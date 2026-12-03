@@ -181,3 +181,40 @@ class AssistantReviewTests(unittest.TestCase):
         self.assertEqual(final["dialogue"]["question"], initial["dialogue"]["question"])
         self.assertEqual(run.call_count, 3)
         self.assertIn(first["filters"][0], run.call_args.args[1][0]["filters"])
+
+    def test_elliptical_same_source_projection_retains_the_previous_actor_filter(self):
+        original = {
+            "dataset": "occupancies",
+            "select": ["pi", "animalCount"],
+            "filters": [{"field": "pi", "op": "person", "value": "张三"}],
+        }
+        revised = {"queries": [{"dataset": "occupancies", "select": ["animalCount"]}], "continuesPrevious": False}
+        with (
+            patch.object(conversation, "_plan", side_effect=[{"queries": [original]}, revised]),
+            patch.object(conversation, "_review", return_value={"status": "ok"}),
+            patch.object(conversation, "run_queries", wraps=conversation.run_queries) as reads,
+        ):
+            first = self.ask("查看张三的占用记录")
+            second = self.ask("只要登记只数", dialogue=first["dialogue"])
+        self.assertEqual(first["dialogue"]["question"], second["dialogue"]["question"])
+        self.assertIn(original["filters"][0], reads.call_args.args[1][0]["filters"])
+
+    def test_dated_existence_filter_needs_no_nested_predicates(self):
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            for key, cards in (("has-card", [{"id": "c1"}]), ("missing-card", [])):
+                conn.execute(
+                    "INSERT INTO intake_batches(id,batch_no,status,intake_date,updated_at,payload) VALUES (?,?,'draft',?,?,?)",
+                    (key, key, "2026-12-02", "2026-12-02", json.dumps({"cards": cards})),
+                )
+        query = {"dataset": "intake_batches", "select": ["batchNo"], "whereRelated": [{"relation": "cards"}]}
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 12, 2)),
+            patch.object(conversation, "_plan", return_value={"queries": [query]}),
+            patch.object(conversation, "_review", return_value={"status": "ok"}) as review,
+        ):
+            answer = self.ask("今天预约的批次里，哪些有笼卡？请列出批号。")
+        self.assertEqual(answer["results"][0]["rows"], [{"batchNo": "has-card"}])
+        metadata = review.call_args.args[-1]["queries"][0]
+        self.assertTrue(metadata["answerCoverage"]["periodMatched"])
+        self.assertEqual(metadata["whereRelated"], [{"relation": "cards", "filters": []}])
+        self.assertNotIn("has-card", json.dumps(metadata))

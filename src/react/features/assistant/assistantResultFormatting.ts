@@ -12,11 +12,16 @@ export const feeSource = new Map([
   ["frozen", "结算账单快照"],
   ["live", "数量统计表重新核算"],
 ]);
+const facilities = new Map([
+  ["zhujiang", "珠江新城设施"],
+  ["bioisland", "生物岛设施"],
+]);
 
 export function formatCell(dataset: string, column: AssistantQueryResult["columns"][number], value: AssistantCell) {
   if (value == null || value === "") return "未提供";
   if (column.type === "boolean") return value ? "是" : "否";
   if (typeof value === "number") return column.type === "money" ? yuan.format(value) : number.format(value);
+  if (typeof value === "string" && column.key.split(".").at(-1) === "facility") return facilities.get(value) ?? value;
   if (dataset === "feeding_fee_monthly" && typeof value === "string") {
     if (column.key === "status") return feeStatus.get(value) ?? value;
     if (column.key === "source") return feeSource.get(value) ?? value;

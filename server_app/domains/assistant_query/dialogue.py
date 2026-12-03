@@ -5,6 +5,22 @@ import re
 from .model import QueryError
 
 MAX_MESSAGE_LENGTH = 500
+MAX_HISTORY = 8
+_TOPIC_SWITCH = re.compile(
+    r"^(?:(?:我们|我想|现在)?(?:换(?:一?个|个新)|切换到(?:一个)?新)(?:话题|问题)|"
+    r"另(?:外)?问(?:一?个)(?:新)?问题|(?:重新|再)问(?:一?个)新问题|新话题)"
+    r"(?:[\s，,。:：；;！!？?]+|(?=请|帮我|现在|我想|我想知道))"
+)
+
+
+def new_topic_question(question):
+    switch = _TOPIC_SWITCH.match(question)
+    if not switch:
+        return None
+    remainder = question[switch.end() :].strip()
+    if not remainder or re.match(r"^(?:它们?|他们|这些|上述|上面|刚才|这[条批张笔]|同一[批组])", remainder):
+        return None
+    return remainder
 
 
 def read_message(value):
@@ -39,6 +55,37 @@ def read_dialogue(value):
         **({"datasets": datasets} if datasets else {}),
         **({"queryToken": value["queryToken"]} if "queryToken" in value else {}),
     }
+
+
+def read_question(body):
+    if not isinstance(body, dict) or body.keys() - {
+        "question",
+        "history",
+        "context",
+        "action",
+        "dialogue",
+        "roomId",
+        "record",
+        "arrivalContext",
+    }:
+        raise QueryError("助手请求格式无效")
+    question = read_message(body.get("question"))
+    history = body.get("history", [])
+    if not isinstance(history, list) or len(history) > MAX_HISTORY:
+        raise QueryError("最多可提供 8 条上下文消息")
+    previous_questions = []
+    for item in history:
+        if (
+            not isinstance(item, dict)
+            or item.keys() != {"role", "content"}
+            or item["role"] not in ("user", "assistant")
+        ):
+            raise QueryError("助手上下文格式无效")
+        content = read_message(item["content"])
+        # Only questions go to the model. Assistant answers can contain business data.
+        if item["role"] == "user":
+            previous_questions.append(content)
+    return question, previous_questions, read_dialogue(body.get("dialogue"))
 
 
 def planner_dialogue(dialogue):

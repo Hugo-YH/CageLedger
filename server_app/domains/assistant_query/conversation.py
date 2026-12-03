@@ -1,7 +1,5 @@
 """Translate natural-language questions into bounded business queries."""
 
-import json
-import re
 from dataclasses import replace
 from threading import BoundedSemaphore
 
@@ -15,14 +13,15 @@ from .animal_question import (
     explicit_person_roles,
     inherit_headcount_subject,
     is_person_reference,
-    mentioned_species,
     recognize_headcount,
     selected_count_metric,
 )
-from .answers import business_answer, clarify_scope
+from .answer_shape import review_only_inverts_verified_rank, unpack_answer_shape
+from .answers import business_answer, clarify_scope, legacy_answer
+from .business_routes import direct_plan
 from .capabilities import mentions_business_topic, planner_catalog
-from .dialogue import MAX_MESSAGE_LENGTH, planner_dialogue, read_dialogue, read_message, scope_hint, with_dialogue
-from .grounding import ground_question
+from .dialogue import MAX_MESSAGE_LENGTH, new_topic_question, planner_dialogue, read_question, scope_hint, with_dialogue
+from .grounding import ground_question, query_room_labels
 from .intent import (
     Clarification,
     Scope,
@@ -35,17 +34,32 @@ from .intent import (
     text_follow_up,
 )
 from .model import QueryError, QueryLimitError
+from .model_routing import note_model_repair, request_model_json, track_model_turn
 from .operational_questions import operational_answer
 from .paging import PageExpired
 from .planner_prompts import PLANNER, REVIEWER, SMART_PLANNER
 from .query import authorize_use, authorized_snapshot, describe_catalog, in_room, run_queries
-from .query_continuity import continue_queries, remember_scope
-from .query_evidence import PlanMismatch, prepare_queries, public_results, query_outcome
+from .query_continuity import bind_implicit_refinement, continue_queries, remember_scope
+from .query_evidence import (
+    PlanMismatch,
+    normalize_answer_queries,
+    prepare_queries,
+    public_results,
+    query_outcome,
+    selected_record_answer,
+)
+from .query_refinement import (
+    FollowUpClarification,
+    corrected_calendar_question,
+    generic_follow_up_queries,
+    local_date_follow_up,
+    local_group_follow_up,
+)
 from .references import read_focus, record_answer
+from .review_policy import asks_known_scope, incomplete_message, loses_fee_species, needs_review
 from .room_arrivals import room_arrival_answer
 from .settings import require_account
 
-MAX_HISTORY = 8
 PLANNING_SLOTS = BoundedSemaphore(2)
 _REVIEW_REASONS = {"source", "unit", "period", "scope", "grain"}
 
@@ -61,37 +75,6 @@ class AssistantModelError(RuntimeError):
 
 class AssistantUnavailable(AssistantModelError):
     """Natural-language planning is unavailable or busy."""
-
-
-def _question(body):
-    if not isinstance(body, dict) or body.keys() - {
-        "question",
-        "history",
-        "context",
-        "action",
-        "dialogue",
-        "roomId",
-        "record",
-        "arrivalContext",
-    }:
-        raise QueryError("助手请求格式无效")
-    question = read_message(body.get("question"))
-    history = body.get("history", [])
-    if not isinstance(history, list) or len(history) > MAX_HISTORY:
-        raise QueryError("最多可提供 8 条上下文消息")
-    previous_questions = []
-    for item in history:
-        if (
-            not isinstance(item, dict)
-            or item.keys() != {"role", "content"}
-            or item["role"] not in ("user", "assistant")
-        ):
-            raise QueryError("助手上下文格式无效")
-        content = read_message(item["content"])
-        # Only questions go to the model. Assistant answers can contain business data.
-        if item["role"] == "user":
-            previous_questions.append(content)
-    return question, previous_questions, read_dialogue(body.get("dialogue"))
 
 
 def _plan(catalog, question, history, context_kind=None, dialogue=None, context_scope=None):
@@ -113,13 +96,7 @@ def _call_model(system, prompt):
     if not PLANNING_SLOTS.acquire(blocking=False):
         raise AssistantUnavailable("助手当前繁忙，请稍后重试")
     try:
-        plan, _usage = deepseek_chat_json(
-            system,
-            json.dumps(prompt, ensure_ascii=False, separators=(",", ":")),
-            sensitive_input=True,
-            max_tokens=4096,
-        )
-        return plan
+        return request_model_json(deepseek_chat_json, system, prompt, smart=ASSISTANT_SMART_QUERY)
     except (ValueError, OSError) as exc:
         raise AssistantModelError("暂时无法从模型取得查询，请稍后重试") from exc
     finally:
@@ -134,106 +111,32 @@ def _review(catalog, question, history, dialogue, hint, metadata):
             "question": question,
             "previousQuestions": history,
             "dialogue": {k: v for k, v in (dialogue or {}).items() if k in ("question", "datasets")},
-            "contextScope": {k: v for k, v in hint.items() if k != "resultPage"},
+            "contextScope": {
+                k: hint[k] for k in ("confirmedFields", "currentRoom", "countMetric", "feeMetric") if k in hint
+            },
             "executed": metadata,
         },
     )
 
 
-def _asks_known_scope(message, grounding):
-    asks_date = re.search(
-        r"(?:这周|本周|自然周).{0,12}(?:是指|指的是|哪几天|哪一天|从哪)|起止日期|确认.{0,6}日期范围", message
-    )
-    asks_room = re.search(
-        r"(?:指的是|编号是|代表).{0,32}(?:伦理|批次|笼架|房间)|哪[个间一]+(?:饲养间|房间)|(?:确认|提供).{0,6}(?:房号|房间号)",
-        message,
-    )
-    return bool((asks_date and grounding.hints.get("calendarPeriods")) or (asks_room and grounding.room_id))
-
-
-def _needs_review(requests, catalog):
-    selected = set(catalog["selectedCapabilities"])
-    direct_sources = {
-        name for group in catalog["capabilities"] if group["id"] in selected for name in group["datasets"]
-    }
-    return len(requests) > 1 or any(
-        q["dataset"] not in direct_sources
-        or q.get("filters")
-        or q.get("whereRelated")
-        or q.get("orderBy")
-        or q.get("groupBy")
-        or q.get("metrics")
-        for q in requests
-    )
-
-
-def _answer(results):
-    for result in results:
-        rows = result["rows"]
-        if len(rows) != 1 or result["nextOffset"] is not None:
-            continue
-        if (
-            result["dataset"] == "occupancies"
-            and all(type(rows[0].get(key)) in (int, float) for key in ("activeCages", "missingCages"))
-            and (rows[0].get("recordedAnimals") is None or type(rows[0]["recordedAnimals"]) in (int, float))
-        ):
-            row = rows[0]
-            if not row["activeCages"]:
-                return "没有查到符合条件的在用笼位。"
-            if row.get("recordedAnimals") is None:
-                return f"查到 {row['activeCages']} 个在用笼位，动物只数尚未登记。"
-            summary = f"系统登记 {row['recordedAnimals']} 只动物，分布在 {row['activeCages']} 个在用笼位。"
-            if row.get("pi"):
-                summary = f"负责人 {row['pi']}。{summary}"
-            return summary + (f"其中 {row['missingCages']} 个笼位未填只数。" if row["missingCages"] else "")
-        if (
-            result["dataset"] == "feeding_fee_monthly"
-            and {"grossTotal", "supportTotal", "payableTotal"} <= rows[0].keys()
-        ):
-            row = rows[0]
-            if all(type(row[key]) in (int, float) for key in ("grossTotal", "supportTotal", "payableTotal")):
-                return (
-                    f"产生饲养费 ¥{row['grossTotal']:,.2f}，"
-                    f"单位支持 ¥{row['supportTotal']:,.2f}，应缴 ¥{row['payableTotal']:,.2f}。"
-                )
-            return "金额有缺项，请查看逐月状态和账单来源。"
-    if not any(result["rows"] for result in results):
-        return "没有查到符合条件的记录。"
-    return "查询结果如下。"
-
-
-def _loses_fee_species(plan, context, question):
-    if not isinstance(plan, dict):
-        return False
-    previous = (
-        context if context and context.kind == "feeding_fee" and plan.get("continuesPrevious") is not False else None
-    )
-    intent = plan.get("intent")
-    subject = intent.get("person") if isinstance(intent, dict) else None
-    for person in (subject, previous.person if previous else None):
-        if isinstance(person, str) and person:
-            question = question.replace(person, "")
-    species = mentioned_species(question)
-    if isinstance(intent, dict) and intent.get("kind") == "feeding_fee":
-        return bool(species and "species" not in intent)
-    if previous and isinstance(update := plan.get("followUp"), dict):
-        return bool(species - {previous.species} and "species" not in update)
-    queries = plan.get("queries")
-    return bool(
-        (species or (previous and previous.species))
-        and isinstance(queries, list)
-        and any(isinstance(q, dict) and q.get("dataset") == "feeding_fee_monthly" for q in queries)
-    )
-
-
+@track_model_turn
 def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     require_account(actor)
-    question, history, dialogue = _question(body)
+    question, history, dialogue = read_question(body)
     today = business_today()
+    if ASSISTANT_SMART_QUERY:
+        question = corrected_calendar_question(question, today)
     context = read_context(body.get("context"), today)
     page_room_id, record = body.get("roomId"), body.get("record")
     room_id = page_room_id
     arrival_context = body.get("arrivalContext")
+    if (
+        ASSISTANT_SMART_QUERY
+        and record is None
+        and "action" not in body
+        and (fresh_question := new_topic_question(question))
+    ):
+        question, history, dialogue, context, arrival_context = fresh_question, [], None, None, None
     focus = read_focus(actor, room_id, record, database_path) if room_id is not None or record is not None else {}
     pinned = record is not None and "row" in record
 
@@ -370,8 +273,6 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     if standalone and (reply := local_answer()):
         return reply
     catalog = describe_catalog(actor, database_path=database_path)
-    if progress is not None:
-        progress("plan_query", "使用 DeepSeek 理解提问并规划查询")
     previous = planner_dialogue(dialogue)
     previous_datasets = (previous or {}).get("datasets", [])
     if record is not None:
@@ -386,6 +287,14 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     planner_args = (selected, question, history, kind, previous)
     hint = {**(scope_hint(context) or {}), **focus, **(grounding.hints if grounding else {})}
     repaired = False
+    repair_reason = None
+    local_plan = direct_plan(question, catalog, today) if ASSISTANT_SMART_QUERY and standalone else None
+    if grounding and not context and not pinned and dialogue and dialogue.get("queryToken"):
+        local_plan = local_date_follow_up(question, grounding.periods) or local_group_follow_up(
+            actor, dialogue, question, room_id=page_room_id, database_path=database_path
+        )
+    if progress and local_plan is None:
+        progress("plan_query", "理解提问并选择业务来源")
 
     def refresh_session():
         nonlocal actor
@@ -397,9 +306,10 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             actor = current
 
     try:
-        plan = _plan(*planner_args, hint or None)
-        if _loses_fee_species(plan, context, question):
+        plan = local_plan or _plan(*planner_args, hint or None)
+        if loses_fee_species(plan, context, question):
             repaired = True
+            note_model_repair("fee_species")
             if progress:
                 progress("plan_query", "按物种重新规划饲养费明细查询")
             refresh_session()
@@ -415,7 +325,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                     and context
                     and context.kind == "feeding_fee"
                     and ("species" in update or context.species)
-                    and not _loses_fee_species(retry, context, question)
+                    and not loses_fee_species(retry, context, question)
                 )
                 or (isinstance(retry, dict) and "clarification" in retry)
             ):
@@ -449,6 +359,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         raise
 
     def dispatch(plan):
+        plan, expectation = unpack_answer_shape(plan) if ASSISTANT_SMART_QUERY else (plan, None)
         if not isinstance(plan, dict):
             if ASSISTANT_SMART_QUERY:
                 raise _Repair("query_shape")
@@ -459,6 +370,8 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             bool(dialogue and dialogue.get("clarification")) or bool(context and "clarification" in plan),
         )
         if not isinstance(continues, bool):
+            if ASSISTANT_SMART_QUERY:
+                raise _Repair("query_shape")
             raise AssistantModelError("模型返回的对话范围无效")
         plan = {key: value for key, value in plan.items() if key != "continuesPrevious"}
         requests = plan.get("queries")
@@ -469,17 +382,41 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         if "record" in plan:
             if progress:
                 progress("read_record", "核对所选记录的最新信息")
-            return complete(record_answer(actor, record, plan["record"], room_id, database_path), continues=True)
+            reply = record_answer(actor, record, plan["record"], room_id, database_path)
+            return complete(selected_record_answer(question, reply) if ASSISTANT_SMART_QUERY else reply, continues=True)
         if pinned and plan.keys() != {"clarification"}:
             return clarify("请说明要查看所选记录的哪个字段，或移除记录引用以查询其他内容。", continues=True)
         if "followUp" in plan:
             if explicit_continuation is False:
+                if ASSISTANT_SMART_QUERY:
+                    raise _Repair("follow_up_shape")
                 raise AssistantModelError("模型返回多个查询方案，请重新提问")
+            if ASSISTANT_SMART_QUERY and context is None and dialogue and dialogue.get("queryToken"):
+                try:
+                    requests = generic_follow_up_queries(
+                        actor,
+                        dialogue,
+                        plan["followUp"],
+                        question,
+                        today,
+                        room_id=page_room_id,
+                        database_path=database_path,
+                        periods=grounding.periods if grounding else (),
+                    )
+                except (PageExpired, PermissionError):
+                    raise
+                except FollowUpClarification as exc:
+                    return clarify(str(exc), continues=True)
+                except QueryError as exc:
+                    raise _Repair("follow_up_shape") from exc
+                return generic(requests, continues=True, topic_continues=True, expectation=expectation)
             try:
                 scope = planned_follow_up(context, plan["followUp"], question, today)
             except Clarification as exc:
                 return clarify(str(exc), exc.scope or context, continues=True)
             except QueryError as exc:
+                if ASSISTANT_SMART_QUERY:
+                    raise _Repair("follow_up_shape") from exc
                 raise AssistantModelError("模型未识别出有效的追问范围，请补充要更改的条件") from exc
             return answer_scope(scope, continues=True)
         if "intent" in plan:
@@ -530,6 +467,8 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             except Clarification as exc:
                 return clarify(str(exc), exc.scope or (context if continues else None), continues=continues)
             except QueryError as exc:
+                if ASSISTANT_SMART_QUERY:
+                    raise _Repair("intent_scope") from exc
                 raise AssistantModelError("模型未识别出有效的查询范围，请补充负责人或 IACUC 编号") from exc
             return answer_scope(scope, continues=continues)
         if requests in (None, []):
@@ -540,7 +479,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 or len(clarification) > MAX_MESSAGE_LENGTH
             ):
                 raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
-            if grounding and _asks_known_scope(clarification, grounding):
+            if grounding and asks_known_scope(clarification, grounding):
                 raise _Repair("resolved_scope")
             return {
                 **clarify(clarification.strip(), context if continues else None, continues=continues),
@@ -571,12 +510,14 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             results = run_queries(actor, requests, database_path=database_path, progress=progress, room_id=room_id)
             if progress:
                 progress("summarize", "整理查询结果")
-            return complete({"answer": _answer(results), "results": results}, continues=continues)
-        return generic(requests, continues=explicit_continuation is True, topic_continues=continues)
+            return complete({"answer": legacy_answer(results), "results": results}, continues=continues)
+        return generic(
+            requests, continues=explicit_continuation is True, topic_continues=continues, expectation=expectation
+        )
 
     executed = []
 
-    def generic(requests, *, continues, topic_continues):
+    def generic(requests, *, continues, topic_continues, expectation):
         if (
             not isinstance(requests, list)
             or not 1 <= len(requests) <= 4
@@ -604,6 +545,12 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 requests = grounding.apply(requests)
             except QueryError as exc:
                 raise _Repair("scope") from exc
+        try:
+            requests = normalize_answer_queries(question, requests, expectation=expectation, today=today)
+        except PlanMismatch:
+            raise
+        except QueryError as exc:
+            raise _Repair("query_shape") from exc
         # The page lock is reapplied for every turn; only implicit room predicates belong in saved dialogue scope.
         saved_scope = [in_room(q, room_id) for q in requests] if room_id and not page_room_id else requests
         scoped = [in_room(q, page_room_id) for q in saved_scope] if page_room_id else saved_scope
@@ -616,8 +563,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         if prepared in executed:
             raise _Repair("repeated_plan")
         executed.append(prepared)
-        with authorized_snapshot(actor, database_path=database_path) as (_, _, access):
+        with authorized_snapshot(actor, database_path=database_path) as (conn, _, access):
             execution_access = access
+            room_labels = query_room_labels(conn, access, scoped)
         try:
             results = run_queries(
                 actor,
@@ -631,9 +579,20 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             raise
         except QueryError as exc:
             raise _Repair("query_shape") from exc
-        answer, evidence, metadata = query_outcome(prepared, results)
+        answer, evidence, metadata = query_outcome(
+            prepared,
+            results,
+            output_requests=scoped,
+            question=question,
+            periods=grounding.periods if grounding else (),
+            expectation=expectation,
+            today=today,
+        )
+        if room_labels:
+            other_labels = [label for label in evidence.get("scopeLabels", ()) if label != "已选饲养间"]
+            evidence["scopeLabels"] = list(dict.fromkeys([*room_labels, *other_labels]))
         results = public_results(scoped, results)
-        if _needs_review(scoped, selected):
+        if (local_plan is None or repaired) and needs_review(scoped, selected):
             if progress:
                 progress("review_query", "核对统计口径和查询范围")
             try:
@@ -647,9 +606,18 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             if isinstance(verdict, dict) and verdict.get("status") == "revise":
                 reason = verdict.get("reason")
                 correction = verdict.get("plan")
-                if not isinstance(reason, str) or reason not in _REVIEW_REASONS or not isinstance(correction, dict):
+                if not isinstance(reason, str) or reason not in _REVIEW_REASONS:
                     return incomplete()
-                raise _Repair(reason, correction)
+                # The reviewer sees field descriptions but cannot inspect the local
+                # date bounds or units. A positive check covers every executed query.
+                check = {"period": "periodMatched", "unit": "unitMatched"}.get(reason)
+                certified = check and all(q.get("answerCoverage", {}).get(check) is True for q in metadata["queries"])
+                if not certified and not (
+                    reason in {"grain", "period", "unit"}
+                    and review_only_inverts_verified_rank(question, scoped, correction, today=today)
+                ):
+                    raise _Repair(reason, correction if isinstance(correction, dict) else None)
+                verdict = {"status": "ok"}
             if not isinstance(verdict, dict) or verdict.get("status") != "ok":
                 evidence = {
                     **evidence,
@@ -660,7 +628,12 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             progress("summarize", "整理查询结果")
         result = complete({"answer": answer, "evidence": evidence, "results": results}, continues=topic_continues)
         token = remember_scope(
-            actor, saved_scope, room_id=page_room_id, database_path=database_path, expected_access=execution_access
+            actor,
+            saved_scope,
+            question=question,
+            room_id=page_room_id,
+            database_path=database_path,
+            expected_access=execution_access,
         )
         if token:
             result["dialogue"]["queryToken"] = token
@@ -668,10 +641,11 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
 
     def incomplete():
         authorize_use(actor, database_path=database_path)
+        message, basis = incomplete_message(repair_reason)
         return complete(
             {
-                "answer": "现有查询还无法核实这个问题的统计口径。",
-                "evidence": {"basis": "查询范围或统计指标未通过核对。", "completeness": "unknown"},
+                "answer": message,
+                "evidence": {"basis": basis, "completeness": "unknown"},
                 "results": [],
             },
             continues=bool(context or arrival_context or dialogue),
@@ -679,12 +653,19 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
 
     while True:
         refresh_session()
+        if ASSISTANT_SMART_QUERY and not repaired:
+            plan = bind_implicit_refinement(plan, dialogue, question)
         try:
             return dispatch(plan)
         except (PlanMismatch, _Repair) as exc:
+            if isinstance(exc, PlanMismatch) and exc.code == "date_direction":
+                return clarify(str(exc), continues=bool(dialogue and plan.get("continuesPrevious")))
+            if exc.code != "repeated_plan":
+                repair_reason = exc.code
             if repaired:
                 return incomplete()
             repaired = True
+            note_model_repair(exc.code)
             emit_event("assistant_query_repair", stage=exc.code, component="assistant")
             if progress:
                 progress("repair_query", "重新核对查询条件")
@@ -694,20 +675,28 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 latest_catalog = describe_catalog(actor, database_path=database_path)
                 full = {**planner_catalog(latest_catalog, ""), "businessDate": today.isoformat()}
                 try:
-                    correction = _plan(full, question, history, kind, previous, {**hint, "repairReason": exc.code})
+                    repair_hint = {**hint, "repairReason": exc.code}
+                    if isinstance(exc, PlanMismatch):
+                        repair_hint["repairAdvice"] = str(exc)
+                    correction = _plan(full, question, history, kind, previous, repair_hint)
                 except AssistantModelError:
                     refresh_session()
                     return incomplete()
             # A repair belongs to the same turn. An omitted continuation flag must
             # not detach a corrected query from its authorized server-side predicates.
-            if isinstance(plan, dict) and isinstance(correction, dict) and "continuesPrevious" in plan:
-                correction = {**correction, "continuesPrevious": plan["continuesPrevious"]}
+            if (
+                isinstance(plan, dict)
+                and isinstance(correction, dict)
+                and ("continuesPrevious" in plan or ("followUp" in plan and dialogue and dialogue.get("queryToken")))
+            ):
+                carry = plan.get("continuesPrevious", True)
+                correction = {**correction, "continuesPrevious": carry}
                 if (
-                    plan["continuesPrevious"]
+                    carry
                     and dialogue
                     and dialogue.get("queryToken")
-                    and "queries" in plan
-                    and not correction.keys() & {"queries", "clarification"}
+                    and plan.keys() & {"queries", "followUp"}
+                    and not correction.keys() & {"queries", "followUp", "clarification"}
                 ):
                     return incomplete()
             if correction == plan:

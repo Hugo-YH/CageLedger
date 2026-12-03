@@ -7,6 +7,7 @@ this module owns configuration, HTTP transport, error mapping and JSON output.
 import json
 import re
 import ssl
+from http.client import IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -24,6 +25,10 @@ _CA_BUNDLE_CANDIDATES = (
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 
+class TransientModelResponse(ValueError):
+    """The provider failed before delivering a usable response."""
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -36,7 +41,10 @@ def urlopen(request, *, timeout, context):
 
 
 def _read_bounded(response):
-    data = response.read(_MAX_RESPONSE_BYTES + 1)
+    try:
+        data = response.read(_MAX_RESPONSE_BYTES + 1)
+    except IncompleteRead as exc:
+        raise TransientModelResponse("DeepSeek 的响应传输中断，请稍后重试。") from exc
     if len(data) > _MAX_RESPONSE_BYTES:
         raise ValueError("DeepSeek 接口响应过大，请检查上游服务。")
     return data
@@ -122,6 +130,8 @@ def deepseek_chat_json(
                 # Provider errors may echo input; do not expose screenshots or their text.
                 raise ValueError(f"图片识别接口返回 HTTP {exc.code}，请核对图片识别模型配置或稍后重试。") from exc
             if sensitive_input:
+                if exc.code in (502, 503, 504):
+                    raise TransientModelResponse(f"AI 查询接口返回 HTTP {exc.code}，请稍后重试。") from exc
                 raise ValueError(f"AI 查询接口返回 HTTP {exc.code}，请稍后重试。") from exc
             detail = _safe_error_detail(_read_bounded(exc).decode("utf-8", errors="replace"))
             raise ValueError(f"DeepSeek 接口返回错误：HTTP {exc.code} {detail}") from exc

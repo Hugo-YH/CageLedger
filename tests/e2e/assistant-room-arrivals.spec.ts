@@ -110,6 +110,18 @@ test("room arrival totals and reception evidence stay connected on desktop and m
     expect((await nextRequest).postDataJSON().arrivalContext.roomId).toBe(roomId);
     await expect(chat.getByRole("list", { name: /关联接收批次/ })).toHaveCount(2);
     await expect(chat.getByRole("list", { name: /关联接收批次/ }).last()).toContainText(batchNo);
+    await chat.getByRole("button", { name: "新话题" }).click();
+    const newRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/assistant/ask");
+    await input.fill("8103 这周会到多少动物？");
+    await input.press("Enter");
+    expect((await newRequest).postDataJSON()).toEqual({ question: "8103 这周会到多少动物？", history: [] });
+    await expect(answer).toHaveCount(3);
+    await expect(answer.last()).toContainText(/8103.*已核实\s*1\s*笼/);
+    await expect(chat.getByRole("button", { name: "新话题" })).toHaveAttribute("aria-pressed", "false");
+    await chat.getByRole("button", { name: "反馈此回答" }).last().click();
+    const feedback = page.getByRole("dialog", { name: "提交反馈" });
+    await expect(feedback.getByText("查询编号", { exact: false })).toBeVisible();
+    await expect(feedback.getByRole("textbox", { name: "问题描述" })).toHaveValue("");
   } finally {
     await page.request.delete(`/api/intake-batches/${batchId}`);
     await page.request.delete(`/api/rooms/${roomId}`);

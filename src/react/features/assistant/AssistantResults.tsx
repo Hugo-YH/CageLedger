@@ -78,7 +78,7 @@ export function AssistantResults({
     <AssistantResultTable key={result.page?.token ?? index} initial={result} {...navigation} />
   ));
   const basis = evidence?.basis ? <Typography.Text type="secondary">{evidence.basis}</Typography.Text> : null;
-  const disclosure = evidence?.detailMode === "collapsed" && (basis || tables.length > 0);
+  const collapseTables = evidence?.detailMode === "collapsed";
 
   return (
     <>
@@ -91,7 +91,13 @@ export function AssistantResults({
           ))}
         </ul>
       ) : null}
-      {disclosure ? (
+      {evidence?.scopeLabels?.length ? (
+        <div role="group" className="assistant-scope" aria-label="已应用的查询范围">
+          <span>查询范围</span> {evidence.scopeLabels.join(" · ")}
+        </div>
+      ) : null}
+      {collapseTables ? null : tables}
+      {basis || (collapseTables && tables.length > 0) ? (
         <Collapse
           ghost
           size="small"
@@ -105,18 +111,13 @@ export function AssistantResults({
               children: (
                 <Flex vertical gap="small">
                   {basis}
-                  {tables}
+                  {collapseTables ? tables : null}
                 </Flex>
               ),
             },
           ]}
         />
-      ) : (
-        <>
-          {basis}
-          {tables}
-        </>
-      )}
+      ) : null}
     </>
   );
 }
@@ -185,7 +186,6 @@ function FeeSummary({
             {summary.species ? ` · ${speciesLabel(summary.species)}` : ""}
           </Typography.Title>
         </Flex>
-        {groups.length !== 1 ? basis : null}
         {groups.length ? (
           groups.map((group) => (
             <FeeGroup
@@ -204,6 +204,7 @@ function FeeSummary({
               : "未查到所选月份的饲养费记录。"}
           </Typography.Text>
         )}
+        {groups.length !== 1 ? basis : null}
       </Flex>
     </Card>
   );
@@ -399,24 +400,9 @@ function AnimalsSummary({ summary, mobile, canLocate, locate }: Navigation & { s
   return (
     <Card size="small" style={{ minWidth: 0 }}>
       <Flex vertical gap={token.marginSM}>
-        <Flex vertical gap={token.marginXXS}>
-          <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
-            {summary.person}的{summary.countMetric === "cages" ? "饲养笼数" : ledger ? "动物数量" : "当前在养数量"}
-          </Typography.Title>
-          <Tag icon={<DatabaseOutlined aria-hidden />} className="assistant-source">
-            数据来源 {ledger ? "数量统计表" : "笼位图"}
-          </Tag>
-          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
-            截至 {period.asOf}
-            {period.month ? ` · ${monthLabel(period.month)}` : ""}
-            {iacuc ? ` · IACUC ${iacuc}` : ""}
-            {species ? ` · ${speciesLabel(species)}` : ""}
-            {personRole ? ` · ${personRoleLabel[personRole]}` : ""}
-          </Typography.Text>
-          {period.recordedThrough && period.recordedThrough !== period.asOf ? (
-            <Typography.Text type="secondary">最近记录日期 {period.recordedThrough}</Typography.Text>
-          ) : null}
-        </Flex>
+        <Typography.Title level={4} style={{ margin: 0, overflowWrap: "anywhere" }}>
+          {summary.person}的{summary.countMetric === "cages" ? "饲养笼数" : ledger ? "动物数量" : "当前在养数量"}
+        </Typography.Title>
         {summary.groups.length ? (
           summary.groups.map((group) => (
             <Flex key={group.pi} vertical gap={token.marginXS}>
@@ -435,6 +421,21 @@ function AnimalsSummary({ summary, mobile, canLocate, locate }: Navigation & { s
             {ledger ? "未查到符合范围的数量统计表记录。" : "未查到符合范围的在养记录。"}
           </Typography.Text>
         )}
+        <Flex vertical gap={token.marginXXS}>
+          <Tag icon={<DatabaseOutlined aria-hidden />} className="assistant-source">
+            数据来源 {ledger ? "数量统计表" : "笼位图"}
+          </Tag>
+          <Typography.Text type="secondary" style={{ overflowWrap: "anywhere" }}>
+            截至 {period.asOf}
+            {period.month ? ` · ${monthLabel(period.month)}` : ""}
+            {iacuc ? ` · IACUC ${iacuc}` : ""}
+            {species ? ` · ${speciesLabel(species)}` : ""}
+            {personRole ? ` · ${personRoleLabel[personRole]}` : ""}
+          </Typography.Text>
+          {period.recordedThrough && period.recordedThrough !== period.asOf ? (
+            <Typography.Text type="secondary">最近记录日期 {period.recordedThrough}</Typography.Text>
+          ) : null}
+        </Flex>
         {!notes?.length ? (
           <Typography.Text type="secondary">
             {ledger ? "按已保存数量统计表的登记结余汇总。" : "按当前在用的笼位占用记录汇总。"}

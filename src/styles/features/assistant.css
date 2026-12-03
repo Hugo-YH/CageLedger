@@ -145,6 +145,11 @@
   align-self: start;
 }
 
+.assistant-drawer .assistant-topic[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
 .assistant-drawer .assistant-conclusion [data-ui="markdown-content"] {
   font-size: var(--text-lg);
   line-height: 1.55;
@@ -162,6 +167,17 @@
 
 .assistant-drawer .assistant-evidence {
   border-block-start: 1px solid var(--line);
+}
+
+.assistant-drawer .assistant-scope {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.assistant-drawer .assistant-scope span {
+  margin-inline-end: var(--space-1);
+  font-weight: var(--weight-strong);
 }
 
 .assistant-drawer .assistant-records {
@@ -183,7 +199,7 @@
 
 .assistant-drawer .assistant-records dl > div {
   display: grid;
-  grid-template-columns: minmax(4em, 35%) minmax(0, 1fr);
+  grid-template-columns: minmax(4em, 42%) minmax(0, 1fr);
   gap: var(--space-2);
   padding-block: var(--space-1);
   overflow-wrap: anywhere;
