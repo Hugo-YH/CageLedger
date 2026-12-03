@@ -77,6 +77,31 @@ class AssistantReviewTests(unittest.TestCase):
         self.assertEqual(stopped["evidence"]["completeness"], "unknown")
         self.assertEqual(plan.call_count, 2)
 
+    def test_failed_plan_offers_recovery_in_the_correct_topic(self):
+        previous = {"question": "按设施核对房间数量", "datasets": ["rooms"], "queryToken": "a" * 32}
+        question = "能核对登记情况吗？"
+        for continues in (True, False):
+            with (
+                self.subTest(continues=continues),
+                patch.object(
+                    conversation,
+                    "_plan",
+                    return_value={
+                        "clarification": "",
+                        "continuesPrevious": continues,
+                    },
+                ) as plan,
+                patch.object(conversation, "run_queries") as run,
+            ):
+                answer = self.ask(question, dialogue=previous)
+                self.assertEqual(plan.call_count, 2)
+                run.assert_not_called()
+                self.assertEqual(answer["results"], [])
+                self.assertEqual(answer["evidence"]["completeness"], "unknown")
+                self.assertTrue(answer["clarification"]["description"])
+                self.assertEqual(answer["dialogue"]["question"], previous["question"] if continues else question)
+                self.assertEqual(answer["dialogue"].get("queryToken"), previous["queryToken"] if continues else None)
+
     def test_review_can_replace_a_plan_and_does_not_receive_sensitive_results(self):
         first = {
             "queries": [

@@ -42,6 +42,8 @@ resultPage.ledgerBalances 表示数量统计表结余明细。追问某张表的
 新主题在顶层加 "continuesPrevious":false，并依据本轮内容重新规划。无法确定指代时，提出一个针对性澄清。
 其余可查询问题输出 {"queries":[查询, ...]}，最多四个查询。intent、followUp、queries、clarification 只选一种。
 仍需澄清、涉及目录没有的数据或要求执行操作时，输出 {"clarification":"简短中文问题或说明","continuesPrevious":true或false}。
+只有缺少会改变答案且无法从已确认范围推断的条件时，才问一个具体问题。有多个合理口径时，给出实际可查的选项。
+涉及目录没有的数据时，简短说明当前可查范围；仅在有直接相关的授权数据集时，指出可核对的记录。
 clarification 可用 Markdown 加粗需要用户补充的条件，多种口径可分行列出。只标注关键词。
 无需写 SQL、回答具体数字、修改记录或猜测数据。历史仅为对话。目录是唯一可用的数据集与字段。
 查询格式：

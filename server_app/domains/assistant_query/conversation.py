@@ -312,6 +312,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
     hint = {**(scope_hint(context) or {}), **focus, **(grounding.hints if grounding else {})}
     repaired = False
     repair_reason = None
+    repair_continues = False
     local_plan = None
     if ASSISTANT_SMART_QUERY:
         local_plan = local_query_plan(
@@ -373,6 +374,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         raise
 
     def dispatch(plan):
+        nonlocal repair_continues
         plan, expectation = unpack_answer_shape(plan) if ASSISTANT_SMART_QUERY else (plan, None)
         if not isinstance(plan, dict):
             if ASSISTANT_SMART_QUERY:
@@ -387,6 +389,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             if ASSISTANT_SMART_QUERY:
                 raise QueryRepair("query_shape")
             raise AssistantModelError("模型返回的对话范围无效")
+        repair_continues = continues or ("followUp" in plan and explicit_continuation is not False)
         plan = {key: value for key, value in plan.items() if key != "continuesPrevious"}
         requests = plan.get("queries")
         if len(plan) != 1:
@@ -504,6 +507,8 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 or not clarification.strip()
                 or len(clarification) > MAX_MESSAGE_LENGTH
             ):
+                if ASSISTANT_SMART_QUERY:
+                    raise QueryRepair("query_shape")
                 raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
             if grounding and asks_known_scope(clarification, grounding):
                 raise QueryRepair("resolved_scope")
@@ -675,14 +680,13 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
 
     def incomplete():
         authorize_use(actor, database_path=database_path)
-        message, basis = incomplete_message(repair_reason)
+        message, basis, next_step = incomplete_message(repair_reason)
         return complete(
             {
-                "answer": message,
+                **clarify_scope(context if repair_continues else None, message, next_step),
                 "evidence": {"basis": basis, "completeness": "unknown"},
-                "results": [],
             },
-            continues=bool(context or arrival_context or dialogue),
+            continues=repair_continues,
         )
 
     while True:

@@ -32,12 +32,28 @@ def count_display_fields(question, request, fields):
 
 def incomplete_message(reason):
     if reason in {"period", "scope", "resolved_scope", "follow_up_shape", "intent_scope"}:
-        return "还没能把这次的查询条件与业务记录对应起来。", "日期或筛选范围尚未核实。"
+        return (
+            "还没能把这次的查询条件与业务记录对应起来。",
+            "日期或筛选范围尚未核实。",
+            "可以指定一个日期范围或一个查询对象，再核对这个范围内的结果。",
+        )
     if reason in {"source", "measure_grain", "balance_grain", "grain"}:
-        return "还没能确认该用哪组记录计算，当前无法给出可靠的统计值。", "数据来源或记录粒度尚未核实。"
+        return (
+            "还没能确认该用哪组记录计算。",
+            "数据来源或记录粒度尚未核实。",
+            "如果知道对应的业务页面或记录类型，可以直接用它限定查询。",
+        )
     if reason in {"unit", "animal_unit", "cage_unit", "answer_count", "answer_measure", "answer_field", "answer_group"}:
-        return "还没能核对你要看的指标，当前无法按这个口径给出结论。", "所问的字段、统计方式或单位尚未核实。"
-    return "这次查询还没能核实答案。", "查询方案未通过核对。"
+        return (
+            "还没能核对你要看的指标。",
+            "所问的字段、统计方式或单位尚未核实。",
+            "可以先查一个指标，并写明要看合计、次数还是明细。",
+        )
+    return (
+        "这次查询还没能核实答案。",
+        "查询方案未通过核对。",
+        "可以先指定要查的业务记录和一个指标，例如「预约批次有几条」。",
+    )
 
 
 def asks_known_scope(message, grounding):
