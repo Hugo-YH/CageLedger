@@ -2,7 +2,7 @@
 
 import re
 
-from .enum_filters import feedback_choices, module_literal
+from .enum_filters import feedback_choices, module_code_match, module_literal
 from .grounding import period_filters
 from .query_continuity import _authorized_scopes
 
@@ -21,7 +21,7 @@ _CONNECTORS = re.compile(
     r"用户|大家|站里|站上|后台|台账|模块|类别|类型|状态|站内|全站|系统里|系统|当前|现在|目前|这期|期间|全部|所有|整体|总共|一共|总计|总量|"
     r"这次|总的|单子|提了|提过|提交了|上报|报了|收到过|收到的|现在为止|已有|积累|累计|共计|共有|已经|保存|记录|登记|录入|收录|留档|收到|反馈过|"
     r"同时|顺便|顺带|另外|以及|分别|各自|对应|具体|它们|他们|这些|每条的|"
-    r"一下|出来|一份|一张|看看|只看|只查|只算|改看|换成|换到|换看|换查|如果|那么|那|"
+    r"一下|出来|一份|一张|看看|(?:只|仅)(?:统计|核对|查询|筛选)|只看|只查|只算|改看|换成|换到|换看|换查|如果|那么|那|"
     r"[问看查算列数记报过各条共总计和及跟并的里是在有多少了都再让我给把也要呢吗嘛么啊呀吧呗？?。，,！!、；;：:\s]"
 )
 # Replacing longer known labels first prevents extended labels from being mistaken for shorter ones.
@@ -42,7 +42,7 @@ _NAMED_MODULE = re.compile(
 )
 _NON_LITERAL = re.compile(r"所有|全部|哪些|哪[个几]|每个|分别|以外|不是|除了|不含|不看|不包括|包含|或者|以及|和|按|哪")
 _PREFIX = re.compile(
-    r"^(?:那(?:么)?|我想看|我想查|请问|帮我查|帮我看|麻烦|请|看看|看下|查下|只看|只查|只算|换成|换到|改看|查看|统计|查|看|在)\s*"
+    r"^(?:那(?:么)?|我想看|我想查|请问|帮我查|帮我看|麻烦|请|看看|看下|查下|(?:只|仅)(?:统计|核对|查询|筛选)|只看|只查|只算|换成|换到|改看|查看|统计|查|看|在)\s*"
 )
 
 
@@ -63,7 +63,10 @@ def named_module(text):
 
 def _choices(text):
     found = {}
-    if value := named_module(text):
+    if code := module_code_match(text):
+        found["module"] = {code[1]: code[1]}
+        text = text[: code.start()] + " " + text[code.end() :]
+    elif value := named_module(text):
         literal = module_literal(text)
         # Resolve a cited value as one token before looking for kind/status words inside it.
         field, code = _OPTIONS.get(value.casefold(), ("module", value)) if not literal else ("module", value)
@@ -71,7 +74,12 @@ def _choices(text):
             code = value
         found["module"] = {code: value}
         if literal:
-            text = re.sub(r"模块名(?:称)?(?:完全|严格|精确)?(?:等于|匹配|为|是)?", "模块", text)
+            text = re.sub(
+                r"(?:模块(?:名(?:称)?|标识符?|代码|编码|代号|ID|code)|module[ _-]+(?:id|key|code))\s*(?:完全|严格|精确)?(?:等于|匹配|为|是|=)?",
+                "模块",
+                text,
+                flags=re.I,
+            )
             text = re.sub(r"[「“‘\"]" + re.escape(value) + r"[」”’\"]", " ", text)
         else:
             text = text.replace(value, " ", 1)

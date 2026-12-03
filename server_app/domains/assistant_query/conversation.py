@@ -22,6 +22,7 @@ from .answers import business_answer, clarify_scope, legacy_answer
 from .business_routes import asks_saved_sheet_metadata
 from .business_workflows import WORKFLOW_GUIDE, local_query_plan, workflow_answer
 from .capabilities import mentions_business_topic, planner_catalog
+from .comparison_calendar import ground_month_comparison
 from .dialogue import (
     MAX_MESSAGE_LENGTH,
     new_topic_question,
@@ -180,6 +181,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         ground_text = room_choice_question(dialogue, question)
         grounding = ground_question(actor, ground_text, today, room_id=page_room_id, database_path=database_path)
         if not grounding.clarification and record is None:
+            grounding = ground_month_comparison(grounding, question, today)
+            if grounding is None:
+                return clarify("想把两个月都统计到各自的几号？请指定一个已发生的截止日。", continues=bool(dialogue))
             if reply := workflow_answer(
                 actor,
                 question,
@@ -701,7 +705,6 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 progress("repair_query", "重新核对查询条件")
             correction = getattr(exc, "plan", None)
             if correction is None:
-                # Retrieve fresh authorized definitions; model feedback contains no stored values.
                 latest_catalog = describe_catalog(actor, database_path=database_path)
                 full = {**planner_catalog(latest_catalog, ""), "businessDate": today.isoformat()}
                 try:

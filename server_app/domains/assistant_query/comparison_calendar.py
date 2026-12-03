@@ -2,6 +2,7 @@
 
 import re
 from calendar import monthrange
+from dataclasses import replace
 from datetime import date, timedelta
 
 from .grounding import Period, calendar_periods, day_number
@@ -9,6 +10,18 @@ from .grounding import Period, calendar_periods, day_number
 _MONTH = re.compile(r"月")
 _WEEK = re.compile(r"周|星期|礼拜")
 _WHOLE = re.compile(r"整(?:整)?(?:个)?(?:周|月|星期)|(?:周|月)(?:全期|整期|全月)|全(?:周|月)")
+_NEGATED_MONTH = re.compile(
+    r"(?:不(?:要|用|必)?|别)(?:按|看|比|算|取|把|拿|用|统计|比较|上个月|上月|的){0,4}(?:整(?:个)?月|全月)"
+)
+_DAY_NUM = r"(?:[0-9]{1,2}|[一二三四五六七八九十]{1,3})"
+_MONTH_PHASE = re.compile(
+    r"(?P<today>(?:(?:按|照|依|对齐|只算到|算到|截至|截止|到)?(?:今天|今日|这(?:个)?月|本月)"
+    r"(?:的|这个|已经过的|已过的|已走过的)?(?:日号|号数|日期进度|进度|天数)))|"
+    rf"(?:(?:各自|每月|每个月|两(?:个)?月|两边|两期)(?:都|各)?(?:只(?:看|算|取|比|统计))?|(?<=月)|(?<=月的))"
+    rf"(?:前|头)(?P<first>{_DAY_NUM})(?:个自然)?天|"
+    rf"(?:从[1一][号日](?:算)?到|到(?={_DAY_NUM}[日号]为止))(?P<through>{_DAY_NUM})[日号](?:为止)?|"
+    r"(?P<same>(?:按|只比|比)?(?:相同|同一|同样|同)(?:日|月内)?进度)"
+)
 _YOY = re.compile(r"同比|去年同期|去年同(?:月|一周)|(?<![a-z0-9_.-])yoy(?![a-z0-9_.-])", re.I)
 _CUTOFF_DAY = re.compile(
     r"(?:截至到?|截止到?|统计到|算到|只到|(?<=月)到)\s*([0-9]{1,2}|[一二三四五六七八九十]{1,3})[日号]"
@@ -82,10 +95,70 @@ def _month_period(p):
     return not p.bound and p.start.day == 1 and p.end == p.start.replace(day=monthrange(p.start.year, p.start.month)[1])
 
 
+def month_phase_windows(question, today):
+    """None means ordinary calendar rules; an empty tuple means the requested day needs clarification."""
+    matches = list(_MONTH_PHASE.finditer(question))
+    if not matches and not _NEGATED_MONTH.search(question):
+        # Reuse already supported month-to-cutoff windows in the generic planner,
+        # including its date hints. An unresolved day must never become a full month.
+        if not re.search(
+            r"截至|截止|算到|统计到|同期|进度|月内|月初|前\s*[0-9一二三四五六七八九十]+天|[号日](?:为止|之前|以前)",
+            question,
+        ):
+            return None
+        periods = calendar_periods(question, today)
+        months = [p for p in periods if _month_period(p)]
+        if not months or not (asks_comparison(question) or "同期" in question):
+            return None
+        bounds = [p for p in periods if p.bound]
+        bare = [m for m in _CUTOFF_DAY.finditer(question) if not any(m[0] in p.text for p in periods)]
+        if bounds or bare:
+            return _month_cutoff_pair(question, today, periods, bounds, bare) or ()
+        if "同期" in question and len(periods) == 2 and len(months) == 1:
+            other = next(p for p in periods if p != months[0])
+            if other.start.day == 1 and other.start < other.end and other.start.month == other.end.month:
+                return align_pair(*_direction(periods, question), question, today) or ()
+        return (
+            None
+            if len(months) != 2
+            or not re.search(
+                r"月初|进度|(?:初|前|头)\s*[0-9一二三四五六七八九十]+天|[号日](?:为止|之前|以前)",
+                question,
+            )
+            else ()
+        )
+    subject = _MONTH_PHASE.sub(" ", _NEGATED_MONTH.sub(" ", question))
+    months = calendar_periods(subject, today)
+    if len(months) == 1 and _month_period(months[0]) and asks_comparison(question):
+        months = (*months, prior_period(months[0], bool(_YOY.search(question))))
+    if len(months) != 2 or not all(_month_period(p) for p in months) or months[0].start == months[1].start:
+        return None
+    days = {day_number(m["first"] or m["through"]) for m in matches if m["first"] or m["through"]}
+    if any(m["today"] for m in matches) or not days and any(p.start <= today <= p.end for p in months):
+        days.add(today.day)
+    if len(days) != 1 or _WHOLE.search(subject):
+        return ()
+    day = days.pop()
+    if not 1 <= day <= 31:
+        return ()
+    pair = tuple(Period(p.text, p.start, p.start.replace(day=min(day, p.end.day))) for p in _direction(months, subject))
+    return pair if all(p.end <= today for p in pair) else ()
+
+
+def ground_month_comparison(grounding, question, today):
+    """Apply identical, locally verified windows to the workflow and the generic fallback."""
+    windows = month_phase_windows(question, today)
+    if windows is None:
+        return grounding
+    return replace(grounding, periods=windows) if windows else None
+
+
 def calendar_mentions(question, today):
     """Remove complete date literals longest-first so a month cannot eat the prefix of its cutoff."""
     mentions = [p.text for p in calendar_periods(question, today)]
     mentions.extend(m[0] for m in _CUTOFF_DAY.finditer(question))
+    if month_phase_windows(question, today):
+        mentions.extend(m[0] for pattern in (_MONTH_PHASE, _NEGATED_MONTH) for m in pattern.finditer(question))
     return sorted(set(mentions), key=len, reverse=True)
 
 
@@ -151,6 +224,8 @@ def _month_cutoff_pair(question, today, periods, open_days, bare):
 
 
 def period_pair(question, today):
+    if (phase := month_phase_windows(question, today)) is not None:
+        return phase or None
     periods = calendar_periods(question, today)
     bounds = [p for p in periods if p.bound]
     bare = [m for m in _CUTOFF_DAY.finditer(question) if not any(m[0] in p.text for p in periods)]

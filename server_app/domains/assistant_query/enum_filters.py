@@ -100,8 +100,23 @@ _FEEDBACK_MODULE = ("feedback", "module")
 _QUOTES = re.compile(r'「([^」\n]{1,100})」|“([^”\n]{1,100})”|"([^"\n]{1,100})"|‘([^’\n]{1,100})’')
 
 
+_CODE_FIELD = r"(?:模块\s*(?:标识符?|代码|编码|代号|ID|code|key)|(?<![A-Za-z0-9_])module[\s_-]+(?:ID|code|key))"
+_CODE_OPERATOR = r"\s*(?:(?:完全等于|精确匹配|等于|为|是|=|[：:])\s*)?"
+_CODE_VALUE = re.compile(
+    _CODE_FIELD + _CODE_OPERATOR + r"([A-Za-z0-9_](?:[A-Za-z0-9_./-]{0,78}[A-Za-z0-9_])?)(?![A-Za-z0-9_/-])", re.I
+)
+
+
+def module_code_match(question):
+    """An explicit module ID or code is a literal, including an unknown historical code."""
+    matches = list(_CODE_VALUE.finditer(question))
+    return matches[0] if len(matches) == 1 else None
+
+
 def module_literal(question):
-    """Only a quoted field choice is an instruction to use the stored value literally."""
+    """A named code or a quoted field choice specifies the exact stored value."""
+    if code := module_code_match(question):
+        return code[1]
     hits = list(_QUOTES.finditer(question))
     if len(hits) != 1:
         return None
@@ -109,6 +124,7 @@ def module_literal(question):
     before, after = question[: match.start()], question[match.end() :]
     if (
         re.search(r"模块(?:名(?:称)?)?(?:完全|严格|精确)?(?:等于|匹配|为|叫|是)?\s*[:：]?\s*$", before)
+        or re.search(_CODE_FIELD + _CODE_OPERATOR + "$", before, re.I)
         or re.match(r"\s*(?:这个|的)?模块", after)
         or re.fullmatch(r"(?:那|那么)?(?:只看|只查|换成|选|按|用)?\s*", before)
         and re.fullmatch(r"\s*(?:的|呢|吧)?[？?。！!]*", after)
@@ -121,6 +137,11 @@ def feedback_calendar_text(question):
     """Protect an exact feedback-module literal, preserving all dates outside it."""
     if not module_literal(question):
         return question
+    if code := module_code_match(question):
+        # Ignore the characters that are part of the ID, while leaving
+        # explicit dates on either side available to calendar grounding.
+        if re.search(r"反馈|工单", question) or not question[code.end() :].strip(" 的呢吗？?。"):
+            return question[: code.start(1)] + " " * len(code[1]) + question[code.end(1) :]
     prompt = _QUOTES.sub("", question)
     if not re.search(r"反馈|工单", prompt) and not re.fullmatch(
         r"\s*(?:那(?:么)?|只看|只查|请查)?模块名(?:称)?(?:完全|严格|精确)等于\s*[？?。]?\s*", prompt

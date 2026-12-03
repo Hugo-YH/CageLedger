@@ -5,7 +5,7 @@ import re
 from calendar import monthrange
 from datetime import date
 
-from .comparison_calendar import align_pair, asks_comparison, period_pair, prior_period
+from .comparison_calendar import align_pair, asks_comparison, month_phase_windows, period_pair, prior_period
 from .comparison_measures import DIMS, classify, describe_key, dimension, qualifiers, receipt_units, wants_breakdown
 from .comparison_results import collect_period, render
 from .grounding import Period, calendar_periods, period_filters, resolve_room
@@ -309,6 +309,10 @@ def comparison_answer(
             p.start.day != 1 or p.end.day != monthrange(p.end.year, p.end.month)[1] for p in pair
         )
         if month_only:
+            if month_phase_windows(question, today) or re.search(r"截至|截止|统计到|算到", question):
+                return _clarify(
+                    "报销单只登记结算月份，无法核实各月指定截止日前的差额。要比较这两个月的整月登记金额吗？"
+                )
             if not all("月" in p.text or p.start.day == 1 and p.start.month == p.end.month for p in pair):
                 return _clarify("报销单登记只有结算月份，想核对哪两个月的已登记金额？")
             pair = tuple(

@@ -94,3 +94,21 @@ class FeedbackModuleResolutionTests(unittest.TestCase):
                 with self.subTest(month=month):
                     answer = self.ask(f"{month}模块名完全等于「十二月私有」的反馈有几条？")
                     self.assertIn(expected, answer["answer"])
+
+    def test_explicit_module_code_uses_stored_literal_with_saved_month_and_status(self):
+        code = "legacy-ledger.v7"
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            conn.execute("UPDATE feedback SET module=? WHERE id IN ('ticket-0','ticket-2','ticket-3')", (code,))
+        with patch.object(conversation, "_call_model", side_effect=AssertionError("explicit local module ID")):
+            for field in ("模块标识为", "模块 ID 等于", "module code:", "模块编码="):
+                with self.subTest(field=field):
+                    reply = self.ask(f"只统计{field} {code} 的反馈有几条？")
+                    self.assertIn("3 条", reply["answer"])
+            prior = self.ask("上月已关闭的反馈有几条？")
+            narrowed = self.ask(f"那只统计模块代码为 {code} 的呢？", prior["dialogue"])
+            self.assertIn("1 条", narrowed["answer"])
+            absent = self.ask("只统计模块 ID 等于 never-used-code 的反馈有几条？")
+            self.assertIn("0 条", absent["answer"])
+            self.assertNotIn("clarification", absent)
+            uncertain = self.ask("只统计杂务专线模块的反馈有几条？")
+            self.assertIn("clarification", uncertain)
