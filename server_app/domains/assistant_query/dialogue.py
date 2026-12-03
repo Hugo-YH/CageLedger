@@ -122,6 +122,7 @@ def scope_hint(scope):
 
 
 def with_dialogue(reply, question, previous, *, continues=False):
+    token = reply.pop("_queryToken", None)
     root = previous["question"] if continues and previous else question
     datasets = list(dict.fromkeys(item["dataset"] for item in reply["results"]))[:4]
     if not datasets and continues and previous:
@@ -136,10 +137,34 @@ def with_dialogue(reply, question, previous, *, continues=False):
             "question": root,
             **({"clarification": clarification} if clarification else {}),
             **({"datasets": datasets} if datasets else {}),
+            **({"queryToken": token} if token else {}),
             **(
                 {"queryToken": previous["queryToken"]}
-                if continues and previous and previous.get("queryToken") and "clarification" in reply
+                if not token and continues and previous and previous.get("queryToken") and "clarification" in reply
                 else {}
             ),
         },
+    }
+
+
+def room_choice_question(dialogue, question):
+    if (
+        dialogue
+        and dialogue.get("clarification") == "请确认所需饲养间。"
+        and question.strip("。！？，?! ") in {"生物岛", "生物岛设施", "珠江新城", "珠江新城设施"}
+    ):
+        return dialogue["question"] + "，设施选" + question
+    return question
+
+
+def review_payload(catalog, question, history, dialogue, hint, metadata):
+    return {
+        "catalog": catalog,
+        "question": question,
+        "previousQuestions": history,
+        "dialogue": {k: v for k, v in (dialogue or {}).items() if k in ("question", "datasets")},
+        "contextScope": {
+            k: hint[k] for k in ("confirmedFields", "currentRoom", "countMetric", "feeMetric") if k in hint
+        },
+        "executed": metadata,
     }

@@ -2,7 +2,7 @@
 
 import re
 
-from .animal_question import mentioned_species
+from .animal_question import is_person_reference, mentioned_species
 from .query import DATASETS
 
 _ROW_LABELS = {"name", "displayName", "title", "code", "batchNo", "documentNumber", "number"}
@@ -89,3 +89,68 @@ def loses_fee_species(plan, context, question):
         and isinstance(queries, list)
         and any(isinstance(q, dict) and q.get("dataset") == "feeding_fee_monthly" for q in queries)
     )
+
+
+def intent_continues(context, intent, question):
+    return bool(
+        context
+        and isinstance(intent, dict)
+        and intent.get("kind") == context.kind
+        and (
+            is_person_reference(intent.get("person"))
+            or (
+                context.person
+                and (
+                    intent.get("person") is None
+                    or (intent.get("person") == context.person and context.person not in question)
+                )
+                and bool(intent.keys() & {"species", "feeMetric", "countMetric", "ledgerPeriod", "period"})
+            )
+        )
+    )
+
+
+def repaired_fee_plan(retry, plan, context, question):
+    intent = retry.get("intent") if isinstance(retry, dict) else None
+    update = retry.get("followUp") if isinstance(retry, dict) else None
+    if (
+        (isinstance(intent, dict) and intent.get("kind") == "feeding_fee" and "species" in intent)
+        or (
+            isinstance(update, dict)
+            and context
+            and context.kind == "feeding_fee"
+            and ("species" in update or context.species)
+            and not loses_fee_species(retry, context, question)
+        )
+        or (isinstance(retry, dict) and "clarification" in retry)
+    ):
+        return retry
+    return {
+        "clarification": "请确认要单独核对哪个物种的饲养费。",
+        "continuesPrevious": bool(context and plan.get("continuesPrevious") is not False),
+    }
+
+
+def review_confirms_scope(reason, metadata):
+    # Review sees schema, never local dates or values. Only an independently
+    # established check for every query can override a request to revise.
+    check = {"period": "periodMatched", "unit": "unitMatched"}.get(reason)
+    return bool(check and all(q.get("answerCoverage", {}).get(check) is True for q in metadata["queries"]))
+
+
+def bind_correction(plan, correction, dialogue):
+    """Carry a scope through a semantic repair unless the first plan explicitly starts a new topic."""
+    if not isinstance(plan, dict) or not isinstance(correction, dict):
+        return correction
+    has_token = dialogue and dialogue.get("queryToken")
+    if "continuesPrevious" not in plan and not ("followUp" in plan and has_token):
+        return correction
+    carry = plan.get("continuesPrevious", True)
+    if (
+        carry
+        and has_token
+        and plan.keys() & {"queries", "followUp"}
+        and not correction.keys() & {"queries", "followUp", "clarification"}
+    ):
+        return None
+    return {**correction, "continuesPrevious": carry}

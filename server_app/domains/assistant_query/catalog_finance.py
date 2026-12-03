@@ -6,6 +6,17 @@ from .catalog_projection import link as _link
 from .catalog_projection import project as _project
 from .model import Dataset, Relation
 
+
+def _recorded_boolean(key, label):
+    path = f"'$.{key}'"
+    value = f"json_extract(payload, {path})"
+    return (
+        f"CASE WHEN json_type(payload, {path}) IN ('true', 'false', 'integer') AND {value} IN (0, 1) THEN {value} END",
+        label,
+        "boolean",
+    )
+
+
 FINANCE_DATASETS: dict[str, Dataset] = {
     "quantity_sheets": _project(
         "数量统计表",
@@ -113,6 +124,8 @@ FINANCE_DATASETS: dict[str, Dataset] = {
             "pi": ("json_extract(payload, '$.pi')", "项目负责人", "people"),
             "sourceType": ("source_type", "费用来源"),
             "status": ("workflow_status", "流程状态"),
+            "signedStatementReturned": _recorded_boolean("signedStatementReturned", "签字结算单是否交回"),
+            "reimbursementFormReturned": _recorded_boolean("reimbursementFormReturned", "报销单是否交回"),
             "currentVersionId": ("current_version_id", "当前结算版本 ID"),
             "versionNumber": ("current_version_no", "当前版本号", "integer"),
             "latestEventAt": ("latest_event_at", "最近事件时间"),

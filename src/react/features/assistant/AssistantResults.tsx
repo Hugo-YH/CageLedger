@@ -11,11 +11,8 @@ import type {
   AssistantSummary,
 } from "../../../contracts/assistant";
 import { speciesLabel } from "../../../domain/intake";
-import {
-  AssistantResultTable,
-  RecordButton,
-  type AssistantResultNavigation as Navigation,
-} from "./AssistantResultTable";
+import { AssistantEvidenceDetails } from "./AssistantEvidenceDetails";
+import { RecordButton, type AssistantResultNavigation as Navigation } from "./AssistantResultTable";
 import { feeSource, feeStatus, number, yuan } from "./assistantResultFormatting";
 
 const feeMetrics: Array<{ key: AssistantFeeMetric; label: string }> = [
@@ -24,7 +21,6 @@ const feeMetrics: Array<{ key: AssistantFeeMetric; label: string }> = [
   { key: "payableAmount", label: "应缴饲养费" },
 ];
 const personRoleLabel: Record<AssistantPersonRole, string> = { pi: "项目负责人", owner: "实验负责人" };
-const animalSummaryColumns = new Set(["pi", "recordedAnimals", "activeCages", "missingCages"]);
 
 function monthLabel(month: string) {
   const [year, value] = month.split("-");
@@ -59,27 +55,6 @@ export function AssistantResults({
 }) {
   if (!evidence && !summary && hasMessage && results.every(({ rows }) => !rows.length)) return null;
 
-  const details = results.filter((result) => {
-    if (evidence && !result.rows.length && hasMessage) return false;
-    if (summary?.kind === "feeding_fee") return result.dataset !== "feeding_fee_monthly";
-    if (summary?.kind !== "current_animals") return true;
-    if (summary.source === "quantity_sheets") {
-      const ledgerDataset = result.dataset === "quantity_sheets" || result.dataset === "quantity_rows";
-      return !ledgerDataset || result.rows.length > 0 || summary.groups.length > 0;
-    }
-    if (result.dataset !== "occupancies") return true;
-    return (
-      (result.rows.length > 0 || summary.groups.length > 0) &&
-      !result.columns.every(({ key }) => animalSummaryColumns.has(key))
-    );
-  });
-
-  const tables = details.map((result, index) => (
-    <AssistantResultTable key={result.page?.token ?? index} initial={result} {...navigation} />
-  ));
-  const basis = evidence?.basis ? <Typography.Text type="secondary">{evidence.basis}</Typography.Text> : null;
-  const collapseTables = evidence?.detailMode === "collapsed";
-
   return (
     <>
       {summary?.kind === "feeding_fee" ? <FeeSummary summary={summary} {...navigation} /> : null}
@@ -96,28 +71,7 @@ export function AssistantResults({
           <span>查询范围</span> {evidence.scopeLabels.join(" · ")}
         </div>
       ) : null}
-      {collapseTables ? null : tables}
-      {basis || (collapseTables && tables.length > 0) ? (
-        <Collapse
-          ghost
-          size="small"
-          className="assistant-evidence"
-          expandIcon={({ isActive }) => <RightOutlined aria-hidden rotate={isActive ? 90 : undefined} />}
-          styles={{ header: { minHeight: navigation.mobile ? 44 : undefined } }}
-          items={[
-            {
-              key: "evidence",
-              label: "查看依据",
-              children: (
-                <Flex vertical gap="small">
-                  {basis}
-                  {collapseTables ? tables : null}
-                </Flex>
-              ),
-            },
-          ]}
-        />
-      ) : null}
+      <AssistantEvidenceDetails {...{ results, summary, evidence, hasMessage }} {...navigation} />
     </>
   );
 }

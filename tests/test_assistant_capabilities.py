@@ -132,6 +132,19 @@ class AssistantCapabilityTests(unittest.TestCase):
                 self.assertEqual(details["rows"], [])
                 self.assertEqual(counted["rows"], [{"records": 0}])
 
+    def test_unfamiliar_phrasing_receives_the_visible_sources_and_business_definitions(self):
+        fallback = planner_catalog(self.catalog, "之前那边有动静吗")
+        self.assertIn("receiptDate", fallback["sourceGuide"]["intake_receipts"])
+        self.assertTrue(all("example" in group for group in fallback["capabilities"]))
+        limited = {
+            "datasets": [item for item in self.catalog["datasets"] if item["id"] == "rooms"],
+            "limit": self.catalog["limit"],
+        }
+        metadata = planner_catalog(limited, "之前那边有动静吗")
+        self.assertEqual(set(metadata["sourceGuide"]), {"rooms"})
+        self.assertEqual([g["datasets"] for g in metadata["capabilities"]], [["rooms"]])
+        self.assertNotIn("example", metadata["capabilities"][0])
+
     def test_cross_domain_question_and_unfamiliar_vocabulary(self):
         matched = planner_catalog(self.catalog, "接收批次分到了哪些检疫批次，各批的来源供应商是什么")
         self.assertEqual(set(matched["selectedCapabilities"]), {"reception", "quarantine"})

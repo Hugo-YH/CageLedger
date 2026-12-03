@@ -78,6 +78,7 @@ def deepseek_chat_json(
     model: str | None = None,
     sensitive_input: bool = False,
     max_tokens: int | None = None,
+    fast_json: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Send a chat request and return the parsed JSON object and token usage."""
     if not DEEPSEEK_API_KEY:
@@ -93,7 +94,8 @@ def deepseek_chat_json(
         ],
     }
     endpoint = urlsplit(DEEPSEEK_API_URL)
-    if selected_model == "deepseek-flash" and endpoint.scheme == "https" and endpoint.hostname == "api.deepseek.com":
+    official = endpoint.scheme == "https" and endpoint.hostname == "api.deepseek.com"
+    if official and (selected_model == "deepseek-flash" or (fast_json and selected_model == "deepseek-v4-pro")):
         payload["thinking"] = {"type": "disabled"}
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens

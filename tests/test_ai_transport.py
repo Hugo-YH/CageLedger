@@ -108,6 +108,24 @@ class AiTransportTests(unittest.TestCase):
                 self.assertEqual(body["max_tokens"], 4096)
                 self.assertEqual(body.get("thinking"), {"type": "disabled"} if official else None)
 
+    def test_assistant_can_request_fast_pro_json_on_the_official_endpoint(self):
+        response = b'{"choices":[{"message":{"content":"{}"}}]}'
+        for url, fast, enabled in (
+            ("https://api.deepseek.com/chat/completions", True, True),
+            ("https://api.deepseek.com/chat/completions", False, False),
+            ("https://gateway.invalid/chat", True, False),
+        ):
+            with (
+                self.subTest(url=url, fast=fast),
+                patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+                patch.object(ai, "DEEPSEEK_API_URL", url),
+                patch.object(ai, "urlopen", return_value=io.BytesIO(response)) as send,
+            ):
+                ai.deepseek_chat_json("rules", "text", model="deepseek-v4-pro", fast_json=fast)
+                self.assertEqual(
+                    json.loads(send.call_args.args[0].data).get("thinking"), {"type": "disabled"} if enabled else None
+                )
+
     def test_large_valid_response_below_limit_is_accepted(self):
         payload = {"choices": [{"message": {"content": '{"ok": true}'}}], "padding": "x" * (2 * 1024 * 1024)}
         stream = io.BytesIO(json.dumps(payload).encode())

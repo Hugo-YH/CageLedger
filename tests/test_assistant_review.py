@@ -6,6 +6,9 @@ from datetime import date
 from unittest.mock import patch
 
 from server_app.domains.assistant_query import conversation
+from server_app.domains.assistant_query.model import QueryError
+from server_app.domains.assistant_query.planner_repair import QueryRepair, repair_context
+from server_app.domains.assistant_query.query import describe_catalog
 from tests import test_assistant_query as fixtures
 
 
@@ -14,6 +17,40 @@ class AssistantReviewTests(unittest.TestCase):
 
     def ask(self, question, **kwargs):
         return conversation.ask(fixtures.ADMIN, {"question": question, **kwargs}, database_path=self.db)
+
+    def test_retry_diagnosis_contains_only_authorized_schema_and_fixed_error_text(self):
+        catalog = describe_catalog(fixtures.ADMIN, database_path=self.db)
+        catalog["datasets"] = [s for s in catalog["datasets"] if s["id"] == "placement_tasks"]
+        invalid = "私有笼卡标记"
+        plan = {
+            "queries": [
+                {
+                    "dataset": "placement_tasks",
+                    "select": ["actualMoveInDate", invalid, None],
+                    "filters": [{"field": "status", "value": invalid}],
+                    "metrics": [{"op": "count", "as": invalid}, {"op": [], "field": invalid}],
+                },
+                {"dataset": "rooms", "select": ["id"]},
+            ]
+        }
+        conflict = "查询使用的日期与提问所指业务事件不同"
+        error = QueryRepair("scope")
+        error.__cause__ = QueryError(conflict)
+        retry = repair_context({}, error, plan, catalog)
+        self.assertEqual(retry["repairAdvice"], conflict)
+        self.assertEqual(
+            retry["rejectedQuerySchema"],
+            [
+                {
+                    "dataset": "placement_tasks",
+                    "select": ["actualMoveInDate"],
+                    "filters": ["status"],
+                    "metrics": [{"op": "count"}],
+                }
+            ],
+        )
+        error.__cause__ = QueryError(invalid)
+        self.assertNotIn("repairAdvice", repair_context({}, error, plan, catalog))
 
     def test_incorrect_unit_is_repaired_once_before_reading(self):
         wrong = {"queries": [{"dataset": "intake_batches", "metrics": [{"op": "count", "as": "total"}]}]}
@@ -29,6 +66,10 @@ class AssistantReviewTests(unittest.TestCase):
         self.assertEqual(answer["evidence"]["completeness"], "empty")
         self.assertEqual(plan.call_count, 2)
         self.assertEqual(plan.call_args.args[-1]["repairReason"], "animal_unit")
+        self.assertEqual(
+            plan.call_args.args[-1]["rejectedQuerySchema"],
+            [{"dataset": "intake_batches", "metrics": [{"op": "count"}]}],
+        )
         self.assertEqual((run.call_count, review.call_count), (1, 1))
         with patch.object(conversation, "_plan", return_value=wrong) as plan:
             stopped = self.ask("预约的批次总共有多少只？")

@@ -13,8 +13,18 @@ SPECIES_TERMS = re.compile(
 )
 
 ANIMAL_SOURCES = {
-    "cage_map": ("笼位图", "笼位台账"),
-    "quantity_sheets": ("数量统计表", "数量台账", "统计表"),
+    "cage_map": ("笼位图", "笼位台账", "笼图", "图上", "图里"),
+    "quantity_sheets": (
+        "数量统计月表",
+        "数量统计表",
+        "数量月表",
+        "数量表",
+        "数量台账",
+        "统计表",
+        "月表",
+        "表上",
+        "表里",
+    ),
 }
 SOURCE_WORD = "(?:" + "|".join(name for names in ANIMAL_SOURCES.values() for name in names) + ")"
 SOURCE_QUALIFIER = re.compile(
@@ -41,6 +51,10 @@ METRIC_REPLY = re.compile(
 )
 COMBINED_SUBJECT = re.compile(r"[\u3400-\u9fff]{2}(?:和|与|及|同|跟)[\u3400-\u9fff]{2}")
 SUBJECT_REFERENCE = re.compile(r"(?:[他她它我你]们?(?:自己)?|[上前]面(?:提到的)?|[这那](?:里|边|个|些)|该|前者|后者)")
+ROOM_HEADCOUNT_SUFFIX = re.compile(
+    r"^\s*(?:号房?|房间?|屋里?|室|里|内|的|现在|目前|当前|今天|一共|总共|还|正在|实际|动物|\s)*"
+    r"(?:在养|饲养|养着|养了|养(?=多少|几)|存栏|(?:还?有|几|多少)(?:多少|几)?[只笼])"
+)
 
 
 def mentioned_species(text):
@@ -70,9 +84,26 @@ def inherit_headcount_subject(question, person):
     return None
 
 
+def animal_source_choice(text):
+    matches = {code for code, names in ANIMAL_SOURCES.items() if any(name in text for name in names)}
+    if len(matches) > 1:
+        selected, excluded = set(), set()
+        for phrase in re.split(r"[，,。；;！？?!]", text):
+            named = {code for code, terms in ANIMAL_SOURCES.items() if any(t in phrase for t in terms)}
+            if len(named) == 1:
+                if re.search(r"不(?:用|看|要|算|按|查)|别(?:用|看|算|按|查)|排除", phrase):
+                    excluded.update(named)
+                elif re.search(r"只(?:用|看|算|按|查)|为准", phrase):
+                    selected.update(named)
+        choice = (selected or matches) - excluded
+        if len(choice) == 1:
+            return choice.pop(), False
+    both = len(matches) == 2 or bool(re.search(r"两(?:个|种|套)(?:口径|来源)", text))
+    return (next(iter(matches)) if len(matches) == 1 and not both else None), both
+
+
 def animal_source(text):
-    matches = [code for code, names in ANIMAL_SOURCES.items() if any(name in text for name in names)]
-    return matches[0] if len(matches) == 1 else None
+    return animal_source_choice(text)[0]
 
 
 def explicit_person_roles(text):
@@ -97,6 +128,9 @@ def person_role_reply(question):
 
 def source_reply(question):
     text = question.strip().rstrip("。！？?!").strip()
+    text = re.sub(r"^(?:那(?:么|就)?)?(?:只(?:看|查|算)|换成|换到|改看|改查)\s*", "", text)
+    if text in {"表上呢", "表上", "表里的呢", "表里呢"}:
+        return "quantity_sheets"
     if SOURCE_QUALIFIER.sub("", text).strip() in ("", "吧", "呢") or SOURCE_REPLY.fullmatch(text):
         return animal_source(text)
     return None

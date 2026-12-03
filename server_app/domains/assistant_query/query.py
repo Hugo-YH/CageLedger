@@ -16,6 +16,7 @@ from server_app.shared.money_fields import exact_cents
 
 from .arrival_records import read_arrival_page
 from .catalog import DATASETS
+from .enum_filters import metadata as enum_metadata
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError
 from .paging import read_reference, remember_query
@@ -71,7 +72,8 @@ def describe_catalog(actor, *, database_path=None):
                 "grain": spec.grain,
                 "description": spec.description,
                 "fields": [
-                    {"key": key, "label": field.label, "type": field.kind} for key, field in spec.fields.items()
+                    {"key": key, "label": field.label, "type": field.kind, **enum_metadata(name, key)}
+                    for key, field in spec.fields.items()
                 ],
                 "relations": [_describe_relation(key, relation, catalog) for key, relation in spec.relations.items()],
             }
@@ -201,6 +203,10 @@ def _filters(items, fields):
     for item in _array(items, MAX_FILTERS, "筛选条件"):
         _object(item, {"field", "op", "value"}, "筛选条件", ("field", "op"))
         expr, field = fields.get(item["field"])
+        # Historic date columns can contain an empty string. Range, IS NULL,
+        # and not-null predicates must agree with the date aggregate's missing count.
+        if field.kind in {"month", "date"}:
+            expr = f"NULLIF({expr}, '')"
         op = _string(item["op"], "筛选运算", 24)
         value = item.get("value")
         if op in ("isNull", "notNull") and "value" not in item:
@@ -411,7 +417,7 @@ class Query:
             inner = ", ".join([self.projection, *self.record_key_sql, self.extreme_projection])
             keys = ", ".join(_identifier(f"__record{i}") for i in range(len(self.spec.key)))
             sql = (
-                f"SELECT * FROM (SELECT {inner} FROM ({source}) {self.row_scope}) "
+                f"SELECT *, COUNT(*) OVER () AS __matchedCount FROM (SELECT {inner} FROM ({source}) {self.row_scope}) "
                 f"WHERE __dateValue = __extreme ORDER BY {keys} LIMIT ? OFFSET ?"
             )
         else:
@@ -420,11 +426,14 @@ class Query:
         columns = [{"key": name, "label": field.label, "type": field.kind} for name, (_, field) in self.output.items()]
         rows, targets, size = [], [], 0
         has_more = False
+        matched_count = None
         for record in cursor:
             check_deadline()
             if len(rows) == self.limit:
                 has_more = True
                 break
+            if self.extreme_projection:
+                matched_count = record["__matchedCount"]
             values = {name: _display_value(record[name], field.kind) for name, (_, field) in self.output.items()}
             target = None
             if self.target:
@@ -450,6 +459,7 @@ class Query:
             "grain": self.spec.grain,
             "columns": columns,
             "rows": rows,
+            **({"matchedCount": matched_count} if matched_count is not None else {}),
             **({"targets": targets} if self.target else {}),
             "nextOffset": next_offset if has_more and next_offset <= MAX_OFFSET else None,
         }
@@ -554,7 +564,15 @@ def in_room(request, room_id):
 
 
 def run_queries(
-    actor, requests, *, database_path=None, progress=None, room_id=None, expected_access=None, page_requests=None
+    actor,
+    requests,
+    *,
+    database_path=None,
+    progress=None,
+    room_id=None,
+    expected_access=None,
+    page_requests=None,
+    before_read=None,
 ):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
         if expected_access is not None and access != expected_access:
@@ -564,6 +582,8 @@ def run_queries(
         if progress is not None:
             labels = "、".join(dict.fromkeys(query.spec.label for query in queries))
             progress("read_business_data", f"读取{labels}记录")
+        if before_read is not None:
+            before_read(conn, check_deadline, access, catalog, queries)
         fee_sources = {}
         # Only the public metric projection may change on later pages. Keep all
         # predicates, including the authorized room restriction, from execution.
@@ -594,15 +614,19 @@ def query_page(actor, body, *, database_path=None):
         if offset < start or (offset - start) % limit:
             raise QueryError("分页偏移不属于原查询")
         keys = []
-        if "roomArrivals" in request:
+        if "recordChain" in request:
+            from .chain_records import read_chain_page
+
+            result = read_chain_page(conn, check_deadline, access, request["recordChain"], offset, limit)
+        elif "roomArrivals" in request:
             result = read_arrival_page(conn, check_deadline, access, request["roomArrivals"], offset, limit)
-            if result["nextOffset"] is not None and result["nextOffset"] > MAX_OFFSET:
-                result["nextOffset"] = None
         else:
             query = Query({**request, "offset": offset}, visible_catalog(DATASETS, access))
             result = query.execute(conn, check_deadline, {}, record_keys=keys)
             if reference.present is not None:
                 result = reference.present(result)
+        if result["nextOffset"] is not None and result["nextOffset"] > MAX_OFFSET:
+            result["nextOffset"] = None
         result["page"] = {
             "token": body["token"],
             "offset": offset,

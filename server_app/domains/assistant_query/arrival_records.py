@@ -142,12 +142,9 @@ def _card_tasks(encoded):
     return by_receipt
 
 
-def _batch(row, room_name, dates, mode):
-    receipts = _objects(row["receipts"])
-    tasks_by_receipt = _card_tasks(row["tasks"])
+def _linked_lines(receipts, registration):
     ids = Counter(item["id"] for item in receipts if isinstance(item.get("id"), str) and item["id"])
     lines = defaultdict(list)
-    registration = json.loads(row["lines"]) if row["lines"] else []
     line_ids = Counter(
         line["id"] for line in registration if isinstance(line, dict) and isinstance(line.get("id"), str) and line["id"]
     )
@@ -164,13 +161,25 @@ def _batch(row, room_name, dates, mode):
             unassigned = True
             continue
         lines[linked].append(line)
+    if len(receipts) == 1 and len(ids) == 1:
+        receipt_id = next(iter(ids))
+        lines[receipt_id].extend(lines.pop(None, []))
+        lines[receipt_id].extend(lines.pop("", []))
+    elif lines.get(None) or lines.get(""):
+        unassigned = True
+    return ids, lines, unassigned
+
+
+def _batch(row, room_name, dates, mode):
+    receipts = _objects(row["receipts"])
+    tasks_by_receipt = _card_tasks(row["tasks"])
+    registration = json.loads(row["lines"]) if row["lines"] else []
+    ids, lines, unassigned = _linked_lines(receipts, registration)
     totals = BatchCount()
     batch_room = room_name is not None and room_name == (row["room_name"] or "").strip()
     for receipt in receipts:
         receipt_id = receipt.get("id") if isinstance(receipt.get("id"), str) else None
         own_lines = lines.get(receipt_id, []) if receipt_id else []
-        if len(receipts) == 1 and receipt_id:
-            own_lines = [*own_lines, *lines.get(None, []), *lines.get("", [])]
         tasks = tasks_by_receipt.pop(receipt_id, []) if receipt_id else []
         if not receipt_id or ids[receipt_id] > 1:
             if batch_room or any(t["mine"] for t in tasks):
@@ -178,7 +187,7 @@ def _batch(row, room_name, dates, mode):
             continue
         before = totals.receipts
         _receipt_counts(receipt, tasks, own_lines, batch_room, mode, dates, totals)
-        if totals.receipts > before and (unassigned or (len(receipts) > 1 and (lines.get(None) or lines.get("")))):
+        if totals.receipts > before and unassigned:
             totals.missing.add("只数")
     for tasks in tasks_by_receipt.values():
         _receipt_counts({}, tasks, [], False, mode, dates, totals)
@@ -187,12 +196,16 @@ def _batch(row, room_name, dates, mode):
     return totals
 
 
-def arrival_counts(conn, deadline, room, week, mode, species, *, offset=0, limit=ARRIVAL_PAGE_SIZE):
+def arrival_counts(
+    conn, deadline, room, week, mode, species, *, offset=0, limit=ARRIVAL_PAGE_SIZE, receipt_period=None
+):
     """Summaries are computed over all matching batches independently of the detail display limit."""
     room_name = room["name"].strip()
     unique = conn.execute("SELECT COUNT(*) FROM rooms WHERE trim(name)=?", (room_name,)).fetchone()[0] == 1
     params = {"room": room["id"], "name": room_name, "unique_name": unique, "species": species}
     dates = tuple((week + timedelta(days=offset)).isoformat() for offset in (0, 6, -7, -1))
+    if receipt_period is not None:
+        dates = (*dates[:2], receipt_period.start.isoformat(), receipt_period.end.isoformat())
     total = BatchCount()
     issues = Counter()
     details = []
@@ -205,6 +218,7 @@ def arrival_counts(conn, deadline, room, week, mode, species, *, offset=0, limit
         if not amounts.receipts:
             continue
         batches += 1
+        total.receipts += amounts.receipts
         total.cages += amounts.cages
         total.animals += amounts.animals
         total.known_cages |= amounts.known_cages

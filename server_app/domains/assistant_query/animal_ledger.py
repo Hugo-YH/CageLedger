@@ -48,8 +48,11 @@ def _species(sheet, room):
 def _matching_sheets(conn, scope, today, check_deadline, *, restricted):
     role = "owner" if getattr(scope, "person_role", None) == "owner" else "pi"
     period = getattr(scope, "ledger_period", None)
-    conditions = ["q.month = ?" if period else "q.month <= ?", f"typeof(q.{role}) = 'text'", f"instr(q.{role}, ?) > 0"]
-    params = [(period or today.isoformat())[:7], scope.person]
+    conditions = ["q.month = ?" if period else "q.month <= ?"]
+    params = [(period or today.isoformat())[:7]]
+    if scope.person:
+        conditions.extend([f"typeof(q.{role}) = 'text'", f"instr(q.{role}, ?) > 0"])
+        params.append(scope.person)
     if restricted:
         conditions.append("assistant_room_allowed(q.room_id)")
     if room_id := getattr(scope, "room_id", None):
@@ -71,7 +74,9 @@ def _matching_sheets(conn, scope, today, check_deadline, *, restricted):
     )
     for row in rows:
         check_deadline()
-        if scope.person in split_person_names(row[role]) and _date(row["month"] + "-01") is not None:
+        if (not scope.person or scope.person in split_person_names(row[role])) and _date(
+            row["month"] + "-01"
+        ) is not None:
             yield row
 
 

@@ -112,6 +112,7 @@ class AssistantRoomArrivalsTests(unittest.TestCase):
         self.task("early", "earlier", "r", "one", status="active", actual="2026-11-30", planned="2026-10-26")
         all_reply = self.reply()
         self.assertIn("2 笼", all_reply["answer"])
+        self.assertIn("只数总计待核实", all_reply["answer"])
         self.assertNotIn("9 只", all_reply["answer"])
         ctx = all_reply["arrivalContext"]
         remaining = self.reply("还有多少没到？", arrival_context=ctx)
@@ -233,6 +234,8 @@ class AssistantRoomArrivalsTests(unittest.TestCase):
         reply = self.reply()
         first = reply["results"][0]
         self.assertIn("52 笼", reply["answer"])
+        self.assertEqual(reply["results"][1]["rows"], [{"batches": 52, "cages": 52, "animals": None}])
+        self.assertEqual(reply["evidence"]["items"][0]["resultIndexes"], [1, 0])
         self.assertEqual((len(first["rows"]), first["nextOffset"]), (50, 50))
         token = first["page"]["token"]
 

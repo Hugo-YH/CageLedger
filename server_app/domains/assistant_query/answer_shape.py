@@ -3,8 +3,10 @@
 import re
 from dataclasses import dataclass
 
+from .enum_filters import normalize_enum_filters
 from .grounding import _field, _requested_event, _temporal, period_filters
 from .model import QueryError
+from .planner_syntax import planner_syntax
 from .query import DATASETS, MAX_COLUMNS, Query
 from .review_policy import count_display_fields
 
@@ -77,6 +79,7 @@ class QueryShapes:
 def unpack_answer_shape(plan):
     if not isinstance(plan, dict):
         return plan, None
+    plan = planner_syntax(plan)
     top = plan.get("answerShape")
     read_shape(top)
     result = {key: value for key, value in plan.items() if key != "answerShape"}
@@ -241,6 +244,30 @@ def amount_fields(question, dataset, projected):
     return tuple(p for p in projected if p in monetary) if not requested else ()
 
 
+def account_flags(question):
+    if re.search(r"几个|几名|几位|多少|条数|总数", question):
+        return ()
+    if not re.search(
+        r"是否|是不是|有没有|能不?能|能否|可否|可不可以|了没|吗|有无|啥状态|什么状态|状态.{0,4}(?:怎样|如何|是什么)|"
+        r"(?:核对|看看|确认|列出|查看).{0,35}(?:启用状态|账号状态|账户状态|结算锁定权限|结算锁定授权)|"
+        r"(?:能|可以).{0,10}锁.{0,10}[？?]",
+        question,
+    ):
+        return ()
+    fields = []
+    # A status used to identify people (e.g. “已启用的账号”) stays a qualifier.
+    active_question = re.sub(r"(?:已|未)?(?:启用|停用|禁用)的", "", question)
+    if re.search(r"启用|停用|禁用|停了|能(?:否|不能)(?:正常)?登[录陆]|账号状态|账户状态", active_question):
+        fields.append("active")
+    lock_question = re.sub(r"(?:有|无|有权|可以)(?:结算锁定(?:权限|授权)|锁定结算)的", "", question)
+    if re.search(
+        r"(?:结算|账单|权限|授权|能否|能不能|可以).{0,8}锁(?:定|账)?|锁(?:定|住)?.{0,8}(?:结算|账单|权限|授权)",
+        lock_question,
+    ):
+        fields.append("canLockBilling")
+    return tuple(fields)
+
+
 def _focus(question, dataset, selected, declared):
     # A literal under an equality filter can also occur in the question, but only
     # field labels (never values or SQL) can identify a column for the answer.
@@ -253,7 +280,15 @@ def _focus(question, dataset, selected, declared):
         named = [p for p in named if _field(dataset, p).kind != "money" or p in monetary]
         declared = [p for p in declared if _field(dataset, p).kind != "money" or p in monetary]
     return tuple(
-        dict.fromkeys([*monetary, *([event] if event and _temporal(dataset, event) else []), *declared, *named])
+        dict.fromkeys(
+            [
+                *(f for f in account_flags(question) if dataset == "system_users" and (f in selected or f in declared)),
+                *monetary,
+                *([event] if event and _temporal(dataset, event) else []),
+                *declared,
+                *named,
+            ]
+        )
     )
 
 
@@ -453,10 +488,10 @@ def independently_matched_unit(request, shape, question):
     return False
 
 
-def normalize_answer_queries(question, requests, *, expectation=None, today=None):
+def normalize_answer_queries(question, requests, *, expectation=None, today=None, inherited=False):
     if not isinstance(requests, list) or not 1 <= len(requests) <= 4:
         raise QueryError("一次可执行一至四项业务查询")
-    normalized = [_canonical(q) for q in requests]
+    normalized = [normalize_enum_filters(question, _canonical(q), inherited=inherited) for q in requests]
     declared = resolve_output_shapes(expectation, normalized)
     per_query = isinstance(expectation, QueryShapes)
     if len(normalized) > 1 and not per_query:

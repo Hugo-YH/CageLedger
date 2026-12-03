@@ -119,7 +119,9 @@ def _reply(conn, deadline, access, room, week, context, today):
         known.append(f"{amounts.animals} 只")
     if known:
         qualifier = "，已核实" if missing else "共"
-        answer = f"{title}{noun}{label}{qualifier} {'、'.join(known)}。"
+        totals_due = [unit for unit in ("笼数", "只数") if issues[unit]]
+        limit = f"，{'、'.join(totals_due)}总计待核实" if totals_due else ""
+        answer = f"{title}{noun}{label}{qualifier} {'、'.join(known)}{limit}。"
     elif batches or missing:
         answer = f"{title}{noun}{label}的数量待核对。"
     else:
@@ -134,7 +136,43 @@ def _reply(conn, deadline, access, room, week, context, today):
             if token:
                 result["page"] = {"token": token, "offset": 0, "previousOffset": None}
         results.append(result)
+        results.append(
+            {
+                "dataset": "room_arrivals",
+                "label": f"{room.name}已核实小计",
+                "grain": "所选房间及目标周的全部关联批次",
+                "columns": [
+                    {"key": "batches", "label": "关联批次数", "type": "integer"},
+                    {"key": "cages", "label": "已核实笼数（笼）", "type": "integer"},
+                    {"key": "animals", "label": "已核实只数（只）", "type": "integer"},
+                ],
+                "rows": [
+                    {
+                        "batches": batches,
+                        "cages": amounts.cages if amounts.known_cages else None,
+                        "animals": amounts.animals if amounts.known_animals else None,
+                    }
+                ],
+                "nextOffset": None,
+            }
+        )
     completeness = ("partial" if known else "unknown") if missing else ("complete" if batches else "empty")
+    period = f"目标周 {week} 至 {week_end}"
+    if mode == "all":
+        period += f"，接收周 {source_week} 至 {week - timedelta(days=1)}"
+    items = [
+        {
+            "label": noun + field,
+            "unit": unit,
+            "basis": rule,
+            "period": period,
+            **({"resultIndexes": [1, 0]} if results else {}),
+        }
+        for field, unit, rule in (
+            ("笼数", "笼", "逐次核对实际接收笼卡和进驻任务，只汇入可归属该房间的笼数。"),
+            ("只数", "只", "汇总来源仍有效、可归属该房间的人工接收登记明细。"),
+        )
+    ]
     follow = []
     if rows and not detail:
         follow.append(_choice("看批次明细", "有哪些批次？"))
@@ -149,6 +187,7 @@ def _reply(conn, deadline, access, room, week, context, today):
         "followUps": follow[:2],
         "evidence": {
             "basis": basis,
+            "items": items,
             "completeness": completeness,
             "missing": missing,
             "detailMode": "expanded" if detail else "collapsed",

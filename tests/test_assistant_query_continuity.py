@@ -17,6 +17,7 @@ from server_app.domains.assistant_query.query_refinement import (
     FollowUpClarification,
     corrected_calendar_question,
     generic_follow_up_queries,
+    local_date_follow_up,
 )
 from server_app.domains.assistant_query.references import read_focus
 from server_app.persistence.bootstrap import initialize_schema
@@ -54,6 +55,64 @@ class GenericContinuityTests(unittest.TestCase):
             replacement_room_id=replacement_room_id,
             periods=periods,
         )[0]
+
+    def test_spoken_date_changes_repeat_the_receipt_measure_and_preserve_supplier(self):
+        dates = ("2026-08-24", "2026-08-25", "2026-08-24")
+        with sqlite3.connect(self.db) as conn:
+            for n, (day, cages, supplier) in enumerate(zip(dates, (8, 11, 40), ("甲", "甲", "乙"), strict=True)):
+                payload = json.dumps({"receipts": [{"id": str(n), "actualReceiptDate": day, "cardCount": cages}]})
+                conn.execute(
+                    "INSERT INTO intake_batches(id,batch_no,status,updated_at,payload,supplier) VALUES(?,?,'received','v',?,?)",
+                    (str(n), "AB" + str(n), payload, supplier),
+                )
+        request = {
+            "dataset": "intake_receipts",
+            "filters": [condition("receiptDate", dates[1]), condition("batch.supplier", "甲")],
+            "metrics": [{"op": "sum", "field": "cardCount", "as": "cages"}],
+        }
+        token = self.save(request)
+        previous = {"question": "上一统计日甲供应商接收了几笼？", "datasets": ["intake_receipts"], "queryToken": token}
+        with (
+            patch.object(conversation, "business_today", return_value=date(2026, 8, 26)),
+            patch.object(conversation, "_plan", side_effect=AssertionError("unexpected model call")),
+        ):
+            for text in (
+                "换到24日吧",
+                "那前天的呢",
+                "把日期改到8月24号再算一遍",
+                "统计日期换到前天，其他条件照旧",
+                "不是25号，是24号",
+            ):
+                with self.subTest(text=text):
+                    result = conversation.ask(ACTOR, {"question": text, "dialogue": previous}, database_path=self.db)
+                    self.assertIn("8 笼", result["answer"])
+                    self.assertEqual(result["results"][0]["dataset"], "intake_receipts")
+                    self.assertIn("2026-08-24", str(result["evidence"]["items"]))
+            for phrase in (
+                "换个日期到24号呢，还是算实际接收的笼数",
+                "把日期改成前天吧，收货一共多少笼",
+                "那8月24号呢，接收笼数还是按原来算",
+            ):
+                with self.subTest(phrase=phrase):
+                    result = conversation.ask(ACTOR, {"question": phrase, "dialogue": previous}, database_path=self.db)
+                    self.assertIn("8 笼", result["answer"])
+                    self.assertIn("2026-08-24", str(result["evidence"]["items"]))
+            events = {**request, "metrics": [{"op": "count", "as": "events"}]}
+            other = {**previous, "queryToken": self.save(events)}
+            counted = conversation.ask(
+                ACTOR, {"question": "那24号呢，实际接收了几次？", "dialogue": other}, database_path=self.db
+            )
+            self.assertEqual(counted["results"][0]["rows"], [{"events": 1}])
+        for token, changed in (
+            (previous, "那24号呢，实际接收了几次"),
+            (other, "那24号呢，实际接收了几笼"),
+            (previous, "那24号呢，乙供应商实际接收几笼"),
+            (previous, "那24号呢，计划接收了几笼"),
+            (previous, "那24号呢，实际接收的笼数按品系分组"),
+        ):
+            self.assertIsNone(local_date_follow_up(changed, (), actor=ACTOR, dialogue=token, database_path=self.db))
+        self.assertIsNone(local_date_follow_up("改到前天只查乙供应商", ()))
+        self.assertIsNone(local_date_follow_up("换24日的动物只数", ()))
 
     def test_add_group_or_species_and_change_time_preserve_independent_conditions(self):
         subject = condition("pi", "内部人员", "person")
@@ -482,6 +541,8 @@ class GenericAskScopeTests(unittest.TestCase):
             ("不是上周，而是本周的生物岛检疫记录", "本周的生物岛检疫记录"),
             ("查上月提交的，今年6月，不对，是7月完成的事项", "查上月提交的，2026年7月完成的事项"),
             ("先看前天，改查昨天，哦不，是今天", "先看今天"),
+            ("上月的登记人名单，刚才口误，其实想查本月", "本月的登记人名单"),
+            ("先查六月的房间，打错了，改查七月", "先查七月的房间"),
             ("改查本月登记的任务", "改查本月登记的任务"),
             ("上周采样、本周检测，各有多少？", "上周采样、本周检测，各有多少？"),
             ("上月登记，改查本月入房的任务", "上月登记，改查本月入房的任务"),

@@ -13,6 +13,7 @@ from .animal_period import explicit_ledger_period, planned_ledger_period, read_l
 from .animal_question import (
     ANIMAL_SOURCES,
     animal_source,
+    animal_source_choice,
     count_metric_reply,
     count_term,
     explicit_count_metric,
@@ -231,9 +232,11 @@ class Scope:
     source: str | None = None
     person_role: str | None = None
     ledger_period: str | None = None
-    room_id: str | None = None  # Bound by the visible room chip for this request.
+    room_id: str | None = None  # Effective room filter in the current read snapshot.
+    spoken_room_id: str | None = None  # Only rooms explicitly named in the conversation are inherited.
     fee_metric: str | None = None
     count_metric: str | None = None
+    compare_sources: bool = False  # Both sources were requested in this turn.
 
     def payload(self):
         return {
@@ -247,6 +250,7 @@ class Scope:
             **({"detail": self.detail} if self.detail else {}),
             **({"species": self.species} if self.species else {}),
             **({"source": self.source} if self.source else {}),
+            **({"roomId": self.spoken_room_id} if self.spoken_room_id else {}),
             **({"ledgerPeriod": self.ledger_period} if self.ledger_period else {}),
             **({"feeMetric": self.fee_metric} if self.fee_metric else {}),
             **({"countMetric": self.count_metric} if self.count_metric else {}),
@@ -351,12 +355,12 @@ def planned_scope(value, question, history, today, *, previous_question=None):
     planned_source = value.get("source")
     if "source" in value and (not isinstance(planned_source, str) or planned_source not in ANIMAL_SOURCES):
         raise QueryError("模型返回的动物数量来源无效")
-    source = animal_source(question)
-    if "sourceText" in value and planned_source and _name(value["sourceText"], limit=80) in question:
+    source, both_named = animal_source_choice(question)
+    if not both_named and "sourceText" in value and planned_source and _name(value["sourceText"], limit=80) in question:
         source = source or planned_source
     if scope.count_metric is None and explicit_count_metric(question) == "cages":
         scope = replace(scope, count_metric="cages")
-    scope = replace(scope, source=source)
+    scope = replace(scope, source=source, compare_sources=both_named)
     try:
         period = (
             planned_ledger_period(value["ledgerPeriod"], user_text, today)
@@ -377,7 +381,13 @@ def planned_scope(value, question, history, today, *, previous_question=None):
 def read_context(value, today):
     if value is None:
         return None
-    scope = _base_scope(value, ("months", "cutoff", "detail", "species", "source", "ledgerPeriod", "feeMetric"))
+    scope = _base_scope(
+        value, ("months", "cutoff", "detail", "species", "source", "ledgerPeriod", "feeMetric", "roomId")
+    )
+    if "roomId" in value:
+        if scope.kind != "current_animals":
+            raise QueryError("该查询不接受饲养间条件")
+        scope = replace(scope, spoken_room_id=_name(value["roomId"], limit=128))
     if "feeMetric" in value:
         scope = replace(scope, fee_metric=_fee_metric(scope.kind, value["feeMetric"]))
     if "species" in value:
@@ -497,6 +507,10 @@ def text_follow_up(scope, question, *, today=None):
         return replace(scope, species=None)
     if species := requested_species(fragment):
         return replace(scope, species=species)
+    if scope.kind == "feeding_fee" and re.fullmatch(
+        r"(?:那|其中)?(?:实际)?(?:应缴|要交|要付|应付|该交|支持额|减免额|自付)(?:的)?(?:金额|多少钱|多少)?", fragment
+    ):
+        return explicit_fee_metric_scope(scope, fragment)
     if scope.kind == "feeding_fee" and fragment in FEE_METRIC_REPLIES:
         return replace(scope, fee_metric=FEE_METRIC_REPLIES[fragment])
     if person_role := person_role_reply(question):
@@ -572,6 +586,40 @@ def _count_metric(kind, value):
     if kind != "current_animals" or value not in ("animals", "cages"):
         raise QueryError("在养数量的统计单位无效")
     return value
+
+
+_BILL_METRICS = {
+    "payableAmount": r"应(?:缴|付|交|承担)|(?:需要|应当|应该|应|还得|还要|得|需|要|该)[缴付交]|"
+    r"(?:实际)?[缴付交掏](?:多少钱?|几元|几块)|自付|自掏|自担|自己(?:承担|负担|出|掏)",
+    "supportAmount": r"单位支持|中心支持|支持(?:额|了多少|多少)|支持金额|减免(?:额|金额|了多少|多少)|单位补贴",
+    "grossAmount": r"产生(?:的)?(?:额|金额|费用|饲养费|了多少|多少)|(?:减免|支持)前(?:的)?(?:金额|费用|饲养费)|原始(?:金额|费用)",
+}
+_PAID_FEE = re.compile(
+    r"已(?:经|实际)?[缴付交]|(?:实际)?[缴付交](?:费)?了|(?:实缴|实付|到账|入账|付款凭证|缴款记录)|"
+    r"实际(?:支付|缴纳|付出|交了|缴了|付了)(?!需|要|应)"
+)
+
+
+def explicit_fee_metric_scope(scope, question):
+    if scope.kind != "feeding_fee":
+        return scope
+    if _PAID_FEE.search(question):
+        raise Clarification(
+            "饲养费账单登记的是应缴、产生额和单位支持。核实实际支付金额需要相应的付款或到账记录。", scope
+        )
+    # Something explicitly asked in this turn wins over an inherited focus or a
+    # mistaken model hint. Support deducted before a payable is a basis, not a second total.
+    text = re.sub(
+        r"(?:扣除|扣掉|减去|减掉|扣完|扣了)(?:单位|中心)?(?:的)?(?:支持(?:额|金额)?|减免(?:额|金额)?)(?:以后|之后|后)?",
+        "",
+        question,
+    )
+    metrics = {key for key, pattern in _BILL_METRICS.items() if re.search(pattern, text)}
+    if len(metrics) == 1:
+        return replace(scope, fee_metric=metrics.pop())
+    if len(metrics) > 1:
+        return replace(scope, fee_metric=None)
+    return scope
 
 
 def _fee_metric(kind, value):

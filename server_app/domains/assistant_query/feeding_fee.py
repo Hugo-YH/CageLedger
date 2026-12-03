@@ -178,7 +178,7 @@ def fee_owner_projects(conn, months, person, group, project, check_deadline):
         ) WHERE {" AND ".join(conditions)} ORDER BY iacuc""",
         [*months, *months, FROZEN_SOURCE, *FROZEN_WORKFLOW_STATUSES, *args],
     )
-    matched, projects = False, set()
+    matched, unresolved, projects = False, False, set()
     for row in rows:
         check_deadline()
         if person in split_person_names(row["owner"]):
@@ -186,9 +186,11 @@ def fee_owner_projects(conn, months, person, group, project, check_deadline):
             code = normalize_iacuc_number(row["iacuc"])
             if 0 < len(code) <= 64 and is_valid_iacuc_number(code):
                 projects.add(code)
+            else:
+                unresolved = True
             if len(projects) == 8:
                 break
-    return matched, sorted(projects)
+    return matched, sorted(projects), unresolved
 
 
 def _read_snapshots(conn, keys, check_deadline):

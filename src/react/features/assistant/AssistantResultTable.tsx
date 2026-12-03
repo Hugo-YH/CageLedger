@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AssistantQueryResult, AssistantTarget } from "../../../contracts/assistant";
 import { loadAssistantPage } from "../../api/assistant";
 import { ApiError } from "../../api/client";
-import { formatCell, number } from "./assistantResultFormatting";
+import { formatCell, isExactRecordTarget, number } from "./assistantResultFormatting";
 
 export type AssistantResultNavigation = {
   mobile: boolean;
@@ -19,10 +19,7 @@ export function RecordButton({
   locate,
   label,
 }: Omit<AssistantResultNavigation, "canLocate"> & { target: AssistantTarget; label?: string }) {
-  const exact =
-    (target.view === "cages" && target.roomId) ||
-    (target.view === "workflow-center" && target.workflowId) ||
-    (target.view === "billing-quantity-saved" && target.sheetId);
+  const exact = isExactRecordTarget(target);
   return (
     <Button
       type="link"

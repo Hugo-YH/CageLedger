@@ -14,6 +14,31 @@ def _verified_quantity(expr, type_expr):
     )
 
 
+# Match complete registration lines to one actual receipt, never the batch's
+# header quantity. A legacy line without a receipt key belongs only to a batch
+# with one receipt. JSON iterators are guarded against malformed scalar entries.
+_RECEIPT_QUANTITY = """
+CASE WHEN json_type(reg.payload,'$.lines')='array' THEN (
+    WITH receipts AS (
+        SELECT value ->> '$.id' AS rid FROM json_each(b.payload,'$.receipts') WHERE type='object'
+    ), lines AS (
+        SELECT type, CASE WHEN type='object' THEN value ELSE '{}' END AS body FROM json_each(reg.payload,'$.lines')
+    ), parts AS (
+        SELECT type, body ->> '$.id' AS lid, body ->> '$.receiptId' AS rid,
+               CASE WHEN json_type(body,'$.quantity')='integer' AND body ->> '$.quantity'>=0
+               THEN body ->> '$.quantity' END AS quantity FROM lines
+    )
+    SELECT CASE WHEN (SELECT COUNT(*) FROM receipts WHERE rid=r.value ->> '$.id')=1
+        AND NOT EXISTS (SELECT 1 FROM parts WHERE type!='object' OR (lid IS NOT NULL AND typeof(lid)!='text')
+                        OR (COALESCE(rid,'')='' AND (SELECT COUNT(*) FROM receipts)!=1)
+                        OR (COALESCE(rid,'')!='' AND rid NOT IN (SELECT rid FROM receipts WHERE rid IS NOT NULL)))
+        AND NOT EXISTS (SELECT 1 FROM parts WHERE lid IS NOT NULL GROUP BY lid HAVING COUNT(*)>1)
+        AND COUNT(*)>0 AND COUNT(quantity)=COUNT(*) THEN SUM(quantity) END
+    FROM parts WHERE rid=r.value ->> '$.id' OR COALESCE(rid,'')=''
+) END
+"""
+
+
 OPERATIONS_DATASETS: dict[str, Dataset] = {
     "rooms": _project(
         "饲养间",
@@ -210,12 +235,15 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
     "intake_receipts": _project(
         "接收记录",
         "每行一次有独立明细的批次接收",
-        "intake_batches b JOIN json_each(b.payload, '$.receipts') r ON r.type = 'object' WHERE json_extract(r.value, '$.id') IS NOT NULL",
+        "intake_batches b JOIN json_each(b.payload, '$.receipts') r ON r.type = 'object' "
+        "LEFT JOIN reception_registrations reg ON reg.batch_id=b.id AND reg.source_batch_version=b.updated_at "
+        "AND b.updated_at != '' WHERE json_extract(r.value, '$.id') IS NOT NULL",
         {
             "id": ("json_extract(r.value, '$.id')", "接收明细 ID"),
             "batchId": ("b.id", "预约批次 ID"),
             "receiptDate": ("json_extract(r.value, '$.actualReceiptDate')", "实际到货日期", "date"),
             "cardCount": ("json_extract(r.value, '$.cardCount')", "到货笼卡数", "integer"),
+            "verifiedQuantity": (_RECEIPT_QUANTITY, "本次实际接收核实只数", "integer"),
             "plannedMoveInDate": ("json_extract(r.value, '$.plannedMoveInDate')", "计划入驻日期", "date"),
         },
         key=("batchId", "id"),
@@ -408,6 +436,7 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
             "version": ("r.version", "报告版本", "integer"),
             "number": ("json_extract(r.payload, '$.number')", "报告编号"),
             "issuedDate": ("json_extract(r.payload, '$.issuedDate')", "出具日期", "date"),
+            "issuedBy": ("json_extract(r.payload, '$.issuedBy.name')", "出具人", "people"),
         },
         relations={"test": _link("quarantine_tests", "testId")},
         target=("quarantine-reports", {"batchId": "quarantineBatchId", "reportId": "id"}),
@@ -475,7 +504,12 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
             "severity": ("severity", "异常等级", "integer"),
             "status": ("status", "处置状态"),
             "responsible": ("responsible_name", "处置人员", "people"),
-            "recheckDueDate": ("NULLIF(substr(recheck_due_at, 1, 10), '')", "复查到期日期", "date"),
+            "actionNote": ("action_note", "已登记处置说明"),
+            "recheckDueDate": (
+                "CASE WHEN date(julianday(substr(recheck_due_at,1,10)))=substr(recheck_due_at,1,10) THEN substr(recheck_due_at,1,10) END",
+                "复查到期日期",
+                "date",
+            ),
             "resolvedAt": ("resolved_at", "结案时间"),
             "updatedAt": ("updated_at", "更新时间"),
         },
@@ -495,6 +529,7 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
             "id": ("id", "处置事件 ID"),
             "findingId": ("finding_id", "异常 ID"),
             "eventType": ("event_type", "事件类型"),
+            "note": ("note", "登记的事件说明"),
             "at": ("at", "事件时间"),
             "actor": ("actor_name", "记录人", "people"),
         },

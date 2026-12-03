@@ -3,6 +3,8 @@
 import re
 
 from . import grounding
+from .calendar_followup import replacement_literal
+from .measure_followup import restated_measure
 from .model import QueryError
 from .query_continuity import (
     _authorized_scopes,
@@ -11,12 +13,13 @@ from .query_continuity import (
     _predicate_group,
     _stated_boolean,
     _time_fields,
+    verified_measure_date,
 )
 
 _DATE_CORRECTION = re.compile(
-    r"(?P<pause>[，,。；;、？?！!\s]*)(?P<hesitation>(?:[哦噢]?不(?:对)?|说错了?|记错了?|写错了?|等等|算了)[，,、\s]*)?"
+    r"(?P<pause>[，,。；;、？?！!\s]*)(?P<hesitation>(?:[哦噢哎呃啊]?不(?:对|是|不)?|(?:我刚才|刚才|我)?(?:说错|记错|写错|打错|口误)(?:了)?|等等|等一下|算了)[，,、\s]*)?"
     r"(?:(?:时间|期间|日期|月份|时间段|时间范围)(?:请|要|应)?(?:改为|改成|改到|更正为|换成)|"
-    r"(?P<change>改(?:为|成|到|查|看|按|一下[，,、]?)?|换(?:成|到|查|看)|更正(?:为|成)|我是(?:想|要)?(?:问|查|看)(?:的)?是?|我指的是)|"
+    r"(?P<change>改(?:为|成|到|查|看|按|一下[，,、]?)?|换(?:成|到|查|看)|更正(?:为|成)|我是(?:想|要)?(?:问|查|看)(?:的)?是?|我指的是|我的意思是|其实(?:是|想查|想看))|"
     r"(?P<contrast>而是|应该是|应是|要的是|(?<!不)是)|(?P<pauseOnly>(?<=，)|(?<=,)))"
     r"\s*(?:(?:只|仅)(?:按|查看|看|查询|查|算|要)|按|查|看)?\s*"
 )
@@ -109,19 +112,13 @@ class FollowUpClarification(QueryError):
     """The authenticated previous answer has more than one plausible interpretation."""
 
 
-def local_date_follow_up(question, periods):
+def local_date_follow_up(question, periods, *, actor=None, dialogue=None, room_id=None, database_path=None):
     """A short replacement period changes no other part of the previous authorized query."""
-    if len(periods) > 1:
-        return None
-    # An isolated day number can only be resolved against an authenticated
-    # previous month by generic_follow_up_queries, never against today's month.
-    term = re.escape(periods[0].text) if periods else r"(?:[0-9一二两三四五六七八九十]{1,3})[号日]"
-    match = re.fullmatch(
-        rf"(?:那(?:么)?|如果)?\s*(?:只(?:看|查|算)|改(?:成|为)|换(?:成|到)|看|查)?\s*({term})"
-        r"\s*(?:的|当天的?)?\s*(?:呢|吧|怎么样)?\s*[？?。！!]*",
-        question.strip(),
-    )
-    return {"followUp": {"period": {"text": match[1]}}, "continuesPrevious": True} if match else None
+    literal = replacement_literal(question, periods)
+    if not literal and dialogue and (candidate := restated_measure(question, periods)):
+        scopes, catalog = _authorized_scopes(actor, dialogue, room_id, database_path)
+        literal = verified_measure_date(candidate, scopes, catalog)
+    return {"followUp": {"period": {"text": literal}}, "continuesPrevious": True} if literal else None
 
 
 _REGROUP = re.compile(
@@ -130,6 +127,14 @@ _REGROUP = re.compile(
     r"(?:一下)?[，, ]*(?:分(?:别)?|各自|各组|各)?(?:有|是)?(?P<measure>几条|多少条|几次|多少次|多少钱|多少元|多少)?"
     r"(?:呢|吗|吧)?[?？。！!]*"
 )
+
+
+def requested_group_field(question, spec):
+    match = _REGROUP.fullmatch(question.strip())
+    if not match:
+        return None
+    fields = [name for name, f in spec.fields.items() if f.label.endswith(match["field"])]
+    return fields[0] if len(fields) == 1 else None
 
 
 def local_group_follow_up(actor, dialogue, question, *, room_id=None, database_path=None):
@@ -151,9 +156,10 @@ def local_group_follow_up(actor, dialogue, question, *, room_id=None, database_p
     spec = catalog[summary["dataset"]]
     # Only visible, unambiguous catalog terms can designate a grouping field.
     # A suffix can be colloquial, e.g. “模块” for the catalog label “相关模块”.
-    fields = [name for name, f in spec.fields.items() if f.label.endswith(match["field"])]
-    if len(fields) != 1:
+    field = requested_group_field(question, spec)
+    if not field:
         return None
+    fields = [field]
     metric = summary["metrics"][0]
     unit = match["measure"]
     if unit in ("几条", "多少条", "几次", "多少次") and not (
@@ -232,7 +238,7 @@ def _refine_period(scope, patch, question, catalog, periods):
 
 def _readout(scope, update, question, spec):
     """Replace the presentation only when this turn actually asks for a different readout."""
-    patch = {key: value for key, value in scope.items() if key != "_eventField"}
+    patch = {key: value for key, value in scope.items() if not key.startswith("_")}
     if "extreme" in update:
         value = update["extreme"]
         if (
@@ -337,5 +343,6 @@ def generic_follow_up_queries(
     patch = _refine_filters(_readout(scope, update, question, spec), update, spec, question)
     if "period" in update:
         local_periods = periods or grounding.calendar_periods(question, today)
-        _refine_period(scope, patch, question, catalog, local_periods)
+        stated = verified_measure_date(restated_measure(question, local_periods), matching, catalog)
+        _refine_period(scope, patch, stated or question, catalog, local_periods)
     return [patch]

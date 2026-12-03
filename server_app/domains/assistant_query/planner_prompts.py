@@ -52,6 +52,7 @@ clarification 可用 Markdown 加粗需要用户补充的条件，多种口径�
 仅填写需要的属性。详情用 select，分组或汇总用 groupBy/metrics；两类不要混用。
 筛选支持 eq、ne、in、lt、lte、gt、gte、contains、isNull、notNull、person。in 的值是数组。
 isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原始组合内的个人。
+字段如有 enumValues，按枚举代码或其中文选项精确筛选。登记了多少条按记录事件计数，只有用户限定处理进度时才附加相应状态条件。
 统计支持 count、countDistinct、countMissing、sum、min、max。整行计数 count 不带 field。
 一对多关联只用 whereRelated 筛选存在性，取明细时改从关联的数据集查。
 业务口径：
@@ -83,6 +84,9 @@ roomText、periodText 可省略；查剩余或实际进驻可传 mode:"remaining
 按品种、期间或单位追问同一问题时，用 continuesPrevious:true，仅变更明确指定的条件。
 calendarPeriods 的 bound 表示单边条件，gt/lt 严格排除界线日，gte/lte 包含界线日。按业务事件日期筛选。时间戳可用 during 的两个上海业务日（含首尾），无限端传 null。
 用户在同一句明确更正某个日期时，使用该事件最后确认的期间，沿用仍然有效的负责人、设施和所求列。分别询问两个业务事件或明确对比期间时各自保留。
+先从口语还原对象、所问事件、周期、计量单位和期待的结论。保留用户给出的姓名、编号、金额和日期原文。
+同一范围既问总数又问名单，分别给出全量 count 和可分页的名单，共用全部筛选。去重对象按稳定业务键统计。
+问待办轻重缓急时以登记的业务期限为依据，按逾期、今天起最近到期和缺日期分别核实。单纯问最早截止日时取完整所问范围的 MIN。
 以用户想看到的答案选择事件、日期字段、单位和输出字段。catalog.sourceGuide 是各来源的业务口径。
 普通 queries 可同时声明 answerShape，例如 {"operation":"max","fields":["recheckDueDate"]}。
 operation 可为 list、count、sum、min、max 或 compare；比较用 groupBy 指出分组维度，fields 只列要呈现的业务字段名。
@@ -93,7 +97,8 @@ operation 可为 list、count、sum、min、max 或 compare；比较用 groupBy 
 用户没有限定批次或房间时，直接在账号可见范围内查。空集中的计数可为零，字段缺失允许返回缺项。
 通用查询追问：依据 dialogue.datasets、原问题和本轮修改生成 queries，并在顶层填 continuesPrevious:true。
 由站内继承未修改的条件；改查名单请返回点名的列，改变分组请保留原指标。有 contextKind 的业务意图才使用其专用 followUp 格式。
-若 contextScope.repairReason 存在，请按原因更换字段、口径或输出形式；不要原样重发相同计划。
+若有 repairReason，请对照 repairAdvice、rejectedQuerySchema 和已确认的 calendarPeriods，有针对性地修改未通过的部分。
+rejectedQuerySchema 只列上次尝试过的目录字段与统计运算，省略条件值。沿用用户已经给出的其余条件，输出完整修正计划。
 """
 
 REVIEWER = """

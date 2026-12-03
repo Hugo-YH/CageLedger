@@ -8,9 +8,11 @@ a remainder, so the ordinary authorized planner handles the whole question inste
 import re
 from dataclasses import dataclass
 
+from .feedback_records import direct_feedback
 from .grounding import calendar_periods, period_filters
 from .grouped_counts import grouped_object_count
 from .model import QueryError
+from .returned_forms import returned_form_plan
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,87 @@ def _placement_count(text, periods):
     }
 
 
+_SHEETS = re.compile(r"(?:动物)?数量统计表|数量表")
+_SHEET_COUNT = re.compile(r"多少(?:张|份|条)?|几[张份条]|张数|份数|记录数")
+# These phrases designate the same read scope enforced by the authorized room projection.
+# "我负责的房间", an explicitly named room and another account's rooms remain business filters.
+_VISIBLE_ROOMS = re.compile(
+    r"(?:仅限于?|只(?:看|查|统计)|在|从|按)?"
+    r"(?:我(?:现在|当前)?(?:的(?:账号|账户))?|(?:当前|本|我的)(?:登录)?(?:账号|账户|用户))"
+    r"(?:的)?(?:能够?|可以|可|有权(?:限)?(?:可以)?)(?:查看|查阅|查询|查到|看到|看见|访问|读取|读到|查|看|见)"
+    r"(?:到|见)?(?:的)?(?:所有|全部)?(?:房间|饲养间|数据范围|范围)(?:范围)?(?:之内|以内|里面|里|内|中)?"
+)
+
+
+_SHEET_FILLER = re.compile(
+    r"说一下|说下|告诉我|咱们|这边|目前|这次|已经|已保存|已登记|已录入|存下来|保存下来|保存过|留存|录入|只看|只算|数量|总数|张表|份表|张|份|条"
+)
+
+
+def counts_quantity_sheets(question):
+    return bool(
+        _SHEETS.search(question)
+        and re.search(r"(?:几|多少)[张份]|张数|份数", question)
+        and not re.search(r"笼卡|单据|报告|明细|条目", question)
+    )
+
+
+_SHEET_COLUMNS = {
+    "roomName": r"饲养间(?:名[称字]?)?|房间(?:名[称字]?)?|房号",
+    "pi": r"项目负责人|PI",
+    "owner": r"实验负责人",
+    "manager": r"登记人|填表人",
+    "iacuc": r"伦理(?:号|编号)|IACUC(?:编号)?",
+    "project": r"项目名(?:称|字)?",
+}
+_LIST_LANGUAGE = re.compile(
+    r"我(?:想|要)|麻烦|帮我|请问|请|问下|列一下|列出|列列|列个|给我|告诉我|只看|只要|只列|看一下|看看|查一下|"
+    r"哪(?:些|几个|几间|几位|个|几张|几家|儿)|都有谁|有谁|是谁|分别|什么|叫啥|都叫|清单|名单|列表|名字|名称|"
+    r"填(?:写|报)?|登[记录]|记录|留[存过]?|保存|出现|涉及|关联|对应|包含|重复的只列一次|去重|一下|"
+    r"这一?期[间内]?|该期间|月份|里面|上面|上头|里头|\s|[的有在过了把都也给出是里表看查列下谁和及与、，,。？！?!：:]"
+)
+
+
+def asks_saved_sheet_metadata(question):
+    if not _SHEETS.search(question) or re.search(r"几只|几笼|多少只|多少笼|结余|只数|笼数|费用|饲养费|金额", question):
+        return False
+    return any(
+        re.search(
+            r"(?:哪(?:些|几间|几位|几个|个|间)|列出|只要|只列|给我).{0,3}(?:"
+            + names
+            + r")|(?:"
+            + names
+            + r")(?:名称|名字|名单|分别)?(?:都有谁|有谁|是谁|是哪|有哪些|叫什么)",
+            question,
+            re.I,
+        )
+        for names in _SHEET_COLUMNS.values()
+    )
+
+
+def saved_sheet_projection(question, text, periods):
+    """Resolve the metadata users ask to read from saved forms independently of animal balances."""
+    if not _SHEETS.search(text) or not re.search(r"哪|谁|列|清单|名单|什么|叫啥|只看|只要|名字|名称", text):
+        return None
+    rest = _SHEETS.sub("", text)
+    fields = []
+    for field, names in _SHEET_COLUMNS.items():
+        if re.search(names, rest, re.I):
+            fields.append(field)
+            rest = re.sub(names, "", rest, flags=re.I)
+    if not fields or _LIST_LANGUAGE.sub("", rest):
+        return None
+    query = {"dataset": "quantity_sheets", "select": fields}
+    if "去重" in question or "只列一次" in question:
+        query = {"dataset": "quantity_sheets", "groupBy": fields}
+    if periods:
+        try:
+            query["filters"] = period_filters("quantity_sheets", "month", periods[0])
+        except QueryError:
+            return None
+    return {"queries": [query]}
+
+
 def direct_plan(question, catalog, today):
     """Return one lossless aggregation for an unqualified utterance, or defer."""
     visible = {item["id"] for item in catalog["datasets"]}
@@ -119,6 +202,25 @@ def direct_plan(question, catalog, today):
     if re.search(rf"[,，;；？?].*(?:总计|合计|总共|总额).*{_NUMBER}", text):
         # A separate grand total and group subtotals require separate results.
         return None
+    if returned := returned_form_plan(text, periods, visible):
+        return returned
+    if "feedback" in visible and (tickets := direct_feedback(text, periods)):
+        return tickets
+    if "quantity_sheets" in visible and _SHEETS.search(text):
+        sheet_text = _VISIBLE_ROOMS.sub("", text)
+        count = _SHEET_COUNT.search(sheet_text)
+        if count and not _FILLER.sub(
+            "", _SHEET_FILLER.sub("", _SHEETS.sub("", sheet_text[: count.start()] + sheet_text[count.end() :]))
+        ):
+            scope = {"dataset": "quantity_sheets", "metrics": [{"op": "count", "as": "records"}]}
+            if periods:
+                try:
+                    scope["filters"] = period_filters("quantity_sheets", "month", periods[0])
+                except QueryError:
+                    return None
+            return {"queries": [scope]}
+    if "quantity_sheets" in visible and (projection := saved_sheet_projection(question, text, periods)):
+        return projection
     if not periods and (grouped := grouped_object_count(question, catalog)):
         return grouped
     if "placement_tasks" in visible and (task := _placement_count(text, periods)):

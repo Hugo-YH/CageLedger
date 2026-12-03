@@ -6,6 +6,9 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from .animal_question import ROOM_HEADCOUNT_SUFFIX
+from .calendar_followup import day_number, replacement_literal
+from .enum_filters import feedback_calendar_text
 from .model import QueryError
 from .query import DATASETS, authorized_snapshot
 from .read_catalog import visible_catalog
@@ -36,7 +39,7 @@ _ROOM_ACTIVITY = re.compile(
 # example, a room may be the subject and a batch number the requested column.
 _ROOM_SUBJECT = re.compile(
     r"^\s*(?:(?:的|里|内|目前|当前|本周|这周|上周|下周|本月|上月|下月)\s*)*"
-    r"(?:巡检|巡查|空位|笼位|笼架|待进驻|进驻|入驻|进房|入房|实际入房|会到|会来|预计到|动物|在养)"
+    r"(?:巡检|巡查|空位|笼位|笼架|待进驻|进驻|入驻|进房|入房|实际入房|(?:实际)?(?:接收|收货|到货)|会到|会来|预计到|动物|在养)"
 )
 _ROOM_LIKE = re.compile(r"(?:[0-9]{3,6}|[a-z]{1,2}[-.]?[0-9]{2,6})")
 _NOT_ROOM_UNIT = re.compile(
@@ -118,18 +121,6 @@ _OPEN_PERIOD = re.compile(r"(?:最近|近|过去|未来|满|提前)\s*$")
 _NAMED_ID = re.compile(
     r'(?:编号|批号|单号|房号|笼号|伦理号|代码|标题|文件名)(?:叫|是|为|等于|含有?|包含)?[\s：:"“「]*$'
 )
-_NUMBERS = {key: i for i, key in enumerate("零一二三四五六七八九")}
-
-
-def _small_number(text):
-    if text.isascii():
-        return int(text)
-    if text in _NUMBERS:
-        return _NUMBERS[text]
-    parts = text.split("十")
-    if len(parts) == 2 and all(not part or part in _NUMBERS for part in parts):
-        return 10 * _NUMBERS.get(parts[0], 1) + _NUMBERS.get(parts[1], 0)
-    raise ValueError("invalid calendar number")
 
 
 def _named_period(match, reference):
@@ -142,22 +133,17 @@ def _named_period(match, reference):
             if match["year"]
             else reference.year + _YEAR_WORD.get(match["yearWord"], 0)
         )
-        start = date(year, _small_number(match["month"]), _small_number(match["day"]) if match["day"] else 1)
+        start = date(year, day_number(match["month"]), day_number(match["day"]) if match["day"] else 1)
         whole_month = not match["day"]
     end = start.replace(day=monthrange(start.year, start.month)[1]) if whole_month else start
     return Period(match[0], start, end)
 
 
-_SCOPED_DAY = re.compile(
-    rf"(?:那(?:么)?|如果)?(?:只(?:看|查|算|要|留)|换成|改到|改成|看|查)?\s*(?P<text>(?P<day>{_NUMERAL})[号日])(?:当天)?(?:的)?(?:呢|吧)?[？?！!。]*"
-)
-
-
 def scoped_day_number(question):
     """Recognize a bare-day refinement, without guessing its month."""
-    if match := _SCOPED_DAY.fullmatch(question.strip()):
+    if literal := replacement_literal(question):
         try:
-            return _small_number(match["day"])
+            return day_number(literal[:-1])
         except ValueError:
             pass
     return None
@@ -165,12 +151,12 @@ def scoped_day_number(question):
 
 def scoped_day_period(question, anchor):
     """A bare day needs an authenticated, single-month conversation scope."""
-    if match := _SCOPED_DAY.fullmatch(question.strip()):
+    if literal := replacement_literal(question):
         try:
-            day = anchor.replace(day=_small_number(match["day"]))
+            day = anchor.replace(day=day_number(literal[:-1]))
         except ValueError:
             return None
-        return Period(match["text"], day, day)
+        return Period(literal, day, day)
     return None
 
 
@@ -225,6 +211,7 @@ def _bound_period(question, period, end):
 
 def calendar_periods(question, today):
     """Bind the requested local days and their inclusive or exclusive boundary."""
+    question = feedback_calendar_text(question)
     found = [
         (match, period)
         for match, period in _relative_matches(question, today)
@@ -253,7 +240,7 @@ def calendar_periods(question, today):
             first = periods.pop()
             ends.pop()
             if match.re is _NAMED_DATE and match["month"] and not (match["year"] or match["yearWord"]):
-                year = first.start.year + (_small_number(match["month"]) < first.start.month)
+                year = first.start.year + (day_number(match["month"]) < first.start.month)
                 try:
                     period = _named_period(match, first.start.replace(day=1, year=year))
                 except ValueError:
@@ -271,7 +258,7 @@ def calendar_periods(question, today):
         # "10月29日至31日" has a deliberately abbreviated second endpoint.
         if (join := _RANGE_JOIN.match(question, previous_end)) and (last := _DAY_ONLY.match(question, join.end())):
             try:
-                end = period.start.replace(day=_small_number(last["day"]))
+                end = period.start.replace(day=day_number(last["day"]))
             except ValueError:
                 return ()
             if end < period.start:
@@ -310,7 +297,10 @@ def _room_tokens(text, *, arrival_subject=False):
     tokens = []
     for match in _ROOM_TOKEN.finditer(text):
         before, after = text[: match.start()], text[match.end() :]
-        explicit = bool(re.search(_ROOM_WORD + r"(?:号|编号|为|是)?[\s:：#]*$", before) or re.match(_ROOM_WORD, after))
+        explicit = bool(
+            re.search(_ROOM_WORD + r"(?:号|编号|为|是)?[\s:：#]*$", before)
+            or re.match(r"\s*(?:" + _ROOM_WORD + r"|(?:号)?房(?=的|里|内|中|[，,。？?\s]|$))", after)
+        )
         if not explicit and (_OTHER_ID.search(before) or _NOT_ROOM_UNIT.match(after) or match[0].startswith("iacuc")):
             continue
         token = match[0]
@@ -319,12 +309,15 @@ def _room_tokens(text, *, arrival_subject=False):
         )
         if not explicit and not matches_alias_format:
             continue
-        room_context = arrival_subject or _ROOM_ACTIVITY.search(text)
+        room_context = arrival_subject or _ROOM_ACTIVITY.search(text) or ROOM_HEADCOUNT_SUFFIX.match(after)
         short_room = _ROOM_LIKE.fullmatch(token) and re.fullmatch(
             r"那?\s*" + re.escape(token) + r"(?:的)?(?:呢)?[？?。!！ ]*", text
         )
         governs_room_query = _ROOM_LIKE.fullmatch(token) and _ROOM_SUBJECT.match(after)
-        if not explicit and (not (room_context or short_room) or (_DOCUMENT.search(text) and not governs_room_query)):
+        if not explicit and (
+            not (room_context or short_room or governs_room_query)
+            or (_DOCUMENT.search(text) and not governs_room_query)
+        ):
             continue
         tokens.append((token, explicit))
     return tokens
@@ -483,8 +476,12 @@ class QuestionGrounding:
 
 
 def ground_question(actor, question, today, *, room_id=None, database_path=None):
-    with authorized_snapshot(actor, database_path=database_path) as (conn, _, access):
+    with authorized_snapshot(actor, database_path=database_path) as (conn, check, access):
         room = resolve_room(conn, access, question, room_id=room_id)
+        if room.clarification and not room_id:
+            from .record_chains import resolve_chain_room
+
+            room = resolve_chain_room(conn, check, access, question, room, _room_tokens(_norm(question)))
     return QuestionGrounding(room, calendar_periods(question, today), question)
 
 

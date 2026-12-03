@@ -149,7 +149,9 @@ def request_model_json(transport, system, prompt, *, smart):
     while True:
         try:
             with model_call(prompt, smart=smart) as model:
-                plan, _usage = transport(system, payload, model=model, sensitive_input=True, max_tokens=4096)
+                plan, _usage = transport(
+                    system, payload, model=model, sensitive_input=True, max_tokens=4096, fast_json=smart
+                )
             return plan
         except TransientModelResponse:
             if not smart or turn is None or turn.transport_retried or turn.calls >= MAX_MODEL_CALLS:

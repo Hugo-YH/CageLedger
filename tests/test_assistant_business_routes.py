@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import unittest
 from contextlib import closing
@@ -84,6 +85,21 @@ class LocalBusinessRoutesTests(unittest.TestCase):
                 self.assertEqual(request["metrics"], [expected])
                 self.assertEqual(request["filters"][0]["field"], "receiptDate")
 
+    def test_saved_sheet_header_does_not_require_animal_totals_or_a_person(self):
+        catalog = {"datasets": [{"id": "quantity_sheets"}]}
+        for question, field in (
+            ("请列出上个月数量统计表的实验负责人。", "owner"),
+            ("11月哪些房间填过数量表？", "roomName"),
+            ("数量统计表的登记人名单", "manager"),
+        ):
+            with self.subTest(question=question):
+                (plan,) = direct_plan(question, catalog, TODAY)["queries"]
+                self.assertEqual(plan["select"], [field])
+                self.assertEqual(plan["dataset"], "quantity_sheets")
+        self.assertIsNone(direct_plan("11月只有生物岛哪些房间填过数量表？", catalog, TODAY))
+        self.assertIsNone(direct_plan("数量统计表里面还有多少只动物？", catalog, TODAY))
+        self.assertIsNone(direct_plan("数量表的登记人名单", {"datasets": []}, TODAY))
+
     def test_store_group_and_metric_independently(self):
         for question, dimension, op in [
             ("各设施的技术服务费合计多少元？", "facility", "sum"),
@@ -117,6 +133,39 @@ class AssistantBusinessBoundaryTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.db = Path(temp.name) / "facility.sqlite"
         create_database(self.db)
+
+    def test_signed_statements_workflows_and_registered_forms_have_distinct_grains(self):
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            for key, payload in [
+                (
+                    "both",
+                    {
+                        "signedStatementReturned": True,
+                        "reimbursementFormReturned": True,
+                        "reimbursementForms": [
+                            {"formNo": "SYN-1", "amount": 7.10},
+                            {"formNo": "SYN-2", "amount": 12.30},
+                        ],
+                    },
+                ),
+                ("unsigned", {"signedStatementReturned": False, "reimbursementFormReturned": False}),
+                ("older", {}),
+            ]:
+                conn.execute(
+                    "INSERT INTO billing_workflows(id,business_key,iacuc,month,source_type,workflow_status,payload)"
+                    " VALUES (?,?,?,?,'quantity_sheet','statement_archived',?)",
+                    (key, "synthetic-" + key, "", "2024-04", json.dumps(payload)),
+                )
+        with patch.object(conversation, "_call_model", side_effect=AssertionError("unexpected remote call")):
+            forms = self.ask("2024年4月交回的报销单一共几张？")
+            self.assertEqual(forms["results"][0]["rows"], [{"records": 2}])
+            sums = self.ask("2024年4月交回的报销单登记金额是多少元？")
+            self.assertAlmostEqual(sums["results"][0]["rows"][0]["amount"], 19.4)
+            pending = self.ask("2024年4月有几个流程的签字结算单还没交回来？")
+            self.assertEqual(pending["results"][0]["rows"], [{"records": 1}])
+            self.assertEqual(pending["results"][0]["dataset"], "billing_workflows")
+            unclear = self.ask("2024年4月还有几张报销单没交回？")
+            self.assertIn("clarification", unclear)
 
     def ask(self, question):
         return conversation.ask(ADMIN, {"question": question}, database_path=self.db)

@@ -233,6 +233,12 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
             else "、".join(schemas[name]["label"] for name in visible)
         )
         entry = {"id": group.id, "label": label, "datasets": visible}
+        # A lexical hit is a schema shortlist only. A casual expression can
+        # refer to another event; give the planner its authoritative business
+        # definition without exposing any records or unavailable sources.
+        question_example, source, rule = group.example
+        if source in visible:
+            entry["example"] = {"question": question_example, "dataset": source, "basis": rule}
         directory.append(entry)
         relevant = (
             any(term in text for term in group.vocabulary)
@@ -242,17 +248,14 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
         if relevant:
             selected.update(visible)
             selected_groups.append(group.id)
-            question_example, source, rule = group.example
-            if source in schemas:
-                entry["example"] = {"question": question_example, "dataset": source, "basis": rule}
 
-    guide = {name: rule for name, rule in _SOURCE_GUIDE.items() if name in selected}
     if selected:
         # Keep the join fields of referenced datasets, including cross-module queries.
         related = {link["dataset"] for name in selected for link in schemas[name]["relations"]}
         selected.update(related.intersection(schemas))
     else:
         selected.update(schemas)
+    guide = {name: rule for name, rule in _SOURCE_GUIDE.items() if name in selected}
     return {
         "capabilities": directory,
         "selectedCapabilities": selected_groups,

@@ -5,7 +5,10 @@ import re
 from datetime import date, timedelta
 
 from .animal_question import mentioned_species
+from .calendar_followup import replacement_literal
+from .comparison_measures import describe_key
 from .grounding import _requested_event, period_filters, scoped_day_number, scoped_day_period
+from .measure_followup import restated_measure
 from .model import QueryError
 from .paging import read_reference, remember_query
 from .query import DATASETS, authorized_snapshot, in_room
@@ -64,9 +67,13 @@ _STATUS_WORDS = {
 }
 
 
-def remember_scope(actor, requests, *, room_id=None, database_path=None, expected_access=None, question=None):
+def remember_scope(
+    actor, requests, *, room_id=None, database_path=None, expected_access=None, question=None, deadline_readout=()
+):
     """Remember the verified predicates and presentation; a refinement starts on page one."""
     scopes = [{key: request[key] for key in _SCOPE_KEYS if request.get(key)} for request in requests]
+    if deadline_readout and len(scopes) == 1:
+        scopes[0]["_deadlineReadout"] = deadline_readout
     if question:
         for scope in scopes:
             if field := _requested_event(scope["dataset"], question):
@@ -245,6 +252,31 @@ def _time_fields(scope, dataset, catalog):
     return fields
 
 
+def verified_measure_date(candidate, scopes, catalog):
+    if not candidate or len(scopes) != 1:
+        return None
+    literal, key = candidate
+    measure = describe_key(key)
+    scope = scopes[0]
+    if scope["dataset"] != measure.dataset or scope.get("groupBy") or scope.get("extreme"):
+        return None
+    metrics = [m for m in scope.get("metrics", ()) if m.get("op") != "countMissing"]
+    if len(metrics) != 1:
+        return None
+    metric = metrics[0]
+    if metric.get("op") != ("sum" if measure.field else "count") or metric.get("field") != measure.field:
+        return None
+    # Also distinguish a dated receipt from a receipt filtered by scheduled
+    # placement. The same underlying table can represent several event dates.
+    fields = _time_fields(scope, measure.dataset, catalog)
+    if fields:
+        if fields != {(None, measure.dataset, measure.date_field)}:
+            return None
+    elif scope.get("_eventField") != measure.date_field:
+        return None
+    return literal
+
+
 def _predicate_group(request, relation):
     if relation is None:
         return request.get("filters", [])
@@ -337,7 +369,7 @@ def _inherit_ranking(scope, request, question, clear):
     if (
         request.get("groupBy")
         or request.get("metrics")
-        or re.search(r"多少(?:条|项|个|笔|批)|几(?:条|项|个|笔|批)|合计|总共多少", question)
+        or re.search(r"多少(?:条|项|个|笔|批)|(?<!哪)几(?:条|项|个|笔|批)|合计|总共多少", question)
     ):
         raise QueryError("上轮只列出了日期并列的记录。要按原筛选范围重新统计全部记录吗？")
     ranking = previous
@@ -373,6 +405,19 @@ def _merge_request(scopes, request, catalog, question, replacement_room_id, peri
         raise QueryError("上轮只列出了日期并列的记录。请确认切换来源后要查的范围。")
     scope = _source_scope(scopes, request, spec)
     request = _inherit_ranking(scope, request, question, clear_rank)
+    if not period and scoped_day_number(question) is not None:
+        fields = _time_fields(scope, request["dataset"], catalog)
+        if len(fields) != 1:
+            raise QueryError("请确认这一天所属的月份和业务日期。")
+        relation, _, field = fields.pop()
+        anchor = _month_anchor(_predicate_group(scope, relation), field)
+        period = scoped_day_period(question, anchor) if anchor else None
+        if period is None:
+            raise QueryError("请确认这一天所属的月份和有效日期。")
+    if period:
+        # The original date field is bound to locally resolved bounds before the
+        # new filters are merged. Natural synonyms need no second lexical check.
+        scope = _rebind_period(scope, scope, period, catalog)
     prior_filters = scope.get("filters", [])
     if replacement_room_id:
         # New room is already grounded locally. The caller applies its stable ID after merging.
@@ -421,15 +466,6 @@ def _merge_request(scopes, request, catalog, question, replacement_room_id, peri
         **({"filters": filters} if filters or "filters" in request else {}),
         **({"whereRelated": related} if related else {}),
     }
-    if not period and scoped_day_number(question) is not None:
-        fields = _time_fields(scope, request["dataset"], catalog)
-        if len(fields) != 1:
-            raise QueryError("请确认这一天所属的月份和业务日期。")
-        relation, _, field = fields.pop()
-        anchor = _month_anchor(_predicate_group(scope, relation), field)
-        period = scoped_day_period(question, anchor) if anchor else None
-        if period is None:
-            raise QueryError("请确认这一天所属的月份和有效日期。")
     return _rebind_period(scope, merged, period, catalog) if period else merged
 
 
@@ -452,10 +488,6 @@ def continue_queries(
     if not isinstance(requests, list) or not 1 <= len(requests) <= 4:
         raise QueryError("每轮可规划一到四项查询")
     # Only a period-only refinement inherits the event field automatically.
-    period = None
-    if len(periods) == 1 and re.fullmatch(
-        rf"(?:那(?:么)?|如果)?(?:只)?(?:换成|换到|换|改成|改到|查|看)?\s*{re.escape(periods[0].text)}\s*(?:的)?(?:呢|吧|怎么样)?[？?。！!]*",
-        question.strip(),
-    ):
-        period = periods[0]
+    question = verified_measure_date(restated_measure(question, periods), scopes, catalog) or question
+    period = periods[0] if periods and replacement_literal(question, periods) else None
     return [_merge_request(scopes, request, catalog, question, replacement_room_id, period) for request in requests]

@@ -588,12 +588,27 @@ test("a room administrator can query another room and finish a historical clarif
     await expect(assistant.getByText("最近记录日期 2026-10-29", { exact: true })).toBeVisible();
     await expect(assistant.getByText("9 只", { exact: true })).toBeVisible();
     await expect(assistant.getByText("2 笼", { exact: true })).toBeVisible();
-    await assistant.getByRole("button", { name: "打开数量统计表", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "2026-10 · E2E-ASSISTANT-HISTORY" });
-    await expect(preview).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(preview).not.toBeVisible();
-    await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 860 });
+      const evidence = assistant.getByRole("button", { name: "查看依据" });
+      if ((await evidence.getAttribute("aria-expanded")) !== "true") await evidence.click();
+      const note = assistant.getByLabel("分项依据").getByRole("listitem").filter({ hasText: "数量统计表动物只数" });
+      await expect(note).toContainText(month);
+      await expect(note).toContainText("单位 只");
+      await note.getByRole("button", { name: "查看数量统计表结余明细" }).click();
+      await expect(assistant.getByRole("region", { name: "数量统计表结余明细查询依据" })).toBeFocused();
+      await note.scrollIntoViewIfNeeded();
+      await assistant.screenshot({
+        path: test.info().outputPath(`evidence-source-${width}.png`),
+        animations: "disabled",
+      });
+      await note.getByRole("button", { name: "打开原记录" }).click();
+      const preview = page.getByRole("dialog", { name: "2026-10 · E2E-ASSISTANT-HISTORY" });
+      await expect(preview).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(preview).not.toBeVisible();
+      await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
+    }
     await assistant.getByRole("button", { name: "清空对话" }).click();
     await submit(`${person}组目前养了多少只小鼠`);
     await expect(assistant.getByText("9 只", { exact: true })).toBeVisible();

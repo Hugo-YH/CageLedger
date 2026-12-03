@@ -199,6 +199,30 @@ def _group(pi, rows):
     }
 
 
+def fee_headline(summary, scope, period):
+    groups = summary["groups"]
+    subject = f"IACUC {scope.iacuc}" if scope.iacuc else scope.person
+    if not groups:
+        return f"{subject}在 {period} 没有可核实的饲养费记录。"
+    fields = [scope.fee_metric] if scope.fee_metric else list(AMOUNTS)
+    labels = {"grossAmount": "产生", "supportAmount": "单位支持", "payableAmount": "应缴"}
+    lines = []
+    for group in groups[:3]:
+        parts = []
+        for field in fields:
+            amount = group["amounts"][field]
+            value = amount["knownSubtotal"]
+            if value is None:
+                parts.append(f"{labels[field]}金额待核实")
+            else:
+                qualifier = "已核实小计 " if amount["completeTotal"] is None else ""
+                parts.append(f"{labels[field]}{qualifier}{value:,.2f} 元")
+        lines.append(f"{group['pi'] or '未登记负责人组合'}{'，'.join(parts)}")
+    remaining = f"。共 {len(groups)} 个负责人组合，完整明细见下方" if len(groups) > 3 else ""
+    prefix = f"{subject}，" if scope.iacuc else ""
+    return f"{prefix}{period} 饲养费，{'。'.join(lines)}{remaining}。"
+
+
 def _result(rows):
     fields = FEEDING_FEE_DATASET.fields
     return {

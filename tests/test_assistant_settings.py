@@ -305,6 +305,12 @@ class AssistantSettingsTests(unittest.TestCase):
 
         current = conversation.ask(staff, {"question": "按笼位图，张三组目前养了多少只小鼠？"}, database_path=self.path)
         self.assertEqual(current["summary"]["groups"][0]["recordedAnimals"], 5)
+        with self.assertRaisesRegex(PermissionError, "饲养间"):
+            conversation.ask(
+                staff,
+                {"question": "那有几笼？", "context": {**current["context"], "roomId": "other"}},
+                database_path=self.path,
+            )
         historical = conversation.ask(
             staff, {"question": "2026-10-30", "context": current["context"]}, database_path=self.path
         )

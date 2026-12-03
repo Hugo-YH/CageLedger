@@ -1,4 +1,4 @@
-import type { AssistantCell, AssistantQueryResult } from "../../../contracts/assistant";
+import type { AssistantCell, AssistantQueryResult, AssistantTarget } from "../../../contracts/assistant";
 
 export const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
 export const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
@@ -27,4 +27,12 @@ export function formatCell(dataset: string, column: AssistantQueryResult["column
     if (column.key === "source") return feeSource.get(value) ?? value;
   }
   return String(value);
+}
+
+export function isExactRecordTarget(target: AssistantTarget) {
+  return Boolean(
+    (target.view === "cages" && target.roomId) ||
+    (target.view === "workflow-center" && target.workflowId) ||
+    (target.view === "billing-quantity-saved" && target.sheetId),
+  );
 }

@@ -579,7 +579,7 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertEqual(selected["summary"]["iacuc"], "IACUC-1")
         self.assertEqual(selected["summary"]["groups"][0]["recordedAnimals"], 12)
 
-    def test_group_rabbit_question_asks_source_then_reads_each_authorized_count(self):
+    def test_group_rabbit_question_compares_sources_then_reads_each_authorized_count(self):
         with closing(sqlite3.connect(self.db)) as conn:
             conn.executemany(
                 "UPDATE occupancies SET pi = '王小明', species = ? WHERE id = ?",
@@ -607,15 +607,16 @@ class AssistantQueryTests(unittest.TestCase):
             patch.object(conversation, "_plan") as planner,
         ):
             first = conversation.ask(ADMIN, {"question": question}, database_path=self.db)
-            self.assertIn("2026-11-28", first["clarification"]["description"])
-            self.assertEqual(first["textFormat"], "markdown")
-            self.assertIn("- **笼位图**", first["clarification"]["description"])
-            self.assertIn("- **数量统计表**", first["clarification"]["description"])
+            self.assertNotIn("clarification", first)
+            self.assertIn("2026-11-28", first["answer"])
+            self.assertIn("笼位图", first["answer"])
+            self.assertIn("7 只", first["answer"])
+            self.assertIn("物种", " ".join(first["evidence"]["missing"]))
             self.assertEqual(
                 first["context"],
                 {"kind": "current_animals", "person": "王小明", "personRole": "pi", "species": "rabbit"},
             )
-            self.assertEqual(first["results"], [])
+            self.assertEqual([r["dataset"] for r in first["results"]], ["occupancies", "quantity_sheets"])
             self.assertEqual(
                 [item["action"] for item in first["followUps"]], [{"source": "cage_map"}, {"source": "quantity_sheets"}]
             )
@@ -1005,6 +1006,7 @@ class AssistantQueryTests(unittest.TestCase):
         }
         with (
             patch.object(conversation, "_plan", return_value={"queries": [request]}) as planner,
+            patch.object(conversation, "_review", return_value={"status": "ok"}),
             patch.object(query, "DB_PATH", self.db),
         ):
             self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/ask", handler))

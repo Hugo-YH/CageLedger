@@ -36,6 +36,7 @@ export type AssistantQueryResult = {
   rows: Array<Record<string, AssistantCell>>;
   targets?: Array<AssistantTarget | null>;
   nextOffset: number | null;
+  matchedCount?: number;
   reference?: string;
   page?: { token: string; offset: number; previousOffset: number | null };
 };
@@ -111,6 +112,7 @@ export type AssistantSummary =
 
 export type AssistantContext = {
   kind: AssistantSummary["kind"];
+  roomId?: string;
   person?: string;
   personRole?: AssistantPersonRole;
   group?: string;
@@ -143,7 +145,16 @@ export type AssistantFollowUp = { label: string } & (
   { action: AssistantAction } | { question: string; continuesPrevious?: true; clearRoom?: true }
 );
 
+export type AssistantEvidenceItem = {
+  label: string;
+  basis: string;
+  unit: string;
+  period?: string;
+  resultIndexes?: number[];
+};
+
 export type AssistantEvidence = {
+  items?: AssistantEvidenceItem[];
   basis: string;
   completeness: "complete" | "partial" | "empty" | "unknown";
   scopeLabels?: string[];

@@ -85,6 +85,37 @@ class QueryEvidenceTests(unittest.TestCase):
                 self.assertIn(expected, answer)
                 self.assertEqual(evidence["completeness"], status)
 
+    def test_aggregate_syntax_preserves_dated_bounds_and_references_to_a_localized_alias(self):
+        def request(bounds):
+            return {
+                "queries": [
+                    {
+                        "dataset": "intake_receipts",
+                        "metrics": [{"op": "sum", "field": "cardCount", "as": "实收笼数"}],
+                        "select": [],
+                        "groupBy": [],
+                        "filters": [bounds],
+                        "orderBy": [{"field": "实收笼数", "direction": "desc"}],
+                    }
+                ],
+                "answerShape": {"operation": "sum", "fields": ["实收笼数"]},
+            }
+
+        exact = {"field": "receiptDate", "op": "between", "value": {"start": "2025-11-17", "end": "2025-11-20"}}
+        plan, shape = unpack_answer_shape(request(exact))
+        queries = normalize_answer_queries("收到几笼？", plan["queries"], expectation=shape)
+        query = queries[0]
+        self.assertEqual(
+            query["filters"], [{"field": "receiptDate", "op": "during", "value": ["2025-11-17", "2025-11-20"]}]
+        )
+        alias = query["metrics"][0]["as"]
+        self.assertEqual(query["orderBy"][0]["field"], alias)
+        self.assertEqual(shape["fields"], [alias])
+        invalid = {**exact, "value": {"start": "2025-11-17", "end": None}}
+        plan, shape = unpack_answer_shape(request(invalid))
+        with self.assertRaises(QueryError):
+            normalize_answer_queries("收到几笼？", plan["queries"], expectation=shape)
+
     def test_paging_and_multiple_sources_do_not_report_page_length_as_total(self):
         detail = {"dataset": "rooms", "select": ["name"], "limit": 1}
         count = {"dataset": "rooms", "metrics": [{"op": "count", "as": "n"}]}

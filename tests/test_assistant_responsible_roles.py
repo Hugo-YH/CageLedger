@@ -163,13 +163,20 @@ class AssistantResponsibleRolesTests(unittest.TestCase):
         self.assertEqual(animals["summary"]["groups"][0]["recordedAnimals"], 12)
 
     @patch.object(conversation, "business_today", lambda: TODAY)
-    def test_two_cage_sources_offer_a_choice_and_preserve_it_when_switching_units(self):
+    def test_two_cage_sources_show_verified_values_and_preserve_chosen_source_when_switching_units(self):
         self.cage("in-use", None, pi=NAME)
         self.sheet("ledger", "Z1001", "示例实验员", 0, pi=NAME)
         self.conn.commit()
         with patch.object(conversation, "_plan") as planner:
             choice = conversation.ask(ADMIN, {"question": f"{NAME}组养了多少笼？"}, database_path=self.db)
-            self.assertEqual(choice["clarification"]["title"], "按哪个来源统计笼数？")
+            self.assertNotIn("clarification", choice)
+            self.assertIn("1 笼", choice["answer"])
+            self.assertIn("20 笼", choice["answer"])
+            self.assertIn("2026-11", choice["answer"])
+            self.assertNotIn("source", choice["context"])
+            self.assertEqual([i["resultIndexes"] for i in choice["evidence"]["items"]], [[0], [1]])
+            self.assertEqual([r["dataset"] for r in choice["results"]], ["occupancies", "quantity_sheets"])
+            self.assertIn("reference", choice["results"][1])
             ledger = conversation.ask(
                 ADMIN, {"question": "按数量统计表", "context": choice["context"]}, database_path=self.db
             )
@@ -181,6 +188,120 @@ class AssistantResponsibleRolesTests(unittest.TestCase):
             self.assertEqual(animals["context"], {**ledger["context"], "countMetric": "animals"})
             self.assertEqual(animals["summary"]["groups"][0]["recordedAnimals"], 0)
         planner.assert_not_called()
+
+    @patch.object(conversation, "business_today", lambda: TODAY)
+    def test_payment_question_controls_the_fee_card_even_when_planner_names_another_metric(self):
+        self.sheet("one", "Z1001", NAME, 8)
+        self.conn.commit()
+        plan = {"intent": {"kind": "feeding_fee", "person": NAME, "personRole": "owner", "feeMetric": "grossAmount"}}
+        with patch.object(conversation, "_plan", return_value=plan):
+            for phrase, metric in (
+                ("扣除单位支持后还要交多少", "payableAmount"),
+                ("实际付多少", "payableAmount"),
+                ("支持额是多少", "supportAmount"),
+            ):
+                reply = conversation.ask(
+                    ADMIN, {"question": f"实验负责人{NAME}上个月的饲养费{phrase}？"}, database_path=self.db
+                )
+                self.assertEqual(reply["summary"]["feeMetric"], metric)
+                self.assertEqual(reply["context"]["feeMetric"], metric)
+            paid = conversation.ask(
+                ADMIN, {"question": f"实验负责人{NAME}上个月的饲养费实际付了多少？"}, database_path=self.db
+            )
+            self.assertIn("付款", paid["clarification"]["title"])
+            self.assertNotIn("summary", paid)
+
+    def test_two_sources_do_not_merge_people_who_match_different_roles(self):
+        self.cage("mapped", 4, pi=NAME, owner="其他实验员")
+        self.sheet("ledger", "Z1001", NAME, 8)
+        result = self.answer(Scope("current_animals", NAME))
+        self.assertIn("负责人角色", result["clarification"]["title"])
+        self.assertEqual(result["results"], [])
+
+    @patch.object(conversation, "business_today", lambda: TODAY)
+    def test_spoken_request_checks_both_sources_even_when_one_source_is_empty_or_incomplete(self):
+        self.cage("present", 4, pi=NAME)
+        self.cage("missing", None, pi=NAME)
+        self.cage("unrelated", 41, pi="别人")
+        self.conn.commit()
+        with patch.object(conversation, "_plan", side_effect=AssertionError("unexpected model call")):
+            result = conversation.ask(
+                ADMIN,
+                {"question": f"麻烦看看{NAME}组手头养多少只，图上和表上各是多少？漏填的也说明一下。"},
+                database_path=self.db,
+            )
+            self.assertEqual(result["context"]["person"], NAME)
+            self.assertNotIn("41", result["answer"])
+            self.assertIn("已核实 4 只", result["answer"])
+            self.assertIn("1 个在用笼位未登记只数", result["answer"])
+            self.assertIn("没有匹配的登记表", result["answer"])
+            self.assertEqual(result["evidence"]["completeness"], "partial")
+            self.sheet("zero", "Z1001", "甲示例", 0, pi=NAME)
+            self.conn.commit()
+            both = conversation.ask(
+                ADMIN, {"question": f"{NAME}组的在养笼数和只数，两种口径分别多少？"}, database_path=self.db
+            )
+            for expected in ("已核实 4 只", "2 笼", "0 只", "20 笼", "2026-11-30"):
+                self.assertIn(expected, both["answer"])
+            self.assertEqual(both["evidence"]["completeness"], "partial")
+            other = conversation.ask(ADMIN, {"question": f"{NAME}组的笼图和月表，数字一致吗？"}, database_path=self.db)
+            self.assertEqual([part["dataset"] for part in other["results"]], ["occupancies", "quantity_sheets"])
+            self.assertIn("只数差额待核实", other["answer"])
+
+    def test_unique_verified_owner_project_is_named_and_ambiguous_links_still_ask(self):
+        self.sheet("one", "Z1001", NAME, 8)
+        single = self.answer(FEE)
+        self.assertEqual(single["context"]["iacuc"], "Z1001")
+        self.assertIn("IACUC Z1001", single["answer"])
+        self.assertIn("应缴", single["answer"])
+        self.sheet("two", "Z1002", NAME, 5)
+        several = self.answer(FEE)
+        self.assertIn("IACUC", several["clarification"]["title"])
+        self.assertCountEqual([a["action"]["iacuc"] for a in several["followUps"]], ["Z1001", "Z1002"])
+
+    def test_legacy_keeps_its_source_choice_and_a_sole_project_prompt(self):
+        self.cage("here", 4)
+        self.sheet("one", "Z1001", NAME, 8)
+        self.conn.commit()
+        animals = business_answer(
+            ADMIN, Scope("current_animals", NAME, person_role="owner"), TODAY, database_path=self.db, smart=False
+        )
+        self.assertIn("按哪个来源", animals["clarification"]["title"])
+        fee = business_answer(ADMIN, FEE, TODAY, database_path=self.db, smart=False)
+        self.assertIn("IACUC", fee["clarification"]["title"])
+
+    def test_named_room_source_and_unit_followups_stay_in_the_original_room(self):
+        self.conn.execute("UPDATE rooms SET name='9042' WHERE id='mouse-room'")
+        insert_room_record(self.conn, {"id": "other-room", "name": "9043"})
+        self.cage("here", 4, pi=NAME)
+        self.cage("there", 41, pi=PI)
+        self.cage("missing", None, pi=PI)
+        self.conn.execute("UPDATE occupancies SET room_id=CASE WHEN id='there' THEN 'other-room' ELSE 'mouse-room' END")
+        self.sheet("ledger", "Z1001", NAME, 8)
+        self.conn.commit()
+        with (
+            patch.object(conversation, "business_today", return_value=TODAY),
+            patch.object(conversation, "_call_model", side_effect=AssertionError("unexpected model call")),
+        ):
+            first = conversation.ask(ADMIN, {"question": "9042现在养了多少只？"}, database_path=self.db)
+            self.assertEqual(first["context"]["roomId"], "mouse-room")
+            self.assertIn("4 只", first["answer"])
+            self.assertIn("8 只", first["answer"])
+            self.assertNotIn("41", first["answer"])
+            self.assertEqual(first["evidence"]["completeness"], "partial")
+            for question, source in (("表上呢？", "quantity_sheets"), ("只看笼位图", "cage_map")):
+                reply = conversation.ask(
+                    ADMIN, {"question": question, "context": first["context"]}, database_path=self.db
+                )
+                self.assertEqual(reply["context"]["source"], source)
+                self.assertEqual(reply["context"]["roomId"], "mouse-room")
+                self.assertNotIn("41", reply["answer"])
+            conflicting = conversation.ask(
+                ADMIN,
+                {"question": "只看笼位图", "roomId": "other-room", "context": first["context"]},
+                database_path=self.db,
+            )
+            self.assertIn("饲养间", conflicting["clarification"]["title"])
 
     @patch.object(conversation, "business_today", lambda: TODAY)
     def test_model_can_change_the_count_metric_without_losing_a_historical_scope(self):
