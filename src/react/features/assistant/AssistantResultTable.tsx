@@ -63,29 +63,24 @@ export function AssistantResultTable({
       <span style={{ overflowWrap: "anywhere" }}>{formatCell(result.dataset, column, row.cells[column.key])}</span>
     ),
   }));
+  const actions = ({ target, index }: (typeof rows)[number]) => (
+    <>
+      {target && canLocate(target) ? <RecordButton target={target} mobile={mobile} locate={locate} /> : null}
+      {onReference && result.reference ? (
+        <Button
+          type="link"
+          size="small"
+          style={{ minHeight: mobile ? 44 : undefined }}
+          aria-label={`追问本页第 ${index + 1} 条`}
+          onClick={() => onReference(result, index + 1)}
+        >
+          追问这条
+        </Button>
+      ) : null}
+    </>
+  );
   if ((onReference && result.reference) || rows.some(({ target }) => target && canLocate(target))) {
-    const operation: (typeof columns)[number] = {
-      key: "location",
-      title: "操作",
-      render: (_, { target, index }) => (
-        <>
-          {target && canLocate(target) ? <RecordButton target={target} mobile={mobile} locate={locate} /> : null}
-          {onReference && result.reference ? (
-            <Button
-              type="link"
-              size="small"
-              style={{ minHeight: mobile ? 44 : undefined }}
-              aria-label={`追问本页第 ${index + 1} 条`}
-              onClick={() => onReference(result, index + 1)}
-            >
-              追问这条
-            </Button>
-          ) : null}
-        </>
-      ),
-    };
-    if (mobile) columns.unshift(operation);
-    else columns.push(operation);
+    columns.push({ key: "location", title: "操作", render: (_, row) => actions(row) });
   }
 
   async function goTo(offset: number | null) {
@@ -113,7 +108,23 @@ export function AssistantResultTable({
   return (
     <Card size="small" title={result.label} style={{ minWidth: 0 }} aria-busy={pending}>
       <Flex vertical gap="small">
-        {rows.length ? (
+        {rows.length > 0 && mobile ? (
+          <ul className="assistant-records" aria-label={result.label}>
+            {rows.map((row) => (
+              <li key={row.index}>
+                <dl>
+                  {result.columns.map((column) => (
+                    <div key={column.key}>
+                      <dt>{column.label}</dt>
+                      <dd>{formatCell(result.dataset, column, row.cells[column.key])}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {actions(row)}
+              </li>
+            ))}
+          </ul>
+        ) : rows.length ? (
           <Table
             aria-label={result.label}
             columns={columns}

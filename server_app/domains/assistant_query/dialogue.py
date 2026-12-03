@@ -1,5 +1,7 @@
 """Preserve the user's active question and the clarification being answered."""
 
+import re
+
 from .model import QueryError
 
 MAX_MESSAGE_LENGTH = 500
@@ -14,8 +16,12 @@ def read_message(value):
 def read_dialogue(value):
     if value is None:
         return None
-    if not isinstance(value, dict) or value.keys() - {"question", "clarification", "datasets"}:
+    if not isinstance(value, dict) or value.keys() - {"question", "clarification", "datasets", "queryToken"}:
         raise QueryError("助手对话状态格式无效")
+    if "queryToken" in value and not (
+        isinstance(value["queryToken"], str) and re.fullmatch("[0-9a-f]{32}", value["queryToken"])
+    ):
+        raise QueryError("助手查询范围标识无效")
     question = read_message(value.get("question"))
     datasets = value.get("datasets", [])
     if (
@@ -31,7 +37,15 @@ def read_dialogue(value):
         "question": question,
         **({"clarification": read_message(value["clarification"])} if "clarification" in value else {}),
         **({"datasets": datasets} if datasets else {}),
+        **({"queryToken": value["queryToken"]} if "queryToken" in value else {}),
     }
+
+
+def planner_dialogue(dialogue):
+    """Send only conversational text and catalog identifiers to the planner."""
+    if not dialogue:
+        return None
+    return {key: dialogue[key] for key in ("question", "clarification", "datasets") if key in dialogue}
 
 
 def scope_hint(scope):
@@ -65,11 +79,20 @@ def with_dialogue(reply, question, previous, *, continues=False):
     datasets = list(dict.fromkeys(item["dataset"] for item in reply["results"]))[:4]
     if not datasets and continues and previous:
         datasets = previous.get("datasets", [])
+    clarification = reply.get("clarification", {}).get("title")
+    if clarification and reply.get("arrivalContext"):
+        # The visible title may contain a choice of authorized room names.
+        clarification = "请确认本轮入房查询的范围。"
     return {
         **reply,
         "dialogue": {
             "question": root,
-            **({"clarification": reply["clarification"]["title"]} if reply.get("clarification") else {}),
+            **({"clarification": clarification} if clarification else {}),
             **({"datasets": datasets} if datasets else {}),
+            **(
+                {"queryToken": previous["queryToken"]}
+                if continues and previous and previous.get("queryToken") and "clarification" in reply
+                else {}
+            ),
         },
     }

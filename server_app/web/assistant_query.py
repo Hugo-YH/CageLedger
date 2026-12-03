@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from http import HTTPStatus
+from time import monotonic
 
 from server_app.db import connect_db
 from server_app.domains.assistant_query import settings
@@ -72,6 +73,7 @@ def handle(handler, method, path):
         elif path == "/api/assistant/ask":
             if handler.headers.get("Accept", "").strip().lower() == ASK_STREAM_TYPE:
                 stream = AskStream(handler)
+            started = monotonic()
             result = ask(actor, body, refresh_actor=handler.current_user, progress=stream.progress if stream else None)
             request_id = getattr(handler, "_request_id", None)
             if isinstance(request_id, str) and request_id:
@@ -80,8 +82,12 @@ def handle(handler, method, path):
                 emit_event(
                     "assistant_answered",
                     requestId=request_id,
-                    stage="clarification" if "clarification" in result else summary.get("kind", "query"),
+                    stage="clarification"
+                    if "clarification" in result
+                    else ("room_arrivals" if "arrivalContext" in result else summary.get("kind", "query")),
                     source=summary.get("source", ""),
+                    durationMs=round((monotonic() - started) * 1000, 1),
+                    category=result.get("evidence", {}).get("completeness", ""),
                     queryId=",".join(dict.fromkeys(item["dataset"] for item in result["results"])),
                 )
         elif path == PAGE_PATH:

@@ -26,13 +26,14 @@ class PageReference:
     present: Callable[[dict], dict] | None
     expires_at: float
     record_keys: tuple = ()
+    dialogue_scope: bool = False
 
 
 _references: OrderedDict[str, PageReference] = OrderedDict()
 _lock = Lock()
 
 
-def remember_query(request, access, present, *, record_keys=()):
+def remember_query(request, access, present, *, record_keys=(), dialogue_scope=False):
     request_json = json.dumps(request, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     if len(request_json.encode()) + len(json.dumps(record_keys, ensure_ascii=False).encode()) > MAX_PAGE_REQUEST_BYTES:
         return None
@@ -45,12 +46,12 @@ def remember_query(request, access, present, *, record_keys=()):
                 break
             _references.popitem(last=False)
         _references[token] = PageReference(
-            request_json, access, present, now + PAGE_LIFETIME_SECONDS, tuple(record_keys)
+            request_json, access, present, now + PAGE_LIFETIME_SECONDS, tuple(record_keys), dialogue_scope
         )
     return token
 
 
-def read_reference(token, access):
+def read_reference(token, access, *, dialogue_scope=False):
     if not isinstance(token, str) or len(token) != 32:
         raise QueryError("查询分页标识无效")
     with _lock:
@@ -62,4 +63,6 @@ def read_reference(token, access):
         raise PageExpired("这组查询结果已过期，请重新提问。")
     if reference.access != access:
         raise PermissionError("查询数据范围已变化，请重新提问。")
+    if reference.dialogue_scope != dialogue_scope:
+        raise QueryError("请使用本次操作对应的查询标识。")
     return reference

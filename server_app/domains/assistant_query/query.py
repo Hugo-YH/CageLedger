@@ -14,6 +14,7 @@ from server_app.domains.intake.animal_species import canonical_species
 from server_app.repositories.person_names import split_person_names
 from server_app.shared.money_fields import exact_cents
 
+from .arrival_records import read_arrival_page
 from .catalog import DATASETS
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
 from .model import Field, QueryError, QueryLimitError
@@ -185,6 +186,18 @@ def _filters(items, fields):
         value = item.get("value")
         if op in ("isNull", "notNull") and "value" not in item:
             predicates.append(f"{expr} IS {'NOT ' if op == 'notNull' else ''}NULL")
+        elif op == "during" and (field.kind == "date" or field.label.endswith("时间")):
+            bounds = _array(value, 2, "业务日期范围")
+            if len(bounds) != 2:
+                raise QueryError("业务日期范围需包含起止日")
+            date_field = Field("业务日期", "date")
+            start, end = (_value(date_field, bound) for bound in bounds)
+            if start > end:
+                raise QueryError("业务日期范围的起日不能晚于止日")
+            # Timestamp records carry offsets; SQLite normalizes them to UTC first.
+            day = expr if field.kind == "date" else f"date({expr}, '+8 hours')"
+            predicates.append(f"{day} BETWEEN ? AND ?")
+            params.extend([start, end])
         elif op in COMPARISONS:
             predicates.append(f"{expr} {COMPARISONS[op]} ?")
             params.append(_value(field, value))
@@ -452,13 +465,13 @@ def record_result(result, keys, access, *, balance_period=None):
     return result
 
 
-def execute_pageable(query, conn, check_deadline, fee_sources, access, *, present=None):
+def execute_pageable(query, conn, check_deadline, fee_sources, access, *, present=None, page_request=None):
     keys = []
     result = query.execute(conn, check_deadline, fee_sources, record_keys=keys)
     if present is not None:
         result = present(result)
     if result["nextOffset"] is not None:
-        if token := remember_query(query.request, access, present):
+        if token := remember_query(query.request if page_request is None else page_request, access, present):
             result["page"] = {"token": token, "offset": query.offset, "previousOffset": None}
     return record_result(result, keys, access)
 
@@ -485,15 +498,29 @@ def in_room(request, room_id):
     return {**request, "filters": [*filters, {"field": field, "op": "eq", "value": room_id}]}
 
 
-def run_queries(actor, requests, *, database_path=None, progress=None, room_id=None):
+def run_queries(
+    actor, requests, *, database_path=None, progress=None, room_id=None, expected_access=None, page_requests=None
+):
     with authorized_snapshot(actor, database_path=database_path) as (conn, check_deadline, access):
+        if expected_access is not None and access != expected_access:
+            raise PermissionError("查询数据范围已变化，请重新提问。")
         catalog = visible_catalog(DATASETS, access)
         queries = [Query(in_room(request, room_id), catalog) for request in _array(requests, 4, "查询")]
         if progress is not None:
             labels = "、".join(dict.fromkeys(query.spec.label for query in queries))
             progress("read_business_data", f"读取{labels}记录")
         fee_sources = {}
-        return [execute_pageable(query, conn, check_deadline, fee_sources, access) for query in queries]
+        # Only the public metric projection may change on later pages. Keep all
+        # predicates, including the authorized room restriction, from execution.
+        pages = [None] * len(queries)
+        if page_requests is not None:
+            for index, (query, requested) in enumerate(zip(queries, page_requests, strict=True)):
+                if requested.get("metrics") != query.request.get("metrics"):
+                    pages[index] = {**query.request, "metrics": requested.get("metrics", [])}
+        return [
+            execute_pageable(query, conn, check_deadline, fee_sources, access, page_request=page)
+            for query, page in zip(queries, pages, strict=True)
+        ]
 
 
 def query_data(actor, request, *, database_path=None):
@@ -511,11 +538,16 @@ def query_page(actor, body, *, database_path=None):
         start, limit = request.get("offset", 0), request.get("limit", DEFAULT_ROWS)
         if offset < start or (offset - start) % limit:
             raise QueryError("分页偏移不属于原查询")
-        query = Query({**request, "offset": offset}, visible_catalog(DATASETS, access))
         keys = []
-        result = query.execute(conn, check_deadline, {}, record_keys=keys)
-        if reference.present is not None:
-            result = reference.present(result)
+        if "roomArrivals" in request:
+            result = read_arrival_page(conn, check_deadline, access, request["roomArrivals"], offset, limit)
+            if result["nextOffset"] is not None and result["nextOffset"] > MAX_OFFSET:
+                result["nextOffset"] = None
+        else:
+            query = Query({**request, "offset": offset}, visible_catalog(DATASETS, access))
+            result = query.execute(conn, check_deadline, {}, record_keys=keys)
+            if reference.present is not None:
+                result = reference.present(result)
         result["page"] = {
             "token": body["token"],
             "offset": offset,

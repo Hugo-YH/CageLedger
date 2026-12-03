@@ -3,6 +3,7 @@ import { Card, Collapse, Flex, Tag, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 
 import type {
+  AssistantEvidence,
   AssistantFeeGroup,
   AssistantFeeMetric,
   AssistantPersonRole,
@@ -47,12 +48,19 @@ function periodLabel(months: string[]) {
 export function AssistantResults({
   results,
   summary,
+  evidence,
   hasMessage,
   ...navigation
-}: Navigation & { results: AssistantQueryResult[]; summary?: AssistantSummary; hasMessage: boolean }) {
-  if (!summary && hasMessage && results.every(({ rows }) => !rows.length)) return null;
+}: Navigation & {
+  results: AssistantQueryResult[];
+  summary?: AssistantSummary;
+  evidence?: AssistantEvidence;
+  hasMessage: boolean;
+}) {
+  if (!evidence && !summary && hasMessage && results.every(({ rows }) => !rows.length)) return null;
 
   const details = results.filter((result) => {
+    if (evidence && !result.rows.length && hasMessage) return false;
     if (summary?.kind === "feeding_fee") return result.dataset !== "feeding_fee_monthly";
     if (summary?.kind !== "current_animals") return true;
     if (summary.source === "quantity_sheets") {
@@ -66,13 +74,49 @@ export function AssistantResults({
     );
   });
 
+  const tables = details.map((result, index) => (
+    <AssistantResultTable key={result.page?.token ?? index} initial={result} {...navigation} />
+  ));
+  const basis = evidence?.basis ? <Typography.Text type="secondary">{evidence.basis}</Typography.Text> : null;
+  const disclosure = evidence?.detailMode === "collapsed" && (basis || tables.length > 0);
+
   return (
     <>
       {summary?.kind === "feeding_fee" ? <FeeSummary summary={summary} {...navigation} /> : null}
       {summary?.kind === "current_animals" ? <AnimalsSummary summary={summary} {...navigation} /> : null}
-      {details.map((result, index) => (
-        <AssistantResultTable key={result.page?.token ?? index} initial={result} {...navigation} />
-      ))}
+      {evidence?.missing?.length ? (
+        <ul className="assistant-missing" aria-label="待核实事项">
+          {evidence.missing.map((reason, index) => (
+            <li key={index}>{reason}</li>
+          ))}
+        </ul>
+      ) : null}
+      {disclosure ? (
+        <Collapse
+          ghost
+          size="small"
+          className="assistant-evidence"
+          expandIcon={({ isActive }) => <RightOutlined aria-hidden rotate={isActive ? 90 : undefined} />}
+          styles={{ header: { minHeight: navigation.mobile ? 44 : undefined } }}
+          items={[
+            {
+              key: "evidence",
+              label: "查看依据",
+              children: (
+                <Flex vertical gap="small">
+                  {basis}
+                  {tables}
+                </Flex>
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
+          {basis}
+          {tables}
+        </>
+      )}
     </>
   );
 }

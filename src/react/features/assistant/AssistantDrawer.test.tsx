@@ -595,3 +595,77 @@ it("describes the fees reached through an experiment owner as project charges", 
   expect(screen.getByText(/IACUC-A$/)).toBeVisible();
   expect(screen.getByText("饲养费按项目负责人组合结算。")).toBeVisible();
 });
+
+it("keeps missing counts visible, discloses evidence and anchors a follow-up to its source turn", async () => {
+  const question = "8103这周会到多少动物";
+  const arrivalContext = { roomId: "room-8103", weekStart: "2026-11-30" };
+  ask
+    .mockResolvedValueOnce({
+      answer: "8103 本周预计入房，已核实 2 笼。",
+      evidence: {
+        basis: "按上周实际接收记录汇总",
+        missing: ["接收只数待核实"],
+        completeness: "partial",
+        detailMode: "collapsed",
+      },
+      results: reply.results,
+      arrivalContext,
+      dialogue: { question },
+      followUps: [
+        { label: "按批次查看", question: "按批次查看", continuesPrevious: true },
+        { label: "看待入房", question: "还有多少没到？", continuesPrevious: true },
+        { label: "看实际入房", question: "实际入房多少？", continuesPrevious: true },
+      ],
+    })
+    .mockResolvedValueOnce({
+      answer: "当前空笼位已核对。",
+      dialogue: { question: "目前有几个空位" },
+      results: [],
+    })
+    .mockResolvedValueOnce({ answer: "已列出批次", results: [] });
+  render(<AssistantDrawer mobile canLocate={() => true} locate={vi.fn()} />);
+  const input = await open();
+  const submit = (value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  };
+  submit(question);
+  expect(await screen.findByText("接收只数待核实")).toBeVisible();
+  expect(screen.getByRole("button", { name: "看待入房" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "看实际入房" })).not.toBeInTheDocument();
+  expect(screen.queryByText("结算账单快照")).not.toBeInTheDocument();
+  const evidence = screen.getByRole("button", { name: "查看依据" });
+  fireEvent.keyDown(evidence, { key: "Enter" });
+  await waitFor(() => expect(screen.getByText("按上周实际接收记录汇总")).toBeVisible());
+  expect(screen.getByRole("list", { name: "饲养费" })).toHaveTextContent("结算账单快照");
+  submit("目前有几个空位");
+  expect(await screen.findByText("当前空笼位已核对。")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "按批次查看" }));
+  expect(await screen.findByText("已列出批次")).toBeVisible();
+  expect(ask.mock.calls[2][1]).toEqual([{ role: "user", content: question }]);
+  expect(ask.mock.calls[2][7]).toMatchObject({ arrivalContext });
+});
+
+it("removes a conflicting page room only when the user selects the offered scope change", async () => {
+  const room = { id: "room-8104", name: "8104" };
+  ask
+    .mockResolvedValueOnce({
+      answer: "",
+      clarification: { title: "要切换到 8103 吗？" },
+      followUps: [
+        { label: "切换到 8103", question: "8103 这周会到多少动物", continuesPrevious: true, clearRoom: true },
+      ],
+      results: [],
+    })
+    .mockResolvedValueOnce({ answer: "已核对 8103", results: [] });
+  render(<AssistantDrawer mobile={false} canLocate={() => false} locate={vi.fn()} room={room} />);
+  const input = await open();
+  fireEvent.change(input, { target: { value: "8103 这周会到多少动物" } });
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  expect(await screen.findByText("要切换到 8103 吗？")).toBeVisible();
+  expect(ask.mock.calls[0][7]?.roomId).toBe("room-8104");
+  fireEvent.click(screen.getByRole("button", { name: "切换到 8103" }));
+  expect(await screen.findByText("已核对 8103")).toBeVisible();
+  expect(ask.mock.calls[1][7]?.roomId).toBeUndefined();
+  expect(screen.queryByText("当前饲养间 · 8104")).not.toBeInTheDocument();
+});

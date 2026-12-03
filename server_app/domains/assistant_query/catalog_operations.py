@@ -4,6 +4,16 @@ from .catalog_projection import link as _link
 from .catalog_projection import project as _project
 from .model import Dataset, Relation
 
+
+def _verified_quantity(expr, type_expr):
+    return (
+        f"CASE WHEN r.source_batch_version = b.updated_at AND b.updated_at != '' "
+        f"AND {type_expr} = 'integer' AND {expr} >= 0 THEN {expr} END",
+        "当前版本核实只数",
+        "integer",
+    )
+
+
 OPERATIONS_DATASETS: dict[str, Dataset] = {
     "rooms": _project(
         "饲养间",
@@ -228,6 +238,7 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
             "roomName": ("b.room_name", "预约饲养间名称"),
             "reservationQuantity": ("b.quantity", "预约只数", "integer"),
             "registeredQuantity": ("r.total_quantity", "人工登记只数", "integer"),
+            "verifiedQuantity": _verified_quantity("r.total_quantity", "typeof(r.total_quantity)"),
             "registrationStatus": (
                 "CASE WHEN r.id IS NULL THEN 'unconfirmed' WHEN r.source_batch_version != b.updated_at THEN 'stale' ELSE 'confirmed' END",
                 "登记状态",
@@ -249,13 +260,14 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
     "reception_registrations": _project(
         "独立接收登记",
         "每行一个版本化接收登记",
-        "reception_registrations",
+        "reception_registrations r LEFT JOIN intake_batches b ON b.id = r.batch_id",
         {
-            "id": ("id", "登记 ID"),
-            "batchId": ("batch_id", "预约批次 ID"),
-            "quantity": ("total_quantity", "人工确认只数", "integer"),
-            "confirmedAt": ("json_extract(payload, '$.confirmedAt')", "人工确认时间"),
-            "updatedAt": ("updated_at", "更新时间"),
+            "id": ("r.id", "登记 ID"),
+            "batchId": ("r.batch_id", "预约批次 ID"),
+            "quantity": ("r.total_quantity", "人工确认只数", "integer"),
+            "verifiedQuantity": _verified_quantity("r.total_quantity", "typeof(r.total_quantity)"),
+            "confirmedAt": ("json_extract(r.payload, '$.confirmedAt')", "人工确认时间"),
+            "updatedAt": ("r.updated_at", "更新时间"),
         },
         relations={
             "batch": _link("intake_batches", "batchId"),
@@ -266,7 +278,8 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
     "reception_registration_lines": _project(
         "接收登记明细",
         "每行一条人工核对的到货明细",
-        "reception_registrations r JOIN json_each(r.payload, '$.lines') l ON l.type = 'object'",
+        "reception_registrations r LEFT JOIN intake_batches b ON b.id = r.batch_id "
+        "JOIN json_each(r.payload, '$.lines') l ON l.type = 'object'",
         {
             "id": ("json_extract(l.value, '$.id')", "登记明细 ID"),
             "registrationId": ("r.id", "登记 ID"),
@@ -275,6 +288,9 @@ OPERATIONS_DATASETS: dict[str, Dataset] = {
             "receiptId": ("json_extract(l.value, '$.receiptId')", "接收明细 ID"),
             "attachmentId": ("json_extract(l.value, '$.attachmentId')", "合格证附件 ID"),
             "quantity": ("json_extract(l.value, '$.quantity')", "核对只数", "integer"),
+            "verifiedQuantity": _verified_quantity(
+                "json_extract(l.value, '$.quantity')", "json_type(l.value, '$.quantity')"
+            ),
             "strain": ("json_extract(l.value, '$.certificateStrain')", "证载品系"),
             "sex": ("json_extract(l.value, '$.sex')", "性别"),
             "grade": ("json_extract(l.value, '$.grade')", "证载等级"),

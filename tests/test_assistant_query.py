@@ -924,8 +924,18 @@ class AssistantQueryTests(unittest.TestCase):
             self.assertEqual(continued["clarification"]["title"], "请确认这次要核对的月份和关联 IACUC。")
             self.assertEqual(continued["context"], context)
 
-            planner.return_value = {**plan, "continuesPrevious": False}
-            execute.return_value = [{"dataset": "feeding_fee_monthly", "rows": [], "nextOffset": None}]
+            fee_queries = [
+                {
+                    "dataset": "feeding_fee_monthly",
+                    "filters": [{"field": "pi", "op": "person", "value": person}],
+                    "select": ["pi", "month", "grossAmount", "supportAmount", "payableAmount", "status", "source"],
+                }
+                for person in ("李四", "王五")
+            ]
+            planner.return_value = {"queries": fee_queries, "continuesPrevious": False}
+            execute.return_value = [
+                {"dataset": "feeding_fee_monthly", "rows": [], "nextOffset": None} for _ in fee_queries
+            ]
             new_question = "李四和王五上个月的饲养费分别是多少？"
             fresh = conversation.ask(
                 ADMIN,
@@ -933,7 +943,13 @@ class AssistantQueryTests(unittest.TestCase):
                 database_path=self.db,
             )
             execute.assert_called_once()
-            self.assertEqual(fresh["dialogue"], {"question": new_question, "datasets": ["feeding_fee_monthly"]})
+            self.assertEqual(fresh["dialogue"]["question"], new_question)
+            self.assertEqual(fresh["dialogue"]["datasets"], ["feeding_fee_monthly"])
+            self.assertTrue(fresh["dialogue"]["queryToken"])
+            for requested, actual in zip(fee_queries, execute.call_args.args[1], strict=True):
+                self.assertIn(requested["filters"][0], actual["filters"])
+                self.assertTrue(any(item["field"] == "month" for item in actual["filters"]))
+                self.assertNotIn("张三", str(actual["filters"]))
 
     def test_registered_routes_authorize_the_account_and_return_a_real_read_only_ask_result(self):
         handler = HandlerSupportMixin()

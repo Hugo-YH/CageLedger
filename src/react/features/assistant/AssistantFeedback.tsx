@@ -17,7 +17,7 @@ export function AssistantFeedback({ requestId }: { requestId?: string }) {
         ref={trigger}
         type="text"
         icon={<MessageOutlined aria-hidden />}
-        style={{ alignSelf: "start" }}
+        className="assistant-feedback"
         onClick={() => setDraft(++nextDraft.current)}
       >
         反馈此回答

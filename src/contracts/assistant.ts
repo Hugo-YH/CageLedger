@@ -16,7 +16,17 @@ export type AssistantTarget = {
 export type AssistantCell = string | number | boolean | null;
 export type AssistantRoom = { id: string; name: string };
 export type AssistantRecord = { token: string; row?: number };
-export type AssistantFocus = { roomId?: string; record?: AssistantRecord };
+export type AssistantArrivalContext = {
+  weekStart: string;
+  roomId?: string;
+  roomText?: string;
+  facility?: string;
+  mode?: "all" | "remaining" | "moved";
+  detail?: boolean;
+  species?: string;
+};
+
+export type AssistantFocus = { roomId?: string; record?: AssistantRecord; arrivalContext?: AssistantArrivalContext };
 
 export type AssistantQueryResult = {
   dataset: string;
@@ -117,6 +127,7 @@ export type AssistantContext = {
 
 export type AssistantDialogue = {
   question: string;
+  queryToken?: string;
   clarification?: string;
   datasets?: string[];
 };
@@ -128,7 +139,16 @@ export type AssistantAction = Pick<
   month?: string;
 };
 
-export type AssistantFollowUp = { label: string } & ({ action: AssistantAction } | { question: string });
+export type AssistantFollowUp = { label: string } & (
+  { action: AssistantAction } | { question: string; continuesPrevious?: true; clearRoom?: true }
+);
+
+export type AssistantEvidence = {
+  basis: string;
+  completeness: "complete" | "partial" | "empty" | "unknown";
+  missing?: string[];
+  detailMode?: "collapsed" | "expanded";
+};
 
 export type AssistantClarification = { title: string; description?: string };
 
@@ -139,6 +159,8 @@ export type AssistantAnswer = {
   results: AssistantQueryResult[];
   clarification?: AssistantClarification;
   summary?: AssistantSummary;
+  evidence?: AssistantEvidence;
+  arrivalContext?: AssistantArrivalContext;
   context?: AssistantContext;
   dialogue?: AssistantDialogue;
   followUps?: AssistantFollowUp[];

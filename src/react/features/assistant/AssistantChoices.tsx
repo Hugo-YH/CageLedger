@@ -21,7 +21,8 @@ export function AssistantChoices({
 }) {
   const { token } = theme.useToken();
   const titleId = useId();
-  const options = followUps?.length ? (
+  const choices = clarification ? followUps : followUps?.slice(0, 2);
+  const options = choices?.length ? (
     <Flex
       role="group"
       aria-labelledby={clarification ? titleId : undefined}
@@ -29,7 +30,7 @@ export function AssistantChoices({
       wrap
       gap={token.marginXS}
     >
-      {followUps.map((choice, index) => (
+      {choices.map((choice, index) => (
         <Button
           key={index}
           disabled={pending}

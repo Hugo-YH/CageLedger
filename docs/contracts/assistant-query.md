@@ -6,6 +6,18 @@
 
 DeepSeek 判断本轮是在补齐澄清条件、修改查询还是更换话题，并解释「上个季度」「去年上半年」等说法。模型提交明确变更的条件，后端沿用已确认的其余范围，校验人名、角色、日期、数据来源和引用依据。部分已确认的查询也可以返回后续状态，例如先保留月份等用户补负责人，或先保留负责人和物种等用户补具体日期。查询结果和含业务数据的回答明细留在站内。
 
+## 房间、业务周和查询复核
+
+助手以本轮开始时的上海日期解释相对时间，自然周从周一到周日。在账号可见的房间目录内识别房间名称、房号和唯一匹配的末尾编号。提问指明设施或当前页带有房间范围时核对该范围。多个可见设施匹配同一编号时，可以点选设施；切换当前房间范围需由用户选择。明确写为批次或伦理的编号按用户指定的类型处理。
+
+“8103 这周会到多少动物”按目标房间统计**上一个自然周实际接收**的饲养动物。以 2026-12-02 为例，目标周是 11 月 30 日至 12 月 6 日，来源周是 11 月 23 日至 29 日。笼数按可归属的到货笼卡、只数按有效人工确认明细分别核实。分批接收按各次实际接收日期归周，调房结合逐卡任务，直接取材排除。批量接收缺笼数、只数无法分摊、登记已过期或缺少实际日期时展示缺项，预约量和每笼建议只数均不进入已核实小计。接收列表、登记和登记明细的 `verifiedQuantity` 仅在来源版本仍匹配时返回已核实只数。过期登记保留历史登记量，当前核实量显示为缺项。“还有多少没入房”查所选周计划进驻且当前待分配或已预留的任务，“实际入房”按实际日期查已进驻任务。继续追问可切换周次、物种或查看批次。
+
+按业务分组的能力索引提供授权目录摘要和已经核实的示例。通用规划只按本轮所需提供字段和关系，未匹配时使用完整授权目录。服务端编译查询，核对单位、业务事件、粒度和缺项，再执行只读查询。对于模型规划的筛选、排序、统计、跨来源查询及未匹配到明确能力的问法，DeepSeek 可复核字段、指标、使用的期间和完整性。数据库行、筛选实值、业务数值、明细和引用令牌均留在站内。服务端依据实际结果生成结论。每轮最多自动修正一次，合计最多两次查询执行、三次模型调用，每次通用执行最多四项查询。重复方案、权限变化、缺项和技术失败有各自反馈。模型等待期间不占用数据库读事务。
+
+普通查询的追问可通过短期、绑定账号和有效权限的 `dialogue.queryToken` 继承筛选。只有明确延续话题时使用，模型仅接收已确认的范围类型。范围不兼容、引用过期或权限变化时需重新发起查询。站内统计依据通过可选的 `evidence` 字段返回，包含 `basis`、`completeness`（`complete`、`partial`、`empty` 或 `unknown`）、可选的 `missing` 和 `detailMode`。房间周统计还可返回 `arrivalContext`，下一轮按原样提交并重新验权。入房依据按批号、批次 ID 稳定排序，每页 50 批，汇总覆盖全部匹配批次。结果与来源明细可在同一回复内展开；请求编号可用于核对日志中的耗时、查询来源、修正原因和完整性。
+
+服务端配置 `CAGELEDGER_ASSISTANT_SMART_QUERY=0` 并重启后恢复原问答编排。数据及接口无需迁移。执行 `node scripts/run_python.mjs scripts/evaluate_assistant.py --mode reference` 可在临时库核对跨业务题库的基准结果。配置 DeepSeek 后用 `--mode compare` 对照同一组留出问题的新旧流程，分别记录答案正确率、无谓澄清、模型调用次数和耗时。
+
 ## 业务覆盖与来源
 
 目录在 `server_app/domains/assistant_query/catalog.py`，按业务记录登记字段、记录粒度、可用关联和定位入口。目录的表清单用于核对业务覆盖和内部存储用途。
@@ -45,8 +57,8 @@ DeepSeek 判断本轮是在补齐澄清条件、修改查询还是更换话题�
 - `GET /api/assistant/catalog` 返回数据集、字段、类型、关系和查询限制。
 - `POST /api/assistant/query` 以 JSON 指定 `dataset`、`select`、`filters`、`whereRelated`、`groupBy`、`metrics`、`orderBy`、`limit` 和 `offset`。详情用 `select`。汇总用 `groupBy` 和 `metrics`，在分页前计算。默认返回 20 条，最多 100 条。
 - `POST /api/assistant/query/page` 接收 `{token,offset}`。可翻页的结果提供 `page:{token,offset,previousOffset}` 和 `nextOffset`，每张结果表独立翻页。服务器以原筛选、列、排序和每页大小读取翻页时的业务数据，复核账号和有效数据范围。范围变化返回 403，短期分页凭据过期或服务重启后返回 410，均可重新提问。
-- 筛选的运算包括 `eq`、`ne`、`lt`、`lte`、`gt`、`gte`、`in`、`contains`、`isNull`、`notNull` 和 `person`。指标支持 `count`、`countDistinct`、`countMissing`、`sum`、`min` 和 `max`。关联字段使用 `关联.字段`。一对多关联通过 `whereRelated` 判断是否有匹配记录，查询子记录时选用相应子数据集。
-- `POST /api/assistant/ask` 接收 `{question,history?,context?,dialogue?,action?,roomId?,record?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{requestId,answer,results,dialogue}`。标准问题还可返回 `clarification`、`summary`、继续查询用的结构化 `context` 和 `followUps`。`dialogue` 保留当前话题的原问题、最近一次澄清提示和数据集名称。`personRole` 取 `pi` 或 `owner`。`ledgerPeriod` 取上海日期口径的 `YYYY-MM` 或 `YYYY-MM-DD`。结构化 `context`、`action` 和业务结果留在站内。点选一条独立问题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
+- 筛选的运算包括 `eq`、`ne`、`lt`、`lte`、`gt`、`gte`、`in`、`contains`、`during`、`isNull`、`notNull` 和 `person`。`during` 用两个 ISO 日期指定包含首尾的业务日期范围，带时区的时间戳按上海业务日筛选。指标支持 `count`、`countDistinct`、`countMissing`、`sum`、`min` 和 `max`。关联字段使用 `关联.字段`。一对多关联通过 `whereRelated` 判断是否有匹配记录，查询子记录时选用相应子数据集。
+- `POST /api/assistant/ask` 接收 `{question,history?,context?,dialogue?,action?,roomId?,record?,arrivalContext?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{requestId,answer,results,dialogue}`。标准问题还可返回 `clarification`、`summary`、继续查询用的结构化 `context` 和 `followUps`。`dialogue` 保留当前话题的原问题、最近一次澄清提示和数据集名称。`personRole` 取 `pi` 或 `owner`。`ledgerPeriod` 取上海日期口径的 `YYYY-MM` 或 `YYYY-MM-DD`。结构化 `context`、`action` 和业务结果留在站内。点选一条独立问题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
 - 笼位页选中的饲养间以可移除的范围显示。提交 `roomId` 时，后端在账号可查范围内核对房间，并约束查询。跨房间结算需移除房间范围。饲养费汇总的 `feeMetric` 决定优先显示产生额、单位支持或应缴额，已知小计保留完整性标注。
 - 明细结果可带临时 `reference`。翻页生成与该页实际展示顺序对应的新引用。后续提问可提交 `record: {token,row?}`，其中行号从 1 开始。模型接收数据集、页内条数和已选行号，在站内按原记录标识及最新账号权限核对。引用随账号、数据范围和有效期校验；切换话题、移除引用或清空对话后可进行独立查询。
 - 站内助手使用请求头 `Accept: application/x-ndjson` 接收同一接口的进度流。每行是一个 UTF-8 JSON 事件。后端进入实际阶段时发送 `{type:"progress",stage,label}`，成功后发送 `{type:"answer",answer}` 并结束响应。流开始后发生可报告错误时发送 `{type:"error",status,message}` 并结束响应。流开始前的错误沿用 HTTP 状态码与 JSON 错误体。普通调用继续接收单个 JSON 响应。界面只显示已进入阶段的业务名称，阶段按实际查询路径发送。

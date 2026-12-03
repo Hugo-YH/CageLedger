@@ -29,7 +29,8 @@ type Turn = AssistantAnswer & {
 };
 type Submission =
   | { context: AssistantContext; action: AssistantAction; dialogue?: AssistantDialogue; turnIndex: number }
-  | { standalone: true };
+  | { turnIndex: number; clearRoom?: boolean }
+  | { standalone: true; clearRoom?: boolean };
 type ResultFocus = { record: AssistantRecord; turnIndex: number; label: string; visible: boolean };
 
 function resultFocus(
@@ -114,13 +115,20 @@ export function AssistantDrawer({
     setError("");
     const standalone = followUp && "standalone" in followUp;
     const scoped = followUp && "context" in followUp ? followUp : undefined;
-    const anchor = scoped?.turnIndex ?? focus?.turnIndex ?? turns.length - 1;
+    const anchored = followUp && "turnIndex" in followUp ? followUp : undefined;
+    const anchor = anchored?.turnIndex ?? focus?.turnIndex ?? turns.length - 1;
     const history = standalone ? [] : recentQuestions(turns, anchor);
     const context = standalone ? undefined : (scoped?.context ?? turns[anchor]?.context);
     const dialogue = standalone ? undefined : scoped ? scoped.dialogue : turns[anchor]?.dialogue;
-    const selectedRoom = scoped ? turns[anchor]?.room : currentRoom;
+    let selectedRoom = anchored ? turns[anchor]?.room : currentRoom;
+    if (followUp && "clearRoom" in followUp && followUp.clearRoom) {
+      setDismissedRoom(room);
+      selectedRoom = undefined;
+    }
     const record = !followUp && focus ? focus.record : undefined;
-    const requestFocus = selectedRoom || record ? [{ roomId: selectedRoom?.id, record }] : [];
+    const arrivalContext = standalone ? undefined : turns[anchor]?.arrivalContext;
+    const requestFocus =
+      selectedRoom || record || arrivalContext ? [{ roomId: selectedRoom?.id, record, arrivalContext }] : [];
 
     try {
       const onProgress = ({ label }: { label: string }) => {
@@ -290,7 +298,10 @@ export function AssistantDrawer({
         {!turns.length && !pending && !error ? (
           <Flex vertical gap={token.marginXS} align="start" className="assistant-prompts">
             <Typography.Text strong>可以这样问</Typography.Text>
-            {(currentRoom ? ["这里还有几个空笼位？", "这里有哪些待进驻任务？"] : examples).map((example) => (
+            {(currentRoom
+              ? ["这里还有几个空笼位？", "这里这周会到多少动物？", "这里有哪些待进驻任务？"]
+              : examples
+            ).map((example) => (
               <Button
                 key={example}
                 icon={<MessageOutlined aria-hidden />}
@@ -315,6 +326,7 @@ export function AssistantDrawer({
                 textFormat,
                 clarification,
                 summary,
+                evidence,
                 results,
                 context,
                 dialogue,
@@ -329,13 +341,16 @@ export function AssistantDrawer({
                 </div>
                 <Flex ref={index === turns.length - 1 ? latestAnswer : undefined} vertical gap={token.marginSM}>
                   {answer && !summary && !clarification ? (
-                    <MarkdownContent tableLabel="回答表格" plainText={textFormat !== "markdown"}>
-                      {answer}
-                    </MarkdownContent>
+                    <div className={evidence ? "assistant-conclusion" : undefined}>
+                      <MarkdownContent tableLabel="回答表格" plainText={textFormat !== "markdown"}>
+                        {answer}
+                      </MarkdownContent>
+                    </div>
                   ) : null}
                   <AssistantResults
                     results={results}
                     summary={summary}
+                    evidence={evidence}
                     hasMessage={Boolean(answer || clarification)}
                     mobile={mobile}
                     canLocate={canLocate}
@@ -356,8 +371,14 @@ export function AssistantDrawer({
                     mobile={mobile}
                     pending={Boolean(pending)}
                     onChoose={(choice) => {
-                      if ("question" in choice) void submit(choice.question, { standalone: true });
-                      else if (context)
+                      if ("question" in choice) {
+                        void submit(
+                          choice.question,
+                          choice.continuesPrevious
+                            ? { turnIndex: index, clearRoom: choice.clearRoom }
+                            : { standalone: true, clearRoom: choice.clearRoom },
+                        );
+                      } else if (context)
                         void submit(choice.label, { context, action: choice.action, dialogue, turnIndex: index });
                     }}
                   />
