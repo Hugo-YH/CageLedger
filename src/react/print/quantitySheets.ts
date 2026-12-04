@@ -1,17 +1,18 @@
 import type { QuantitySheet, QuantitySheetRow } from "../api/contracts";
 
-const DAYS_PER_PAGE = 31;
 const LEFT_COLUMN_DAYS = 15;
 const PRINT_ROWS = 16;
 
+type QuantityCalendarDay = {
+  date: string;
+  additions: string;
+  removals: string;
+  animalCount: number | null;
+  cageCount: number | null;
+};
+
 export function quantitySheetPagesMarkup(sheets: QuantitySheet[]) {
-  return sheets
-    .flatMap((sheet) => [
-      ...pagesForSheet(sheet).map((rows, pageIndex) => renderPage(sheet, rows, pageIndex)),
-      customBillingDetailsPage(sheet),
-    ])
-    .filter(Boolean)
-    .join("");
+  return sheets.map((sheet) => renderPage(sheet, fillCalendar(sheet)) + customBillingDetailsPage(sheet)).join("");
 }
 
 export function quantitySheetsPrintHtml(sheets: QuantitySheet[]) {
@@ -27,40 +28,16 @@ export function openQuantitySheetsPrint(sheets: QuantitySheet[]) {
   return true;
 }
 
-function pagesForSheet(sheet: QuantitySheet) {
-  const count = Math.max(sheet.pageCount || 1, Math.ceil(sheet.rows.length / DAYS_PER_PAGE), 1);
-  const pages = Array.from({ length: count }, () => Array<QuantitySheetRow | null>(DAYS_PER_PAGE).fill(null));
-  for (const row of sheet.rows) {
-    const dayIndex = dayIndexInMonth(row.date, sheet.month);
-    if (dayIndex >= 0) {
-      let target = pages.find((page) => !page[dayIndex]);
-      if (!target) {
-        target = Array<QuantitySheetRow | null>(DAYS_PER_PAGE).fill(null);
-        pages.push(target);
-      }
-      target[dayIndex] = row;
-      continue;
-    }
-    let target = pages.find((page) => page.some((item) => !item));
-    if (!target) {
-      target = Array<QuantitySheetRow | null>(DAYS_PER_PAGE).fill(null);
-      pages.push(target);
-    }
-    target[target.findIndex((item) => !item)] = row;
-  }
-  return pages.map((page) => fillCalendarPage(sheet, page));
-}
-
-function renderPage(sheet: QuantitySheet, rows: Array<QuantitySheetRow | null>, pageIndex: number) {
+function renderPage(sheet: QuantitySheet, rows: QuantityCalendarDay[]) {
   const left = rows.slice(0, LEFT_COLUMN_DAYS);
-  const right = rows.slice(LEFT_COLUMN_DAYS, DAYS_PER_PAGE);
+  const right = rows.slice(LEFT_COLUMN_DAYS);
   const customSegments = customBillingSegmentsForPrint(sheet);
   return `<section class="sheet-page"><div class="sheet-topline">中山大学中山眼科中心 实验动物中心</div><table class="sheet-table"><colgroup><col style="width:8%"><col style="width:11%"><col style="width:11%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:8%"><col style="width:11%"><col style="width:11%"><col style="width:6%"><col style="width:6%"><col style="width:10%"></colgroup>
 <tr><th class="title" colspan="12">实验动物数量统计表</th></tr>
 <tr><td class="note" colspan="8">备注：饲养费计算以此表动物数量为准，请如实填写。填写说明：购：购入　转：转移　分：分笼　取：取材或处理　死：死亡</td><td class="meta" colspan="2">房间号：${escapeHtml(sheet.roomName)}</td><td class="meta" colspan="2">房间管理员：${escapeHtml(sheet.roomManager || sheet.manager)}</td></tr>
 <tr><td class="label" colspan="2">IACUC编号</td><td colspan="2">${escapeHtml(sheet.iacuc)}</td><td class="label" colspan="2">项目负责人</td><td colspan="2">${escapeHtml(sheet.pi)}</td><td class="label" colspan="2">实验负责人及电话</td><td colspan="2">${escapeHtml(sheet.owner)}</td></tr>
 <tr>${headers()}${headers()}</tr>${Array.from({ length: PRINT_ROWS }, (_, index) => `<tr>${dayCells(left[index] || null)}${dayCells(right[index] || null)}</tr>`).join("")}
-<tr><td class="footer-row" colspan="12">项目名称：${escapeHtml(sheet.project)}${sheet.fullExemption ? "　减免方式：全额减免" : ""}${customSegments.length ? `　自定义收费 ${customSegments.length} 条，详见附页` : ""}${sheet.pageCount > 1 ? `　（第 ${pageIndex + 1} 页）` : ""}</td></tr></table></section>`;
+<tr><td class="footer-row" colspan="12">项目名称：${escapeHtml(sheet.project)}${sheet.fullExemption ? "　减免方式：全额减免" : ""}${customSegments.length ? `　自定义收费 ${customSegments.length} 条，详见附页` : ""}</td></tr></table></section>`;
 }
 
 function customBillingDetailsPage(sheet: QuantitySheet) {
@@ -91,17 +68,24 @@ function customBillingSegmentsForPrint(sheet: QuantitySheet) {
   ];
 }
 
-function fillCalendarPage(sheet: QuantitySheet, rows: Array<QuantitySheetRow | null>) {
-  const days = daysInMonth(sheet.month);
+function fillCalendar(sheet: QuantitySheet): QuantityCalendarDay[] {
+  const rowsByDate = new Map<string, QuantitySheetRow[]>();
+  for (const row of sheet.rows) {
+    const dayRows = rowsByDate.get(row.date);
+    if (dayRows) dayRows.push(row);
+    else rowsByDate.set(row.date, [row]);
+  }
   const showAnimalBalances = sheet.billingUnit === "animal_day" || sheet.animalDetailEnabled;
   let animalCount = Number(sheet.initialAnimalCount || 0);
   let cageCount = Number(sheet.initialCageCount || 0);
   // 按只计费房间只录只数时笼数为空，打印不补 0：只有显式录入笼数才输出笼数列。
   let cageCountEntered = Number(sheet.initialCageCount || 0) > 0;
   let balanceStarted = animalCount > 0 || cageCount > 0;
-  return rows.map((row, dayIndex) => {
-    if (dayIndex >= days) return null;
-    if (row) {
+  return Array.from({ length: daysInMonth(sheet.month) }, (_, dayIndex) => {
+    const date = `${sheet.month}-${String(dayIndex + 1).padStart(2, "0")}`;
+    const additions = [];
+    const removals = [];
+    for (const row of rowsByDate.get(date) ?? []) {
       animalCount =
         row.animalCount == null
           ? Math.max(animalCount + Number(row.addedCount || 0) - Number(row.removedCount || 0), 0)
@@ -109,49 +93,23 @@ function fillCalendarPage(sheet: QuantitySheet, rows: Array<QuantitySheetRow | n
       if (row.cageCount != null) {
         cageCount = Number(row.cageCount);
         cageCountEntered = true;
-      } else if (!showAnimalBalances) {
-        // 按笼计费房间延续上一行结余笼数。
       }
       balanceStarted =
         balanceStarted ||
         Boolean(row.addedCount || row.removedCount || row.animalCount != null || row.cageCount != null);
+      if (row.addedCount) additions.push(formatChange(row.addedCount, row.addedType, row.transferInFromIacuc, "转入"));
+      if (row.removedCount)
+        removals.push(formatChange(row.removedCount, row.removedType, row.transferOutToIacuc, "转出"));
     }
     return {
-      ...(row || emptyPrintRow()),
-      date: `${sheet.month}-${String(dayIndex + 1).padStart(2, "0")}`,
-      rawDateInput: `${sheet.month}-${String(dayIndex + 1).padStart(2, "0")}`,
+      date,
+      additions: additions.join("、"),
+      removals: removals.join("、"),
       // Printouts are a complete monthly ledger, so blank dates carry forward the latest balance.
       animalCount: showAnimalBalances && balanceStarted ? animalCount : null,
       cageCount: balanceStarted && (!showAnimalBalances || cageCountEntered) ? cageCount : null,
-      handler: "",
     };
   });
-}
-
-function emptyPrintRow(): QuantitySheetRow {
-  return {
-    id: "",
-    date: "",
-    rawDateInput: "",
-    addedCount: null,
-    addedType: "",
-    transferInFromIacuc: "",
-    removedCount: null,
-    removedType: "",
-    transferOutToIacuc: "",
-    animalCount: null,
-    cageCount: null,
-    handler: "",
-    balanceSource: "auto",
-    notes: "",
-  };
-}
-
-function dayIndexInMonth(value: string, month: string) {
-  const match = value.match(/^(\d{4}-\d{2})-(\d{2})$/);
-  if (!match || match[1] !== month) return -1;
-  const day = Number(match[2]);
-  return day >= 1 && day <= daysInMonth(month) ? day - 1 : -1;
 }
 
 function daysInMonth(month: string) {
@@ -162,12 +120,11 @@ function daysInMonth(month: string) {
 function headers() {
   return "<td>日期</td><td>新增（购/转/分）</td><td>减少（取/死/转）</td><td>结余总数</td><td>结余笼数</td><td>经手人</td>";
 }
-function dayCells(row: QuantitySheetRow | null) {
+function dayCells(row: QuantityCalendarDay | null) {
   if (!row) return "<td></td><td></td><td></td><td></td><td></td><td></td>";
-  return `<td>${escapeHtml(formatDate(row.date))}</td><td>${escapeHtml(formatChange(row.addedCount, row.addedType, row.transferInFromIacuc, "转入"))}</td><td>${escapeHtml(formatChange(row.removedCount, row.removedType, row.transferOutToIacuc, "转出"))}</td><td class="num">${row.animalCount ?? ""}</td><td class="num">${row.cageCount ?? ""}</td><td>${escapeHtml(row.handler || "")}</td>`;
+  return `<td>${escapeHtml(formatDate(row.date))}</td><td>${escapeHtml(row.additions)}</td><td>${escapeHtml(row.removals)}</td><td class="num">${row.animalCount ?? ""}</td><td class="num">${row.cageCount ?? ""}</td><td></td>`;
 }
-function formatChange(count: number | null, type: string, transfer: string, transferType: string) {
-  if (!count) return "";
+function formatChange(count: number, type: string, transfer: string, transferType: string) {
   const short =
     ({ 购入: "购", 转入: "转", 分笼: "分", 取材: "取", 死亡: "死", 转出: "转" } as Record<string, string>)[type] ||
     type;

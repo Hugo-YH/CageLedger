@@ -4,6 +4,58 @@ import { ensureTestInfrastructure, expect, openQuantityEntry, openSavedQuantityS
 
 const bulkSheetIds = Array.from({ length: 7 }, (_, index) => `sheet-e2e-quantity-bulk-${index + 1}`);
 
+test("quantity preview keeps purchase and sampling on the same saved date", async ({ page }) => {
+  const id = "quantity-preview-same-day";
+  const iacuc = "E2E-SAME-DAY";
+  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
+  expect(login.ok()).toBe(true);
+  await page.goto("/app");
+  await ensureTestInfrastructure(page);
+  const response = await page.request.post("/api/quantity-sheets", {
+    data: {
+      sheet: {
+        id,
+        iacuc,
+        month: "2026-11",
+        roomId: "room-e2e-8014",
+        pi: "同日变动测试",
+        billingUnit: "animal_day",
+        animalDetailEnabled: true,
+        rows: [
+          { id: `${id}-1`, date: "2026-11-01", animalCount: 2 },
+          { id: `${id}-2`, date: "2026-11-03", removedCount: 2, removedType: "取材" },
+          { id: `${id}-3`, date: "2026-11-03", addedCount: 3, addedType: "购入" },
+          { id: `${id}-4`, date: "2026-11-17", removedCount: 1, removedType: "取材" },
+          { id: `${id}-5`, date: "2026-11-18", addedCount: 3, addedType: "购入" },
+        ],
+      },
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  try {
+    await openSavedQuantitySheets(page);
+    const saved = page.getByRole("row").filter({ has: page.getByText(iacuc, { exact: true }) });
+    await saved.getByRole("button", { name: "预览", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `2026-11 · ${iacuc}` });
+    const calendar = dialog.getByRole("table");
+    await expect(calendar).toHaveCount(1);
+    await expect(calendar.getByRole("cell", { name: "2026.11.3", exact: true })).toHaveCount(1);
+    const thirdDay = calendar
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "2026.11.3", exact: true }) });
+    await expect(thirdDay.getByRole("cell").nth(1)).toHaveText("3（购）");
+    await expect(thirdDay.getByRole("cell").nth(2)).toHaveText("2（取）");
+    await expect(thirdDay.getByRole("cell").nth(3)).toHaveText("3");
+    await expect(thirdDay.getByRole("cell").nth(4)).toBeEmpty();
+    const lastDay = calendar
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "2026.11.30", exact: true }) });
+    await expect(lastDay.getByRole("cell").nth(9)).toHaveText("5");
+  } finally {
+    await page.request.delete(`/api/quantity-sheets/${id}`);
+  }
+});
+
 test("a new quantity sheet brings in an editable count from the previous month", async ({ page }) => {
   const iacuc = "E2E-OPENING-BALANCE";
   const roomId = "room-e2e-8014";

@@ -20,22 +20,13 @@ def quantity_sheet_html(sheet):
 
 def quantity_sheet_pages(sheet):
     month = str(sheet.get("month") or "")
-    page_count = max(int(sheet.get("pageCount") or 1), 1)
-    raw_rows = list(sheet.get("rows") or [])
-    pages = [[None] * 31 for _ in range(max(page_count, (len(raw_rows) + 30) // 31, 1))]
-    for row in raw_rows:
-        index = day_index(row.get("date"), month)
-        target = next((page for page in pages if index >= 0 and page[index] is None), None)
-        if target is None:
-            target = next((page for page in pages if any(item is None for item in page)), None)
-        if target is None:
-            target = [None] * 31
-            pages.append(target)
-        if index >= 0 and target[index] is None:
-            target[index] = row
-        else:
-            target[target.index(None)] = row
-    return [fill_quantity_calendar(sheet, page) for page in pages]
+    rows_by_day = [[] for _ in range(31)]
+    for row in sheet.get("rows") or []:
+        date = row.get("date")
+        index = day_index(date, month)
+        if index >= 0 and date == f"{month}-{index + 1:02d}":
+            rows_by_day[index].append(row)
+    return [fill_quantity_calendar(sheet, rows_by_day)]
 
 
 def fill_quantity_calendar(sheet, rows):
@@ -44,29 +35,35 @@ def fill_quantity_calendar(sheet, rows):
     show_animals = sheet.get("billingUnit") == "animal_day" or bool(sheet.get("animalDetailEnabled"))
     animals = as_number(sheet.get("initialAnimalCount"))
     cages = as_number(sheet.get("initialCageCount"))
+    cages_entered = cages > 0
     started = animals > 0 or cages > 0
     filled = []
-    for index, row in enumerate(rows):
+    for index, day_rows in enumerate(rows):
         if index >= total_days:
             filled.append(None)
             continue
-        source = dict(row or {})
-        if row:
-            animals = (
-                as_number(row.get("animalCount"))
-                if row.get("animalCount") is not None
-                else max(animals + as_number(row.get("addedCount")) - as_number(row.get("removedCount")), 0)
-            )
-            cages = as_number(row.get("cageCount")) if row.get("cageCount") is not None else cages
-            started = started or any(
-                row.get(key) is not None and row.get(key) != ""
-                for key in ("addedCount", "removedCount", "animalCount", "cageCount")
-            )
+        if not isinstance(day_rows, list):
+            day_rows = [day_rows] if day_rows else []
+        for row in day_rows:
+            added = as_number(row.get("addedCount"))
+            removed = as_number(row.get("removedCount"))
+            animal_balance = row.get("animalCount")
+            cage_balance = row.get("cageCount")
+            has_animal_balance = animal_balance not in (None, "")
+            has_cage_balance = cage_balance not in (None, "")
+            animals = as_number(animal_balance) if has_animal_balance else max(animals + added - removed, 0)
+            if has_cage_balance:
+                cages = as_number(cage_balance)
+                cages_entered = True
+            started = started or bool(added or removed or has_animal_balance or has_cage_balance)
+        source = dict(day_rows[0]) if day_rows else {}
+        if len(day_rows) > 1:
+            source["movements"] = day_rows
         source.update(
             {
                 "date": f"{month}-{index + 1:02d}",
                 "animalCount": animals if show_animals and started else None,
-                "cageCount": cages if started else None,
+                "cageCount": cages if started and (not show_animals or cages_entered) else None,
                 "handler": "",
             }
         )
@@ -87,8 +84,6 @@ def quantity_page_markup(sheet, rows, page_index):
         footer += "　减免方式：全额减免"
     if custom_segments:
         footer += f"　自定义收费 {len(custom_segments)} 条，详见附页"
-    if int(sheet.get("pageCount") or 1) > 1:
-        footer += f"　（第 {page_index + 1} 页）"
     return f"""<section class="sheet-page">
 <div class="sheet-topline">中山大学中山眼科中心 实验动物中心</div>
 <table class="sheet-table"><colgroup><col style="width:8%"><col style="width:11%"><col style="width:11%"><col style="width:6%"><col style="width:6%"><col style="width:10%"><col style="width:8%"><col style="width:11%"><col style="width:11%"><col style="width:6%"><col style="width:6%"><col style="width:10%"></colgroup>
@@ -129,13 +124,25 @@ def quantity_headers():
 def quantity_day_cells(row):
     if not row:
         return "<td></td>" * 6
+    movements = row.get("movements", [row])
+    added = quantity_changes_text(movements, "added", "transferInFromIacuc", "转入")
+    removed = quantity_changes_text(movements, "removed", "transferOutToIacuc", "转出")
     return (
         f"<td>{format_date(row.get('date'))}</td>"
-        f"<td>{h(format_quantity_change(row.get('addedCount'), row.get('addedType'), row.get('transferInFromIacuc'), '转入'))}</td>"
-        f"<td>{h(format_quantity_change(row.get('removedCount'), row.get('removedType'), row.get('transferOutToIacuc'), '转出'))}</td>"
+        f"<td>{h(added)}</td><td>{h(removed)}</td>"
         f'<td class="num">{number_text_or_blank(row.get("animalCount"))}</td>'
         f'<td class="num">{number_text_or_blank(row.get("cageCount"))}</td><td></td>'
     )
+
+
+def quantity_changes_text(rows, field, transfer_field, transfer_type):
+    changes = (
+        format_quantity_change(
+            row.get(f"{field}Count"), row.get(f"{field}Type"), row.get(transfer_field), transfer_type
+        )
+        for row in rows
+    )
+    return "、".join(filter(None, changes))
 
 
 def quantity_styles():

@@ -125,6 +125,72 @@ class PdfExportTests(unittest.TestCase):
         self.assertTrue(pdf.startswith(b"%PDF"))
         self.assertEqual(quantity_sheet_filename(sheet), "实验动物数量统计表 2026年06月 Z2026001.pdf")
 
+    def test_quantity_calendar_keeps_same_day_movements_and_carries_the_daily_balance(self):
+        sheet = {
+            "month": "2026-11",
+            "iacuc": "TEST-QUANTITY-CALENDAR",
+            "billingUnit": "animal_day",
+            "pageCount": 2,
+            "rows": [
+                {"date": "2026-11-01", "animalCount": 2},
+                {"date": "2026-11-03", "removedCount": 2, "removedType": "取材"},
+                {"date": "2026-11-03", "addedCount": 3, "addedType": "购入"},
+                {"date": "2026-11-17", "removedCount": 1, "removedType": "取材"},
+                {"date": "2026-11-18", "addedCount": 3, "addedType": "购入"},
+                {"date": "2026-11-31", "addedCount": 50, "addedType": "无效登记"},
+            ],
+        }
+        html = quantity_sheet_html(sheet)
+        self.assertEqual(html.count('<section class="sheet-page">'), 1)
+        self.assertEqual(html.count("<td>2026.11.3</td>"), 1)
+        self.assertNotIn("无效登记", html)
+        self.assertIn('<td>2026.11.2</td><td></td><td></td><td class="num">2</td><td class="num"></td><td></td>', html)
+        self.assertIn(
+            '<td>2026.11.3</td><td>3（购）</td><td>2（取）</td><td class="num">3</td><td class="num"></td>', html
+        )
+        self.assertIn('<td>2026.11.17</td><td></td><td>1（取）</td><td class="num">2</td><td class="num"></td>', html)
+        self.assertIn('<td>2026.11.18</td><td>3（购）</td><td></td><td class="num">5</td><td class="num"></td>', html)
+        self.assertIn('<td>2026.11.30</td><td></td><td></td><td class="num">5</td><td class="num"></td>', html)
+
+    def test_quantity_calendar_preserves_each_movement_and_explicit_zero_cages(self):
+        html = quantity_sheet_html(
+            {
+                "month": "2026-11",
+                "billingUnit": "cage_day",
+                "animalDetailEnabled": True,
+                "rows": [
+                    {"date": "2026-11-01", "animalCount": 2},
+                    {
+                        "id": "z",
+                        "date": "2026-11-03",
+                        "addedCount": 1,
+                        "addedType": "购入",
+                        "removedCount": 1,
+                        "removedType": "死亡",
+                        "animalCount": 0,
+                        "cageCount": 0,
+                    },
+                    {
+                        "id": "a",
+                        "date": "2026-11-03",
+                        "addedCount": 5,
+                        "addedType": "转入",
+                        "transferInFromIacuc": "TEST&01",
+                        "removedCount": 2,
+                        "removedType": "转出",
+                        "transferOutToIacuc": "TEST<02",
+                    },
+                ],
+            }
+        )
+        self.assertIn('<td>2026.11.2</td><td></td><td></td><td class="num">2</td><td class="num"></td>', html)
+        self.assertIn(
+            "<td>2026.11.3</td><td>1（购）、5（转 TEST&amp;01）</td><td>1（死）、2（转 TEST&lt;02）</td>"
+            '<td class="num">3</td><td class="num">0</td><td></td>',
+            html,
+        )
+        self.assertIn('<td>2026.11.4</td><td></td><td></td><td class="num">3</td><td class="num">0</td>', html)
+
     def test_settlement_pdf_and_zip_keep_distinct_documents(self):
         statement = {
             "id": "statement-1",

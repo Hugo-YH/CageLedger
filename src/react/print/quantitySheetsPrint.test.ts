@@ -3,6 +3,49 @@ import type { QuantitySheet } from "../api/contracts";
 import { quantitySheetPagesMarkup } from "./quantitySheets";
 
 describe("print templates", () => {
+  it("combines same-day movements and carries the daily closing balance through the month", () => {
+    const sheet = {
+      month: "2026-11",
+      iacuc: "S-TEST-CALENDAR",
+      billingUnit: "animal_day",
+      pageCount: 1,
+      rows: [
+        { date: "2026-11-01", animalCount: 2 },
+        { date: "2026-11-03", removedCount: 2, removedType: "取材" },
+        { date: "2026-11-03", addedCount: 3, addedType: "购入" },
+        { date: "2026-11-17", removedCount: 1, removedType: "取材" },
+        { date: "2026-11-18", addedCount: 3, addedType: "购入" },
+      ],
+    } as QuantitySheet;
+    const html = quantitySheetPagesMarkup([sheet]);
+    expect(html.match(/class="sheet-page"/g)).toHaveLength(1);
+    expect(html.match(/2026\.11\.3<\/td>/g)).toHaveLength(1);
+    expect(html).toContain('2026.11.2</td><td></td><td></td><td class="num">2</td><td class="num"></td>');
+    expect(html).toContain('2026.11.3</td><td>3（购）</td><td>2（取）</td><td class="num">3</td><td class="num"></td>');
+    expect(html).toContain('2026.11.16</td><td></td><td></td><td class="num">3</td>');
+    expect(html).toContain('2026.11.17</td><td></td><td>1（取）</td><td class="num">2</td>');
+    expect(html).toContain('2026.11.18</td><td>3（购）</td><td></td><td class="num">5</td>');
+    expect(html).toContain('2026.11.30</td><td></td><td></td><td class="num">5</td>');
+    expect(quantitySheetPagesMarkup([{ ...sheet, pageCount: 2 }])).toBe(html);
+  });
+
+  it("retains movement types, transfer identifiers and explicit balances within a day", () => {
+    const sheet = {
+      month: "2026-11",
+      billingUnit: "animal_day",
+      rows: [
+        { date: "2026-11-01", animalCount: 3, cageCount: 1 },
+        { date: "2026-11-05", addedCount: 2, addedType: "购入", animalCount: 2 },
+        { date: "2026-11-05", addedCount: 1, addedType: "转入", transferInFromIacuc: "Z-SOURCE" },
+        { date: "2026-11-05", removedCount: 1, removedType: "死亡" },
+        { date: "2026-11-06", animalCount: 0, cageCount: 0 },
+      ],
+    } as QuantitySheet;
+    const html = quantitySheetPagesMarkup([sheet]);
+    expect(html).toContain('2026.11.5</td><td>2（购）、1（转 Z-SOURCE）</td><td>1（死）</td><td class="num">2</td>');
+    expect(html).toContain('2026.11.7</td><td></td><td></td><td class="num">0</td><td class="num">0</td>');
+  });
+
   it("uses the two-column official quantity sheet layout", () => {
     const sheet = {
       month: "2026-05",
