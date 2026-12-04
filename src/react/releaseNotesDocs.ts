@@ -3,6 +3,16 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.37.2",
+    build: "303",
+    releasedAt: "2026-12-04",
+    title: "数量统计表",
+    items: [
+      "打印预览和 PDF 按日期合并同日的购入、取材、转入转出等记录。每个日期只占一行，新增和减少分别显示。",
+      "每行显示当日结余，未登记新变动的日期沿用上一日结余。同日有多条变动时保留各笔类型和关联伦理。",
+    ],
+  },
+  {
     version: "1.37.1",
     build: "302",
     releasedAt: "2026-12-03",
