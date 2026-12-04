@@ -247,6 +247,21 @@ export function FeedbackDetailDrawer({
           </div>
           {isAdmin ? <AdminActions item={item} sync={sync} retry={retry} onSync={requestSync} /> : null}
           <Attachments attachments={detail.data?.attachments || []} />
+          {detail.data?.assistantContext ? (
+            <Collapse
+              items={[
+                {
+                  key: "assistant-context",
+                  label: "助手上下文（仅站内）",
+                  children: (
+                    <Typography.Paragraph style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
+                      {detail.data.assistantContext}
+                    </Typography.Paragraph>
+                  ),
+                },
+              ]}
+            />
+          ) : null}
           {detail.data?.diagnostics ? (
             <Collapse
               items={[

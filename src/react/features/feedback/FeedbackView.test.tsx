@@ -65,7 +65,7 @@ afterEach(() => {
   api.comment.mockReset();
 });
 
-function detail(id: string) {
+function detail(id: string, assistantContext?: string) {
   return {
     data: {
       item: {
@@ -91,6 +91,7 @@ function detail(id: string) {
       },
       attachments: [],
       comments: [],
+      assistantContext,
     },
     isPending: false,
     isError: false,
@@ -134,12 +135,15 @@ it("includes diagnostics by default, previews the exact snapshot, and supports o
   expect(api.create.mock.calls[1][0]).not.toHaveProperty("diagnostics");
 });
 
-it("opens an assistant feedback draft and submits only the confirmed details by default", async () => {
+it("keeps the edited assistant context separate from the feedback description and diagnostics", async () => {
   api.create.mockResolvedValue({ item: { id: "assistant-report" } });
   render(
     <UiProvider>
       <AntdProvider>
-        <AssistantFeedback />
+        <AssistantFeedback
+          turn={{ requestId: "fedcba9876543210", question: "这个月呢？", answer: "当前有 3 个空笼位。" }}
+          previousQuestion="8014 上月有几个空笼位？"
+        />
       </AntdProvider>
     </UiProvider>,
   );
@@ -148,9 +152,15 @@ it("opens an assistant feedback draft and submits only the confirmed details by 
   expect(screen.getByLabelText("涉及模块")).toHaveValue("CageLedger 助手");
   expect(screen.getByLabelText("标题")).toHaveValue("");
   expect(screen.getByLabelText("问题描述")).toHaveValue("");
+  const context = screen.getByRole("textbox", { name: "助手上下文" });
+  expect(context).toHaveValue(
+    "上一问\n8014 上月有几个空笼位？\n\n本轮提问\n这个月呢？\n\n回答摘要\n当前有 3 个空笼位。",
+  );
+  expect(screen.getByRole("checkbox", { name: "附带助手上下文" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "提交反馈时附带诊断信息" })).not.toBeChecked();
   expect(api.create).not.toHaveBeenCalled();
 
+  fireEvent.change(context, { target: { value: "已删减的查询上下文" } });
   fireEvent.change(screen.getByLabelText("标题"), { target: { value: "查询范围有误" } });
   fireEvent.change(screen.getByLabelText("问题描述"), { target: { value: "结果包含其他房间，请核对筛选。" } });
   fireEvent.click(screen.getByRole("button", { name: "提交" }));
@@ -159,10 +169,46 @@ it("opens an assistant feedback draft and submits only the confirmed details by 
     title: "查询范围有误",
     description: "结果包含其他房间，请核对筛选。",
     module: "CageLedger 助手",
-    environment: { page: "assistant", build: "210" },
+    environment: { page: "assistant", build: "210", assistantRequestId: "fedcba9876543210" },
+    assistantContext: "已删减的查询上下文",
   });
   expect(api.create.mock.calls[0][0]).not.toHaveProperty("diagnostics");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "提交反馈" })).not.toBeInTheDocument());
+});
+
+it("can submit assistant feedback with the context unchecked", async () => {
+  api.create.mockResolvedValue({ item: { id: "without-context" } });
+  render(
+    <UiProvider>
+      <AntdProvider>
+        <AssistantFeedback turn={{ question: "有几条反馈？", answer: "共有 2 条反馈。" }} />
+      </AntdProvider>
+    </UiProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "反馈此回答" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "附带助手上下文" }));
+  expect(screen.queryByRole("textbox", { name: "助手上下文" })).not.toBeInTheDocument();
+  fillDraft();
+  fireEvent.click(screen.getByRole("button", { name: "提交" }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  expect(api.create.mock.calls[0][0]).not.toHaveProperty("assistantContext");
+});
+
+it("shows the stored assistant context in the feedback detail", async () => {
+  render(
+    <UiProvider>
+      <AntdProvider>
+        <FeedbackDetailDrawer
+          open
+          detail={detail("assistant-context", "本轮提问\n多少只？")}
+          isAdmin={false}
+          onClose={vi.fn()}
+        />
+      </AntdProvider>
+    </UiProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /助手上下文（仅站内）/ }));
+  await waitFor(() => expect(screen.getByText("本轮提问 多少只？")).toBeVisible());
 });
 
 it("retries an unknown submission with the same payload after new diagnostic events occur", async () => {

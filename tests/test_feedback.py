@@ -117,6 +117,50 @@ class FeedbackTests(FeedbackFixture, unittest.TestCase):
             with self.subTest(environment=environment), self.assertRaisesRegex(ValueError, "助手查询编号无效"):
                 self.create(submission(environment=environment))
 
+    def test_assistant_context_is_private_to_author_and_admin_detail(self):
+        context = "用户：查登记情况\n助手：这次查询还没能核实答案。"
+        body = submission(environment={"page": "assistant"}, assistantContext=f" {context}\n ")
+        item = self.create(body)
+        self.assertNotIn("assistantContext", item)
+        self.assertNotIn("assistantContext", item["environment"])
+        self.assertEqual(self.create({**body, "assistantContext": context})["id"], item["id"])
+        with self.assertRaisesRegex(ValueError, "同一请求标识"):
+            self.create({**body, "assistantContext": "不同的上下文"})
+
+        other = {**ACTOR, "id": "other"}
+        with self.connect() as conn:
+            self.assertEqual(json.loads(repo.get(conn, item["id"])["environment"])["assistantContext"], context)
+            for actor in (ACTOR, ADMIN, other):
+                with self.subTest(actor=actor["id"]):
+                    detail = service.detail(conn, actor, item["id"])
+                    if actor == other:
+                        self.assertNotIn("assistantContext", detail)
+                    else:
+                        self.assertEqual(detail["assistantContext"], context)
+                    self.assertNotIn("assistantContext", detail["item"]["environment"])
+                    listed = service.list_page(conn, actor, {})["items"][0]
+                    self.assertNotIn("assistantContext", listed)
+                    self.assertNotIn("assistantContext", listed["environment"])
+
+        self.run_worker()
+        self.assertNotIn("assistantContext", self.client.issues[0]["body"])
+        self.assertNotIn(context, self.client.issues[0]["body"])
+        with self.connect() as conn:
+            for event in conn.execute("SELECT payload FROM audit_events WHERE entity_id=?", (item["id"],)):
+                self.assertNotIn("assistantContext", event["payload"])
+                self.assertNotIn(context, event["payload"])
+
+    def test_assistant_context_rejects_invalid_values_and_omits_blank_values(self):
+        for page, context in (("feedback", "上下文"), ("assistant", "字" * 4001), ("assistant", 12)):
+            with self.subTest(page=page, context_type=type(context)), self.assertRaises(ValueError):
+                self.create(submission(environment={"page": page}, assistantContext=context))
+
+        body = submission(environment={"page": "assistant"})
+        item = self.create(body)
+        for context in (None, " \n "):
+            self.assertEqual(self.create({**body, "assistantContext": context})["id"], item["id"])
+        self.assertNotIn("assistantContext", self.detail(item["id"]))
+
     def test_diagnostics_reject_sensitive_or_unbounded_fields_before_writing(self):
         snapshot = {"schemaVersion": 1, "capturedAt": 1000000, "windowSeconds": 300, "events": []}
         invalid = [

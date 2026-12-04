@@ -234,6 +234,12 @@ test("mobile assistant shows the fee subtotal, continues the scope and opens a c
   await expect(draft).toBeVisible();
   await expect(draft.getByText("fedcba9876543210", { exact: true })).toBeVisible();
   await expect(draft.getByRole("textbox", { name: "问题描述" })).toHaveValue("");
+  await expect(draft.getByRole("checkbox", { name: "附带助手上下文" })).toBeChecked();
+  const assistantContext = draft.getByRole("textbox", { name: "助手上下文" });
+  await expect(assistantContext).toHaveValue(
+    "上一问\n张三 2026 年 10 月到 11 月的饲养费？\n\n本轮提问\n只看 2026-10\n\n查询范围\n项目负责人 张三 · 2026-10\n\n回答摘要\n张三 · 产生饲养费 ¥250.00",
+  );
+  const submittedContext = await assistantContext.inputValue();
   await draft.getByRole("textbox", { name: "标题" }).fill("助手查询反馈测试");
   await draft.getByRole("textbox", { name: "问题描述" }).fill("请核对汇总显示。");
   const saved = page.waitForResponse(
@@ -248,6 +254,7 @@ test("mobile assistant shows the fee subtotal, continues the scope and opens a c
   const detail = await detailsResponse.json();
   expect(detail.item.environment.assistantRequestId).toBe("fedcba9876543210");
   expect(detail.item.description).toBe("请核对汇总显示。");
+  expect(detail.assistantContext).toBe(submittedContext);
   expect(detail.diagnostics).toBeNull();
 });
 

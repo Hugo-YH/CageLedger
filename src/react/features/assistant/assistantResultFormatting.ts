@@ -1,7 +1,17 @@
-import type { AssistantCell, AssistantQueryResult, AssistantTarget } from "../../../contracts/assistant";
+import type {
+  AssistantCell,
+  AssistantFeeMetric,
+  AssistantQueryResult,
+  AssistantTarget,
+} from "../../../contracts/assistant";
 
 export const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
 export const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
+export const feeMetrics: Array<{ key: AssistantFeeMetric; label: string }> = [
+  { key: "grossAmount", label: "产生饲养费" },
+  { key: "supportAmount", label: "单位支持" },
+  { key: "payableAmount", label: "应缴饲养费" },
+];
 export const feeStatus = new Map([
   ["ready", "已核算"],
   ["partial", "部分金额缺失"],

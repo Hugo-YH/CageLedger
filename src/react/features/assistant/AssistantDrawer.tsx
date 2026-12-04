@@ -23,6 +23,7 @@ import { AssistantResults } from "./AssistantResults";
 
 type Turn = AssistantAnswer & {
   question: string;
+  previousQuestion?: string;
   room?: AssistantRoom;
   parent: number;
   submission?: "scoped" | "standalone";
@@ -153,6 +154,10 @@ export function AssistantDrawer({
         {
           ...reply,
           question,
+          previousQuestion:
+            !startsTopic && (anchored || (dialogue && reply.dialogue?.question === dialogue.question))
+              ? turns[anchor]?.question
+              : undefined,
           parent: startsTopic ? -1 : anchor,
           room: selectedRoom,
           submission: startsTopic ? "standalone" : scoped ? "scoped" : undefined,
@@ -345,7 +350,6 @@ export function AssistantDrawer({
               {
                 question,
                 room: askedRoom,
-                requestId,
                 answer,
                 textFormat,
                 clarification,
@@ -355,6 +359,7 @@ export function AssistantDrawer({
                 context,
                 dialogue,
                 followUps,
+                previousQuestion,
               },
               index,
             ) => (
@@ -409,7 +414,7 @@ export function AssistantDrawer({
                         void submit(choice.label, { context, action: choice.action, dialogue, turnIndex: index });
                     }}
                   />
-                  <AssistantFeedback requestId={requestId} />
+                  <AssistantFeedback turn={turns[index]} previousQuestion={previousQuestion} />
                 </Flex>
               </Flex>
             ),

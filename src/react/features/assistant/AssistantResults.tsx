@@ -13,13 +13,7 @@ import type {
 import { speciesLabel } from "../../../domain/intake";
 import { AssistantEvidenceDetails } from "./AssistantEvidenceDetails";
 import { RecordButton, type AssistantResultNavigation as Navigation } from "./AssistantResultTable";
-import { feeSource, feeStatus, number, yuan } from "./assistantResultFormatting";
-
-const feeMetrics: Array<{ key: AssistantFeeMetric; label: string }> = [
-  { key: "grossAmount", label: "产生饲养费" },
-  { key: "supportAmount", label: "单位支持" },
-  { key: "payableAmount", label: "应缴饲养费" },
-];
+import { feeMetrics, feeSource, feeStatus, number, yuan } from "./assistantResultFormatting";
 const personRoleLabel: Record<AssistantPersonRole, string> = { pi: "项目负责人", owner: "实验负责人" };
 
 function monthLabel(month: string) {

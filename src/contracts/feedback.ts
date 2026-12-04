@@ -5,6 +5,8 @@ export type FeedbackStatus =
   "pending" | "in_progress" | "verification" | "resolved" | "closed" | "conflict" | "deleted";
 export type FeedbackSyncStatus = "pending" | "synced" | "error" | "uncertain" | "unconfigured" | "removed";
 
+export const MAX_ASSISTANT_FEEDBACK_CONTEXT = 4000;
+
 export interface FeedbackSubmission {
   requestId: string;
   title: string;
@@ -13,6 +15,7 @@ export interface FeedbackSubmission {
   description: string;
   environment: FeedbackItem["environment"];
   diagnostics?: FeedbackDiagnostics;
+  assistantContext?: string;
 }
 
 export interface FeedbackAttachment {
@@ -101,6 +104,7 @@ export interface FeedbackDetail {
   attachments: FeedbackAttachment[];
   comments: FeedbackComment[];
   diagnostics?: FeedbackDiagnostics | null;
+  assistantContext?: string;
 }
 
 export type FeedbackListItem = Omit<FeedbackItem, "description" | "environment" | "importMetadata">;

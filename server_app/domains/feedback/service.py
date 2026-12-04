@@ -100,7 +100,9 @@ def present(conn, row, user, metadata=None, *, summary=False):
             else {
                 "description": row["description"],
                 "environment": {
-                    key: value for key, value in json.loads(row["environment"]).items() if key != "diagnostics"
+                    key: value
+                    for key, value in json.loads(row["environment"]).items()
+                    if key not in {"diagnostics", "assistantContext"}
                 },
                 "importMetadata": json.loads(row["import_metadata"]),
             }
@@ -171,11 +173,16 @@ def detail(conn, user, feedback_id):
     for item in attachments:
         by_comment.setdefault(item["comment_id"], []).append(item)
     queue_refresh(conn, feedback_id)
+    environment = json.loads(row["environment"])
+    assistant_context = (
+        environment.get("assistantContext") if row["actor_id"] == user["id"] or user.get("role") == "admin" else None
+    )
     return {
         "item": present(conn, row, user),
         "comments": [comment(conn, item, by_comment.get(item["id"], [])) for item in comments],
         "attachments": [attachment(item) for item in by_comment.get(None, [])],
-        "diagnostics": json.loads(row["environment"]).get("diagnostics"),
+        "diagnostics": environment.get("diagnostics"),
+        **({"assistantContext": assistant_context} if assistant_context else {}),
     }
 
 
@@ -200,6 +207,13 @@ def create(conn, user, body):
         ):
             raise ValueError("助手查询编号无效")
         environment["assistantRequestId"] = reference
+    assistant_context = body.get("assistantContext")
+    if assistant_context is not None:
+        assistant_context = text(
+            assistant_context.strip() if isinstance(assistant_context, str) else assistant_context, 4000
+        )
+        if assistant_context and environment["page"] != "assistant":
+            raise ValueError("仅助手页面反馈可附带助手上下文")
     diagnostics = validate_diagnostics(body.get("diagnostics"))
     if diagnostics is not None:
         environment["diagnostics"] = diagnostics
@@ -210,7 +224,8 @@ def create(conn, user, body):
         "description": text(body.get("description", ""), 20000, True),
         "environment": environment,
     }
-    signature = digest(content)
+    stored_environment = {**environment, "assistantContext": assistant_context} if assistant_context else environment
+    signature = digest({**content, "environment": stored_environment})
     conn.execute("BEGIN IMMEDIATE")
     existing = conn.execute(
         "SELECT * FROM feedback WHERE actor_id=? AND request_id=?", (user["id"], identity)
@@ -233,7 +248,7 @@ def create(conn, user, body):
             content["module"],
             content["description"],
             repo.encode(author(user)),
-            repo.encode(environment),
+            repo.encode(stored_environment),
             at,
             at,
             repository_identity(CAGELEDGER_REPOSITORY_URL, CAGELEDGER_FEEDBACK_REPOSITORY_ID),

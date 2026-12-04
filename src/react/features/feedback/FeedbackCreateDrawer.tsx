@@ -3,7 +3,11 @@ import { Alert, Button, Checkbox, Form, Input, Select, Space, Typography } from 
 import type { UploadFile } from "antd/es/upload/interface";
 import { useRef, useState } from "react";
 
-import type { FeedbackKind, FeedbackSubmission } from "../../../contracts/feedback";
+import {
+  MAX_ASSISTANT_FEEDBACK_CONTEXT,
+  type FeedbackKind,
+  type FeedbackSubmission,
+} from "../../../contracts/feedback";
 import { uploadFeedbackAttachment, useCreateFeedback, useRefreshFeedback } from "../../api/feedback";
 import { ApiError } from "../../api/client";
 import { Drawer } from "../../components/ui/Drawer";
@@ -23,6 +27,7 @@ export function FeedbackCreateDrawer({
   open,
   page,
   assistantRequestId,
+  initialAssistantContext,
   initialModule = "",
   defaultIncludeDiagnostics = true,
   submissionNotice,
@@ -34,6 +39,7 @@ export function FeedbackCreateDrawer({
   open: boolean;
   page: string;
   assistantRequestId?: string;
+  initialAssistantContext?: string;
   initialModule?: string;
   defaultIncludeDiagnostics?: boolean;
   submissionNotice?: string;
@@ -54,6 +60,8 @@ export function FeedbackCreateDrawer({
   const [uploadError, setUploadError] = useState("");
   const [createdId, setCreatedId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [assistantContext, setAssistantContext] = useState(initialAssistantContext ?? "");
+  const [includeAssistantContext, setIncludeAssistantContext] = useState(Boolean(initialAssistantContext));
   const [includeDiagnostics, setIncludeDiagnostics] = useState(defaultIncludeDiagnostics);
   const [previewDiagnostics, setPreviewDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState(captureDiagnostics);
@@ -69,7 +77,13 @@ export function FeedbackCreateDrawer({
   const environmentDescription = `版本 ${environment.appVersion}${environment.build ? ` · Build ${environment.build}` : ""}；当前页面 ${environment.page}；浏览器 ${environment.browser}`;
   const pending = create.isPending || busy;
   const [changed, setChanged] = useState(false);
-  const confirmLeave = useUnsavedChanges(open && ((!createdId && changed) || files.length > 0), pending);
+  const contextChanged = Boolean(
+    initialAssistantContext && (!includeAssistantContext || assistantContext !== initialAssistantContext),
+  );
+  const confirmLeave = useUnsavedChanges(
+    open && ((!createdId && (changed || contextChanged)) || files.length > 0),
+    pending,
+  );
   const close = () => {
     if (saving.current || pending) return;
     void confirmLeave().then((leave) => {
@@ -94,10 +108,12 @@ export function FeedbackCreateDrawer({
       // Only a still-active form may start a new business write.
       if (!isCurrent()) return;
       if (!submission.current && values) {
+        const context = includeAssistantContext ? assistantContext.trim() : "";
         submission.current = {
           ...values,
           requestId: requestId.current,
           environment,
+          ...(context ? { assistantContext: context } : {}),
           ...(includeDiagnostics ? { diagnostics } : {}),
         };
         setSubmissionLocked(true);
@@ -228,6 +244,30 @@ export function FeedbackCreateDrawer({
             placeholder="支持 Markdown 标题、列表、引用和代码；截图请通过附件上传"
           />
         </Form.Item>
+        {initialAssistantContext ? (
+          <>
+            <Form.Item>
+              <Checkbox
+                checked={includeAssistantContext}
+                onChange={(event) => setIncludeAssistantContext(event.target.checked)}
+              >
+                附带助手上下文
+              </Checkbox>
+            </Form.Item>
+            {includeAssistantContext ? (
+              <Form.Item label="助手上下文" extra="可删减或修改这段内容。提交后仅你和管理员可在站内查看。">
+                <Input.TextArea
+                  aria-label="助手上下文"
+                  rows={5}
+                  maxLength={MAX_ASSISTANT_FEEDBACK_CONTEXT}
+                  showCount
+                  value={assistantContext}
+                  onChange={(event) => setAssistantContext(event.target.value)}
+                />
+              </Form.Item>
+            ) : null}
+          </>
+        ) : null}
         <ScreenshotPicker
           canAdd={!createdId && !pending}
           canRemove={!pending}
