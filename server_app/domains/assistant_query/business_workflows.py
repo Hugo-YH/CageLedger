@@ -2,7 +2,7 @@
 
 from .business_routes import direct_plan
 from .compare_periods import comparison_answer
-from .feedback_records import local_feedback_follow_up
+from .feedback_records import local_feedback_follow_up, local_feedback_metric_plan
 from .quality_readouts import quality_answer
 from .query_refinement import local_date_follow_up, local_group_follow_up
 from .record_chains import record_chain_answer
@@ -51,6 +51,8 @@ def workflow_answer(
 
 
 def local_query_plan(actor, question, today, catalog, grounding, *, standalone, dialogue, room_id, database_path):
+    if feedback_metric := local_feedback_metric_plan(question, dialogue, catalog):
+        return feedback_metric
     if standalone:
         room_name = grounding.room.name if grounding and grounding.room.mentioned else None
         return direct_plan(question, catalog, today) or direct_readout(question, catalog, today, room_name=room_name)

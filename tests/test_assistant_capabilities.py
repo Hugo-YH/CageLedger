@@ -8,7 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from server_app.domains.assistant_query import conversation, query, settings
+from server_app.domains.assistant_query.answer_shape import PlanMismatch
 from server_app.domains.assistant_query.capabilities import CAPABILITIES, planner_catalog
+from server_app.domains.assistant_query.feedback_records import local_feedback_metric_plan
+from server_app.domains.assistant_query.planner_examples import ADMIN_EXAMPLES, EXAMPLE_VERSION, MAX_EXAMPLES
+from server_app.domains.assistant_query.verified_readouts import plan_readout
 from tests.assistant_acceptance_corpus import ADMIN, CASES, STAFF, create_database, matches
 
 # Ordinary room staff, room-restricted and without cross-room billing access.
@@ -153,3 +157,74 @@ class AssistantCapabilityTests(unittest.TestCase):
         self.assertEqual(planner_catalog(self.catalog, "之前那边有动静吗")["datasets"], self.catalog["datasets"])
         # Entity and row values belong in the local query engine.
         self.assertNotIn("FORM-72", json.dumps(matched, ensure_ascii=False))
+
+    def test_administration_examples_compile_and_retrieve_nearby_intents(self):
+        spellings = {
+            "站内吐槽都记了几单": "feedback",
+            "有人留过言的有几单": "feedback",
+            "留了多少条回帖": "feedback_comments",
+            "有几个人碰上同样问题": "feedback_encounters",
+            "还有哪些号被停了": "system_users",
+            "现在几个号还开着": "system_users",
+            "后台动过哪些东西": "audit_events",
+        }
+        self.assertEqual(EXAMPLE_VERSION, 1)
+        for example in ADMIN_EXAMPLES:
+            with self.subTest(example=example.question):
+                self.assertEqual(query.Query(example.query).name, example.query["dataset"])
+        for question, expected in spellings.items():
+            with self.subTest(question=question):
+                prompt = planner_catalog(self.catalog, question)
+                self.assertEqual(prompt["queryExamplesVersion"], EXAMPLE_VERSION)
+                self.assertLessEqual(len(prompt["queryExamples"]), MAX_EXAMPLES)
+                self.assertEqual(prompt["queryExamples"][0]["queries"][0]["dataset"], expected)
+                self.assertIn(expected, {dataset["id"] for dataset in prompt["datasets"]})
+
+    def test_examples_require_the_full_authorized_relation(self):
+        visible = {"feedback", "feedback_comments"}
+        limited = {
+            "datasets": [dataset for dataset in self.catalog["datasets"] if dataset["id"] in visible],
+            "limit": self.catalog["limit"],
+        }
+        matched = planner_catalog(limited, "账号和遇到人数、留言各有多少？")
+        examples = matched["queryExamples"]
+        self.assertEqual([item["queries"][0]["dataset"] for item in examples], ["feedback_comments"])
+        self.assertNotIn("system_users", json.dumps(matched, ensure_ascii=False))
+        limited["datasets"] = [dataset for dataset in limited["datasets"] if dataset["id"] == "feedback_comments"]
+        self.assertNotIn("queryExamples", planner_catalog(limited, "有几条留言？"))
+
+    def test_encounter_readout_counts_registrants_without_cross_feedback_deduplication(self):
+        today = date(2026, 12, 5)
+        model = {"dataset": "feedback_encounters", "metrics": [{"op": "count", "as": "records"}]}
+        exact = {**model, "filters": [{"field": "feedback.number", "op": "eq", "value": 42}]}
+        requests, _, _ = plan_readout("42 号反馈有多少人点了我也遇到？", [exact], None, today)
+        self.assertEqual(requests[0]["metrics"], [{"op": "sum", "as": "encounteredPeople", "field": "count"}])
+        self.assertEqual(requests[0]["filters"], exact["filters"])
+        with self.assertRaisesRegex(PlanMismatch, "各自的登记人数"):
+            plan_readout("所有反馈共有多少人点了我也遇到？", [model], None, today)
+        requests, _, _ = plan_readout("各条反馈的遇到人数分别是多少？", [model], None, today)
+        self.assertEqual(requests, [{"dataset": "feedback_encounters", "select": ["feedback.number", "count"]}])
+
+    def test_numbered_feedback_clarifies_the_metric_before_reusing_its_number(self):
+        question = "请问站内反馈编号：４２ 号目前一共有几个？"
+        pending = local_feedback_metric_plan(question, None, self.catalog)
+        self.assertEqual(pending["clarification"]["field"], "metric")
+        self.assertEqual(
+            [choice["label"] for choice in pending["clarification"]["options"]],
+            ["评论条数", "登记遇到人数", "附件份数"],
+        )
+        dialogue = {"question": question, "pending": {"field": "metric"}}
+        for text, source in (
+            ("留言条数。", "feedback_comments"),
+            ("那就登记遇到人数", "feedback_encounters"),
+            ("多少份附件？", "feedback_attachments"),
+        ):
+            with self.subTest(text=text):
+                plan = local_feedback_metric_plan(text, dialogue, self.catalog)
+                self.assertTrue(plan["continuesPrevious"])
+                request = plan["queries"][0]
+                self.assertEqual(request["dataset"], source)
+                self.assertEqual(request["filters"], [{"field": "feedback.number", "op": "eq", "value": 42}])
+                query.Query(request)
+        self.assertIsNone(local_feedback_metric_plan("另查 43 号的评论", dialogue, self.catalog))
+        self.assertIsNone(local_feedback_metric_plan("42 号反馈昨天有几个？", None, self.catalog))

@@ -14,17 +14,19 @@ DeepSeek 判断本轮是在补齐澄清条件、修改查询还是更换话题�
 
 按业务分组的能力索引提供授权目录、业务事件、记录粒度和计量单位。自然语言问题可以指定次数、合计、最早或最晚日期、分组比较和明细。已明确的房间周入房、无额外筛选的接收次数或笼数、按设施汇总技术服务费、按模块统计反馈、历次数据核查的发现数等在站内规划。普通问法使用已配置的文本模型，官方接口默认 Flash。跨来源推断和修正使用高级模型，官方接口默认 `deepseek-v4-pro`。站内规划和复核在官方接口使用快速 JSON 输出。兼容网关可用 `DEEPSEEK_ASSISTANT_PRO_MODEL` 指定高级模型，留空沿用该网关的文本模型。
 
-通用计划通过授权目录、只读查询编译器及业务校验后执行。模型输出可以附带所问字段及统计方式。若用当前查询的聚合别名指代答案，站内会核对该别名对应的登记字段和统计方式。站内兼容与分组字段完全相同的重复投影。日期极值在完整筛选范围内计算，次数查询的空集返回 0，金额或只数未填时标明缺项。站内依据实际记录生成答案并核对要展示的字段。DeepSeek 复核字段、单位、日期匹配状态及完整性，数据库行、查询令牌、金额及明细留在站内。模型等待期间释放数据库读事务，返回后复查账号和数据权限。每轮最多修正一次、执行两轮查询、调用三次模型，每轮通用执行最多四项查询。模型响应中断或收到 HTTP 502、503、504 时，同一回合可在三次总预算内重试一次。
+通用计划通过授权目录、只读查询编译器及业务校验后执行。模型输出可以附带所问字段及统计方式。若用当前查询的聚合别名指代答案，站内会核对该别名对应的登记字段和统计方式。站内兼容与分组字段完全相同的重复投影。日期极值在完整筛选范围内计算，次数查询的空集返回 0，金额或只数未填时标明缺项。站内依据实际记录生成答案并核对要展示的字段。DeepSeek 复核字段、单位、日期匹配状态及完整性，数据库行、查询令牌、金额及明细留在站内。模型等待期间释放数据库读事务，返回后复查账号和数据权限。每轮最多修正一次、执行两轮查询、调用三次模型，每轮通用执行最多四项查询。模型阶段共用默认 45 秒的时间预算，可用 `CAGELEDGER_ASSISTANT_MODEL_TURN_TIMEOUT_SECONDS` 配置。限流、临时连接或上游故障、模型输出中断或格式错误在剩余次数和时间允许时各轮合计自动恢复一次。限流响应要求等待超过自动重试窗口时，界面提示稍后重试。
 
 规划未通过校验时，修正提示可说明具体的日期、来源或字段问题，并列出上次使用的授权数据集、字段和统计方式。筛选实值和自定义列名留在站内。修正后仍无法核实的查询显示缺少的依据及可尝试的补充条件。追问保留已确认的上下文，新问题使用自己的话题。
 
 通用明细与统计答复使用短期、绑定账号及权限的 `dialogue.queryToken`。令牌在站内保存来源、展示字段、指标、筛选和日期依据。仅调整日期的追问可直接沿用已授权的查询和计量单位。“只看 24 日”可从上轮唯一月份确定日期，“按设施呢”在原范围内调整分组，“只看已停用的，给我姓名”同时更改状态和列。存在多个可能期间或来源时，先确认对应条件。点击「新话题」保留聊天记录并从新的问题开始。明确说“换个问题”并提出独立问题时，也会撤掉上一话题的筛选。页面指定的房间继续生效。通用回复可在 `evidence` 中返回 `basis`、`completeness`（`complete`、`partial`、`empty` 或 `unknown`）、`missing`、`scopeLabels` 和 `detailMode`。侧栏优先显示结论、缺项及已应用范围；名单直接显示，统计依据可展开。房间周统计的 `arrivalContext` 随追问重新验权，入房依据按批号和批次 ID 稳定分页，每页 50 批。
 
-通过查询编号可核对站内日志里的本地、Flash 或高级模型路径、各次耗时、修正原因和完成状态。服务端设置 `CAGELEDGER_ASSISTANT_SMART_QUERY=0` 并重启可恢复旧流程。公开问答接口和数据库可继续使用原格式。
+通过查询编号可核对站内日志里的本地、Flash 或高级模型路径、各次耗时、错误类型、修正原因、完成状态和提供方返回的 token 用量。服务端设置 `CAGELEDGER_ASSISTANT_SMART_QUERY=0` 并重启可恢复旧流程。公开问答接口和数据库可继续使用原格式。
 
 在隔离的合成库中运行 `node scripts/run_python.mjs scripts/evaluate_assistant.py --mode reference` 核对权威来源和已知答案。配置 DeepSeek 后运行 `--mode compare --suite all --repeat 2`，依次对 32 个已有回合和 28 个盲测回合进行两次独立对照。报告分别列出数据与可见答案正确性、权限、不必要的追问、前置轮与计分轮调用和按模型路径的 P50/P95 延迟。盲测样本与评分规则独立于运行时规划提示。
 
 口语验收使用独立合成库。先运行 `node scripts/run_python.mjs scripts/evaluate_assistant_language.py --mode reference`，校验题集指纹和 52 项数据库事实；再用 `--mode live --run 1 --workers 2` 和 `--mode live --run 2 --workers 2` 各运行一次。28 组同义提问每组三种问法全部正确才计一组，20 对近似提问要求两侧都正确。检查覆盖用户看到的首句、证据来源、授权及未知值。每轮独立报告，保留失败项。
+
+按顺序执行的多轮对话评测使用 `node scripts/run_python.mjs scripts/evaluate_assistant_language.py --suite transcripts --mode reference`。配置 DeepSeek 后可用 `--mode live` 在隔离合成数据上复跑。报告检查话题切换、范围继承、非必要追问和一次补齐。
 
 ## 业务比较与跨记录核对
 
@@ -79,10 +81,10 @@ DeepSeek 判断本轮是在补齐澄清条件、修改查询还是更换话题�
 - `POST /api/assistant/query` 以 JSON 指定 `dataset`、`select`、`filters`、`whereRelated`、`groupBy`、`metrics`、`orderBy`、`limit`、`offset` 和可选的 `extreme`。详情用 `select`。明细查询可用 `extreme: {"field": "业务日期字段", "op": "min"}` 或 `max` 列出全部并列记录，在授权和筛选后的记录中计算，再按稳定记录键分页。汇总用 `groupBy` 和 `metrics`，在分页前计算。默认返回 20 条，最多 100 条。
 - `POST /api/assistant/query/page` 接收 `{token,offset}`。可翻页的结果提供 `page:{token,offset,previousOffset}` 和 `nextOffset`，每张结果表独立翻页。服务器以原筛选、列、排序和每页大小读取翻页时的业务数据，复核账号和有效数据范围。范围变化返回 403，短期分页凭据过期或服务重启后返回 410，均可重新提问。
 - 筛选的运算包括 `eq`、`ne`、`lt`、`lte`、`gt`、`gte`、`in`、`contains`、`during`、`isNull`、`notNull` 和 `person`。`during` 以两个 ISO 日期表示含首尾的业务日期范围。时间戳按上海业务日筛选；其中一个端点为 `null` 时表示只限定另一个端点，两个端点不能同时为空。指标支持 `count`、`countDistinct`、`countMissing`、`sum`、`min` 和 `max`。关联字段使用 `关联.字段`。一对多关联通过 `whereRelated` 判断是否有匹配记录，查询子记录时选用相应子数据集。
-- `POST /api/assistant/ask` 接收 `{question,history?,context?,dialogue?,action?,roomId?,record?,arrivalContext?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{requestId,answer,results,dialogue}`。可选的 `evidence.items` 为每个结论提供 `label`、`basis`、`unit` 及适用时的 `period` 和 `resultIndexes`。索引从 0 开始，指向本轮公开的 `results`，点击后可查看对应数据和已有来源记录入口。标准问题还可返回 `clarification`、`summary`、继续查询用的结构化 `context` 和 `followUps`。`dialogue` 保留当前话题的原问题、最近一次澄清提示和数据集名称。`personRole` 取 `pi` 或 `owner`。`ledgerPeriod` 取上海日期口径的 `YYYY-MM` 或 `YYYY-MM-DD`。结构化 `context`、`action` 和业务结果留在站内。点选一条独立问题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
+- `POST /api/assistant/ask` 接收 `{question,history?,context?,dialogue?,action?,roomId?,record?,arrivalContext?,clarificationChoice?}`。通用问题由模型规划最多四项查询，在同一只读快照中执行。基本响应包含 `{requestId,answer,results,dialogue}`。可选的 `evidence.items` 为每个结论提供 `label`、`basis`、`unit` 及适用时的 `period` 和 `resultIndexes`。索引从 0 开始，指向本轮公开的 `results`，点击后可查看对应数据和已有来源记录入口。通用答复可用 `dataCompleteness`、`coverage` 和 `reviewStatus` 分别表示资料完整性、结果是否分页和模型复核状态。标准问题还可返回 `clarification`、`summary`、继续查询用的结构化 `context` 和 `followUps`。`dialogue.transition` 取 `new`、`refine` 或 `clarify`，分别表示开始话题、继续查询和承接澄清。当前待补条件可在 `dialogue.pending.field` 返回。在候选房间中点选时，`clarificationChoice` 提交候选 ID，服务端在当前授权范围重新核对。`personRole` 取 `pi` 或 `owner`。`ledgerPeriod` 取上海日期口径的 `YYYY-MM` 或 `YYYY-MM-DD`。结构化 `context`、`action` 和业务结果留在站内。开始独立话题后，随后的历史从这条问题开始。每个结果保留列、行、分页位置与可用定位。
 - 笼位页选中的饲养间以可移除的范围显示。提交 `roomId` 时，后端在账号可查范围内核对房间，并约束查询。跨房间结算需移除房间范围。饲养费汇总的 `feeMetric` 决定优先显示产生额、单位支持或应缴额，已知小计保留完整性标注。
 - 明细结果可带临时 `reference`。翻页生成与该页实际展示顺序对应的新引用。后续提问可提交 `record: {token,row?}`，其中行号从 1 开始。模型接收数据集、页内条数和已选行号，在站内按原记录标识及最新账号权限核对。引用随账号、数据范围和有效期校验；切换话题、移除引用或清空对话后可进行独立查询。
-- 站内助手使用请求头 `Accept: application/x-ndjson` 接收同一接口的进度流。每行是一个 UTF-8 JSON 事件。后端进入实际阶段时发送 `{type:"progress",stage,label}`，成功后发送 `{type:"answer",answer}` 并结束响应。流开始后发生可报告错误时发送 `{type:"error",status,message}` 并结束响应。流开始前的错误沿用 HTTP 状态码与 JSON 错误体。普通调用继续接收单个 JSON 响应。界面只显示已进入阶段的业务名称，阶段按实际查询路径发送。
+- 站内助手使用请求头 `Accept: application/x-ndjson` 接收同一接口的进度流。每行是一个 UTF-8 JSON 事件。后端进入实际阶段时发送 `{type:"progress",stage,label}`，成功后发送 `{type:"answer",answer}` 并结束响应。流开始后发生可报告错误时发送 `{type:"error",status,message,code?,requestId?}` 并结束响应。流开始前的错误沿用 HTTP 状态码与 JSON 错误体。普通调用继续接收单个 JSON 响应。界面显示实际查询阶段，可以停止请求并恢复失败或已停止的问题及查询范围。
 - 查询接口以服务端会话确认账号身份、助手使用资格和当前有效数据范围。数据查询在独立 SQLite 只读连接上执行，使用登记的字段和关联、参数绑定以及执行和结果大小限制。查询不触发业务写入、业务审计或外部同步。凭据、会话、内部缓存、原始附件和无业务用途的存储字段从目录中排除。
 - 回答可带 `textFormat: "markdown"`，供站内助手排版 `answer` 和 `clarification` 的标题、说明。未声明格式时按原文展示。模型澄清和系统编排的说明可使用此格式。用户提问、业务记录、姓名和选项按原文展示。结构化金额和数量采用领域汇总值，缺项按实际完整性单独标注。
 - 「反馈此回答」显示该轮查询编号，并默认预填可编辑、可取消的站内上下文。预填内容包括本轮提问、可见的查询范围和答复摘要，续问附带直接关联的上一问。查询编号保存在 `environment.assistantRequestId`，可以用来核对服务日志中的查询类型、数据集和耗时。上下文仅提交者和管理员可以在站内反馈详情查看。用户填写的标题与问题描述按反馈流程同步到 Gitea。

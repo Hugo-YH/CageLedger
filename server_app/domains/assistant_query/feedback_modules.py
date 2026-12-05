@@ -120,6 +120,7 @@ def feedback_module_guard(question, dialogue, page_room, today):
                 "clarification": {
                     "title": title,
                     "description": "请选择一个已登记名称，或用引号给出要精确匹配的模块名。",
+                    "field": "module",
                 },
                 "results": [],
                 "_queryToken": token,

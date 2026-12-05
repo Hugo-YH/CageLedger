@@ -4,6 +4,8 @@ import { useId } from "react";
 import type { AssistantAnswer, AssistantClarification, AssistantFollowUp } from "../../../contracts/assistant";
 import { MarkdownContent } from "../../components/MarkdownContent";
 
+type Choice = AssistantFollowUp | { label: string; clarificationChoice: string };
+
 export function AssistantChoices({
   clarification,
   textFormat,
@@ -17,12 +19,18 @@ export function AssistantChoices({
   followUps?: AssistantFollowUp[];
   mobile: boolean;
   pending: boolean;
-  onChoose: (choice: AssistantFollowUp) => void;
+  onChoose: (choice: Choice) => void;
 }) {
   const { token } = theme.useToken();
   const titleId = useId();
-  const choices = clarification ? followUps : followUps?.slice(0, 2);
-  const options = choices?.length ? (
+  const typedChoices = (clarification?.options ?? []).map(({ id, label }) => ({ label, clarificationChoice: id }));
+  const choices = clarification
+    ? [
+        ...typedChoices,
+        ...(followUps ?? []).filter((choice) => !typedChoices.some(({ label }) => label === choice.label)),
+      ]
+    : (followUps?.slice(0, 2) ?? []);
+  const options = choices.length ? (
     <Flex
       role="group"
       aria-labelledby={clarification ? titleId : undefined}
@@ -32,7 +40,7 @@ export function AssistantChoices({
     >
       {choices.map((choice, index) => (
         <Button
-          key={index}
+          key={"clarificationChoice" in choice ? choice.clarificationChoice : index}
           disabled={pending}
           style={{
             minHeight: mobile ? 44 : undefined,

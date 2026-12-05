@@ -112,8 +112,9 @@ class AssistantModelRoutingTests(unittest.TestCase):
         response.begin()
         success = json.dumps({"choices": [{"message": {"content": '{"ok":true}'}}]}).encode()
 
-        def http_error(status):
-            return HTTPError("https://example.test", status, "gateway", {}, io.BytesIO(b"sensitive-body"))
+        def http_error(status, retry_after=None):
+            headers = {"Retry-After": retry_after} if retry_after is not None else {}
+            return HTTPError("https://example.test", status, "gateway", headers, io.BytesIO(b"sensitive-body"))
 
         @routing.track_model_turn
         def ask():
@@ -121,7 +122,14 @@ class AssistantModelRoutingTests(unittest.TestCase):
 
         self.enterContext(patch.object(conversation, "DEEPSEEK_API_KEY", "test"))
         self.enterContext(patch.object(ai, "DEEPSEEK_API_KEY", "test"))
-        for first in (response, http_error(502), http_error(503), http_error(504)):
+        for first in (
+            response,
+            http_error(502),
+            http_error(503),
+            http_error(504),
+            http_error(429, "0"),
+            TimeoutError(),
+        ):
             with (
                 self.subTest(kind=type(first).__name__, status=getattr(first, "status", None)),
                 patch.object(conversation, "ASSISTANT_SMART_QUERY", True),
@@ -130,17 +138,114 @@ class AssistantModelRoutingTests(unittest.TestCase):
                 self.assertEqual(ask(), {"ok": True})
                 self.assertEqual(send.call_count, 2)
                 self.assertEqual(self.events.call_args.kwargs["count"], 2)
-        for smart, status in ((True, 400), (False, 502), (True, 429)):
+        for smart, status, retry_after in ((True, 400, None), (False, 502, None), (True, 429, "120")):
             with (
                 self.subTest(smart=smart, status=status),
                 patch.object(conversation, "ASSISTANT_SMART_QUERY", smart),
-                patch.object(ai, "urlopen", side_effect=http_error(status)) as send,
+                patch.object(ai, "urlopen", side_effect=http_error(status, retry_after)) as send,
                 self.assertRaises(conversation.AssistantModelError) as error,
             ):
                 ask()
             self.assertEqual(send.call_count, 1)
             self.assertNotIn("sensitive", str(error.exception.__cause__))
         self.assertNotIn("sensitive", str(self.events.call_args_list))
+
+    def test_protocol_failure_uses_advanced_route_and_shares_recovery_budget(self):
+        broken = ai.ModelProtocolError("private model text", code="model_invalid_json", finish_reason="stop")
+        send = Mock(side_effect=[broken, ({"ok": True}, {}), broken])
+
+        @routing.track_model_turn
+        def ask():
+            self.assertEqual(routing.request_model_json(send, "rules", {}, smart=True), {"ok": True})
+            return routing.request_model_json(send, "rules", {"executed": {}}, smart=True)
+
+        with self.assertRaises(ai.ModelProtocolError):
+            ask()
+        self.assertEqual(
+            [call.kwargs["model"] for call in send.call_args_list],
+            ["deepseek-flash", "deepseek-v4-pro", "deepseek-v4-pro"],
+        )
+        self.assertNotIn("private model text", str(self.events.call_args_list))
+        self.assertIn("model_invalid_json", str(self.events.call_args_list))
+
+    def test_model_deadline_is_shared_by_all_stages_and_caps_provider_timeout(self):
+        clock = Mock(return_value=10.0)
+        captured_timeouts = []
+
+        def send(_system, _payload, *, timeout, **_kwargs):
+            captured_timeouts.append(timeout)
+            if len(captured_timeouts) == 1:
+                clock.return_value += 3.0
+                return {"ok": True}, {}
+            clock.return_value += 2.0
+            raise ai.TransientModelResponse("timeout", code="model_timeout")
+
+        @routing.track_model_turn
+        def ask():
+            routing.request_model_json(send, "rules", {}, smart=True)
+            return routing.request_model_json(send, "rules", {"executed": {}}, smart=True)
+
+        with (
+            patch.object(routing, "monotonic", clock),
+            patch.object(routing.config, "ASSISTANT_MODEL_TURN_TIMEOUT_SECONDS", 5),
+            patch.object(routing.config, "DEEPSEEK_TIMEOUT_SECONDS", 4),
+            self.assertRaises(routing.ModelDeadlineExceeded),
+        ):
+            ask()
+        self.assertEqual(captured_timeouts, [4, 2.0])
+
+    def test_cancelled_requests_do_not_start_or_retry_transport(self):
+        cancelled = Mock(return_value=True)
+
+        def fail_after_disconnect(*_args, **_kwargs):
+            cancelled.return_value = True
+            raise ai.TransientModelResponse("disconnected", code="model_connection_interrupted")
+
+        send = Mock(side_effect=fail_after_disconnect)
+
+        @routing.track_model_turn
+        def ask(*, cancelled=None):
+            return routing.request_model_json(send, "rules", {}, smart=True)
+
+        with self.assertRaises(routing.ModelTurnCancelled):
+            ask(cancelled=cancelled)
+        send.assert_not_called()
+        cancelled.return_value = False
+        with self.assertRaises(routing.ModelTurnCancelled):
+            ask(cancelled=cancelled)
+        send.assert_called_once()
+        self.assertEqual(self.events.call_args.kwargs["status"], "cancelled")
+
+    def test_retry_after_is_honored_only_within_the_remaining_budget(self):
+        def send():
+            return Mock(
+                side_effect=[
+                    ai.TransientModelResponse("limited", code="model_rate_limited", retry_after=1.0),
+                    ({"ok": True}, {}),
+                ]
+            )
+
+        @routing.track_model_turn
+        def ask(transport):
+            return routing.request_model_json(transport, "rules", {}, smart=True)
+
+        opentime = Mock(return_value=10.0)
+        with (
+            patch.object(routing, "monotonic", opentime),
+            patch.object(routing, "sleep") as wait,
+            patch.object(routing.config, "ASSISTANT_MODEL_TURN_TIMEOUT_SECONDS", 1),
+        ):
+            transport = send()
+            with self.assertRaises(ai.TransientModelResponse):
+                ask(transport)
+            transport.assert_called_once()
+            wait.assert_not_called()
+
+            transport = send()
+            with patch.object(routing.config, "ASSISTANT_MODEL_TURN_TIMEOUT_SECONDS", 2):
+                self.assertEqual(ask(transport), {"ok": True})
+            self.assertEqual(transport.call_count, 2)
+            self.assertAlmostEqual(sum(call.args[0] for call in wait.call_args_list), 1.0)
 
     def test_transient_failure_has_a_safe_message_and_retains_its_cause(self):
         error = IncompleteRead(b"private unfinished response")

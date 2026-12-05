@@ -1,6 +1,7 @@
 """Ground a count and/or title list of local feedback tickets in one authorized scope."""
 
 import re
+import unicodedata
 
 from .enum_filters import feedback_choices, module_code_match, module_literal
 from .grounding import period_filters
@@ -27,6 +28,72 @@ _CONNECTORS = re.compile(
 # Replacing longer known labels first prevents extended labels from being mistaken for shorter ones.
 _OPTIONS = feedback_choices()
 _TERMS = re.compile("|".join(re.escape(s) for s in sorted(_OPTIONS, key=len, reverse=True)), re.I)
+
+_NUMBERED_FEEDBACK_COUNT = re.compile(
+    r"(?:请问|帮我查一下|帮我查|查一下|看看|查)?\s*(?:站内\s*)?"
+    r"(?:(?:第\s*)?(?P<before>[0-9]{1,19})\s*号(?:的)?\s*(?:反馈(?:工单)?|工单)|"
+    r"(?:反馈(?:工单)?|工单)\s*(?:第|编号\s*(?:为|是|[:#])?|#)\s*(?P<after>[0-9]{1,19})\s*号?)"
+    r"\s*(?:(?:现在|目前|一共|总共|到底|有|共|的|数量|总数|是)\s*)*(?:多少(?:条|个)?|几条|几个)"
+    r"[\s呢啊吗呀吧。!?]*"
+)
+_FEEDBACK_COUNT_CHOICE = re.compile(r"^(?:那就|还是|只看|只查|只要|我想看|查一下|查|看)\s*")
+_NUMERIC_METRICS = {
+    "feedback_comments": ("评论条数", r"(?:(?:几|多少)条)?(?:评论|留言|回帖|跟帖|回复)(?:的?(?:条数|数|数量|有几条))?"),
+    "feedback_encounters": (
+        "登记遇到人数",
+        r"(?:登记)?(?:遇到人数|(?:也遇到|我也遇到)(?:的?(?:人|账号)?数)?|遇到的人数)",
+    ),
+    "feedback_attachments": ("附件份数", r"(?:(?:几|多少)(?:份|个))?附件(?:的?(?:份数|个数|数|数量|有几份))?"),
+}
+
+
+def _feedback_count_number(question):
+    if match := _NUMBERED_FEEDBACK_COUNT.fullmatch(unicodedata.normalize("NFKC", question)):
+        number = int(match["before"] or match["after"])
+        if 0 < number < 2**63:
+            return number
+    return None
+
+
+def local_feedback_metric_plan(question, dialogue, catalog):
+    """Clarify the count of one named feedback, then bind a short answer to the same number."""
+    visible = {dataset["id"] for dataset in catalog["datasets"]}
+    if "feedback" not in visible:
+        return None
+    metrics = {dataset: value for dataset, value in _NUMERIC_METRICS.items() if dataset in visible}
+    if _feedback_count_number(question) is not None:
+        if len(metrics) > 1:
+            labels = [label for label, _ in metrics.values()]
+            return {
+                "clarification": {
+                    "field": "metric",
+                    "title": f"要查这条反馈的{'、'.join(labels[:-1])}，还是{labels[-1]}？",
+                    "options": [{"id": dataset, "label": label} for dataset, (label, _) in metrics.items()],
+                },
+                "continuesPrevious": False,
+            }
+    if not dialogue or (dialogue.get("pending") or {}).get("field") != "metric":
+        return None
+    number = _feedback_count_number(dialogue["question"])
+    if number is None:
+        return None
+    choice = _FEEDBACK_COUNT_CHOICE.sub("", unicodedata.normalize("NFKC", question).strip(), count=1)
+    choice = choice.rstrip(" \t。!?呀啊呢吧")
+    for dataset, (label, pattern) in metrics.items():
+        if choice != label and not re.fullmatch(pattern, choice):
+            continue
+        metric = (
+            {"op": "sum", "field": "count", "as": "encounteredPeople"}
+            if dataset == "feedback_encounters"
+            else {"op": "count", "as": "records"}
+        )
+        query = {
+            "dataset": dataset,
+            "filters": [{"field": "feedback.number", "op": "eq", "value": number}],
+            "metrics": [metric],
+        }
+        return {"queries": [query], "continuesPrevious": True}
+    return None
 
 
 def wants_feedback_titles(question):

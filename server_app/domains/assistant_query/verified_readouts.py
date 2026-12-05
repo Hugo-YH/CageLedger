@@ -105,6 +105,13 @@ _EVENT_NOUNS = {
     "intake_receipts": r"实际接收|收货|接收记录|签收",
 }
 
+_ENCOUNTER_PEOPLE = re.compile(
+    r"遇到人数|(?:多少|几)(?:个)?受影响的?账号|"
+    r"(?:多少|几)(?:个)?(?:人|位|名|账号).{0,20}(?:也遇到|碰上同样|碰到同样|遇到同样)|"
+    r"(?:我也遇到|碰上同样|碰到同样|遇到同样).{0,20}(?:多少|几)(?:个)?(?:人|位|名|账号)"
+)
+_FEEDBACK_ID_FIELDS = {"id", "feedback.id", "feedback.number"}
+
 
 def _asks_event_count(question, source):
     noun = _EVENT_NOUNS.get(source)
@@ -114,6 +121,8 @@ def _asks_event_count(question, source):
 
 
 def _is_count(question, source):
+    if source == "feedback_encounters" and _ENCOUNTER_PEOPLE.search(question):
+        return False
     count_ellipsis = re.search(
         r"(?:尚|还)?有多少(?:没|待|未|已|停用|启用|逾期)|(?:记录|任务|项目|账号|人员|条目)(?:的)?(?:数量|数目)",
         question,
@@ -424,6 +433,30 @@ def _rank_queries(scope, identifiers, question, today, mode, page_limit):
     )
 
 
+def _encounter_readout(question, request):
+    query = _canonical(request)
+    scope = {key: query[key] for key in ("dataset", "filters", "whereRelated") if key in query}
+    single = any(
+        item["field"] in _FEEDBACK_ID_FIELDS and item["op"] == "eq" for item in query.get("filters", ())
+    ) or any(
+        relation["relation"] == "feedback"
+        and any(item["field"] in {"id", "number"} and item["op"] == "eq" for item in relation.get("filters", ()))
+        for relation in query.get("whereRelated", ())
+    )
+    if single and not query.get("offset"):
+        # One row per feedback stores its distinct account count. Use a scalar
+        # result so the rendered answer and its evidence both carry the people unit.
+        metric = _metric("sum", "encounteredPeople", "count")
+        return [{**scope, "metrics": [metric]}], QueryShapes((AnswerShape("sum", ("count",)),)), None
+    if re.search(r"各条|每条|分别", question):
+        fields = ("feedback.number", "count")
+        paging = {key: query[key] for key in ("limit", "offset") if key in query}
+        ordering = [entry for entry in query.get("orderBy", ()) if entry["field"] in fields]
+        detail = {**scope, **paging, "select": list(fields), **({"orderBy": ordering} if ordering else {})}
+        return [detail], QueryShapes((AnswerShape("list", fields),)), None
+    raise PlanMismatch("measure_grain", "每条反馈仅有各自的登记人数。请核对单条反馈或分别展示各条的登记人数。")
+
+
 def plan_readout(question, requests, expectation, today, *, inherited=False):
     passthrough = requests, expectation, None
     if not isinstance(requests, list) or not 1 <= len(requests) <= 4 or any(not isinstance(q, dict) for q in requests):
@@ -431,6 +464,11 @@ def plan_readout(question, requests, expectation, today, *, inherited=False):
     source = requests[0].get("dataset")
     if not isinstance(source, str) or source not in DATASETS:
         return passthrough
+    if len(requests) == 1 and _ENCOUNTER_PEOPLE.search(question):
+        if source == "feedback_encounters":
+            return _encounter_readout(question, requests[0])
+        if source in {"feedback", "feedback_comments", "feedback_attachments"}:
+            raise PlanMismatch("source", "请用反馈遇到人数数据集核对已登记的遇到人数。")
     if source != "quantity_sheets" and not inherited and len(requests) == 1 and counts_quantity_sheets(question):
         q = _canonical(requests[0])
         if (
@@ -654,8 +692,11 @@ def render_readout(readout, results, answer, evidence):
     if missing:
         evidence["missing"] = list(dict.fromkeys([*evidence.get("missing", []), *missing]))
         evidence["completeness"] = "partial"
-    elif not evidence.get("missing") and not any(r.get("nextOffset") is not None for r in results):
+        evidence["dataCompleteness"] = "partial"
+    elif not evidence.get("missing"):
         # An empty overdue bucket is a verified zero, even when another bucket
-        # has upcoming entries. A missing date or a next page remains partial.
-        evidence["completeness"] = "complete"
+        # has upcoming entries. Pagination still affects the legacy combined status.
+        evidence["dataCompleteness"] = "complete"
+        if evidence.get("coverage") != "paged":
+            evidence["completeness"] = "complete"
     return "。".join([*parts, *missing]) + "。", evidence

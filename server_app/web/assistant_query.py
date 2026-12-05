@@ -1,14 +1,17 @@
 """HTTP adapters for the business data assistant and its access settings."""
 
 import json
+import socket
 import sqlite3
 from http import HTTPStatus
+from select import select
 from time import monotonic
 
 from server_app.db import connect_db
 from server_app.domains.assistant_query import settings
 from server_app.domains.assistant_query.conversation import AssistantModelError, AssistantUnavailable, ask
 from server_app.domains.assistant_query.model import QueryError, QueryLimitError
+from server_app.domains.assistant_query.model_routing import ModelTurnCancelled
 from server_app.domains.assistant_query.paging import PageExpired
 from server_app.domains.assistant_query.query import describe_catalog, query_data, query_page
 from server_app.runtime_logging import emit_event
@@ -41,7 +44,23 @@ class AskStream:
         self.handler.wfile.flush()
 
     def progress(self, stage, label):
-        self.write({"type": "progress", "stage": stage, "label": label})
+        try:
+            self.write({"type": "progress", "stage": stage, "label": label})
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            raise ModelTurnCancelled("助手查询已停止") from exc
+
+    def cancelled(self):
+        connection = getattr(self.handler, "connection", None)
+        if not isinstance(connection, socket.socket):
+            return False
+        try:
+            # Inspect the peer without consuming any bytes from the HTTP stream.
+            flags = socket.MSG_PEEK | getattr(socket, "MSG_DONTWAIT", 0)
+            return bool(select([connection], [], [], 0)[0]) and not connection.recv(1, flags)
+        except (BlockingIOError, TimeoutError, ValueError):
+            return False
+        except OSError:
+            return True
 
 
 def handle(handler, method, path):
@@ -50,6 +69,7 @@ def handle(handler, method, path):
         return True
     stream = None
     status = HTTPStatus.OK
+    request_id = getattr(handler, "_request_id", None) if path == "/api/assistant/ask" else None
     try:
         if path == SETTINGS_PATH:
             settings.require_admin(actor)
@@ -74,8 +94,13 @@ def handle(handler, method, path):
             if handler.headers.get("Accept", "").strip().lower() == ASK_STREAM_TYPE:
                 stream = AskStream(handler)
             started = monotonic()
-            result = ask(actor, body, refresh_actor=handler.current_user, progress=stream.progress if stream else None)
-            request_id = getattr(handler, "_request_id", None)
+            result = ask(
+                actor,
+                body,
+                refresh_actor=handler.current_user,
+                progress=stream.progress if stream else None,
+                cancelled=stream.cancelled if stream else None,
+            )
             if isinstance(request_id, str) and request_id:
                 result["requestId"] = request_id
                 summary = result.get("summary", {})
@@ -94,14 +119,22 @@ def handle(handler, method, path):
             result = query_page(actor, body)
         else:
             result = query_data(actor, body)
+    except ModelTurnCancelled:
+        handler.close_connection = True
+        return True
     except PermissionError as exc:
         result, status = {"error": str(exc)}, HTTPStatus.FORBIDDEN
     except StaleWriteError as exc:
         result, status = {"error": str(exc)}, HTTPStatus.CONFLICT
-    except (settings.AssistantSettingsError, AssistantUnavailable) as exc:
+    except settings.AssistantSettingsError as exc:
         result, status = {"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE
+    except AssistantUnavailable as exc:
+        result, status = {"error": str(exc), "code": exc.code}, HTTPStatus.SERVICE_UNAVAILABLE
     except AssistantModelError as exc:
-        result, status = {"error": str(exc)}, HTTPStatus.BAD_GATEWAY
+        result = {"error": str(exc), "code": exc.code}
+        status = (
+            HTTPStatus.GATEWAY_TIMEOUT if exc.code in {"model_deadline", "model_timeout"} else HTTPStatus.BAD_GATEWAY
+        )
     except QueryLimitError as exc:
         result, status = {"error": str(exc)}, HTTPStatus.UNPROCESSABLE_ENTITY
     except PageExpired as exc:
@@ -110,10 +143,19 @@ def handle(handler, method, path):
         result, status = {"error": str(exc)}, HTTPStatus.BAD_REQUEST
     except sqlite3.DatabaseError:
         result, status = {"error": "业务数据暂时无法读取"}, HTTPStatus.SERVICE_UNAVAILABLE
+    if status != HTTPStatus.OK and isinstance(request_id, str) and request_id:
+        result["requestId"] = request_id
     if stream and status == HTTPStatus.OK:
         stream.write({"type": "answer", "answer": result})
     elif stream and stream.started:
-        stream.write({"type": "error", "status": status, "message": result["error"]})
+        stream.write(
+            {
+                "type": "error",
+                "status": status,
+                "message": result["error"],
+                **{k: result[k] for k in ("code", "requestId") if k in result},
+            }
+        )
     elif status == HTTPStatus.OK:
         handler.send_json(result)
     else:

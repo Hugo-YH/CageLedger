@@ -123,10 +123,13 @@ class QueryEvidenceTests(unittest.TestCase):
         self.assertIn("本页列出 1 条", answer)
         self.assertIn("饲养间 3 条", answer)
         self.assertEqual(evidence["completeness"], "partial")
+        self.assertEqual(evidence["dataCompleteness"], "complete")
+        self.assertEqual(evidence["coverage"], "paged")
         self.assertEqual([r["window"] for r in review["queries"]], ["page", "all"])
         answer, evidence, _ = self.answer([{**detail, "offset": 9}])
         self.assertIn("本页没有", answer)
         self.assertEqual(evidence["completeness"], "unknown")
+        self.assertEqual(evidence["dataCompleteness"], "unknown")
 
     def test_paged_aggregates_expose_only_the_requested_metrics_on_every_page(self):
         actor = {"id": "evidence-admin", "role": "admin", "active": True}

@@ -648,8 +648,6 @@ def query_outcome(requests, results, *, question="", expectation=None, periods=(
             coverage["periodMatched"] = period_match
         labels = _scope_labels(dataset, request.get("filters", ()))
         scope_labels.extend(labels)
-        if paged and status == "complete":
-            status = "partial"
         statuses.append(status)
         if dataset == "feeding_fee_monthly" and "pi" not in [*request.get("select", ()), *request.get("groupBy", ())]:
             persons = [
@@ -690,7 +688,7 @@ def query_outcome(requests, results, *, question="", expectation=None, periods=(
                     }
                     for r in request.get("whereRelated", ())
                 ],
-                "coverage": status,
+                "coverage": "partial" if paged and status == "complete" else status,
                 "answerCoverage": coverage,
                 "window": "page" if paged else "all",
                 "missingFields": gaps,
@@ -699,10 +697,13 @@ def query_outcome(requests, results, *, question="", expectation=None, periods=(
     if not answers:
         raise PlanMismatch("answer_field", "查询尚未给出所问结果，请核对统计指标和展示字段。")
     status = "partial" if "partial" in statuses or len(set(statuses)) > 1 else statuses[0]
+    paged = any(review["window"] == "page" for review in reviews)
     evidence = {
         "basis": "。".join(dict.fromkeys(sources)),
         "items": items,
-        "completeness": status,
+        "completeness": "partial" if paged and status == "complete" else status,
+        "dataCompleteness": status,
+        "coverage": "paged" if paged else "complete",
         "detailMode": "collapsed" if any(r.get("metrics") or r.get("groupBy") for r in requests) else "expanded",
     }
     if scope_labels:

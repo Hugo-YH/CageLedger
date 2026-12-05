@@ -285,7 +285,7 @@ class AssistantQueryTests(unittest.TestCase):
                     "textFormat": "markdown",
                     "clarification": {"title": "请补充伦理编号"},
                     "results": [],
-                    "dialogue": {"question": "张三养了多少", "clarification": "请补充伦理编号"},
+                    "dialogue": {"question": "张三养了多少", "clarification": "请补充伦理编号", "transition": "new"},
                 },
             )
             with self.assertRaises(PermissionError):
@@ -373,7 +373,8 @@ class AssistantQueryTests(unittest.TestCase):
             first_token = resumed["dialogue"]["queryToken"]
             self.assertRegex(first_token, r"^[0-9a-f]{32}$")
             self.assertEqual(
-                resumed["dialogue"], {"question": prompt, "datasets": ["rooms"], "queryToken": first_token}
+                resumed["dialogue"],
+                {"question": prompt, "datasets": ["rooms"], "queryToken": first_token, "transition": "clarify"},
             )
             planner.return_value = {
                 "queries": [{"dataset": "system_users", "select": ["role"]}],
@@ -386,7 +387,13 @@ class AssistantQueryTests(unittest.TestCase):
         self.assertNotEqual(first_token, next_token)
         self.assertNotIn(first_token, str(planner.call_args))
         self.assertEqual(
-            fresh["dialogue"], {"question": "有哪些账号角色？", "datasets": ["system_users"], "queryToken": next_token}
+            fresh["dialogue"],
+            {
+                "question": "有哪些账号角色？",
+                "datasets": ["system_users"],
+                "queryToken": next_token,
+                "transition": "new",
+            },
         )
 
     def test_model_resolves_references_before_a_shortcut_can_treat_them_as_names(self):

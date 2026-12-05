@@ -1,10 +1,25 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { AssistantEvidence, AssistantQueryResult } from "../../../contracts/assistant";
 import { AssistantEvidenceDetails } from "./AssistantEvidenceDetails";
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it("ties each claim to this turn's original result index and offers only authorized record navigation", async () => {
   const result: AssistantQueryResult = {
@@ -41,4 +56,41 @@ it("ties each claim to this turn's original result index and offers only authori
   rerender(<AssistantEvidenceDetails {...props} canLocate={() => true} />);
   fireEvent.click(note.getByRole("button", { name: "打开原记录" }));
   expect(props.locate).toHaveBeenCalledWith(result.targets![0]);
+});
+
+it("opens the evidence once and focuses the requested result from the conclusion links", async () => {
+  const result: AssistantQueryResult = {
+    dataset: "feedback",
+    label: "反馈明细",
+    grain: "反馈",
+    columns: [{ key: "title", label: "标题", type: "text" }],
+    rows: [{ title: "导航建议" }],
+    nextOffset: null,
+  };
+  const evidence: AssistantEvidence = {
+    basis: "站内反馈",
+    completeness: "complete",
+    detailMode: "collapsed",
+    items: [{ label: "上月反馈", basis: "站内登记记录", unit: "条", resultIndexes: [0, 1] }],
+  };
+  render(
+    <AssistantEvidenceDetails
+      results={[{ ...result, label: "反馈汇总" }, result]}
+      evidence={evidence}
+      hasMessage
+      mobile={false}
+      canLocate={() => false}
+      locate={vi.fn()}
+    />,
+  );
+  const disclosure = screen.getByRole("button", { name: "查看依据" });
+  const links = within(screen.getByRole("group", { name: "查看结论依据" }));
+  expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(links.getByRole("button", { name: "上月反馈依据 · 反馈明细" }));
+  expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await waitFor(() => expect(screen.getByRole("region", { name: "反馈明细查询依据" })).toHaveFocus());
+
+  fireEvent.click(links.getByRole("button", { name: "上月反馈依据 · 反馈汇总" }));
+  expect(screen.getByRole("region", { name: "反馈汇总查询依据" })).toHaveFocus();
+  expect(disclosure).toHaveAttribute("aria-expanded", "true");
 });

@@ -182,10 +182,12 @@ class AssistantBusinessBoundaryTests(unittest.TestCase):
                     "question": "另外问一个问题，按模块统计反馈有几条？",
                     "dialogue": previous["dialogue"],
                     "history": [{"role": "user", "content": "11月接收了几笼？"}],
+                    "record": {"token": "2" * 32},
                 },
                 database_path=self.db,
             )
         self.assertEqual(current["dialogue"]["datasets"], ["feedback"])
+        self.assertEqual(current["dialogue"]["transition"], "new")
         self.assertEqual(
             {row["module"]: row["total"] for row in current["results"][0]["rows"]}, {"reports": 2, "help": 1}
         )

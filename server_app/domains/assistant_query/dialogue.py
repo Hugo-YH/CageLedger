@@ -6,6 +6,11 @@ from .model import QueryError
 
 MAX_MESSAGE_LENGTH = 500
 MAX_HISTORY = 8
+CLARIFICATION_FIELDS = frozenset(
+    {"scope", "subject", "period", "date", "metric", "source", "room", "record", "status", "module"}
+)
+_TRANSITIONS = frozenset({"new", "refine", "clarify"})
+_CHOICE_LIMIT = 8
 _TOPIC_SWITCH = re.compile(
     r"^(?:(?:我们|我想|现在)?(?:换(?:一?个|个新)|切换到(?:一个)?新)(?:话题|问题)|"
     r"另(?:外)?问(?:一?个)(?:新)?问题|(?:重新|再)问(?:一?个)新问题|新话题)"
@@ -29,11 +34,46 @@ def read_message(value):
     return value.strip()
 
 
+def read_choice_id(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 128 or any(ord(c) < 32 for c in value):
+        raise QueryError("助手澄清选项标识无效")
+    return value
+
+
+def _read_pending(value):
+    if not isinstance(value, dict) or value.keys() - {"field", "options"}:
+        raise QueryError("助手待补条件格式无效")
+    field = value.get("field")
+    if not isinstance(field, str) or field not in CLARIFICATION_FIELDS:
+        raise QueryError("助手待补条件类型无效")
+    options = value.get("options", [])
+    if not isinstance(options, list) or len(options) > _CHOICE_LIMIT:
+        raise QueryError("助手澄清选项格式无效")
+    choices = []
+    for option in options:
+        if not isinstance(option, dict) or option.keys() != {"id", "label"}:
+            raise QueryError("助手澄清选项格式无效")
+        choices.append({"id": read_choice_id(option["id"]), "label": read_message(option["label"])})
+    if len({option["id"] for option in choices}) != len(choices):
+        raise QueryError("助手澄清选项重复")
+    return {"field": field, **({"options": choices} if choices else {})}
+
+
 def read_dialogue(value):
     if value is None:
         return None
-    if not isinstance(value, dict) or value.keys() - {"question", "clarification", "datasets", "queryToken"}:
+    if not isinstance(value, dict) or value.keys() - {
+        "question",
+        "clarification",
+        "datasets",
+        "queryToken",
+        "transition",
+        "pending",
+    }:
         raise QueryError("助手对话状态格式无效")
+    transition = value.get("transition")
+    if "transition" in value and (not isinstance(transition, str) or transition not in _TRANSITIONS):
+        raise QueryError("助手话题切换标记无效")
     if "queryToken" in value and not (
         isinstance(value["queryToken"], str) and re.fullmatch("[0-9a-f]{32}", value["queryToken"])
     ):
@@ -54,6 +94,7 @@ def read_dialogue(value):
         **({"clarification": read_message(value["clarification"])} if "clarification" in value else {}),
         **({"datasets": datasets} if datasets else {}),
         **({"queryToken": value["queryToken"]} if "queryToken" in value else {}),
+        **({"pending": _read_pending(value["pending"])} if "pending" in value else {}),
     }
 
 
@@ -67,6 +108,7 @@ def read_question(body):
         "roomId",
         "record",
         "arrivalContext",
+        "clarificationChoice",
     }:
         raise QueryError("助手请求格式无效")
     question = read_message(body.get("question"))
@@ -92,7 +134,10 @@ def planner_dialogue(dialogue):
     """Send only conversational text and catalog identifiers to the planner."""
     if not dialogue:
         return None
-    return {key: dialogue[key] for key in ("question", "clarification", "datasets") if key in dialogue}
+    return {
+        **{key: dialogue[key] for key in ("question", "clarification", "datasets") if key in dialogue},
+        **({"pendingField": dialogue["pending"]["field"]} if dialogue.get("pending") else {}),
+    }
 
 
 def scope_hint(scope):
@@ -127,15 +172,23 @@ def with_dialogue(reply, question, previous, *, continues=False):
     datasets = list(dict.fromkeys(item["dataset"] for item in reply["results"]))[:4]
     if not datasets and continues and previous:
         datasets = previous.get("datasets", [])
-    clarification = reply.get("clarification", {}).get("title")
+    details = reply.get("clarification", {})
+    clarification = details.get("title")
     if clarification and reply.get("arrivalContext"):
         # The visible title may contain a choice of authorized room names.
         clarification = "请确认本轮入房查询的范围。"
+    field = details.get("field")
+    pending = {key: details[key] for key in ("field", "options") if key in details} if field else None
+    transition = "new"
+    if continues and previous:
+        transition = "clarify" if clarification or previous.get("clarification") else "refine"
     return {
         **reply,
         "dialogue": {
             "question": root,
+            "transition": transition,
             **({"clarification": clarification} if clarification else {}),
+            **({"pending": pending} if pending else {}),
             **({"datasets": datasets} if datasets else {}),
             **({"queryToken": token} if token else {}),
             **(

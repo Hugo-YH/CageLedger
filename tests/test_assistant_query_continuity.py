@@ -389,6 +389,22 @@ class GenericAskScopeTests(unittest.TestCase):
                 self.assertEqual(planner.call_count, calls)
                 self.assertEqual(answer["results"][0]["rows"], [{"role": "admin"}])
 
+    def test_colloquial_refinements_keep_admin_filter_when_model_omits_continuation(self):
+        first = {"dataset": "system_users", "select": ["role"], "filters": [condition("role", "admin")]}
+        dialogue = self.seed_turn(first)
+        change = {"dataset": "system_users", "select": ["role"], "filters": [condition("active", True)]}
+        with (
+            patch.object(conversation, "_plan", return_value={"queries": [change]}),
+            patch.object(conversation, "_review", return_value={"status": "ok"}),
+        ):
+            for question in ("只查启用的", "改成只看启用的", "还是这个范围，只看启用的"):
+                with self.subTest(question=question):
+                    reply = conversation.ask(
+                        self.actor, {"question": question, "dialogue": dialogue}, database_path=self.db
+                    )
+                    self.assertEqual(reply["dialogue"]["transition"], "refine")
+                    self.assertEqual(reply["results"][0]["rows"], [{"role": "admin"}])
+
     def test_regrouping_only_changes_presentation_and_can_explicitly_replace_a_named_status(self):
         original = {"dataset": "placement_tasks", "select": ["status"], "filters": [condition("status", "pending")]}
         dialogue = self.seed_turn(original)

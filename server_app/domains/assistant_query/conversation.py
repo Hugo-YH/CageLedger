@@ -24,9 +24,11 @@ from .business_workflows import WORKFLOW_GUIDE, local_query_plan, workflow_answe
 from .capabilities import mentions_business_topic, planner_catalog
 from .comparison_calendar import ground_month_comparison
 from .dialogue import (
+    CLARIFICATION_FIELDS,
     MAX_MESSAGE_LENGTH,
     new_topic_question,
     planner_dialogue,
+    read_choice_id,
     read_question,
     review_payload,
     room_choice_question,
@@ -48,7 +50,7 @@ from .intent import (
     text_follow_up,
 )
 from .model import QueryError, QueryLimitError
-from .model_routing import note_model_repair, request_model_json, track_model_turn
+from .model_routing import note_model_repair, raise_if_model_turn_cancelled, request_model_json, track_model_turn
 from .operational_questions import operational_answer
 from .paging import PageExpired
 from .planner_prompts import PLANNER, REVIEWER, SMART_PLANNER
@@ -86,10 +88,22 @@ from .verified_readouts import plan_readout, render_readout, spoken_question
 
 PLANNING_SLOTS = BoundedSemaphore(2)
 _REVIEW_REASONS = {"source", "unit", "period", "scope", "grain"}
+_MODEL_ERRORS = {
+    "model_call_budget": "本轮已用完模型调用次数，可以缩小查询范围后重试。",
+    "model_deadline": "本轮模型查询已超时，请重试。",
+    "model_timeout": "模型响应超时，请重试。",
+    "model_rate_limited": "模型当前请求较多，请稍后重试。",
+    "model_configuration": "模型连接配置不可用，请联系管理员。",
+    "model_truncated_response": "模型未能完整返回查询方案，可以先查询一个指标。",
+}
 
 
 class AssistantModelError(RuntimeError):
     """The configured model could not produce a readable query plan."""
+
+    def __init__(self, message="", *, code="assistant_model_error"):
+        super().__init__(message)
+        self.code = code
 
 
 class AssistantUnavailable(AssistantModelError):
@@ -111,13 +125,15 @@ def _plan(catalog, question, history, context_kind=None, dialogue=None, context_
 
 def _call_model(system, prompt):
     if not DEEPSEEK_API_KEY:
-        raise AssistantUnavailable("尚未配置 DeepSeek，暂时无法解析自然语言问题")
+        raise AssistantUnavailable("尚未配置 DeepSeek，暂时无法解析自然语言问题", code="model_configuration")
     if not PLANNING_SLOTS.acquire(blocking=False):
-        raise AssistantUnavailable("助手当前繁忙，请稍后重试")
+        raise AssistantUnavailable("助手当前繁忙，请稍后重试", code="model_busy")
     try:
         return request_model_json(deepseek_chat_json, system, prompt, smart=ASSISTANT_SMART_QUERY)
     except (ValueError, OSError) as exc:
-        raise AssistantModelError("暂时无法从模型取得查询，请稍后重试") from exc
+        code = getattr(exc, "code", "assistant_model_error")
+        error = AssistantUnavailable if code in {"model_configuration", "model_rate_limited"} else AssistantModelError
+        raise error(_MODEL_ERRORS.get(code, "暂时无法从模型取得查询，请稍后重试"), code=code) from exc
     finally:
         PLANNING_SLOTS.release()
 
@@ -126,35 +142,52 @@ def _review(catalog, question, history, dialogue, hint, metadata):
     return _call_model(SMART_PLANNER + REVIEWER, review_payload(catalog, question, history, dialogue, hint, metadata))
 
 
+def _chosen_room(actor, dialogue, question, choice_id, today, page_room_id, database_path):
+    pending = (dialogue or {}).get("pending", {})
+    if pending.get("field") == "room" and pending.get("options"):
+        original = dialogue["question"]
+        available = ground_question(actor, original, today, room_id=page_room_id, database_path=database_path)
+        if selected := available.select_room(question, choice_id):
+            return selected
+    if choice_id:
+        raise QueryError("这个澄清选项已不可用，请重新查询。")
+    return None
+
+
 @track_model_turn
-def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
+def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, cancelled=None):
     require_account(actor)
     question, history, dialogue = read_question(body)
     today = business_today()
     if ASSISTANT_SMART_QUERY:
         question = corrected_calendar_question(spoken_question(question), today)
-    context = read_context(body.get("context"), today)
     page_room_id, record = body.get("roomId"), body.get("record")
     room_id = page_room_id
     arrival_context = body.get("arrivalContext")
-    if (
-        ASSISTANT_SMART_QUERY
-        and record is None
-        and "action" not in body
-        and (fresh_question := new_topic_question(question))
-    ):
-        question, history, dialogue, context, arrival_context = fresh_question, [], None, None, None
+    choice_id = read_choice_id(body["clarificationChoice"]) if "clarificationChoice" in body else None
+    if ASSISTANT_SMART_QUERY and "action" not in body and (fresh_question := new_topic_question(question)):
+        question, history, dialogue = fresh_question, [], None
+        context, record, arrival_context, choice_id = None, None, None, None
+    else:
+        context = read_context(body.get("context"), today)
+    pinned = isinstance(record, dict) and "row" in record
+    if choice_id and (not ASSISTANT_SMART_QUERY or pinned or "action" in body):
+        raise QueryError("请单独提交本轮需要确认的选项。")
     focus = read_focus(actor, room_id, record, database_path) if room_id is not None or record is not None else {}
-    pinned = record is not None and "row" in record
+    chosen_room = None
 
     def complete(reply, *, continues=False):
+        raise_if_model_turn_cancelled()
         return with_dialogue(
-            with_business_evidence(reply) if ASSISTANT_SMART_QUERY else reply, question, dialogue, continues=continues
+            with_business_evidence(reply) if ASSISTANT_SMART_QUERY else reply,
+            question,
+            dialogue,
+            continues=continues or chosen_room is not None,
         )
 
-    def clarify(message, scope=None, *, continues=False):
+    def clarify(message, scope=None, *, continues=False, field=None, options=()):
         authorize_use(actor, database_path=database_path)
-        return complete(clarify_scope(scope, message), continues=continues)
+        return complete(clarify_scope(scope, message, field=field, options=options), continues=continues)
 
     def answer_scope(scope, *, continues=False):
         try:
@@ -178,12 +211,17 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         progress("resolve_question", "识别提问与查询范围")
     grounding = None
     if ASSISTANT_SMART_QUERY and not pinned and "action" not in body:
-        ground_text = room_choice_question(dialogue, question)
-        grounding = ground_question(actor, ground_text, today, room_id=page_room_id, database_path=database_path)
+        chosen_room = _chosen_room(actor, dialogue, question, choice_id, today, page_room_id, database_path)
+        if chosen_room:
+            question = chosen_room.question
+        ground_text = question if chosen_room else room_choice_question(dialogue, question)
+        grounding = chosen_room or ground_question(
+            actor, ground_text, today, room_id=page_room_id, database_path=database_path
+        )
         if not grounding.clarification and record is None:
             grounding = ground_month_comparison(grounding, question, today)
             if grounding is None:
-                return clarify("请确认要核对哪一天，或从期初累计到哪个截止日。", continues=bool(dialogue))
+                return clarify("请确认要核对哪一天，或从期初累计到哪个截止日。", continues=bool(dialogue), field="date")
             if reply := workflow_answer(
                 actor,
                 question,
@@ -201,14 +239,15 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             question,
             today,
             arrival_context=arrival_context,
-            room_id=page_room_id,
+            room_id=chosen_room.room_id if chosen_room else page_room_id,
             database_path=database_path,
             progress=progress,
         )
         if arrival:
             return complete(arrival, continues=bool(arrival_context))
         if grounding.clarification:
-            reply = clarify(grounding.clarification, continues=ground_text != question)
+            options = grounding.room_options
+            reply = clarify(grounding.clarification, continues=ground_text != question, field="room", options=options)
             reply["dialogue"]["clarification"] = "请确认所需饲养间。"
             if grounding.follow_ups:
                 reply["followUps"] = grounding.follow_ups
@@ -331,6 +370,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
 
     def refresh_session():
         nonlocal actor
+        raise_if_model_turn_cancelled()
         if refresh_actor is not None:
             current = refresh_actor()
             require_account(current)
@@ -402,7 +442,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             reply = record_answer(actor, record, plan["record"], room_id, database_path)
             return complete(selected_record_answer(question, reply) if ASSISTANT_SMART_QUERY else reply, continues=True)
         if pinned and plan.keys() != {"clarification"}:
-            return clarify("请说明要查看所选记录的哪个字段，或移除记录引用以查询其他内容。", continues=True)
+            return clarify(
+                "请说明要查看所选记录的哪个字段，或移除记录引用以查询其他内容。", continues=True, field="record"
+            )
         if "followUp" in plan:
             if explicit_continuation is False:
                 if ASSISTANT_SMART_QUERY:
@@ -423,7 +465,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 except (PageExpired, PermissionError):
                     raise
                 except FollowUpClarification as exc:
-                    return clarify(str(exc), continues=True)
+                    return clarify(str(exc), continues=True, field="scope")
                 except QueryError as exc:
                     raise QueryRepair("follow_up_shape") from exc
                 return generic(requests, continues=True, topic_continues=True, expectation=expectation)
@@ -502,6 +544,22 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             return answer_scope(scope, continues=continues)
         if requests in (None, []):
             clarification = plan.get("clarification")
+            field = None
+            follow_ups = []
+            if ASSISTANT_SMART_QUERY and isinstance(clarification, dict):
+                allowed = {"field", "title"}
+                if local_plan is not None and not repaired:
+                    allowed.add("options")
+                if clarification.keys() - allowed or not {"field", "title"} <= clarification.keys():
+                    raise QueryRepair("query_shape")
+                field = clarification["field"]
+                if not isinstance(field, str) or field not in CLARIFICATION_FIELDS:
+                    raise QueryRepair("query_shape")
+                follow_ups = [
+                    {"label": option["label"], "question": option["label"], "continuesPrevious": True}
+                    for option in clarification.get("options", ())
+                ]
+                clarification = clarification["title"]
             if (
                 not isinstance(clarification, str)
                 or not clarification.strip()
@@ -510,11 +568,14 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                 if ASSISTANT_SMART_QUERY:
                     raise QueryRepair("query_shape")
                 raise AssistantModelError("模型未返回可用查询，请试着说明范围和要查看的字段")
-            if grounding and asks_known_scope(clarification, grounding):
+            if (grounding and asks_known_scope(clarification, grounding, field=field)) or (
+                field == "period" and continues and context and context.months
+            ):
                 raise QueryRepair("resolved_scope")
             return {
-                **clarify(clarification.strip(), context if continues else None, continues=continues),
+                **clarify(clarification.strip(), context if continues else None, continues=continues, field=field),
                 "textFormat": "markdown",
+                **({"followUps": follow_ups} if follow_ups else {}),
             }
         role = explicit_person_role(question)
         owner_fee_context = (
@@ -630,6 +691,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             other_labels = [label for label in evidence.get("scopeLabels", ()) if label != "已选饲养间"]
             evidence["scopeLabels"] = list(dict.fromkeys([*room_labels, *other_labels]))
         results = public_results(scoped, results)
+        evidence["reviewStatus"] = "not_required"
         if (local_plan is None or repaired) and needs_review(scoped, selected):
             if progress:
                 progress("review_query", "核对统计口径和查询范围")
@@ -657,7 +719,10 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
                     **evidence,
                     "completeness": "partial",
                     "missing": [*evidence.get("missing", []), "模型口径复核未完成，以下为站内查询结果。"],
+                    "reviewStatus": "unavailable",
                 }
+            else:
+                evidence["reviewStatus"] = "verified"
         if progress:
             progress("summarize", "整理查询结果")
         result = complete({"answer": answer, "evidence": evidence, "results": results}, continues=topic_continues)
@@ -684,7 +749,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
         return complete(
             {
                 **clarify_scope(context if repair_continues else None, message, next_step),
-                "evidence": {"basis": basis, "completeness": "unknown"},
+                "evidence": {"basis": basis, "completeness": "unknown", "dataCompleteness": "unknown"},
             },
             continues=repair_continues,
         )
@@ -697,7 +762,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None):
             return dispatch(plan)
         except (PlanMismatch, QueryRepair) as exc:
             if isinstance(exc, PlanMismatch) and exc.code == "date_direction":
-                return clarify(str(exc), continues=bool(dialogue and plan.get("continuesPrevious")))
+                return clarify(str(exc), continues=bool(dialogue and plan.get("continuesPrevious")), field="period")
             if exc.code != "repeated_plan":
                 repair_reason = exc.code
             if repaired:

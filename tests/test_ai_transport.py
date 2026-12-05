@@ -2,6 +2,8 @@ import io
 import json
 import threading
 import unittest
+from datetime import UTC, datetime
+from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -125,6 +127,89 @@ class AiTransportTests(unittest.TestCase):
                 self.assertEqual(
                     json.loads(send.call_args.args[0].data).get("thinking"), {"type": "disabled"} if enabled else None
                 )
+
+    def test_assistant_rejects_truncated_empty_invalid_and_non_object_outputs(self):
+        for content, finish_reason, code in (
+            ('{"ok":true}', "length", "model_truncated_response"),
+            ("", "stop", "model_empty_response"),
+            (None, "stop", "model_empty_response"),
+            ("{}", "stop", "model_empty_response"),
+            ("[]", "stop", "model_invalid_object"),
+            ("{", "stop", "model_invalid_json"),
+            ('{"ok": NaN}', "stop", "model_invalid_json"),
+            ('{"ok": true, "ok": false}', "stop", "model_invalid_json"),
+        ):
+            body = {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]}
+            stream = io.BytesIO(json.dumps(body).encode())
+            with (
+                self.subTest(content=content, finish_reason=finish_reason),
+                patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+                patch.object(ai, "urlopen", return_value=stream),
+                self.assertRaises(ai.ModelProtocolError) as caught,
+            ):
+                ai.deepseek_chat_json("rules", "text", strict_object=True)
+            self.assertEqual(caught.exception.code, code)
+            self.assertEqual(caught.exception.finish_reason, finish_reason)
+            self.assertTrue(stream.closed)
+
+    def test_provider_metrics_include_only_known_reason_and_numeric_usage(self):
+        usage = {
+            "total_tokens": 42,
+            "prompt_tokens": 32,
+            "completion_tokens": 10,
+            "prompt_cache_hit_tokens": 21,
+            "prompt_cache_miss_tokens": "private token count",
+            "private_field": "private provider data",
+        }
+        body = {"choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "private reason"}], "usage": usage}
+        stream = io.BytesIO(json.dumps(body).encode())
+        with (
+            patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+            patch.object(ai, "urlopen", return_value=stream),
+            patch.object(ai, "emit_event") as event,
+            self.assertRaises(ai.ModelResponseError) as caught,
+        ):
+            ai.deepseek_chat_json("rules", "private question", strict_object=True)
+        self.assertEqual(caught.exception.code, "model_unexpected_finish")
+        event.assert_called_once_with(
+            "assistant_provider_response",
+            finishReason="other",
+            totalTokens=42,
+            promptTokens=32,
+            completionTokens=10,
+            promptCacheHitTokens=21,
+        )
+
+    def test_rate_limit_retry_after_preserves_safe_category_and_timeout_is_transient(self):
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        retry_at = format_datetime(now.replace(second=2), usegmt=True)
+        for header, delay in (("1", 1.0), (retry_at, 2.0), ("not an HTTP date", None)):
+            stream = io.BytesIO(b"private upstream detail")
+            error = HTTPError("https://example.invalid", 429, "rate-limit", {"Retry-After": header}, stream)
+            with (
+                self.subTest(header=header),
+                patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+                patch.object(ai, "urlopen", side_effect=error),
+                patch.object(ai, "datetime") as clock,
+                self.assertRaises(ai.TransientModelResponse) as caught,
+            ):
+                clock.now.return_value = now
+                ai.deepseek_chat_json("rules", "text", strict_object=True)
+            self.assertEqual(caught.exception.http_status, 429)
+            self.assertEqual(caught.exception.code, "model_rate_limited")
+            self.assertEqual(caught.exception.retry_after, delay)
+            self.assertNotIn("private", str(caught.exception))
+            self.assertTrue(stream.closed)
+
+        for error in (TimeoutError(), URLError(TimeoutError())):
+            with (
+                self.subTest(error=error),
+                patch.object(ai, "DEEPSEEK_API_KEY", "test-only"),
+                patch.object(ai, "urlopen", side_effect=error),
+                self.assertRaises(ai.TransientModelResponse) as caught,
+            ):
+                ai.deepseek_chat_json("rules", "text", strict_object=True)
+            self.assertEqual(caught.exception.code, "model_timeout")
 
     def test_large_valid_response_below_limit_is_accepted(self):
         payload = {"choices": [{"message": {"content": '{"ok": true}'}}], "padding": "x" * (2 * 1024 * 1024)}

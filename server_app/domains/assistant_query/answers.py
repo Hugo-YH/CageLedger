@@ -50,10 +50,15 @@ def _option(label, **action):
     return {"label": label, "action": action}
 
 
-def clarify_scope(scope, title, description=None):
+def clarify_scope(scope, title, description=None, *, field=None, options=()):
     return {
         "answer": title,
-        "clarification": {"title": title, **({"description": description} if description else {})},
+        "clarification": {
+            "title": title,
+            **({"description": description} if description else {}),
+            **({"field": field} if field else {}),
+            **({"options": options} if options else {}),
+        },
         "results": [],
         **({"context": scope.payload()} if scope else {}),
     }

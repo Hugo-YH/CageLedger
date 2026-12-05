@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from calendar import monthrange
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from .animal_question import ROOM_HEADCOUNT_SUFFIX
@@ -397,7 +397,7 @@ def resolve_room(conn, access, question, *, room_id=None, room_text=None, arriva
         if page:
             return RoomResolution(page["id"], page["name"], page["facility"])
         return RoomResolution()
-    choices = tuple({r["id"]: r for r in matches}.values())
+    choices = tuple(sorted({r["id"]: r for r in matches}.values(), key=lambda r: (r["facility"], r["name"], r["id"])))
     if len(choices) > 1 and page and any(r["id"] == page["id"] for r in choices) and len(tokens) <= 1:
         choices = (page,)
     if len(choices) > 1:
@@ -451,6 +451,29 @@ class QuestionGrounding:
         return hints
 
     @property
+    def room_options(self):
+        if self.room.conflict or len(self.room.choices) < 2:
+            return []
+        return [
+            {"id": room["id"], "label": f"{_FACILITIES.get(room['facility'], room['facility'])} · {room['name']}"}
+            for room in self.room.choices[:8]
+        ]
+
+    def select_room(self, text, choice_id=None):
+        if self.room.conflict or len(self.room.choices) < 2:
+            return None
+        normalized = _norm(text).strip("。！？?! ")
+        rooms = [
+            room
+            for room in (self.room.choices[:8] if choice_id else self.room.choices)
+            if (room["id"] == choice_id if choice_id else normalized in _room_choice_labels(room))
+        ]
+        if len(rooms) != 1:
+            return None
+        room = rooms[0]
+        return replace(self, room=RoomResolution(room["id"], room["name"], room["facility"], True, choices=(room,)))
+
+    @property
     def follow_ups(self):
         if not self.clarification:
             return []
@@ -473,6 +496,12 @@ class QuestionGrounding:
         if set(self.periods) - covered:
             raise QueryError("查询尚未覆盖提问中的全部日期范围")
         return prepared
+
+
+def _room_choice_labels(room):
+    facility = _FACILITIES.get(room["facility"], room["facility"])
+    name = room["name"]
+    return {_norm(label) for label in (name, facility, facility + "设施", f"{facility} · {name}", facility + name)}
 
 
 def ground_question(actor, question, today, *, room_id=None, database_path=None):

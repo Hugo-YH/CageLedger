@@ -77,6 +77,16 @@ class RoomGroundingTests(unittest.TestCase):
         self.assertIsNone(self.resolve("东区饲养间81030这周有多少空位").id)
         self.assertFalse(self.resolve("批次8103会到多少动物", room_text="8103").mentioned)
 
+    def test_same_facility_ambiguous_room_has_individual_choices_and_accepts_the_exact_name(self):
+        self.conn.execute("INSERT INTO rooms VALUES ('north', '北区饲养间8103', '', '{}')")
+        original = "珠江新城设施，8103有哪些空位"
+        grounded = QuestionGrounding(self.resolve(original), (), original)
+        self.assertEqual({choice["id"] for choice in grounded.room_options}, {"east", "north"})
+        self.assertEqual(grounded.select_room("北区饲养间8103").room_id, "north")
+        self.assertEqual(grounded.select_room("点选", "east").room_id, "east")
+        self.assertIsNone(grounded.select_room("珠江新城设施"))
+        self.assertIsNone(grounded.select_room("点选", "island"))
+
     def test_page_conflict_and_room_filter(self):
         conflict = self.resolve("生物岛8103的巡检", room_id="west")
         self.assertTrue(conflict.conflict)

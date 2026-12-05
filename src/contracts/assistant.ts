@@ -27,6 +27,7 @@ export type AssistantArrivalContext = {
 };
 
 export type AssistantFocus = { roomId?: string; record?: AssistantRecord; arrivalContext?: AssistantArrivalContext };
+export type AssistantAskOptions = AssistantFocus & { clarificationChoice?: string };
 
 export type AssistantQueryResult = {
   dataset: string;
@@ -132,6 +133,8 @@ export type AssistantDialogue = {
   queryToken?: string;
   clarification?: string;
   datasets?: string[];
+  transition?: "new" | "refine" | "clarify";
+  pending?: { field: string; options?: AssistantClarificationOption[] };
 };
 
 export type AssistantAction = Pick<
@@ -157,12 +160,21 @@ export type AssistantEvidence = {
   items?: AssistantEvidenceItem[];
   basis: string;
   completeness: "complete" | "partial" | "empty" | "unknown";
+  dataCompleteness?: AssistantEvidence["completeness"];
+  coverage?: "complete" | "paged";
+  reviewStatus?: "not_required" | "verified" | "unavailable";
   scopeLabels?: string[];
   missing?: string[];
   detailMode?: "collapsed" | "expanded";
 };
 
-export type AssistantClarification = { title: string; description?: string };
+export type AssistantClarificationOption = { id: string; label: string };
+export type AssistantClarification = {
+  title: string;
+  description?: string;
+  field?: string;
+  options?: AssistantClarificationOption[];
+};
 
 export type AssistantAnswer = {
   requestId?: string;
@@ -183,4 +195,4 @@ export type AssistantQueryProgress = { type: "progress"; stage: string; label: s
 export type AssistantQueryEvent =
   | AssistantQueryProgress
   | { type: "answer"; answer: AssistantAnswer }
-  | { type: "error"; status: number; message: string };
+  | { type: "error"; status: number; message: string; requestId?: string; code?: string };

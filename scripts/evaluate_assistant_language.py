@@ -3,6 +3,8 @@
 Run --mode reference offline. --mode live --run 1 (then --run 2) exercises the real
 assistant. --suite families|pairs optionally partitions each independent run. Deduplication
 is deliberately disabled: every phrasing and each contrast side is a separate user turn.
+Use --suite transcripts for ordered administrative conversations. Reference mode supplies
+scripted model outputs, and live mode scores the same conversations with the configured model.
 The optional private --audit file contains only synthetic visible answers and reduced source
 tables; it never includes credentials, provider request bodies, tokens or production records.
 """
@@ -221,16 +223,30 @@ def summarize(rows, records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["reference", "live"], default="reference")
-    parser.add_argument("--suite", choices=["families", "pairs", "all"], default="all")
+    parser.add_argument("--suite", choices=["families", "pairs", "all", "transcripts"], default="all")
     parser.add_argument("--run", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=1)
     parser.add_argument("--audit", type=Path)
     args = parser.parse_args()
+    if args.suite == "transcripts" and (args.audit or args.workers != 1):
+        parser.error("--suite transcripts runs in order and does not support --audit or parallel workers")
     with tempfile.TemporaryDirectory(prefix="cageledger-language-eval-") as root:
         db = Path(root) / "facility.sqlite"
         os.environ.update(CAGELEDGER_DATA_ROOT=root, CAGELEDGER_LOG_DIR=str(Path(root) / "logs"), CAGELEDGER_DB=str(db))
         if not os.environ.get("DEEPSEEK_API_KEY") and os.environ.get("CAGELEDGER_E2E_DEEPSEEK_API_KEY"):
             os.environ["DEEPSEEK_API_KEY"] = os.environ["CAGELEDGER_E2E_DEEPSEEK_API_KEY"]
+        if args.suite == "transcripts":
+            from scripts.evaluate_assistant_transcripts import run_transcripts
+            from tests.assistant_transcript_corpus import create_transcript_database
+
+            live = args.mode == "live"
+            if live and not os.environ.get("DEEPSEEK_API_KEY"):
+                report({"mode": "live", "error": "DeepSeek credential unavailable"})
+                return 2
+            create_transcript_database(db)
+            summary = run_transcripts(db, live=live, report=report)
+            report({"mode": "summary", "suite": "transcripts", "run": args.run, **summary})
+            return 0 if summary["gatePassed"] else 1
         from tests.assistant_language_fixture import create_database
 
         create_database(db)

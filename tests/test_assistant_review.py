@@ -52,6 +52,16 @@ class AssistantReviewTests(unittest.TestCase):
         error.__cause__ = QueryError(invalid)
         self.assertNotIn("repairAdvice", repair_context({}, error, plan, catalog))
 
+    def test_structured_known_period_is_repaired_and_missing_metric_is_saved(self):
+        redundant = {"clarification": {"field": "period", "title": "要查哪一段时间？"}}
+        needed = {"clarification": {"field": "metric", "title": "要查反馈条数还是评论条数？"}}
+        with patch.object(conversation, "_plan", side_effect=[redundant, needed]) as plan:
+            answer = self.ask("2026年11月的反馈情况怎么样？")
+        self.assertEqual(plan.call_count, 2)
+        self.assertEqual(answer["clarification"], needed["clarification"])
+        self.assertEqual(answer["dialogue"]["pending"], {"field": "metric"})
+        self.assertEqual(answer["dialogue"]["transition"], "new")
+
     def test_incorrect_unit_is_repaired_once_before_reading(self):
         wrong = {"queries": [{"dataset": "intake_batches", "metrics": [{"op": "count", "as": "total"}]}]}
         corrected = {
@@ -141,6 +151,18 @@ class AssistantReviewTests(unittest.TestCase):
             stopped = self.ask("按负责人比较笼位占用记录")
         self.assertEqual(stopped["evidence"]["completeness"], "unknown")
         self.assertEqual(run.call_count, 1)
+
+    def test_review_provider_failure_preserves_data_completeness(self):
+        plan = {"queries": [{"dataset": "system_users", "groupBy": ["role"], "metrics": [{"op": "count", "as": "n"}]}]}
+        with (
+            patch.object(conversation, "_plan", return_value=plan),
+            patch.object(conversation, "_review", side_effect=conversation.AssistantModelError(code="model_timeout")),
+        ):
+            reply = self.ask("系统账号按角色分别登记了多少？")
+        self.assertTrue(reply["results"][0]["rows"])
+        self.assertEqual(reply["evidence"]["dataCompleteness"], "complete")
+        self.assertEqual(reply["evidence"]["coverage"], "complete")
+        self.assertEqual(reply["evidence"]["reviewStatus"], "unavailable")
 
     def test_review_time_permission_change_blocks_result(self):
         first = {"queries": [{"dataset": "rooms", "groupBy": ["facility"], "metrics": [{"op": "count", "as": "n"}]}]}

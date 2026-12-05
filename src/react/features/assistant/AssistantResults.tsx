@@ -48,22 +48,38 @@ export function AssistantResults({
   hasMessage: boolean;
 }) {
   if (!evidence && !summary && hasMessage && results.every(({ rows }) => !rows.length)) return null;
+  const completeness =
+    evidence?.dataCompleteness ?? (!evidence?.coverage && !evidence?.reviewStatus ? evidence?.completeness : undefined);
+  const missing = (evidence?.missing ?? []).filter(
+    (reason) => evidence?.reviewStatus !== "unavailable" || reason !== "模型口径复核未完成，以下为站内查询结果。",
+  );
+  const status = [
+    completeness === "partial" && !missing.length && "部分数据待核实",
+    completeness === "unknown" && !missing.length && "结果完整性待核实",
+    evidence?.coverage === "paged" && "明细分批显示",
+    evidence?.reviewStatus === "unavailable" && "查询口径复核暂未完成",
+  ].filter(Boolean);
 
   return (
     <>
       {summary?.kind === "feeding_fee" ? <FeeSummary summary={summary} {...navigation} /> : null}
       {summary?.kind === "current_animals" ? <AnimalsSummary summary={summary} {...navigation} /> : null}
-      {evidence?.missing?.length ? (
-        <ul className="assistant-missing" aria-label="待核实事项">
-          {evidence.missing.map((reason, index) => (
-            <li key={index}>{reason}</li>
-          ))}
-        </ul>
-      ) : null}
       {evidence?.scopeLabels?.length ? (
         <div role="group" className="assistant-scope" aria-label="已应用的查询范围">
           <span>查询范围</span> {evidence.scopeLabels.join(" · ")}
         </div>
+      ) : null}
+      {status.length ? (
+        <Typography.Text type="secondary" aria-label="查询结果说明">
+          {status.join(" · ")}
+        </Typography.Text>
+      ) : null}
+      {missing.length ? (
+        <ul className="assistant-missing" aria-label="待核实事项">
+          {missing.map((reason, index) => (
+            <li key={index}>{reason}</li>
+          ))}
+        </ul>
       ) : null}
       <AssistantEvidenceDetails {...{ results, summary, evidence, hasMessage }} {...navigation} />
     </>

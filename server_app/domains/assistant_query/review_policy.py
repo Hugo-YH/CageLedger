@@ -56,15 +56,21 @@ def incomplete_message(reason):
     )
 
 
-def asks_known_scope(message, grounding):
+def asks_known_scope(message, grounding, *, field=None):
     asks_date = re.search(
-        r"(?:这周|本周|自然周).{0,12}(?:是指|指的是|哪几天|哪一天|从哪)|起止日期|确认.{0,6}日期范围", message
+        r"(?:这周|本周|自然周).{0,12}(?:是指|指的是|哪几天|哪一天|从哪)|起止日期|确认.{0,6}日期范围|"
+        r"(?:查|看|统计|核对|选择).{0,5}(?:哪一?段时间|哪个时间范围|什么时间范围)",
+        message,
     )
     asks_room = re.search(
         r"(?:指的是|编号是|代表).{0,32}(?:伦理|批次|笼架|房间)|哪[个间一]+(?:饲养间|房间)|(?:确认|提供).{0,6}(?:房号|房间号)",
         message,
     )
-    return bool((asks_date and grounding.hints.get("calendarPeriods")) or (asks_room and grounding.room_id))
+    return bool(
+        (asks_date and grounding.periods)
+        or (field == "period" and len(grounding.periods) == 1)
+        or ((asks_room or field == "room") and grounding.room_id)
+    )
 
 
 def needs_review(requests, catalog):

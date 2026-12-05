@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from .planner_examples import EXAMPLE_VERSION, MAX_EXAMPLES, retrieve_query_examples
+
 
 @dataclass(frozen=True)
 class Capability:
@@ -199,8 +201,11 @@ _SOURCE_GUIDE = {
     "billing_reimbursement_forms": "交回报销单的单号 documentNumber，登记金额 amount。登记金额和到账金额分开核实。",
     "legacy_reimbursement_claims": "旧台账报销单查 documentNumber，经费负责人是 owner；未分配金额是 unallocated。",
     "researchers": "实验人员按 name 或 alias 匹配；询问所在部门返回 department。保留同名和无匹配结果。",
-    "feedback": "反馈条数 count；按模块分组用 module。评论数和遇到人数来自各自的来源。",
-    "system_users": "按账号是否启用 active 布尔值筛选；显示姓名是 displayName。",
+    "feedback": "每条反馈计一次；按模块分组用 module；查有评论的反馈数用 comments 关联判断是否存在。",
+    "feedback_comments": "每条可见评论计一次；查具体反馈用 feedback.number。评论正文未开放查询。",
+    "feedback_encounters": "count 是同一反馈内点了‘我也遇到’的账号数。跨反馈求和只能得到各条登记人数之和，无法按账号去重。",
+    "system_users": "active 是账号当前是否启用，displayName 是显示姓名。区分当前状态、实际登录记录与实验人员目录。",
+    "audit_events": "每行是一条已留档的操作事件，at 是操作时间。只按可核实的动作类型查询。",
     "data_quality_scans": "历次扫描记录的发现条数用 sum(findingCount)，扫描次数用 count。当前问题去重后需另查问题目录。",
 }
 
@@ -218,6 +223,8 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
     unfamiliar standalone expression gets the full visible schema for planning.
     """
     schemas = {item["id"]: item for item in catalog["datasets"]}
+    examples = retrieve_query_examples(question, schemas)
+    matched_sources = {example.query["dataset"] for example in examples}
     previous = set(previous_datasets) | set(_CONTEXT_SOURCES.get(context_kind, ()))
     text = question.casefold()
     directory = []
@@ -243,6 +250,7 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
         relevant = (
             any(term in text for term in group.vocabulary)
             or any(name in text or schemas[name]["label"] in text for name in visible)
+            or not matched_sources.isdisjoint(visible)
             or not previous.isdisjoint(visible)
         )
         if relevant:
@@ -260,6 +268,17 @@ def planner_catalog(catalog, question, *, previous_datasets=(), context_kind=Non
         "capabilities": directory,
         "selectedCapabilities": selected_groups,
         "sourceGuide": guide,
+        **(
+            {
+                "queryExamplesVersion": EXAMPLE_VERSION,
+                "queryExamples": [
+                    {"question": example.question, "basis": example.basis, "queries": [example.query]}
+                    for example in examples[:MAX_EXAMPLES]
+                ],
+            }
+            if examples
+            else {}
+        ),
         "datasets": [item for name, item in schemas.items() if name in selected],
         "limit": catalog["limit"],
     }

@@ -18,7 +18,8 @@ PLANNER = """
 只指定月份时保留月份，由系统询问具体日。缺负责人或饲养费月份时也先输出已识别的标准意图，省略缺少的字段。
 查实缴、比较多个负责人、具体品系或跨模块复合问题可用通用查询。
 处理本轮前，先判断是回答上轮澄清、修改既有查询，还是新提问。dialogue.question 是当前话题的原问题，
-dialogue.clarification 是待回答的澄清，dialogue.datasets 是上一答复的数据集，contextScope 说明已确认的条件类型。
+dialogue.clarification 是待回答的澄清，dialogue.pendingField 是待补的字段类型，dialogue.datasets 是上一答复的数据集。
+contextScope 说明已确认的条件类型。
 已确认的姓名和项目保留在站内。承接标准范围且 contextKind 存在时，输出 {"followUp":{需要更新的条件}}。
 可更新 person、personRole（pi 或 owner）、iacuc、group、species。feeding_fee 可更新 period 和 feeMetric。
 contextScope.requireSpeciesFeeIntent 表示全物种汇总无法回答本轮问题，请使用含物种的标准意图、修改已有费用条件的 followUp 或提出澄清。
@@ -78,8 +79,11 @@ isNull、notNull 不传 value。person 仅用于 people 字段，精确匹配原
 
 SMART_PLANNER = """
 contextScope.calendarPeriods 是按本轮上海日期换算的首尾日期，currentRoom 表示已核实的房间。
+缺少一个会改变答案的条件时，输出 {"clarification":{"field":"period","title":"要查哪个期间？"},"continuesPrevious":true或false}。
+field 可用 scope、subject、period、date、metric、source、room、record、status、module。已知月份但需要具体日时用 date。
 直接采用已核实的条件。完整月份要求仅适用于按月计费；接收、巡检等业务按所问事件的具体日期筛选。
 结合授权能力与问法示例选择指标。仅在缺少的条件会改变答案时问一项，可以先核实的内容直接查询。
+catalog.queryExamples 是经过校验的示范查询，仅用于理解相近问法、业务来源与统计口径。示例中的条件值只属于示例，实际查询使用本轮提问和已确认范围。
 预计到房、还未入房、实际进驻分别核对。按接收周推算房间预计进驻的笼数或只数时使用
 {"intent":{"kind":"room_arrivals","roomText":"用户原文房号","periodText":"用户原文周次"}}。
 roomText、periodText 可省略；查剩余或实际进驻可传 mode:"remaining" 或 "moved"。

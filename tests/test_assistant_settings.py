@@ -1,6 +1,7 @@
 """Assistant policy is versioned independently and enforced at every read boundary."""
 
 import json
+import socket
 import sqlite3
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from server_app.persistence.bootstrap import initialize_schema
 from server_app.repositories.infrastructure import insert_room_record
 from server_app.repositories.payload import read_updated_at, set_setting
 from server_app.shared.concurrency import StaleWriteError
+from server_app.web.assistant_query import AskStream
 from server_app.web.handler_support import HandlerSupportMixin
 from server_app.web.router_registry import API_ROUTER
 
@@ -431,6 +433,17 @@ class AssistantSettingsTests(unittest.TestCase):
             handler.wfile.write.assert_not_called()
             handler.end_headers.assert_not_called()
             self.assertEqual(handler.send_json.call_args.args[1], 403)
+
+    def test_stream_disconnect_probe_does_not_consume_inbound_bytes(self):
+        server, client = socket.socketpair()
+        with server, client:
+            stream = AskStream(Mock(connection=server))
+            self.assertFalse(stream.cancelled())
+            client.sendall(b"x")
+            self.assertFalse(stream.cancelled())
+            self.assertEqual(server.recv(1), b"x")
+            client.close()
+            self.assertTrue(stream.cancelled())
 
     def test_inactive_account_is_denied_in_the_read_snapshot_even_with_stale_session_data(self):
         def plan(*_):

@@ -1,6 +1,6 @@
 import { RightOutlined } from "@ant-design/icons";
 import { Button, Collapse, Flex, Typography } from "antd";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { AssistantEvidence, AssistantQueryResult, AssistantSummary } from "../../../contracts/assistant";
 import { AssistantResultTable, RecordButton, type AssistantResultNavigation } from "./AssistantResultTable";
@@ -36,6 +36,9 @@ export function AssistantEvidenceDetails({
   hasMessage: boolean;
 }) {
   const instance = useId();
+  const [expanded, setExpanded] = useState(false);
+  const disclosure = useRef<HTMLDivElement>(null);
+  const focusOnExpand = useRef<string | null>(null);
   const id = (index: number) => `${instance}-source-${index}`;
   const items = (evidence?.items ?? []).map((item) => ({
     ...item,
@@ -44,6 +47,7 @@ export function AssistantEvidenceDetails({
   const linked = new Set(items.flatMap(({ indexes }) => indexes));
   const inline: ReactNode[] = [];
   const inside: ReactNode[] = [];
+  const collapsedResults = new Set<number>();
   for (const [index, initial] of results.entries()) {
     const visible = showWithAnswer(initial, summary) && !(evidence && !initial.rows.length && hasMessage);
     if (!visible && !linked.has(index)) continue;
@@ -53,6 +57,7 @@ export function AssistantEvidenceDetails({
       route.push(table);
       continue;
     }
+    if (route === inside) collapsedResults.add(index);
     route.push(
       <section
         key={initial.page?.token ?? index}
@@ -66,14 +71,83 @@ export function AssistantEvidenceDetails({
     );
   }
 
+  useEffect(() => {
+    const panel = disclosure.current;
+    if (!expanded || !focusOnExpand.current || !panel) return;
+
+    function focusResult() {
+      const target = focusOnExpand.current && document.getElementById(focusOnExpand.current);
+      if (!target || target.closest('[aria-hidden="true"]')) return false;
+      target.focus();
+      if (document.activeElement !== target) return false;
+      focusOnExpand.current = null;
+      return true;
+    }
+
+    if (focusResult()) return;
+    // The disclosure may mount its result tables after the opening animation starts.
+    const observer = new MutationObserver(() => {
+      if (focusResult()) observer.disconnect();
+    });
+    observer.observe(panel, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-hidden", "class", "style"],
+    });
+    return () => observer.disconnect();
+  }, [expanded]);
+
+  function focusSource(index: number) {
+    const target = id(index);
+    if (!expanded && collapsedResults.has(index)) {
+      focusOnExpand.current = target;
+      setExpanded(true);
+    } else {
+      document.getElementById(target)?.focus();
+    }
+  }
+
   return (
     <>
+      {linked.size ? (
+        <Flex gap="small" wrap role="group" aria-label="查看结论依据">
+          {items.flatMap((item, itemIndex) =>
+            item.indexes.map((index) => (
+              <Button
+                key={`${itemIndex}-${index}`}
+                type="link"
+                size="small"
+                aria-controls={id(index)}
+                style={{
+                  minHeight: navigation.mobile ? 44 : undefined,
+                  height: "auto",
+                  maxWidth: "100%",
+                  whiteSpace: "normal",
+                  overflowWrap: "anywhere",
+                  textAlign: "start",
+                }}
+                onClick={() => focusSource(index)}
+              >
+                {item.label}依据{item.indexes.length > 1 ? ` · ${results[index].label}` : ""}
+              </Button>
+            )),
+          )}
+        </Flex>
+      ) : null}
       {inline}
       {evidence?.basis || items.length || inside.length ? (
         <Collapse
+          ref={disclosure}
           ghost
           size="small"
           className="assistant-evidence"
+          activeKey={expanded ? ["evidence"] : []}
+          onChange={(keys) => {
+            const open = keys.includes("evidence");
+            if (!open) focusOnExpand.current = null;
+            setExpanded(open);
+          }}
           expandIcon={({ isActive }) => <RightOutlined aria-hidden rotate={isActive ? 90 : undefined} />}
           styles={{ header: { minHeight: navigation.mobile ? 44 : undefined } }}
           items={[
@@ -105,7 +179,7 @@ export function AssistantEvidenceDetails({
                                   size="small"
                                   aria-controls={id(i)}
                                   style={{ minHeight: navigation.mobile ? 44 : undefined }}
-                                  onClick={() => document.getElementById(id(i))?.focus()}
+                                  onClick={() => focusSource(i)}
                                 >
                                   查看{result.label}
                                 </Button>

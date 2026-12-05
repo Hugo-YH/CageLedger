@@ -1,9 +1,9 @@
 import type {
   AssistantAction,
   AssistantAnswer,
+  AssistantAskOptions,
   AssistantContext,
   AssistantDialogue,
-  AssistantFocus,
   AssistantMessage,
   AssistantQueryEvent,
   AssistantQueryProgress,
@@ -47,7 +47,10 @@ async function readQueryStream(
   try {
     for (;;) {
       signal.throwIfAborted();
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        throw interrupted();
+      });
       signal.throwIfAborted();
       const lines = (remaining + decoder.decode(value, { stream: !done })).split("\n");
       remaining = done ? "" : (lines.pop() ?? "");
@@ -78,14 +81,14 @@ export function askAssistant(
   action?: AssistantAction,
   onProgress?: (progress: AssistantQueryProgress) => void,
   dialogue?: AssistantDialogue,
-  focus?: AssistantFocus,
+  options?: AssistantAskOptions,
 ) {
   return requestJson<AssistantAnswer>(
     "/api/assistant/ask",
     {
       method: "POST",
       headers: onProgress ? { Accept: progressMediaType } : undefined,
-      body: JSON.stringify({ question, history, context, action, dialogue, ...focus }),
+      body: JSON.stringify({ question, history, context, action, dialogue, ...options }),
       signal,
     },
     (response) => {

@@ -14,19 +14,23 @@ from .paging import read_reference, remember_query
 from .query import DATASETS, authorized_snapshot, in_room
 from .read_catalog import visible_catalog
 
+_REFINEMENT_LEAD = re.compile(
+    r"^(?:(?:还是(?:这个|刚才的|原来的)范围|沿用(?:这个|刚才的|原来的)范围)[，,\s]*|(?:改成|改为|改一下[，,\s]*)?)"
+    r"(?:那(?:么)?只|只(?:看|查|要|算|留)|按.{1,10}(?:分组|比较).{0,3}呢|各自|其中|(?:那|改看|换成)(?:最早|最晚|最迟|全部))"
+)
+
 
 def bind_implicit_refinement(plan, dialogue, question):
     """Keep same-source elliptical changes attached to their authenticated previous query."""
     if not isinstance(plan, dict) or not dialogue or not dialogue.get("queryToken"):
         return plan
-    if not re.match(
-        r"^(?:那(?:么)?只|只(?:看|要|算|留)|按.{1,10}(?:分组|比较).{0,3}呢|各自|其中|(?:那|改看|换成)(?:最早|最晚|最迟|全部))",
-        question,
-    ):
+    if not _REFINEMENT_LEAD.match(question):
         return plan
     # A compact update can only operate on the preceding query. Even an
     # inconsistent new-topic flag must not detach the repair from that scope.
     if "followUp" in plan:
+        return {**plan, "continuesPrevious": True}
+    if "clarification" in plan:
         return {**plan, "continuesPrevious": True}
     requests = plan.get("queries")
     if (
@@ -34,6 +38,11 @@ def bind_implicit_refinement(plan, dialogue, question):
         or not requests
         or not all(isinstance(q, dict) and q.get("dataset") in dialogue.get("datasets", ()) for q in requests)
     ):
+        if re.match(r"^(?:还是|沿用)(?:这个|刚才的|原来的)范围", question):
+            return {
+                "clarification": {"field": "scope", "title": "要在上一轮范围内调整哪一项？"},
+                "continuesPrevious": True,
+            }
         return plan
     return {**plan, "continuesPrevious": True}
 
