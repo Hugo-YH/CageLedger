@@ -50,8 +50,10 @@ type QueryAttempt = {
   scoped?: boolean;
   anchored?: boolean;
   fromDraft?: boolean;
+  selectedBranch?: boolean;
 };
 type QueryFailure = { message: string; status?: number; requestId?: string };
+type RecoveryDraft = { room?: AssistantRoom; notice: string };
 
 function resultFocus(result: AssistantQueryResult, turnIndex: number, row?: number): ResultFocus | undefined {
   if (!result.reference || !result.rows.length) return undefined;
@@ -65,6 +67,9 @@ const HISTORY_TURNS = 4;
 const examples = ["查当前空笼位", "张三教授目前养了多少只动物？", "张三教授过去三个月产生多少饲养费？"];
 const resultReference =
   /第\s*[\d一二两三四五六七八九十百]+\s*(?:条|行|项|张|笔)|(?:这|那|上面那|刚才那)[条行项张份笔组些页]|(?:本页|上面的结果|刚才的结果|所选记录|它们?的)/u;
+const pageReference = /本页|这(?:一)?页|当前页/u;
+const topicSwitch =
+  /^(?:(?:我们|我想|现在)?(?:换(?:一?个|个新)|切换到(?:一个)?新)(?:话题|问题)|另(?:外)?问(?:一?个)(?:新)?问题|(?:重新|再)问(?:一?个)新问题|新话题)(?:[\s，,。:：；;！!？?]+|(?=请|帮我|现在|我想))/u;
 
 function answered(turn: Turn | undefined) {
   return turn?.status === "answered" ? turn : undefined;
@@ -81,6 +86,25 @@ function recentQuestions(turns: Turn[], anchor: number) {
     index = turn.parent;
   }
   return history;
+}
+
+function recoveryQuestions(turns: Turn[], anchor: number) {
+  const questions: string[] = [];
+  // The saved branch is needed here, including any choices omitted from model history.
+  for (let index = anchor; index >= 0;) {
+    const turn = answered(turns[index]);
+    if (!turn) break;
+    questions.push(turn.question);
+    index = turn.parent;
+  }
+  return questions.reverse();
+}
+
+function startsNewTopic(question: string) {
+  const switchPrefix = topicSwitch.exec(question.trim());
+  if (!switchPrefix) return false;
+  const rest = question.trim().slice(switchPrefix[0].length);
+  return Boolean(rest) && !/^(?:它们?|他们|这些|上述|上面|刚才|这[条批张笔]|同一[批组])/u.test(rest);
 }
 
 function queryError(error: unknown): QueryFailure {
@@ -111,26 +135,55 @@ export function AssistantDrawer({
   const [newTopic, setNewTopic] = useState(false);
   const [dismissedRoom, setDismissedRoom] = useState<AssistantRoom>();
   const [focus, setFocus] = useState<ResultFocus>();
+  const [continuation, setContinuation] = useState<number>();
   const [viewedPage, setViewedPage] = useState<ResultFocus>();
   const [dismissedReference, setDismissedReference] = useState<string>();
+  const [recovery, setRecovery] = useState<RecoveryDraft>();
   const currentRoom = room !== dismissedRoom ? room : undefined;
   const request = useRef<{ controller: AbortController; attempt: QueryAttempt } | undefined>(undefined);
   const latestAnswer = useRef<HTMLDivElement>(null);
   const latestActivity = useRef<HTMLDivElement>(null);
   const questionInput = useRef<GetRef<typeof Input.TextArea>>(null);
+  const restoreInputFocus = useRef(false);
   const hasProgress = Boolean(progressLabel);
   let latest = turns.length - 1;
   while (latest >= 0 && !answered(turns[latest])) latest--;
-  const latestResults = answered(turns[latest])?.results.filter((result) => result.reference);
-  const latestResult = latestResults?.length === 1 ? resultFocus(latestResults[0], latest) : undefined;
-  const nearbyResult = viewedPage?.turnIndex === latest ? viewedPage : latestResult;
-  const inputFocus =
-    focus ??
-    (nearbyResult?.record.token !== dismissedReference && resultReference.test(draft) ? nearbyResult : undefined);
-  const shownRoom = pending ? pending.room : currentRoom;
-  const shownFocus = pending ? pending.focus : newTopic ? undefined : inputFocus;
+  const defaultAnchor = continuation ?? latest;
+  const currentResults = answered(turns[defaultAnchor])?.results.filter((result) => result.reference);
+  const nearbyResult =
+    viewedPage && (viewedPage.turnIndex === defaultAnchor || pageReference.test(draft))
+      ? viewedPage
+      : currentResults?.length === 1
+        ? resultFocus(currentResults[0], defaultAnchor)
+        : undefined;
+  const standaloneDraft = newTopic || startsNewTopic(draft);
+  const inputFocus = standaloneDraft
+    ? undefined
+    : (focus ??
+      (nearbyResult?.record.token !== dismissedReference && resultReference.test(draft) ? nearbyResult : undefined));
+  const inputAnchor = focus ? (continuation ?? focus.turnIndex) : (inputFocus?.turnIndex ?? continuation);
+  const source = !standaloneDraft && inputAnchor !== undefined ? answered(turns[inputAnchor]) : undefined;
+  const inputRoom = recovery ? recovery.room : source ? source.room : currentRoom;
+  const shownRoom = pending ? pending.room : inputRoom;
+  const shownFocus = pending ? pending.focus : inputFocus;
+  const shownContinuation = pending ? pending.selectedBranch && answered(turns[pending.anchor]) : source;
+  const lastTurn = turns.at(-1);
+  const expiredDraft =
+    !standaloneDraft &&
+    lastTurn?.status === "failed" &&
+    lastTurn.error?.status === 410 &&
+    lastTurn.attempt.question === draft.trim() &&
+    lastTurn.attempt.anchor === (inputAnchor ?? latest)
+      ? lastTurn.attempt
+      : undefined;
 
   useEffect(() => () => request.current?.controller.abort(), []);
+  useEffect(() => {
+    if (!pending && restoreInputFocus.current) {
+      restoreInputFocus.current = false;
+      questionInput.current?.focus({ preventScroll: true });
+    }
+  }, [pending]);
   // Bring the first progress line into view if it wraps without scrolling on each later stage.
   useEffect(() => {
     if (!open) return;
@@ -143,20 +196,25 @@ export function AssistantDrawer({
 
   function submit(question: string, followUp?: Submission) {
     if (request.current || !question) return;
-    const standalone = followUp ? "standalone" in followUp : newTopic;
+    if (!followUp && expiredDraft) {
+      prepareRecovery(expiredDraft.focus?.turnIndex ?? expiredDraft.anchor, expiredDraft.focus ? undefined : question);
+      return;
+    }
+    const standalone = followUp ? "standalone" in followUp : standaloneDraft;
     const scoped = followUp && "context" in followUp ? followUp : undefined;
     const anchored = followUp && "turnIndex" in followUp ? followUp : undefined;
-    const anchor = anchored?.turnIndex ?? latest;
+    const selectedFocus = !standalone && !followUp ? inputFocus : undefined;
+    const selectedAnchor = !standalone && !followUp ? inputAnchor : undefined;
+    const anchor = anchored?.turnIndex ?? selectedAnchor ?? latest;
     const parent = answered(turns[anchor]);
     const history = standalone ? [] : recentQuestions(turns, anchor);
     const context = standalone ? undefined : (scoped?.context ?? parent?.context);
     const dialogue = standalone ? undefined : scoped ? scoped.dialogue : parent?.dialogue;
-    let selectedRoom = anchored ? parent?.room : currentRoom;
+    let selectedRoom = anchored ? parent?.room : followUp ? currentRoom : inputRoom;
     if (followUp && "clearRoom" in followUp && followUp.clearRoom) {
       setDismissedRoom(room);
       selectedRoom = undefined;
     }
-    const selectedFocus = !standalone && !followUp ? inputFocus : undefined;
     const record = selectedFocus?.record;
     const arrivalContext = standalone ? undefined : parent?.arrivalContext;
     const clarificationChoice =
@@ -179,6 +237,9 @@ export function AssistantDrawer({
       scoped: Boolean(scoped),
       anchored: Boolean(anchored),
       fromDraft: !followUp,
+      selectedBranch:
+        (selectedAnchor != null && (continuation != null || selectedAnchor !== latest)) ||
+        (anchored != null && anchored.turnIndex !== latest),
     });
   }
 
@@ -229,8 +290,12 @@ export function AssistantDrawer({
       setFocus(
         !startsTopic && attempt.focus && (attempt.focus.record.row || reply.clarification) ? attempt.focus : undefined,
       );
-      if (attempt.fromDraft) setDraft((current) => (current.trim() === question ? "" : current));
-      setNewTopic(false);
+      setContinuation(!startsTopic && attempt.selectedBranch ? turns.length : undefined);
+      if (attempt.fromDraft && draft.trim() === question) {
+        setDraft((current) => (current.trim() === question ? "" : current));
+        setRecovery(undefined);
+        setNewTopic(false);
+      }
     } catch (reason) {
       if (!controller.signal.aborted) {
         const error = queryError(reason);
@@ -252,24 +317,49 @@ export function AssistantDrawer({
     if (!active) return;
     active.controller.abort();
     request.current = undefined;
-    if (remember) setTurns((previous) => [...previous, { status: "stopped", attempt: active.attempt }]);
+    if (remember) {
+      restoreInputFocus.current = true;
+      setTurns((previous) => [...previous, { status: "stopped", attempt: active.attempt }]);
+    }
     setPending(undefined);
     setProgressLabel("");
   }
 
-  function renewScope(attempt: QueryAttempt) {
-    const source = answered(turns[attempt.focus?.turnIndex ?? attempt.anchor]);
-    if (!source) return;
-    const question = source.dialogue?.question ?? source.question;
+  function prepareRecovery(anchor: number, question?: string) {
+    const previous = answered(turns[anchor]);
+    if (!previous) return;
+    const questions = recoveryQuestions(turns, anchor);
+    if (question !== undefined) questions.push(question);
+    const rebuilt = questions.map((text) => (/[。！？?！.!；;]$/u.test(text) ? text : `${text}。`)).join("\n");
+    const complete = rebuilt.length <= QUESTION_LIMIT;
+    const notice =
+      question === undefined
+        ? "请核对来源问题和筛选条件，重新查询后可继续查看明细或选择记录。"
+        : "已带入本话题的提问和筛选条件。请核对草稿后重新查询。";
     setFocus(undefined);
-    void runAttempt({
-      question,
-      anchor: -1,
-      history: [],
-      room: source.room,
-      options: source.room ? { roomId: source.room.id } : undefined,
-      standalone: true,
+    setContinuation(undefined);
+    setViewedPage(undefined);
+    setNewTopic(true);
+    setDraft(complete ? rebuilt : (question ?? questions[0] ?? ""));
+    setRecovery({
+      room: previous.room,
+      notice: complete ? notice : "本话题的文字超过单次提问上限。请在草稿中补上需要保留的筛选条件后查询。",
     });
+    questionInput.current?.focus({ preventScroll: true });
+  }
+
+  function continueFrom(index: number, selected?: ResultFocus) {
+    setContinuation(index);
+    setFocus(selected);
+    setRecovery(undefined);
+    setNewTopic(false);
+    questionInput.current?.focus({ preventScroll: true });
+  }
+
+  function resetContinuation() {
+    if (shownFocus) setDismissedReference(shownFocus.record.token);
+    setFocus(undefined);
+    setContinuation(undefined);
   }
 
   async function findRecord(target: AssistantTarget) {
@@ -311,6 +401,7 @@ export function AssistantDrawer({
                   style={{ minHeight: mobile ? 44 : undefined }}
                   onClick={() => {
                     setNewTopic(!newTopic);
+                    setRecovery(undefined);
                     questionInput.current?.focus();
                   }}
                 >
@@ -327,8 +418,10 @@ export function AssistantDrawer({
                   stop(false);
                   setTurns([]);
                   setFocus(undefined);
+                  setContinuation(undefined);
                   setViewedPage(undefined);
                   setDismissedReference(undefined);
+                  setRecovery(undefined);
                   setNewTopic(false);
                   setDraft("");
                 }}
@@ -346,28 +439,39 @@ export function AssistantDrawer({
             }}
           >
             <Flex vertical gap={token.marginXS} style={{ paddingBlockEnd: "env(safe-area-inset-bottom)" }}>
-              {shownRoom || shownFocus ? (
+              {shownRoom || shownFocus || shownContinuation ? (
                 <Flex gap={token.marginXS} wrap aria-label="本次查询范围">
                   {shownRoom ? (
                     <Tag
-                      closable={pending ? false : { "aria-label": "移除当前饲养间" }}
-                      onClose={() => setDismissedRoom(shownRoom)}
+                      closable={pending || source ? false : { "aria-label": "移除当前饲养间" }}
+                      onClose={() => {
+                        if (recovery) setRecovery({ ...recovery, room: undefined });
+                        else setDismissedRoom(shownRoom);
+                      }}
                     >
-                      当前饲养间 · {shownRoom.name}
+                      {shownRoom.id === currentRoom?.id ? "当前饲养间" : "查询饲养间"} · {shownRoom.name}
                     </Tag>
                   ) : null}
                   {shownFocus ? (
-                    <Tag
-                      closable={pending ? false : { "aria-label": "移除结果引用" }}
-                      onClose={() => {
-                        setDismissedReference(shownFocus.record.token);
-                        setFocus(undefined);
-                      }}
-                    >
+                    <Tag closable={pending ? false : { "aria-label": "移除结果引用" }} onClose={resetContinuation}>
                       {shownFocus.label}
                     </Tag>
                   ) : null}
+                  {!shownFocus && shownContinuation ? (
+                    <Tag
+                      className="assistant-continuation"
+                      closable={pending ? false : { "aria-label": "移除追问范围" }}
+                      onClose={resetContinuation}
+                    >
+                      <span title={shownContinuation.question}>继续追问 · {shownContinuation.question}</span>
+                    </Tag>
+                  ) : null}
                 </Flex>
+              ) : null}
+              {recovery ? (
+                <Typography.Text type="secondary" role="status">
+                  {recovery.notice}
+                </Typography.Text>
               ) : null}
               <div className="assistant-composer">
                 <Input.TextArea
@@ -404,7 +508,7 @@ export function AssistantDrawer({
                     style={{ minHeight: mobile ? 44 : undefined }}
                     disabled={!draft.trim()}
                   >
-                    查询
+                    {expiredDraft ? "恢复查询" : "查询"}
                   </Button>
                 )}
               </div>
@@ -462,9 +566,16 @@ export function AssistantDrawer({
                         size="small"
                         style={{ minHeight: mobile ? 44 : undefined }}
                         disabled={Boolean(pending)}
-                        onClick={() => (canRenew ? renewScope(attempt) : void runAttempt(attempt))}
+                        onClick={() => {
+                          if (canRenew)
+                            prepareRecovery(
+                              attempt.focus?.turnIndex ?? attempt.anchor,
+                              attempt.focus ? undefined : attempt.question,
+                            );
+                          else void runAttempt(attempt);
+                        }}
                       >
-                        {canRenew ? "重新查询原问题" : "重试这轮查询"}
+                        {canRenew ? (attempt.focus ? "恢复来源查询" : "恢复这轮问题") : "重试这轮查询"}
                       </Button>
                     </Flex>
                   ) : null}
@@ -512,16 +623,14 @@ export function AssistantDrawer({
                         ? undefined
                         : (result, row) => {
                             const selected = resultFocus(result, index, row);
-                            if (row) {
-                              setFocus(selected);
-                              setNewTopic(false);
-                              questionInput.current?.focus();
-                            } else {
+                            if (row) continueFrom(index, selected);
+                            else {
                               setViewedPage(selected);
-                              if (focus?.turnIndex === index) setFocus(undefined);
+                              if (focus?.turnIndex === index) resetContinuation();
                             }
                           }
                     }
+                    onRecover={pending ? undefined : () => prepareRecovery(index)}
                   />
                   <AssistantChoices
                     clarification={
@@ -547,7 +656,21 @@ export function AssistantDrawer({
                         void submit(choice.label, { context, action: choice.action, dialogue, turnIndex: index });
                     }}
                   />
-                  <AssistantFeedback turn={turn} previousQuestion={previousQuestion} />
+                  <Flex align="center" gap={token.marginXS} wrap>
+                    {index !== latest ? (
+                      <Button
+                        type="text"
+                        size="small"
+                        disabled={Boolean(pending)}
+                        style={{ minHeight: mobile ? 44 : undefined }}
+                        aria-label={`继续追问：${question}`}
+                        onClick={() => continueFrom(index)}
+                      >
+                        继续追问
+                      </Button>
+                    ) : null}
+                    <AssistantFeedback turn={turn} previousQuestion={previousQuestion} />
+                  </Flex>
                 </Flex>
               </Flex>
             );

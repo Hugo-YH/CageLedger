@@ -2,7 +2,7 @@
 
 from .business_routes import direct_plan
 from .compare_periods import comparison_answer
-from .feedback_records import local_feedback_follow_up, local_feedback_metric_plan
+from .feedback_records import local_feedback_follow_up, local_feedback_metric_plan, local_numbered_feedback_follow_up
 from .quality_readouts import quality_answer
 from .query_refinement import local_date_follow_up, local_group_follow_up
 from .record_chains import record_chain_answer
@@ -59,7 +59,8 @@ def local_query_plan(actor, question, today, catalog, grounding, *, standalone, 
     if grounding and dialogue and dialogue.get("queryToken"):
         options = {"room_id": room_id, "database_path": database_path}
         return (
-            local_date_follow_up(question, grounding.periods, actor=actor, dialogue=dialogue, **options)
+            local_numbered_feedback_follow_up(actor, dialogue, question, **options)
+            or local_date_follow_up(question, grounding.periods, actor=actor, dialogue=dialogue, **options)
             or local_feedback_follow_up(actor, dialogue, question, **options)
             or local_group_follow_up(actor, dialogue, question, **options)
             or local_readout_follow_up(actor, dialogue, question, **options)

@@ -59,6 +59,19 @@
   flex-shrink: 0;
 }
 
+.assistant-drawer .assistant-continuation {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.assistant-drawer .assistant-continuation > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .assistant-drawer .assistant-clarification {
   min-width: 0;
   border-inline-start: 3px solid var(--selection-line);

@@ -93,6 +93,26 @@ it("clears the table when paging detects a change in authorization", async () =>
   expect(ask).toHaveBeenCalledTimes(1);
 });
 
+it("recovers the source question when a displayed page expires and disables its old row references", async () => {
+  const question = "查站内反馈标题";
+  ask.mockResolvedValueOnce({
+    answer: "已列出反馈标题。",
+    results: [{ ...feedbackTable, page: { token: "page-token", offset: 0, previousOffset: null }, nextOffset: 2 }],
+  });
+  loadPage.mockRejectedValueOnce(new ApiError("查询结果已过期。", 410, {}));
+  render(<AssistantDrawer mobile canLocate={() => false} locate={vi.fn()} />);
+  const input = await open();
+  sendQuestion(input, question);
+  expect(await screen.findByRole("button", { name: "追问本页第 1 条" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("查询结果已过期");
+  expect(screen.getByText("导航问题")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "追问本页第 1 条" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "恢复来源查询" }));
+  expect(input).toHaveValue(`${question}。`);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
 it("renders formatted replies and keeps questions and unformatted business text literal", async () => {
   ask
     .mockResolvedValueOnce({
@@ -168,6 +188,7 @@ it("cancels an active query, keeps the draft, and ignores a late result", async 
   expect(screen.queryByText("结算账单快照")).not.toBeInTheDocument();
   expect(screen.getByText("已停止查询。")).toBeVisible();
   expect(screen.getByRole("textbox", { name: "业务查询问题" })).toHaveValue("查当前空笼位");
+  expect(question).toHaveFocus();
 
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("当前账号没有查询权限");
@@ -848,7 +869,7 @@ it("retries a failed clarification choice with its ID, original scope and topic 
   expect(retried[2]).not.toBe(selected[2]);
 });
 
-it("refreshes an expired reference by querying its original topic without repeating the expired request", async () => {
+it("prepares the source of an expired record and leaves row selection for the refreshed results", async () => {
   const root = "查站内反馈";
   ask
     .mockResolvedValueOnce({
@@ -865,9 +886,123 @@ it("refreshes an expired reference by querying its original topic without repeat
   sendQuestion(input, "第一条是谁提交的？");
   expect(await screen.findByRole("alert")).toHaveTextContent("查询结果已过期");
   expect(screen.queryByRole("button", { name: "重试这轮查询" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "重新查询原问题" }));
+  fireEvent.click(screen.getByRole("button", { name: "恢复来源查询" }));
+  expect(input).toHaveValue(`${root}。`);
+  expect(screen.getByRole("status")).toHaveTextContent("继续查看明细或选择记录");
+  expect(ask).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
   expect(await screen.findByText("已重新查询反馈。")).toBeVisible();
-  expect(ask.mock.calls[2].slice(0, 2)).toEqual([root, []]);
+  expect(ask.mock.calls[2].slice(0, 2)).toEqual([`${root}。`, []]);
   expect(ask.mock.calls[2].slice(6)).toEqual([undefined]);
-  expect(input).toHaveValue("第一条是谁提交的？");
+  expect(input).toHaveValue("");
+});
+
+it("continues an older pinned record in its own room and retains the branch for the next question", async () => {
+  const original = "查来源房间的反馈";
+  const other = "查当前房间的反馈";
+  const firstFollowUp = "这条是谁提交的？";
+  const origin = { id: "room-origin", name: "来源房间" };
+  const pageRoom = { id: "room-current", name: "当前房间" };
+  const originalDialogue = { question: original, transition: "new" as const, queryToken: "original-scope" };
+  const followDialogue = { question: original, transition: "refine" as const };
+  ask
+    .mockResolvedValueOnce({ answer: "已查到旧反馈。", results: [feedbackTable], dialogue: originalDialogue })
+    .mockResolvedValueOnce({ answer: "已查到新房间。", results: [], dialogue: { question: other, transition: "new" } })
+    .mockResolvedValueOnce({ answer: "已核实提交者。", results: [], dialogue: followDialogue })
+    .mockResolvedValueOnce({ answer: "已核实状态。", results: [], dialogue: followDialogue })
+    .mockResolvedValueOnce({
+      answer: "已开始新话题。",
+      results: [],
+      dialogue: { question: "查其他内容", transition: "new" },
+    });
+  const props = { mobile: true, canLocate: () => false, locate: vi.fn() };
+  const { rerender } = render(<AssistantDrawer {...props} room={origin} />);
+  const input = await open();
+  sendQuestion(input, original);
+  expect(await screen.findByText("已查到旧反馈。")).toBeVisible();
+  rerender(<AssistantDrawer {...props} room={pageRoom} />);
+  sendQuestion(input, other);
+  expect(await screen.findByText("已查到新房间。")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "追问本页第 1 条" }));
+  expect(screen.getByText("查询饲养间 · 来源房间")).toBeVisible();
+  sendQuestion(input, firstFollowUp);
+  expect(await screen.findByText("已核实提交者。")).toBeVisible();
+  expect(ask.mock.calls[2][1]).toEqual([{ role: "user", content: original }]);
+  expect(ask.mock.calls[2][6]).toEqual(originalDialogue);
+  expect(ask.mock.calls[2][7]).toMatchObject({ roomId: origin.id, record: { token: feedbackTable.reference, row: 1 } });
+
+  sendQuestion(input, "状态呢？");
+  expect(await screen.findByText("已核实状态。")).toBeVisible();
+  expect(ask.mock.calls[3][1].map((message) => message.content)).toEqual([original, firstFollowUp]);
+  expect(ask.mock.calls[3][6]).toEqual(followDialogue);
+  expect(ask.mock.calls[3][7]).toMatchObject({ roomId: origin.id, record: { token: feedbackTable.reference, row: 1 } });
+
+  sendQuestion(input, "换个问题请查其他内容");
+  expect(await screen.findByText("已开始新话题。")).toBeVisible();
+  expect(ask.mock.calls[4][1]).toEqual([]);
+  expect(ask.mock.calls[4][6]).toBeUndefined();
+  expect(ask.mock.calls[4][7]).toMatchObject({ roomId: pageRoom.id });
+  expect(ask.mock.calls[4][7]?.record).toBeUndefined();
+});
+
+it("rebuilds an expired refined scope as a draft without reusing its token or sending a hidden request", async () => {
+  const root = "列出上月反馈";
+  const refinement = "只看待处理的";
+  const followUp = "这些有几条？";
+  const lastScope = { question: root, transition: "refine" as const, queryToken: "refined-token" };
+  ask
+    .mockResolvedValueOnce({ answer: "已查上月反馈。", results: [], dialogue: { question: root, transition: "new" } })
+    .mockResolvedValueOnce({ answer: "已筛选待处理反馈。", results: [], dialogue: lastScope })
+    .mockRejectedValueOnce(new ApiError("这组查询结果已过期，请重新提问。", 410, {}))
+    .mockResolvedValueOnce({ answer: "已重新核对待处理反馈。", results: [] });
+  render(<AssistantDrawer mobile={false} canLocate={() => false} locate={vi.fn()} />);
+  const input = await open();
+  sendQuestion(input, root);
+  expect(await screen.findByText("已查上月反馈。")).toBeVisible();
+  sendQuestion(input, refinement);
+  expect(await screen.findByText("已筛选待处理反馈。")).toBeVisible();
+  sendQuestion(input, followUp);
+  expect(await screen.findByRole("alert")).toHaveTextContent("查询结果已过期");
+  expect(ask.mock.calls[2][6]).toEqual(lastScope);
+  fireEvent.click(screen.getByRole("button", { name: "恢复查询", exact: true }));
+  const draft = `${root}。\n${refinement}。\n${followUp}`;
+  expect(input).toHaveValue(draft);
+  expect(input).toHaveFocus();
+  expect(ask).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole("button", { name: "查询" }));
+  expect(await screen.findByText("已重新核对待处理反馈。")).toBeVisible();
+  expect(ask.mock.calls[3].slice(0, 2)).toEqual([draft, []]);
+  expect(ask.mock.calls[3].slice(6)).toEqual([undefined]);
+});
+
+it("can resume an older answer without selecting a result row", async () => {
+  const original = "按模块统计反馈";
+  const originalDialogue = { question: original, transition: "new" as const, queryToken: "old-aggregate" };
+  ask
+    .mockResolvedValueOnce({ answer: "已按模块统计。", results: [], dialogue: originalDialogue })
+    .mockResolvedValueOnce({
+      answer: "已列出账号。",
+      results: [],
+      dialogue: { question: "列出账号", transition: "new" },
+    })
+    .mockResolvedValueOnce({
+      answer: "已核实上月情况。",
+      results: [],
+      dialogue: { ...originalDialogue, transition: "refine" },
+    });
+  render(<AssistantDrawer mobile={false} canLocate={() => false} locate={vi.fn()} />);
+  const input = await open();
+  sendQuestion(input, original);
+  expect(await screen.findByText("已按模块统计。")).toBeVisible();
+  sendQuestion(input, "列出账号");
+  expect(await screen.findByText("已列出账号。")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: `继续追问：${original}` }));
+  expect(screen.getByText(`继续追问 · ${original}`)).toBeVisible();
+  expect(input).toHaveFocus();
+  sendQuestion(input, "上个月呢？");
+  expect(await screen.findByText("已核实上月情况。")).toBeVisible();
+  expect(ask.mock.calls[2][1].map((message) => message.content)).toEqual([original]);
+  expect(ask.mock.calls[2][6]).toEqual(originalDialogue);
+  expect(ask.mock.calls[2][7]).toBeUndefined();
 });

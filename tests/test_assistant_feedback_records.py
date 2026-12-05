@@ -10,8 +10,10 @@ from unittest.mock import patch
 from server_app.domains.assistant_query import conversation
 from server_app.domains.assistant_query.answer_shape import PlanMismatch
 from server_app.domains.assistant_query.business_routes import direct_plan
-from server_app.domains.assistant_query.feedback_records import direct_feedback
-from server_app.domains.assistant_query.query import query_page
+from server_app.domains.assistant_query.feedback_records import direct_feedback, local_numbered_feedback_follow_up
+from server_app.domains.assistant_query.paging import PageExpired
+from server_app.domains.assistant_query.query import query_data, query_page
+from server_app.domains.assistant_query.query_continuity import remember_scope
 from server_app.domains.assistant_query.verified_readouts import plan_readout
 from server_app.persistence.bootstrap import initialize_schema
 
@@ -71,6 +73,109 @@ class FeedbackRecordTests(unittest.TestCase):
                 self.actor, {"question": "只算笼位模块的", "dialogue": first["dialogue"]}, database_path=self.db
             )
             self.assertIn("3 条", last["answer"])
+
+    def test_numbered_feedback_refinements_keep_the_feedback_across_metric_and_number_changes(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            for number, attachment in enumerate(("comment-first", "comment-second")):
+                db.execute(
+                    """INSERT INTO feedback_comments(id,feedback_id,body,author,source,created_at,updated_at)
+                    VALUES (?,?,'','tester','local','2026-11-08','2026-11-08')""",
+                    (attachment, f"seed-{number}"),
+                )
+            db.executemany(
+                """INSERT INTO feedback_attachments(id,feedback_id,comment_id,actor_id,request_id,request_hash,
+                name,mime,size,storage_name,visible,created_at)
+                VALUES (?,?,?,'tester',?,'test','spec.txt','text/plain',1,'test',?,'2026-11-08')""",
+                [
+                    ("direct", "seed-0", None, "direct", 1),
+                    ("comment", "seed-0", "comment-first", "comment", 1),
+                    ("hidden", "seed-0", None, "hidden", 0),
+                    ("unrelated", "seed-1", "comment-second", "unrelated", 1),
+                ],
+            )
+            db.executemany(
+                "INSERT INTO feedback_encounters(feedback_id,actor_id,created_at) VALUES (?,?, '2026-11-08')",
+                [("seed-0", "first"), ("seed-0", "second")],
+            )
+
+        def ask(question, previous=None):
+            body = {"question": question, **({"dialogue": previous["dialogue"]} if previous else {})}
+            return conversation.ask(self.actor, body, database_path=self.db)
+
+        with (
+            patch.object(conversation, "_plan", side_effect=AssertionError("编号反馈由站内解析")),
+            patch.object(conversation, "_review", side_effect=AssertionError("编号反馈计数由目录核实")),
+        ):
+            first = ask("第 1 号反馈有多少？")
+            comments = ask("留言条数。", first)
+            self.assertEqual(comments["results"][0]["rows"], [{"records": 1}])
+            attachments = ask("附件呢？", comments)
+            self.assertEqual(attachments["results"][0]["rows"], [{"records": 2}])
+            self.assertEqual(attachments["dialogue"]["transition"], "refine")
+            people = ask("那有多少人点了我也遇到？", attachments)
+            self.assertIn("2 人", people["answer"])
+            second = ask("改查第２号反馈。", attachments)
+            self.assertEqual(second["results"][0]["rows"], [{"records": 1}])
+            self.assertEqual(second["dialogue"]["transition"], "refine")
+            self.assertIn("站内编号 2", second["evidence"]["scopeLabels"])
+            switched = ask("附件有多少？", ask("第 2 号反馈有几条留言？", people))
+            self.assertEqual(switched["results"][0]["rows"], [{"records": 1}])
+            self.assertIn("站内编号 2", switched["evidence"]["scopeLabels"])
+
+    def test_numbered_feedback_shortcuts_decline_qualified_and_ambiguous_scopes(self):
+        scope = {
+            "dataset": "feedback_comments",
+            "filters": [{"field": "feedback.number", "op": "eq", "value": 1}],
+            "metrics": [{"op": "count", "as": "records"}],
+        }
+        for variant in (
+            {**scope, "filters": [*scope["filters"], {"field": "feedback.status", "op": "eq", "value": "closed"}]},
+            {
+                **scope,
+                "filters": [*scope["filters"], {"field": "createdAt", "op": "during", "value": [None, "2026-11-08"]}],
+            },
+            {**scope, "whereRelated": [{"relation": "feedback"}]},
+            {**scope, "groupBy": ["feedback.module"]},
+            {**scope, "orderBy": [{"field": "records", "direction": "desc"}], "limit": 1},
+            {**scope, "offset": 1},
+        ):
+            with self.subTest(scope=variant):
+                token = remember_scope(self.actor, [variant], database_path=self.db)
+                self.assertIsNone(
+                    local_numbered_feedback_follow_up(
+                        self.actor, {"queryToken": token}, "附件呢？", database_path=self.db
+                    )
+                )
+        scoped = remember_scope(self.actor, [scope], database_path=self.db)
+        for question in ("只看昨天的附件", "2号呢？", "附件和评论各有多少？", "评论下面的附件呢？"):
+            with self.subTest(question=question):
+                self.assertIsNone(
+                    local_numbered_feedback_follow_up(
+                        self.actor, {"queryToken": scoped}, question, database_path=self.db
+                    )
+                )
+        many = remember_scope(self.actor, [scope, scope], database_path=self.db)
+        self.assertIsNone(
+            local_numbered_feedback_follow_up(self.actor, {"queryToken": many}, "附件呢？", database_path=self.db)
+        )
+        with self.assertRaises(PageExpired):
+            local_numbered_feedback_follow_up(self.actor, {"queryToken": "0" * 32}, "附件呢？", database_path=self.db)
+
+    def test_numbered_feedback_shortcut_keeps_an_explicitly_pinned_record_on_its_own_path(self):
+        result = query_data(self.actor, {"dataset": "feedback", "select": ["title"]}, database_path=self.db)
+        previous = conversation.ask(self.actor, {"question": "第 1 号反馈有几条评论？"}, database_path=self.db)
+        with patch.object(conversation, "_plan", return_value={"record": {"select": ["title"]}}) as plan:
+            reply = conversation.ask(
+                self.actor,
+                {
+                    "question": "第 1 号反馈有几条留言？",
+                    "dialogue": previous["dialogue"],
+                    "record": {"token": result["reference"], "row": 1},
+                },
+                database_path=self.db,
+            )
+        plan.assert_called_once()
+        self.assertEqual(reply["results"][0]["rows"], [{"title": "核对条目00"}])
 
     def test_dated_feedback_and_unrecognized_qualifiers(self):
         for text in (

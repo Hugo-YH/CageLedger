@@ -80,7 +80,12 @@ def remember_scope(
     actor, requests, *, room_id=None, database_path=None, expected_access=None, question=None, deadline_readout=()
 ):
     """Remember the verified predicates and presentation; a refinement starts on page one."""
-    scopes = [{key: request[key] for key in _SCOPE_KEYS if request.get(key)} for request in requests]
+    scopes = []
+    for request in requests:
+        scope = {key: request[key] for key in _SCOPE_KEYS if request.get(key)}
+        if request.get("offset"):
+            scope["_hasPageOffset"] = True
+        scopes.append(scope)
     if deadline_readout and len(scopes) == 1:
         scopes[0]["_deadlineReadout"] = deadline_readout
     if question:
@@ -478,13 +483,19 @@ def _merge_request(scopes, request, catalog, question, replacement_room_id, peri
     return _rebind_period(scope, merged, period, catalog) if period else merged
 
 
-def _authorized_scopes(actor, dialogue, room_id, database_path):
+def _authorized_scopes(actor, dialogue, room_id, database_path, *, include_page_constraint=False):
     with authorized_snapshot(actor, database_path=database_path) as (_, _, access):
         reference = read_reference(dialogue["queryToken"], access, dialogue_scope=True)
         saved = json.loads(reference.request_json)
         if saved["roomId"] != room_id and saved["roomId"] is not None:
             raise QueryError("所选饲养间已变化，请选回上次房间或独立发起新查询。")
-        return saved["queryScopes"], visible_catalog(DATASETS, access)
+        scopes = saved["queryScopes"]
+        if not include_page_constraint:
+            # Ordinary refinement starts on page one. Only a shortcut that
+            # requires a complete prior scope checks the former page constraint.
+            for scope in scopes:
+                scope.pop("_hasPageOffset", None)
+        return scopes, visible_catalog(DATASETS, access)
 
 
 def continue_queries(

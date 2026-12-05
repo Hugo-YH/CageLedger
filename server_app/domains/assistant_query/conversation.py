@@ -353,7 +353,8 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
     repair_reason = None
     repair_continues = False
     local_plan = None
-    if ASSISTANT_SMART_QUERY:
+    local_scope_resolved = False
+    if ASSISTANT_SMART_QUERY and not pinned:
         local_plan = local_query_plan(
             actor,
             question,
@@ -361,10 +362,12 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
             catalog,
             grounding,
             standalone=standalone,
-            dialogue=dialogue if not context and not pinned else None,
+            dialogue=dialogue if not context else None,
             room_id=page_room_id,
             database_path=database_path,
         )
+        if local_plan is not None:
+            local_scope_resolved = local_plan.pop("_scopeResolved", None) is True
     if progress and local_plan is None:
         progress("plan_query", "理解提问并选择业务来源")
 
@@ -604,19 +607,23 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
                 progress("summarize", "整理查询结果")
             return complete({"answer": legacy_answer(results), "results": results}, continues=continues)
         return generic(
-            requests, continues=explicit_continuation is True, topic_continues=continues, expectation=expectation
+            requests,
+            continues=explicit_continuation is True,
+            topic_continues=continues,
+            expectation=expectation,
+            scope_resolved=local_scope_resolved and not repaired,
         )
 
     executed = []
 
-    def generic(requests, *, continues, topic_continues, expectation):
+    def generic(requests, *, continues, topic_continues, expectation, scope_resolved=False):
         if (
             not isinstance(requests, list)
             or not 1 <= len(requests) <= 4
             or not all(isinstance(q, dict) for q in requests)
         ):
             raise QueryRepair("query_shape")
-        if continues and dialogue and dialogue.get("queryToken"):
+        if continues and dialogue and dialogue.get("queryToken") and not scope_resolved:
             try:
                 requests = continue_queries(
                     actor,

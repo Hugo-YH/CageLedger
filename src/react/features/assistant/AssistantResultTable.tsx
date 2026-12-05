@@ -11,6 +11,7 @@ export type AssistantResultNavigation = {
   canLocate: (target: AssistantTarget) => boolean;
   locate: (target: AssistantTarget) => Promise<void>;
   onReference?: (result: AssistantQueryResult, row?: number) => void;
+  onRecover?: () => void;
 };
 
 export function RecordButton({
@@ -38,6 +39,7 @@ export function AssistantResultTable({
   canLocate,
   locate,
   onReference,
+  onRecover,
 }: AssistantResultNavigation & { initial: AssistantQueryResult }) {
   const [result, setResult] = useState(initial);
   const [pendingOffset, setPendingOffset] = useState<number | null>(null);
@@ -49,6 +51,8 @@ export function AssistantResultTable({
   const { page, nextOffset } = result;
   const status = error instanceof ApiError ? error.status : undefined;
   const accessDenied = status === 401 || status === 403;
+  const expired = status === 410;
+  const canReference = Boolean(onReference && result.reference && !expired);
   const pending = pendingOffset !== null;
   const rows = accessDenied
     ? []
@@ -63,20 +67,20 @@ export function AssistantResultTable({
   const actions = ({ target, index }: (typeof rows)[number]) => (
     <>
       {target && canLocate(target) ? <RecordButton target={target} mobile={mobile} locate={locate} /> : null}
-      {onReference && result.reference ? (
+      {canReference ? (
         <Button
           type="link"
           size="small"
           style={{ minHeight: mobile ? 44 : undefined }}
           aria-label={`追问本页第 ${index + 1} 条`}
-          onClick={() => onReference(result, index + 1)}
+          onClick={() => onReference?.(result, index + 1)}
         >
           追问这条
         </Button>
       ) : null}
     </>
   );
-  if ((onReference && result.reference) || rows.some(({ target }) => target && canLocate(target))) {
+  if (canReference || rows.some(({ target }) => target && canLocate(target))) {
     columns.push({ key: "location", title: "操作", render: (_, row) => actions(row) });
   }
 
@@ -135,7 +139,17 @@ export function AssistantResultTable({
           <Typography.Text type="secondary">未找到符合条件的记录。</Typography.Text>
         ) : null}
         {error ? <Alert showIcon type="error" role="alert" title={error.message} /> : null}
-        {page && !accessDenied && status !== 410 ? (
+        {expired && onRecover ? (
+          <Button
+            type="link"
+            size="small"
+            style={{ alignSelf: "start", minHeight: mobile ? 44 : undefined }}
+            onClick={onRecover}
+          >
+            恢复来源查询
+          </Button>
+        ) : null}
+        {page && !accessDenied && !expired ? (
           <Flex align="center" justify="space-between" gap="small" wrap>
             <Typography.Text type="secondary" aria-live="polite">
               {rows.length > 1

@@ -586,6 +586,11 @@ def _scope_labels(dataset, filters):
         meaning = _POLICY_MEANINGS.get((dataset, field), {}).get(value)
         if meaning:
             labels.append(meaning)
+        elif (dataset == "feedback" and field == "number") or (
+            dataset in {"feedback_attachments", "feedback_comments", "feedback_encounters"}
+            and field == "feedback.number"
+        ):
+            labels.append(f"站内编号 {value}")
         elif field in {"roomId", "room.id"}:
             labels.append("已选饲养间")
         elif field in {"roomName", "room.name", "facility", "room.facility", "pi", "owner", "iacuc", "species"}:
