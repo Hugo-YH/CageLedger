@@ -9,6 +9,7 @@ import type { QuantitySheetOpeningBalance, SessionUser } from "../../../api/cont
 import { createQuantityRow } from "../../../../domain/quantitySheets";
 import { ActionButton, CommandBar, HelpPopover, ReadOnlyInput } from "../../../components/ui";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import type { QuantitySheetEditor } from "../hooks/useQuantitySheetEditor";
 import { QUANTITY_ROWS_PER_PAGE, quantityAutoFillState } from "../quantitySheetEditorModel";
 import { quantityValidationProps } from "../quantityValidation";
@@ -57,6 +58,7 @@ export function QuantitySheetEditorForm({
     restoreSourceField,
   } = editor;
   const [appliedOpening, setAppliedOpening] = useState<QuantitySheetOpeningBalance>();
+  const shortViewport = useMediaQuery("(max-height: 500px)");
   const visibleNotice = iacucLookup.error || notice;
   const visibleNoticeKind = iacucLookup.error ? "error" : noticeKind;
   const sourceMatch =
@@ -99,6 +101,14 @@ export function QuantitySheetEditorForm({
                 id="quantity-sheet-month"
                 picker="month"
                 format="YYYY-MM"
+                popupAlign={
+                  shortViewport
+                    ? { offset: [0, 0], overflow: { adjustX: 1, adjustY: 1, shiftX: true, shiftY: true } }
+                    : undefined
+                }
+                styles={
+                  shortViewport ? { popup: { container: { maxHeight: "100dvh", overflowY: "auto" } } } : undefined
+                }
                 value={draft.month ? dayjs(draft.month) : null}
                 disabledDate={(current) => current.isAfter(dayjs(), "month")}
                 onChange={(date) => setField("month", date ? date.format("YYYY-MM") : "")}

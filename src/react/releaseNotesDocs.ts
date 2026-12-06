@@ -3,6 +3,18 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.38.1",
+    build: "305",
+    releasedAt: "2026-12-06",
+    title: "数量统计表",
+    items: [
+      "纸质统计表可拖放或点击上传。支持的文件格式、数量和大小限制可在标题旁的气泡中查看。",
+      "调整基础信息和项目字段的排列。登记人员与房间管理员由系统带入并锁定，项目字段可按实际情况修订或恢复 IACUC 匹配值。",
+      "日期格获得焦点后显示日历按钮，也可按 Alt+↓ 打开。窗口高度较小时，月份面板会调整位置，避免顶部选项超出屏幕。",
+      "有新增或减少数量时才显示对应类型，选转入或转出时提示填写对方 IACUC 编号。",
+    ],
+  },
+  {
     version: "1.38.0",
     build: "304",
     releasedAt: "2026-12-06",

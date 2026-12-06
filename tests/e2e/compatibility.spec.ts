@@ -70,7 +70,7 @@ for (const settings of [
       const activate = async (locator: Locator) => (settings.touch ? locator.tap() : locator.click());
       await activate(page.getByRole("textbox", { name: /月份/ }));
       const monthPanel = page.locator(".ant-picker-dropdown").filter({ visible: true });
-      await expect(monthPanel).toBeInViewport();
+      await expect(monthPanel).toBeInViewport(settings.height <= 500 ? { ratio: 1 } : undefined);
       await monthPanel.locator(".ant-picker-cell-in-view").first().click();
       await expect(monthPanel).toBeHidden();
 
