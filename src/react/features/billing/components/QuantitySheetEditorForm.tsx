@@ -1,4 +1,4 @@
-import { InfoCircleFilled } from "@ant-design/icons";
+import { ExclamationCircleOutlined, InfoCircleFilled, LockOutlined } from "@ant-design/icons";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { useId, useRef, useState } from "react";
@@ -7,7 +7,7 @@ import { Alert, Button, DatePicker, Input, Popover, Select, Space, Tag, Typograp
 import dayjs from "dayjs";
 import type { QuantitySheetOpeningBalance, SessionUser } from "../../../api/contracts";
 import { createQuantityRow } from "../../../../domain/quantitySheets";
-import { ActionButton, CommandBar, ReadOnlyInput } from "../../../components/ui";
+import { ActionButton, CommandBar, HelpPopover, ReadOnlyInput } from "../../../components/ui";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import type { QuantitySheetEditor } from "../hooks/useQuantitySheetEditor";
 import { QUANTITY_ROWS_PER_PAGE, quantityAutoFillState } from "../quantitySheetEditorModel";
@@ -83,7 +83,9 @@ export function QuantitySheetEditorForm({
         <div className="field-cluster quantity-field-cluster">
           <div className="field-cluster-head">
             <h3>基础信息</h3>
-            <span>月份和房间决定计费口径</span>
+            <HelpPopover label="基础信息说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+              月份和房间决定计费口径
+            </HelpPopover>
           </div>
           <div className="field-cluster-body quantity-field-group quantity-field-group-basic">
             <label
@@ -295,17 +297,29 @@ function AutoFilledField({
   const id = useId();
   const inputRef = useRef<InputRef>(null);
   const state = quantityAutoFillState(value, source, matched, personNames);
+  const sourceId = `${id}-source`;
+  const inputProps = {
+    ref: inputRef,
+    id,
+    "aria-label": label,
+    "aria-describedby": sourceId,
+    placeholder: "可手动填写",
+    variant: "underlined" as const,
+    value,
+  };
   const input = personNames ? (
-    <PersonNamesInput ref={inputRef} id={id} aria-label={label} value={value} onChange={onChange} />
+    <PersonNamesInput {...inputProps} onChange={onChange} />
   ) : (
-    <Input ref={inputRef} id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
+    <Input {...inputProps} onChange={(event) => onChange(event.target.value)} />
   );
   return (
     <div className="quantity-ant-field quantity-auto-field">
       <label htmlFor={id}>
         {label}
         <Tag
+          id={sourceId}
           variant="filled"
+          color={matched && source?.trim() ? "blue" : undefined}
           className="quantity-field-source"
           title={matched ? "与当前 IACUC 来源比较，可按实际情况修订" : "尚未匹配当前 IACUC，可手动填写"}
         >
@@ -344,11 +358,11 @@ function ReadOnlyField({ label, value, placeholder }: { label: string; value: st
     <div aria-labelledby={labelId} className="quantity-ant-field" role="group">
       <span id={labelId}>
         {label}
-        <Tag variant="filled" className="quantity-field-source">
+        <Tag variant="filled" className="quantity-field-source" icon={<LockOutlined aria-hidden="true" />}>
           系统带入
         </Tag>
       </span>
-      <ReadOnlyInput aria-label={label} value={value} placeholder={placeholder || "-"} />
+      <ReadOnlyInput variant="filled" aria-label={label} value={value} placeholder={placeholder || "-"} />
     </div>
   );
 }

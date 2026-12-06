@@ -20,12 +20,6 @@
   gap: 4px 8px;
 }
 
-.react-quantity-layout .field-cluster-head > span {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-relaxed);
-}
-
 .react-quantity-layout .quantity-field-group {
   display: grid;
   min-width: 0;
@@ -74,15 +68,9 @@
   padding-inline: 4px;
   border: 0;
   border-radius: 4px;
-  color: var(--muted);
-  background: var(--surface-soft);
   font-size: 12px;
   font-weight: 400;
   line-height: 18px;
-}
-
-.react-quantity-layout .quantity-auto-field .ant-input {
-  background: var(--surface-soft);
 }
 
 .react-quantity-layout .quantity-restore-source {

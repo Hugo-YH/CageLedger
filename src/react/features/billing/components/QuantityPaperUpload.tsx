@@ -1,9 +1,10 @@
-import { UploadOutlined } from "@ant-design/icons";
+import { ExclamationCircleOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Typography, Upload } from "antd";
 import { useState } from "react";
 
 import type { QuantitySheetPaperAttachment } from "../../../api/contracts";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
+import { HelpPopover } from "../../../components/ui";
 import { PaperAttachmentDownloadButton } from "./PaperAttachmentDownloadButton";
 
 export function QuantityPaperUpload({
@@ -37,12 +38,12 @@ export function QuantityPaperUpload({
     <div className="field-cluster quantity-field-cluster">
       <div className="field-cluster-head">
         <h3>纸质数量统计表</h3>
+        <HelpPopover label="纸质数量统计表上传说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+          选填。支持 PDF、JPEG、PNG，最多 20 个文件，合计不超过 30 MiB。保存时按列表顺序合并为一份 PDF。
+        </HelpPopover>
       </div>
       <div className="field-cluster-body">
-        <Flex vertical gap={8} align="start">
-          <Typography.Text type="secondary">
-            选填。支持 PDF、JPEG、PNG，最多 20 个文件，合计不超过 30 MiB。保存时按列表顺序合并为一份 PDF。
-          </Typography.Text>
+        <Flex vertical gap={8}>
           {saved ? (
             <Flex wrap gap={8} align="center">
               <Typography.Text type="secondary">
@@ -51,8 +52,8 @@ export function QuantityPaperUpload({
               <PaperAttachmentDownloadButton download={() => downloadQuantitySheetPaperAttachment(saved.sheetId)} />
             </Flex>
           ) : null}
-          <Upload
-            accept=".pdf,.jpg,.jpeg,.png"
+          <Upload.Dragger
+            accept={{ format: ".pdf,.jpg,.jpeg,.png", filter: "native" }}
             beforeUpload={(file, selected) => {
               if (!disabled && file === selected[0]) addFiles(selected);
               return Upload.LIST_IGNORE;
@@ -61,10 +62,11 @@ export function QuantityPaperUpload({
             multiple
             showUploadList={false}
           >
-            <Button disabled={disabled} icon={<UploadOutlined aria-hidden />}>
-              上传纸质数量统计表
-            </Button>
-          </Upload>
+            <Flex wrap gap={8} align="center" justify="center">
+              <UploadOutlined aria-hidden />
+              <span>点击或拖拽上传纸质数量统计表</span>
+            </Flex>
+          </Upload.Dragger>
           {error ? <Alert role="alert" type="error" showIcon title={error} /> : null}
           {files.length ? (
             <ol aria-label="待保存的纸质附件">

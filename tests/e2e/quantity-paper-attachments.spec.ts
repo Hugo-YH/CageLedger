@@ -18,6 +18,47 @@ const photo = (name: string) => ({
   ),
 });
 
+test("quantity entry opens help popovers and accepts paper file drops", async ({ page }) => {
+  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
+  expect(login.ok()).toBe(true);
+  await page.goto("/app");
+  await openQuantityEntry(page);
+
+  const basicHelp = page.getByRole("button", { name: "基础信息说明", exact: true });
+  const basicCopy = page.getByText("月份和房间决定计费口径", { exact: true });
+  await expect(basicHelp).toBeVisible();
+  await expect(basicCopy).toBeHidden();
+  await basicHelp.hover();
+  await expect(basicCopy).toBeVisible();
+
+  const uploadHelp = page.getByRole("button", { name: "纸质数量统计表上传说明", exact: true });
+  const uploadCopy = page.getByText(/选填。支持 PDF、JPEG、PNG/);
+  await expect(uploadCopy).toBeHidden();
+  await uploadHelp.press("Enter");
+  await expect(uploadCopy).toBeVisible();
+  await uploadHelp.press("Escape");
+  await expect(uploadCopy).toBeHidden();
+
+  const dropTarget = page.getByRole("button", { name: "点击或拖拽上传纸质数量统计表", exact: true });
+  async function dropFiles(names: string[]) {
+    const dataTransfer = await page.evaluateHandle((fileNames) => {
+      const transfer = new DataTransfer();
+      for (const name of fileNames) transfer.items.add(new File(["paper"], name));
+      return transfer;
+    }, names);
+    await dropTarget.dispatchEvent("drop", { dataTransfer });
+    await dataTransfer.dispose();
+  }
+
+  await dropFiles(["page-2.png", "page-1.pdf"]);
+  const pending = page.getByRole("list", { name: "待保存的纸质附件" }).getByRole("listitem");
+  await expect(pending).toHaveText([/page-2\.png/, /page-1\.pdf/]);
+
+  await dropFiles(["page-3.jpg", "invalid.txt"]);
+  await expect(page.getByText("请选择非空的 PDF、JPEG 或 PNG 文件。", { exact: true })).toBeVisible();
+  await expect(pending).toHaveText([/page-2\.png/, /page-1\.pdf/]);
+});
+
 test("paper sheets download by sheet and PI month, and issuance prevents changing the source", async ({ page }) => {
   test.setTimeout(60_000);
   const month = "2026-11";

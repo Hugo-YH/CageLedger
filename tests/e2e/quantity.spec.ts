@@ -253,6 +253,9 @@ test(
     const savedMonth = await page.locator("#quantity-sheet-month").inputValue();
     expect(savedMonth).toMatch(/^\d{4}-\d{2}$/);
     const iacucInput = page.getByRole("combobox", { name: "IACUC 编号", exact: true });
+    const project = page.getByRole("textbox", { name: "项目名称", exact: true });
+    await expect(project).toHaveAccessibleDescription("待匹配");
+    await expect(project).toBeEditable();
     await expect(page.getByRole("textbox", { name: "房间管理员", exact: true })).toHaveAttribute(
       "placeholder",
       "请先选择房间",
@@ -268,10 +271,10 @@ test(
     await expect(page.locator('#quantity-iacuc-options option[value="Z2025063"]')).toHaveCount(1);
     await iacucInput.fill("Z2025063");
     await iacucInput.press("Tab");
-    const project = page.getByRole("textbox", { name: "项目名称", exact: true });
     await expect(project).toHaveValue("E2E IACUC 候选项目");
+    await expect(project).toHaveAccessibleDescription("自动带入");
     await project.fill("人工修订项目");
-    await expect(page.locator(".quantity-auto-field").filter({ has: project })).toContainText("已手动调整");
+    await expect(project).toHaveAccessibleDescription("已手动调整");
     await page.getByRole("button", { name: "恢复项目名称来源值", exact: true }).click();
     await expect(project).toHaveValue("E2E IACUC 候选项目");
     await expect(project).toBeFocused();
@@ -298,11 +301,13 @@ test(
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
       await registrar.hover();
       await expect(registrar).toHaveCSS("cursor", "not-allowed");
+      await expect(iacucInput).toHaveCSS("border-left-style", "solid");
+      await expect(project).toHaveCSS("border-left-style", "none");
       const readonlyBackground = await registrar.evaluate((input) => getComputedStyle(input).backgroundColor);
       const editableBackground = await iacucInput.evaluate((input) => getComputedStyle(input).backgroundColor);
       expect(readonlyBackground).not.toBe(editableBackground);
-      await page.locator(".quantity-field-group-basic").screenshot({
-        path: testInfo.outputPath(`readonly-fields-${colorScheme}.png`),
+      await page.locator(".quantity-sheet-fields").screenshot({
+        path: testInfo.outputPath(`quantity-field-variants-${colorScheme}.png`),
         animations: "disabled",
       });
     }
