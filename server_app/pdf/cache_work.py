@@ -1,9 +1,15 @@
-"""Queued artifact work; callers hold the owning PDF cache lock."""
+"""PDF artifact and queue records."""
 
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class SourcedPdf:
+    body: bytes
+    source_digest: str
 
 
 @dataclass
@@ -34,7 +40,7 @@ class ScheduledTask:
 class ArtifactWork:
     key: str
     version: tuple[int, int]
-    render: Callable[[], bytes]
+    render: Callable[[], bytes | SourcedPdf]
     scope: str | None
 
 

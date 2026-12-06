@@ -2,9 +2,9 @@
 
 import re
 
-from server_app.domains.billing.frozen import frozen_statements
+from server_app.domains.billing.frozen import frozen_statement, frozen_statements
 from server_app.domains.quantity.paper_attachments import open_paper_zip, statement_paper_attachment_rows
-from server_app.pdf import billing_statement_filename, render_billing_statement_pdf
+from server_app.pdf import billing_statement_filename
 from server_app.pdf.cache import pdf_export_cache
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_sheets
 from server_app.shared import clean_text
@@ -52,7 +52,7 @@ def _settlement_scopes(items):
     return list(dict.fromkeys(scopes))
 
 
-def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement, validate_permission):
+def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement, validate_permission, render_summary):
     scopes = _settlement_scopes(items)
     frozen_packages = {}
     with connect_db() as conn:
@@ -60,28 +60,33 @@ def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement,
         for (month, pi), document in frozen_statements(conn, scopes, "pi_merged_quantity_sheet").items():
             if isinstance(document, ValueError):
                 raise document
-            statement, lines = document
+            statement, _ = document
             validate_permission(user, statement)
             rows = statement_paper_attachment_rows(conn, statement, {"month": month, "pi": pi})
-            frozen_packages[(month, pi)] = (statement, lines, rows)
+            frozen_packages[(month, pi)] = (document, rows)
 
     def write(output, progress):
         with open_paper_zip(output, grouped=True) as archive:
             for index, (month, pi) in enumerate(scopes, start=1):
-                frozen = frozen_packages.get((month, pi))
-                if frozen:
-                    statement, lines, rows = frozen
+                scope = {"month": month, "pi": pi, "sourceType": "quantity_sheet", "persist": False}
+                package = frozen_packages.get((month, pi))
+                if package:
+                    document, rows = package
+                    frozen = True
                 else:
-                    scope = {"month": month, "pi": pi, "sourceType": "quantity_sheet", "persist": False}
                     with connect_db() as conn:
                         conn.execute("BEGIN")
-                        statement, lines, _ = generate_statement(conn, scope, user)
-                        validate_permission(user, statement)
-                        rows = statement_paper_attachment_rows(conn, statement, scope)
+                        document = frozen_statement(conn, month, pi, "pi_merged_quantity_sheet")
+                        frozen = document is not None
+                        if document is None:
+                            statement, lines, _ = generate_statement(conn, scope, user)
+                            document = (statement, lines)
+                        validate_permission(user, document[0])
+                        rows = statement_paper_attachment_rows(conn, document[0], scope)
                 for row in rows:
                     archive.add_attachment(row, pi=pi)
-                content = render_billing_statement_pdf(statement, lines)
-                archive.add_summary(pi, billing_statement_filename(statement), content)
+                content = render_summary(scope, document, frozen=frozen)
+                archive.add_summary(pi, billing_statement_filename(document[0]), content)
                 progress(index)
 
     return pdf_export_cache.enqueue_zip(

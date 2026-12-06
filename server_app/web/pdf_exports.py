@@ -15,6 +15,7 @@ from server_app.pdf import (
     render_quantity_sheet_pdf,
 )
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfQueueFull, pdf_export_cache
+from server_app.pdf.cache_work import SourcedPdf
 from server_app.pdf.renderer import PDF_RENDER_PRIORITY_WARM
 from server_app.runtime_logging import emit_event
 from server_app.web.paper_attachment_exports import enqueue_quantity_paper_zip, enqueue_settlement_paper_zip
@@ -267,6 +268,7 @@ def _start_pdf_export_from_body(
                 connect_db=connect_db,
                 generate_statement=generate_statement,
                 validate_permission=validate_permission,
+                render_summary=_render_billing_summary_pdf,
             )
         else:
             raise ValueError("PDF 导出类型无效")
@@ -548,9 +550,7 @@ def _workflow_source(payload):
 def _render_billing_pdf(payload, *, connect_db, generate_statement, actor, frozen=None):
     frozen = frozen if frozen is not None else _frozen_billing_pdf(payload, connect_db)
     if frozen:
-        return pdf_export_cache.render_cached(
-            _frozen_pdf_cache_key(frozen), lambda: render_billing_statement_pdf(*frozen)
-        )
+        return _render_billing_summary_pdf(payload, frozen, frozen=True)
     if payload["sourceType"] == "pi_merged_technical_service":
         return _generate_billing_pdf(payload, connect_db=connect_db, generate_statement=generate_statement, actor=actor)
     key = billing_pdf_cache_key(payload["month"], payload["pi"], payload["sourceType"])
@@ -575,10 +575,37 @@ def _frozen_pdf_cache_key(document):
     return f"billing-version:{PDF_RENDER_VERSION}:{PDF_RENDER_CODE_FINGERPRINT}:{statement['id']}:{digest}"
 
 
+def _draft_source_digest(document):
+    statement, lines = document
+    # Draft IDs and build time are assigned on each calculation. Keep the line
+    # data, source IDs and notes so a cache hit matches the ZIP's billing inputs.
+    header = {key: value for key, value in statement.items() if key not in ("id", "generatedAt")}
+    details = [{key: value for key, value in line.items() if key not in ("id", "statementId")} for line in lines]
+    return hashlib.sha256(json.dumps((header, details), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _render_billing_summary_pdf(scope, document, *, frozen):
+    if frozen:
+        return pdf_export_cache.render_cached(
+            _frozen_pdf_cache_key(document), lambda: render_billing_statement_pdf(*document)
+        )
+    key = billing_pdf_cache_key(scope["month"], scope["pi"], scope["sourceType"])
+    cached = pdf_export_cache.read_matching_artifact(key, _draft_source_digest(document))
+    if cached is not None:
+        return cached
+    return render_billing_statement_pdf(*document)
+
+
 def _generate_billing_pdf(payload, *, connect_db, generate_statement, actor, render_priority=0):
+    source_is_quantity_sheet = payload["sourceType"] == "quantity_sheet"
     with connect_db() as conn:
+        if source_is_quantity_sheet:
+            conn.execute("BEGIN")
         statement, lines, _ = generate_statement(conn, payload, actor)
-    return render_billing_statement_pdf(statement, lines, priority=render_priority)
+    body = render_billing_statement_pdf(statement, lines, priority=render_priority)
+    if source_is_quantity_sheet:
+        return SourcedPdf(body, _draft_source_digest((statement, lines)))
+    return body
 
 
 def _write_billing_statement_pdf(handler, payload, user, connect_db, generate_statement):

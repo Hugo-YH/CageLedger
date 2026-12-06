@@ -16,7 +16,7 @@ from threading import Lock, Thread
 from typing import BinaryIO
 
 from server_app.config import PDF_CACHE_MAX_BYTES, PDF_CACHE_PATH, PDF_CACHE_TTL_SECONDS, PDF_EXPORT_MAX_PENDING
-from server_app.pdf.cache_work import ArtifactWork, PdfExportJob, PendingArtifacts, ScheduledTask
+from server_app.pdf.cache_work import ArtifactWork, PdfExportJob, PendingArtifacts, ScheduledTask, SourcedPdf
 from server_app.performance import record_stage
 from server_app.runtime_logging import bind_log_context, emit_event
 
@@ -103,8 +103,9 @@ class PdfExportCache:
                 self._artifact_summary_ready = True
             artifacts = self.root / "artifacts"
             if artifacts.exists():
-                for path in artifacts.glob("*.pdf"):
-                    path.unlink(missing_ok=True)
+                for pattern in ("*.pdf", "*.source"):
+                    for path in artifacts.glob(pattern):
+                        path.unlink(missing_ok=True)
 
     def enqueue_artifact(
         self,
@@ -113,7 +114,7 @@ class PdfExportCache:
         key: str,
         filename: str,
         content_type: str,
-        render: Callable[[], bytes],
+        render: Callable[[], bytes | SourcedPdf],
         priority: int = PDF_PRIORITY_USER,
         warm_scope: str | None = None,
     ) -> PdfExportJob:
@@ -201,7 +202,7 @@ class PdfExportCache:
             raise
         return job
 
-    def render_cached(self, key: str, render: Callable[[], bytes]) -> bytes:
+    def render_cached(self, key: str, render: Callable[[], bytes | SourcedPdf]) -> bytes:
         key_lock = self._key_lock(key)
         try:
             with key_lock:
@@ -223,9 +224,16 @@ class PdfExportCache:
                     raise
                 self._record_render(time.perf_counter() - started_at)
                 self._publish_artifact(key, version, path, body)
-                return body
+                return body.body if isinstance(body, SourcedPdf) else body
         finally:
             self._release_key_lock(key, key_lock)
+
+    def read_matching_artifact(self, key: str, source_digest: str) -> bytes | None:
+        self._prune_artifacts()
+        body = self._read_artifact(self.artifact_path(key), source_digest=source_digest)
+        with self._lock:
+            self._metrics["misses" if body is None else "hits"] += 1
+        return body
 
     def snapshot(self):
         self._prune_artifacts()
@@ -317,9 +325,9 @@ class PdfExportCache:
             if not current:
                 self._fail(job_id, "源数据已更新，请重新导出 PDF")
                 return
-            body = render()
+            artifact = render()
             path = self.artifact_path(key)
-            if self._publish_artifact(key, version, path, body):
+            if self._publish_artifact(key, version, path, artifact):
                 self._complete(job_id, path, 1, version=version)
                 emit_event("pdf_export_completed", jobId=job_id, count=1)
                 self._record_render(time.perf_counter() - started_at)
@@ -435,27 +443,43 @@ class PdfExportCache:
         with self._lock:
             return self._generation, self._versions.get(key, 0)
 
-    def _read_artifact(self, path):
+    def _read_artifact(self, path, *, source_digest=None):
         # Open while protected, then read the stable file descriptor outside the
         # lock. An invalidation may unlink the name without breaking this reader.
         with self._lock:
             if not self._artifact_is_current_locked(path):
                 return None
+            if source_digest is not None:
+                try:
+                    source, _, body_digest = path.with_suffix(".source").read_text(encoding="ascii").partition("\n")
+                except (OSError, UnicodeError):
+                    return None
+                if source != source_digest:
+                    return None
             try:
                 stream = path.open("rb")
             except FileNotFoundError:
                 return None
         with stream:
-            return stream.read()
+            body = stream.read()
+        if source_digest is not None and hashlib.sha256(body).hexdigest() != body_digest:
+            return None
+        return body
 
     def _artifact_is_current_locked(self, path):
         # After a full invalidation, leftover files from a failed disk cleanup
         # cannot be accepted until this process publishes the current generation.
         return self._accept_existing_artifacts or path in self._published_artifacts
 
-    def _publish_artifact(self, key, version, path, body):
+    def _publish_artifact(self, key, version, path, artifact):
+        body = artifact.body if isinstance(artifact, SourcedPdf) else artifact
         temporary = self._stage(path, body)
+        source_path = path.with_suffix(".source")
+        temporary_source = None
         try:
+            if isinstance(artifact, SourcedPdf):
+                record = f"{artifact.source_digest}\n{hashlib.sha256(body).hexdigest()}"
+                temporary_source = self._stage(source_path, record.encode("ascii"))
             # Only atomic publication is serialized with invalidation; writing
             # potentially large temporary files never holds the metadata lock.
             with self._publication_lock, self._lock:
@@ -465,6 +489,10 @@ class PdfExportCache:
                     old_size = path.stat().st_size if self._artifact_is_current_locked(path) else None
                 except FileNotFoundError:
                     old_size = None
+                if temporary_source is None:
+                    source_path.unlink(missing_ok=True)
+                else:
+                    os.replace(temporary_source, source_path)
                 os.replace(temporary, path)
                 self._published_artifacts.add(path)
                 self._artifact_revision += 1
@@ -474,6 +502,8 @@ class PdfExportCache:
                 return True
         finally:
             temporary.unlink(missing_ok=True)
+            if temporary_source is not None:
+                temporary_source.unlink(missing_ok=True)
 
     def _stage(self, path: Path, body: bytes):
         return self._stage_file(path, lambda stream: stream.write(body))
@@ -581,6 +611,7 @@ class PdfExportCache:
                 del self._latency_samples[:-PDF_LATENCY_SAMPLE_LIMIT]
 
     def _unlink_artifact_locked(self, path):
+        path.with_suffix(".source").unlink(missing_ok=True)
         try:
             size = path.stat().st_size
         except FileNotFoundError:

@@ -14,13 +14,16 @@ from server_app.composition import (
 )
 from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacuc_upload
 from server_app.legacy import initialize_schema
+from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfExportCache
 from server_app.repositories.quantity_paper_attachments import save_paper_attachment
 from server_app.web.paper_attachment_exports import enqueue_settlement_paper_zip
 from server_app.web.pdf_exports import (
     _enqueue_billing_pdf,
     _frozen_pdf_cache_key,
     _render_billing_pdf,
+    _render_billing_summary_pdf,
     _start_billing_export,
+    billing_pdf_cache_key,
 )
 
 ADMIN = {"id": "admin", "username": "admin", "displayName": "系统管理员", "role": "admin", "roomIds": []}
@@ -580,6 +583,7 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                 connect_db=lambda: self.conn,
                 generate_statement=generate,
                 validate_permission=Mock(),
+                render_summary=_render_billing_summary_pdf,
             )
         queued = enqueue.call_args.kwargs
         self.assertEqual(queued["total"], 2)
@@ -591,28 +595,68 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as root,
             patch("server_app.domains.quantity.paper_attachments.PAPER_ATTACHMENT_ROOT", Path(root)),
-            patch(
-                "server_app.web.paper_attachment_exports.render_billing_statement_pdf", return_value=b"%PDF summary"
-            ) as render,
+            patch("server_app.web.pdf_exports.render_billing_statement_pdf") as render,
         ):
             (Path(root) / stored_name).write_bytes(b"%PDF paper")
-            queued["write"](output, progress)
+            cache = PdfExportCache(Path(root) / "cache")
+            with patch("server_app.web.pdf_exports.pdf_export_cache", cache):
+                render.side_effect = [b"%PDF frozen cached", b"%PDF draft cached"]
+                cache.render_cached(_frozen_pdf_cache_key((frozen, lines)), lambda: render(frozen, lines))
+                with patch.object(cache, "enqueue_artifact") as warmup:
+                    _enqueue_billing_pdf(
+                        "2027-04",
+                        "王力",
+                        ADMIN["id"],
+                        connect_db=lambda: self.conn,
+                        generate_statement=generate_billing_statement_by_pi,
+                        actor=ADMIN,
+                        priority=PDF_PRIORITY_WARM,
+                    )
+                warm_task = warmup.call_args.kwargs
+                cache.render_cached(warm_task["key"], warm_task["render"])
+                render.reset_mock(side_effect=True)
+                queued["write"](output, progress)
+                render.assert_not_called()
 
-        render.assert_any_call(frozen, lines)
         self.assertEqual(generate.call_count, 1)
         self.assertEqual(generate.call_args.args[1]["month"], "2027-04")
         progress.assert_has_calls([unittest.mock.call(1), unittest.mock.call(2)])
         with zipfile.ZipFile(output) as archive:
             paper = f"王力/王力课题组 {IACUC}-数量统计表（2027年03月）测试房间.pdf"
             self.assertEqual(
-                archive.namelist(),
-                [
-                    paper,
-                    "王力/王力课题组实验动物饲养费核算汇总表 2027年03月.pdf",
-                    "王力/王力课题组实验动物饲养费核算汇总表 2027年04月.pdf",
-                ],
+                {name: archive.read(name) for name in archive.namelist()},
+                {
+                    paper: b"%PDF paper",
+                    "王力/王力课题组实验动物饲养费核算汇总表 2027年03月.pdf": b"%PDF frozen cached",
+                    "王力/王力课题组实验动物饲养费核算汇总表 2027年04月.pdf": b"%PDF draft cached",
+                },
             )
-            self.assertEqual(archive.read(paper), b"%PDF paper")
+
+    def test_settlement_archive_renders_its_snapshot_on_a_mismatched_draft_cache_hit(self):
+        self.insert_sheet("included", month="2027-03")
+        self.conn.commit()
+        scope = {"month": "2027-03", "pi": "王力", "sourceType": "quantity_sheet", "persist": False}
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("server_app.web.pdf_exports.render_billing_statement_pdf") as render,
+        ):
+            cache = PdfExportCache(Path(root))
+            with patch("server_app.web.pdf_exports.pdf_export_cache", cache):
+                render.side_effect = [b"%PDF ordinary export", b"%PDF package snapshot"]
+                self.assertEqual(
+                    _render_billing_pdf(
+                        scope,
+                        connect_db=lambda: self.conn,
+                        generate_statement=generate_billing_statement_by_pi,
+                        actor=ADMIN,
+                    ),
+                    b"%PDF ordinary export",
+                )
+                statement, lines, _ = generate_billing_statement_by_pi(self.conn, scope, ADMIN)
+                snapshot = ({**statement, "owner": "已更新的实验负责人"}, lines)
+                self.assertEqual(_render_billing_summary_pdf(scope, snapshot, frozen=False), b"%PDF package snapshot")
+                key = billing_pdf_cache_key(scope["month"], scope["pi"])
+                self.assertEqual(cache.artifact_path(key).read_bytes(), b"%PDF ordinary export")
 
 
 if __name__ == "__main__":
