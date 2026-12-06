@@ -209,7 +209,7 @@ Codex 云端负责日常开发、验收、按影响范围的测试和交付任�
 
 可选 Mac mini Runner 使用原生 host 标签、capacity 1，并共用宿主锁和资源保护；工作流仅允许手动触发。部署见 [macos-gitea-runner.md](macos-gitea-runner.md)。
 
-Mac mini `release:local` 保留正式发版能力及平台专用转换器校验。云端普通打包不依赖该入口。当前云端 WebKit 系统库受限，不能报告完整跨浏览器门禁或 Linux 正式发布管线已全部适配；提交、推送、产物上传、正式发版与生产部署按各自授权执行。云端操作见 [cloud-development.md](cloud-development.md)。
+Mac mini `release:local` 保留正式发版能力及平台专用转换器校验。云端用受管入口验证 Chromium、Firefox 与 WebKit，实际覆盖范围以结构化报告为准。提交、推送、产物上传、正式发版与生产部署按各自授权执行。云端操作见 [cloud-development.md](cloud-development.md)。
 
 发布验证覆盖最终待打标签和构建的代码状态，包括版本及更新记录的修改。发布记录保留来源提交、门禁结果和最终标签；验证后的新改动按受影响范围重新检查，不复用已失效的结果。
 

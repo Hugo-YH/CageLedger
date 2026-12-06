@@ -11,13 +11,13 @@
 - Python 依赖分为运行依赖 `requirements.txt` 和开发依赖 `requirements-dev.txt`。
 
 ```bash
-npx --yes --package npm@11.21.1 npm ci
+npx --yes --package npm@11.21.1 npm ci --strict-peer-deps
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 CAGELEDGER_EPHEMERAL_DB=1 npm run dev
 ```
 
-现有依赖基线已在 Node 22.23.3 / npm 11.21.1 下验证默认策略的干净安装；npm 10.9.9 的默认 `ci` 对既有 React peer 图仍报锁文件缺项。`antd-mobile` 间接使用的 `@react-spring/web` 声明尚未覆盖 React 19，严格 peer 检查仍失败；实际交互回归通过不能替代上游兼容声明。不要用自动降级移动组件或新增 `--force` 绕过。现有 Dockerfile 使用 `--legacy-peer-deps`，与本地默认安装策略的差异仍须在单独的依赖兼容任务中收敛。
+React 19 的依赖树使用 npm 严格 peer 检查。`antd-mobile` 使用支持 React 19 的 React Spring 10。其 `staged-components` 上游尚未发布 React 19 兼容版，项目通过本地包保留分阶段渲染接口，许可证随源码分发。VitePress 1.x 的 DocSearch 固定到同一主版本中支持 React 19 的 3.9.0。升级上游时，先核查其依赖声明及本项目的移动交互和文档搜索。见 [staged-components 许可证](src/vendor/staged-components/LICENSE)。
 
 开发页面为 `http://localhost:5173`，Vite 将 `/api` 代理到 `http://127.0.0.1:5174`。开发机通过 Tailscale 访问 `100.64.0.2` 上的 Gitea；跨设备联调使用开发机自己的 Tailscale 地址。访问与远端切换步骤见 [本地开发](wiki/本地开发.md)。
 

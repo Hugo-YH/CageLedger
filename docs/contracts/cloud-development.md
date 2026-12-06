@@ -46,6 +46,8 @@ npx playwright install chromium firefox webkit
 
 Linux 还需浏览器系统库、中文字体、Poppler 与可执行的 LibreOffice Writer。先检查现有能力；有系统安装权限时使用 `npx playwright install-deps` 和发行版包管理器。非 root 云用户不能假定有 sudo；缺失依赖须明确诊断，不能跳过校验来报告通过。开发转换器可用不等同于正式发布转换器已满足供应链信任要求。
 
+云端工作区若已将 WebKit 系统库安装到同级 `tooling/browser-libs`，`npm run test:e2e:compat` 会在系统链接器缺少 GLES 时，用 bubblewrap 为 WebKit 测试进程挂载临时链接器缓存。浏览器通过原有 Playwright 校验后启动，主机系统库和链接器配置由环境管理。
+
 ## 开发、验收与测试
 
 ```bash
@@ -135,4 +137,4 @@ Git/API 的 `CAGELEDGER_GITEA_TOKEN` 是代理注入绑定，不能在进程里�
 
 软件版本发布、环境配置发布和生产 NAS 部署分别授权；本流程不自动部署 NAS。生产 NAS 的镜像拉取入口为 `ddns.cellnucle.us:3333`。改变云端 API 或 Tailnet Git 地址时，镜像拉取仍按部署配置解析 Registry、认证 realm 和 blob 地址。
 
-`release:local` 作为 Mac mini 受管正式发布入口保留，仍有平台专用转换器信任和完整交付核验。当前云端 WebKit 系统库未齐，默认启动校验受限；只有补齐依赖并实际通过后才能报告完整三浏览器门禁。它不是云端普通构建前置步骤；未经完整适配和验证，不能宣称该正式发布管线已迁移到 Linux。已有版本、标签和制品保持不可覆盖；生产部署另行授权。恢复及证据规则见 [发布工程](release-engineering.md)。
+`release:local` 作为 Mac mini 受管正式发布入口保留，仍有平台专用转换器信任和完整交付核验。云端按实际结果记录 Firefox 和 WebKit 兼容测试，完整三浏览器门禁需通过全部对应范围。已有版本、标签和制品保持不可覆盖；生产部署另行授权。恢复及证据规则见 [发布工程](release-engineering.md)。

@@ -9,11 +9,12 @@ FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS frontend-deps
 WORKDIR /build
 
 COPY package.json package-lock.json ./
+COPY src/vendor/staged-components ./src/vendor/staged-components
 COPY scripts/retry_command.sh scripts/with_build_ca.sh ./scripts/
 RUN --mount=type=cache,id=cageledger-npm,target=/root/.npm,sharing=locked \
     --mount=type=secret,id=proxy_ca \
     --mount=type=secret,id=ca_bundle \
-    bash scripts/with_build_ca.sh bash scripts/retry_command.sh npm ci --legacy-peer-deps --prefer-offline --no-audit \
+    bash scripts/with_build_ca.sh bash scripts/retry_command.sh npm ci --strict-peer-deps --prefer-offline --no-audit \
     --fetch-retries=5 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000
 
 FROM frontend-deps AS frontend
