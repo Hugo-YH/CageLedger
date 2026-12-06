@@ -19,7 +19,7 @@ import {
 } from "../../../../domain/quantitySheets";
 import type { QuantityRowHandle } from "../components/QuantityEditorPages";
 import {
-  todayMonth,
+  defaultQuantitySheetMonth,
   QUANTITY_ROWS_PER_PAGE,
   makeEditorRows,
   hasRowContent,
@@ -40,7 +40,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   const roomsQuery = useQuantitySheetRooms(metadataEnabled);
   const identitiesQuery = usePrincipalIdentities(metadataEnabled);
   const rooms = roomsQuery.data?.items || [];
-  const [draft, setDraft] = useState(() => createQuantitySheet(todayMonth, user.displayName));
+  const [draft, setDraft] = useState(() => createQuantitySheet(defaultQuantitySheetMonth(), user.displayName));
   const rowRefs = useRef<Array<QuantityRowHandle | null>>([]);
   const { validationIssues, setValidationIssues, validationRowsExpanded, validateSheet, resetValidation } =
     useQuantityValidation(rowRefs);
@@ -377,7 +377,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     resetValidation();
     iacucLookup.reset();
     peopleEdits.current = { code: "", pi: false, owner: false };
-    const next = createQuantitySheet(todayMonth, user.displayName);
+    const next = createQuantitySheet(defaultQuantitySheetMonth(), user.displayName);
     setDraft(next);
     setEditorRows(makeEditorRows(next));
     setExists(false);

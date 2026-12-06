@@ -127,6 +127,39 @@
   width: 100%;
 }
 
+.workflow-reimbursement-fields .workflow-reimbursement-number {
+  position: relative;
+  font-family: var(--ant-font-family, inherit);
+  font-size: var(--ant-font-size, 14px);
+  line-height: var(--ant-line-height, 1.5714);
+}
+
+.workflow-reimbursement-fields .workflow-reimbursement-number .ant-input {
+  padding-inline: 11px;
+  font: inherit;
+}
+
+.workflow-reimbursement-fields .workflow-reimbursement-number-highlight {
+  position: absolute;
+  inset: 1px 12px;
+  align-content: center;
+  overflow: hidden;
+  color: transparent;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
+.workflow-reimbursement-fields .workflow-reimbursement-number-placeholder {
+  color: var(--danger-text);
+}
+
+@media (forced-colors: active) {
+  .workflow-reimbursement-fields .workflow-reimbursement-number-highlight {
+    display: none;
+  }
+}
+
 .workflow-reimbursement-fields .workflow-reimbursement-remove {
   margin-top: 30px;
 }
@@ -144,6 +177,11 @@
 }
 
 @media (width < 768px) {
+  .workflow-reimbursement-fields .workflow-reimbursement-number {
+    font-size: var(--ant-font-size-lg, 16px);
+    line-height: var(--ant-line-height-lg, 1.5);
+  }
+
   [data-feature="workflow"] .workflow-list {
     gap: var(--space-2);
   }

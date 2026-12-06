@@ -1,7 +1,46 @@
 import { InfoCircleOutlined, MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
-import { AutoComplete, Button, Form, Input, InputNumber, type AutoCompleteProps } from "antd";
+import {
+  AutoComplete,
+  Button,
+  Form,
+  Input,
+  InputNumber,
+  type AutoCompleteProps,
+  type InputProps,
+  type InputRef,
+} from "antd";
+import { useRef, type Ref } from "react";
 
+import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
 import { HelpPopover } from "../../../components/ui/HelpPopover";
+
+function ReimbursementNumberInput({ value, onScroll, ...props }: InputProps & { ref?: Ref<InputRef> }) {
+  const highlights = useRef<HTMLSpanElement>(null);
+  const text = typeof value === "string" ? value : "";
+  return (
+    <div className="workflow-reimbursement-number">
+      <Input
+        {...props}
+        value={value}
+        onScroll={(event) => {
+          if (highlights.current) highlights.current.scrollLeft = event.currentTarget.scrollLeft;
+          onScroll?.(event);
+        }}
+      />
+      <span aria-hidden="true" className="workflow-reimbursement-number-highlight" ref={highlights}>
+        {text.includes("*") &&
+          text.split(/(\*+)/).map((part, index) => (
+            <span
+              key={index}
+              className={part.startsWith("*") ? "workflow-reimbursement-number-placeholder" : undefined}
+            >
+              {part}
+            </span>
+          ))}
+      </span>
+    </div>
+  );
+}
 
 /** Shared by return registration and later reimbursement recording. */
 export function ReimbursementFormFields({
@@ -34,13 +73,16 @@ export function ReimbursementFormFields({
                     <>
                       报销单号{" "}
                       <HelpPopover label="报销单号生成说明" icon={<InfoCircleOutlined aria-hidden="true" />}>
-                        已按本月自动生成 BXD1001YYYYMM000，请核对是否正确并完善报销单号
+                        请按原单核对年份，并用实际月份和流水号替换星号。
                       </HelpPopover>
                     </>
                   }
-                  rules={[{ required: true, message: "请填写报销单号" }]}
+                  rules={[
+                    { required: true, whitespace: true, message: "请填写报销单号" },
+                    { pattern: /^[^*]*$/, message: "请替换报销单号中的 *" },
+                  ]}
                 >
-                  <Input placeholder="报销单号" />
+                  <ReimbursementNumberInput placeholder="报销单号" />
                 </Form.Item>
                 <Form.Item
                   {...restField}
@@ -65,7 +107,7 @@ export function ReimbursementFormFields({
                 block
                 icon={<PlusOutlined aria-hidden />}
                 type="dashed"
-                onClick={() => add({ formNo: "", amount: undefined, fundingBookNo: "" })}
+                onClick={() => add({ formNo: defaultReimbursementFormNo(), amount: undefined, fundingBookNo: "" })}
               >
                 添加报销单号
               </Button>

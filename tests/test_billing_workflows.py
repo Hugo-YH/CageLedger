@@ -259,6 +259,31 @@ class BillingWorkflowListTests(unittest.TestCase):
                 {},
             )
 
+    def test_registration_and_recording_reject_unfilled_reimbursement_numbers(self):
+        self._insert_workflow("wf-1", "v-1", "2026-12", "张教授", "李登记", "Z2026001", 100, "statement_sent")
+        entries = [{"formNo": "BXD10012026**000256", "amount": 100}]
+        registration = {
+            "signedStatementReturned": True,
+            "reimbursementFormReturned": True,
+            "reimbursementForms": entries,
+        }
+        with self.assertRaisesRegex(ValueError, "请替换报销单号中的"):
+            update_workflow_status(self.conn, "wf-1", "statement_archived", ADMIN, "交回登记", registration)
+
+        entries[0]["formNo"] = "BXD1001202611000256"
+        _, version, _ = update_workflow_status(self.conn, "wf-1", "statement_archived", ADMIN, "交回登记", registration)
+        self.assertEqual(version["statement"]["reimbursementFormNos"], ["BXD1001202611000256"])
+
+        with self.assertRaisesRegex(ValueError, "请替换报销单号中的"):
+            record_archived_reimbursement(
+                self.conn, "wf-1", [{"formNo": "BXD1001202612000**9", "amount": 50}], ADMIN, "补录"
+            )
+        _, version, _ = record_archived_reimbursement(
+            self.conn, "wf-1", [{"formNo": "BXD1001202612000129", "amount": 50}], ADMIN, "补录"
+        )
+        self.assertEqual(version["statement"]["reimbursementFormNos"], ["BXD1001202611000256", "BXD1001202612000129"])
+        self.assertEqual(version["statement"]["receivedAmount"], 150)
+
     def test_registration_persists_reimbursement_funding_book_no(self):
         self._insert_workflow("wf-1", "v-1", "2026-07", "张教授", "李登记", "Z2026001", 100, "statement_sent")
         workflow, version, _ = update_workflow_status(

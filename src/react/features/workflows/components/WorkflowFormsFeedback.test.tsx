@@ -259,7 +259,7 @@ it("opens the reimbursement number help from a focusable button and dismisses it
   expect(help).toHaveFocus();
   fireEvent.click(help);
   expect(help).toHaveAttribute("aria-expanded", "true");
-  await screen.findByText("已按本月自动生成 BXD1001YYYYMM000，请核对是否正确并完善报销单号");
+  await screen.findByText("请按原单核对年份，并用实际月份和流水号替换星号。");
   fireEvent.keyDown(help, { key: "Escape" });
   expect(help).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByPlaceholderText("报销单号")).toHaveValue("BX-001");
@@ -437,6 +437,7 @@ it("retries the failed scan without opening the file picker or repeating registr
 
 it("focuses the first invalid Ant field after validation releases the submission lock", async () => {
   renderWorkflowForm("recording", vi.fn());
+  fireEvent.change(screen.getByPlaceholderText("报销单号"), { target: { value: "BXD1001202611000256" } });
   const amount = screen.getByPlaceholderText("金额（元）");
   fireEvent.click(screen.getByRole("button", { name: "保存补录" }));
   await screen.findByText("请填写金额");

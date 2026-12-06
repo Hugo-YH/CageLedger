@@ -1,9 +1,15 @@
+import dayjs from "dayjs";
 import type { QuantitySheet, QuantitySheetRow } from "../../api/contracts";
 import { createQuantityRow } from "../../../domain/quantitySheets";
 import { formatPersonNames } from "../../../domain/personNames";
 
-export const todayMonth = new Date().toISOString().slice(0, 7);
 export const QUANTITY_ROWS_PER_PAGE = 31;
+
+export function defaultQuantitySheetMonth() {
+  const today = dayjs();
+  const month = today.date() <= 15 ? today.subtract(1, "month") : today;
+  return month.format("YYYY-MM");
+}
 
 export function quantityAutoFillState(
   value: string,

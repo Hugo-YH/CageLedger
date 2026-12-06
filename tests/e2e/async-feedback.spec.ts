@@ -63,8 +63,25 @@ for (const recording of [false, true]) {
       await dialog.getByRole("switch", { name: "报销单", exact: true }).click();
     }
     const formNo = dialog.getByRole("textbox", { name: /报销单号/ });
-    await formNo.fill("BX-RETRY-001");
+    const submit = dialog.getByRole("button", { name: recording ? "保存补录" : "保存登记" });
+    const year = await page.evaluate(() => new Date().getFullYear());
+    await expect(formNo).toHaveValue(`BXD1001${year}**000***`);
+    const placeholders = dialog.locator(".workflow-reimbursement-number-placeholder");
+    await expect(placeholders).toHaveText(["**", "***"]);
+    expect(await placeholders.first().evaluate((node) => getComputedStyle(node).color)).toBe(
+      await dialog.evaluate((node) => {
+        const sample = document.createElement("span");
+        sample.style.color = "var(--danger-text)";
+        node.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+      }),
+    );
     await dialog.getByRole("spinbutton", { name: "金额（元）" }).fill("20");
+    await submit.click();
+    await expect(dialog.getByText("请替换报销单号中的 *", { exact: true })).toBeVisible();
+    expect(writes).toBe(0);
     for (const viewport of [
       { width: 1440, height: 900 },
       { width: 1180, height: 820 },
@@ -73,6 +90,7 @@ for (const recording of [false, true]) {
       { width: 844, height: 390 },
     ]) {
       await page.setViewportSize(viewport);
+      await expect(formNo).toHaveCSS("font-size", viewport.width < 768 ? "16px" : "14px");
       if (!recording) {
         const toggle = dialog.getByRole("switch", { name: "饲养费结算单", exact: true });
         await expect(toggle).toHaveCSS("height", "22px");
@@ -100,7 +118,8 @@ for (const recording of [false, true]) {
       await page.screenshot({ path, animations: "disabled" });
       await testInfo.attach(`workflow-form-${viewport.width}`, { path, contentType: "image/png" });
     }
-    const submit = dialog.getByRole("button", { name: recording ? "保存补录" : "保存登记" });
+    await formNo.fill("BX-RETRY-001");
+    await expect(placeholders).toHaveCount(0);
     await submit.click();
     await expect.poll(() => writes).toBe(1);
     await expect(submit).toHaveClass(/ant-btn-loading/);

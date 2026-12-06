@@ -63,7 +63,7 @@ test("a new quantity sheet brings in an editable count from the previous month",
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
+  await page.clock.setFixedTime(new Date("2027-01-15T12:00:00Z"));
   await page.goto("/app");
   await ensureTestInfrastructure(page);
   const source = await page.request.post("/api/quantity-sheets", {
@@ -87,6 +87,16 @@ test("a new quantity sheet brings in an editable count from the previous month",
   let currentId: string | undefined;
   try {
     await openQuantityEntry(page);
+    const month = page.getByRole("textbox", { name: "月份", exact: true });
+    await expect(month).toHaveValue("2026-12");
+    await month.click();
+    const monthPicker = page.locator(".ant-picker-dropdown:visible");
+    await monthPicker.getByRole("button", { name: /^下一年/ }).click();
+    await monthPicker.locator('[title="2027-01"]').click();
+    await expect(month).toHaveValue("2027-01");
+    await month.click();
+    await monthPicker.getByRole("button", { name: /^上一年/ }).click();
+    await monthPicker.locator('[title="2026-12"]').click();
     await page.getByRole("combobox", { name: "房间号", exact: true }).click();
     await page.locator(".ant-select-dropdown:visible").getByText("8014", { exact: true }).click();
     await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
@@ -122,7 +132,7 @@ test("a new quantity sheet brings in an editable count from the previous month",
 
 test("a new quantity sheet keeps its cell values when changing month and saves the new date once", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.setFixedTime(new Date("2026-11-25T12:00:00Z"));
+  await page.clock.setFixedTime(new Date("2026-11-16T12:00:00Z"));
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");

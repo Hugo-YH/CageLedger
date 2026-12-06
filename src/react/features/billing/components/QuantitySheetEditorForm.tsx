@@ -10,7 +10,7 @@ import { createQuantityRow } from "../../../../domain/quantitySheets";
 import { ActionButton, CommandBar, ReadOnlyInput } from "../../../components/ui";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import type { QuantitySheetEditor } from "../hooks/useQuantitySheetEditor";
-import { todayMonth, QUANTITY_ROWS_PER_PAGE, quantityAutoFillState } from "../quantitySheetEditorModel";
+import { QUANTITY_ROWS_PER_PAGE, quantityAutoFillState } from "../quantitySheetEditorModel";
 import { quantityValidationProps } from "../quantityValidation";
 import { QuantityFieldError } from "./QuantityFieldError";
 import { QuantityBillingOptions } from "./QuantityBillingOptions";
@@ -97,7 +97,7 @@ export function QuantitySheetEditorForm({
                 picker="month"
                 format="YYYY-MM"
                 value={draft.month ? dayjs(draft.month) : null}
-                disabledDate={(current) => Boolean(current && current.isAfter(dayjs(todayMonth).endOf("month")))}
+                disabledDate={(current) => current.isAfter(dayjs(), "month")}
                 onChange={(date) => setField("month", date ? date.format("YYYY-MM") : "")}
               />
               <QuantityFieldError issues={validationIssues} target={{ field: "month" }} />

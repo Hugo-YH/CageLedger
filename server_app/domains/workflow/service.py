@@ -48,6 +48,19 @@ def _reimbursement_required(statement, deps):
         return False
 
 
+def _normalize_reimbursement_forms(entries, deps):
+    forms = []
+    for entry in entries or []:
+        form_no = deps.clean_text(entry.get("formNo", ""))
+        if "*" in form_no:
+            raise ValueError("请替换报销单号中的 *")
+        amount = max(deps.as_float(entry.get("amount")) or 0, 0)
+        funding_book_no = deps.clean_text(entry.get("fundingBookNo", ""))
+        if form_no:
+            forms.append({"formNo": form_no, "amount": amount, "fundingBookNo": funding_book_no})
+    return forms
+
+
 def save_billing_statement_workflow(conn, statement, lines, actor, note, deps):
     source_type = deps.normalize_workflow_source(statement.get("sourceType", ""))
     scope_type, scope_key = deps.workflow_scope_for_statement(statement)
@@ -341,13 +354,7 @@ def update_workflow_status(conn, workflow_id, next_status, actor, note, deps, re
                     else "饲养费结算单"
                 )
                 raise ValueError(f"交回登记时请确认已交回{label}")
-            reimbursement_forms = []
-            for entry in registration.get("reimbursementForms") or []:
-                form_no = deps.clean_text(entry.get("formNo", ""))
-                amount = max(deps.as_float(entry.get("amount")) or 0, 0)
-                funding_book_no = deps.clean_text(entry.get("fundingBookNo", ""))
-                if form_no:
-                    reimbursement_forms.append({"formNo": form_no, "amount": amount, "fundingBookNo": funding_book_no})
+            reimbursement_forms = _normalize_reimbursement_forms(registration.get("reimbursementForms"), deps)
             reimbursement_required = _reimbursement_required(statement, deps)
             if not reimbursement_required and (registration.get("reimbursementFormReturned") or reimbursement_forms):
                 raise ValueError("结算金额为 0，无需交回报销单")
@@ -454,13 +461,7 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
     statement = dict(version.get("statement") or {})
     if not _reimbursement_required(statement, deps):
         raise ValueError("结算金额为 0，无需交回报销单")
-    forms = []
-    for entry in reimbursement_forms or []:
-        form_no = deps.clean_text(entry.get("formNo", ""))
-        amount = max(deps.as_float(entry.get("amount")) or 0, 0)
-        funding_book_no = deps.clean_text(entry.get("fundingBookNo", ""))
-        if form_no:
-            forms.append({"formNo": form_no, "amount": amount, "fundingBookNo": funding_book_no})
+    forms = _normalize_reimbursement_forms(reimbursement_forms, deps)
     if not forms:
         raise ValueError("请填写报销单号和金额")
     merged_forms = list(statement.get("reimbursementForms") or []) + forms
