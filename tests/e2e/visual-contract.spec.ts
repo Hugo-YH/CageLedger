@@ -46,7 +46,38 @@ test("quantity workspace keeps its desktop and mobile layout contract", async ({
   await expect(entryTable.getByRole("combobox")).toHaveCount(0);
   await animalDetails.click();
   await expect(animalDetails).toHaveAttribute("aria-checked", "true");
-  await expect(entryTable.getByRole("combobox", { name: "第 1 行增加类型", exact: true })).toBeVisible();
+  const addedCount = entryTable.getByRole("spinbutton", { name: "第 1 行增加", exact: true });
+  const removedCount = entryTable.getByRole("spinbutton", { name: "第 1 行减少", exact: true });
+  const addedType = entryTable.getByRole("combobox", { name: "第 1 行增加类型", exact: true });
+  const removedType = entryTable.getByRole("combobox", { name: "第 1 行减少类型", exact: true });
+  const visibleOptions = page.locator(".ant-select-dropdown:visible").getByRole("option");
+  await expect(entryTable.getByRole("combobox")).toHaveCount(0);
+  const fullAddedWidth = (await addedCount.boundingBox())!.width;
+  const fullRemovedWidth = (await removedCount.boundingBox())!.width;
+  await addedCount.fill("5");
+  await expect(addedType).toBeVisible();
+  await expect(removedType).toHaveCount(0);
+  expect((await addedCount.boundingBox())!.width).toBeLessThan(fullAddedWidth);
+  await addedType.click();
+  await expect(visibleOptions).toHaveText(["购入", "转入", "分笼"]);
+  const optionLabels = page.locator(".ant-select-dropdown:visible .ant-select-item-option-content");
+  expect(
+    await optionLabels.evaluateAll((labels) => labels.every((label) => label.scrollWidth <= label.clientWidth)),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await removedCount.fill("2");
+  await expect(removedType).toBeVisible();
+  expect((await removedCount.boundingBox())!.width).toBeLessThan(fullRemovedWidth);
+  await removedType.click();
+  await expect(visibleOptions).toHaveText(["取材", "死亡", "转出"]);
+  await page.keyboard.press("Escape");
+  await addedCount.fill("");
+  await expect(addedType).toHaveCount(0);
+  await expect(removedType).toBeVisible();
+  expect((await addedCount.boundingBox())!.width).toBeCloseTo(fullAddedWidth, 0);
+  await removedCount.fill("0");
+  await expect(removedType).toHaveCount(0);
+  expect((await removedCount.boundingBox())!.width).toBeCloseTo(fullRemovedWidth, 0);
   await expect(page.locator(".quantity-entry-wrap")).toHaveCSS("max-height", "none");
 
   await page.getByRole("textbox", { name: /月份/ }).click();
@@ -81,16 +112,16 @@ test("quantity workspace keeps its desktop and mobile layout contract", async ({
   await attachViewport(page, testInfo, "quantity-760");
 
   const month = editor.locator('label[for="quantity-sheet-month"]');
-  const room = editor.locator('label[for="quantity-sheet-room"]');
+  const registrar = editor.getByText("登记人员", { exact: true });
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const monthBox = (await month.boundingBox())!;
-    const roomBox = (await room.boundingBox())!;
+    const registrarBox = (await registrar.boundingBox())!;
     if (width === 390) {
-      expect(monthBox.y).toBeCloseTo(roomBox.y, 0);
-      expect(monthBox.x + monthBox.width).toBeLessThan(roomBox.x);
+      expect(monthBox.y).toBeCloseTo(registrarBox.y, 0);
+      expect(monthBox.x + monthBox.width).toBeLessThan(registrarBox.x);
     } else {
-      expect(monthBox.y + monthBox.height).toBeLessThan(roomBox.y);
+      expect(monthBox.y + monthBox.height).toBeLessThan(registrarBox.y);
     }
     await attachViewport(page, testInfo, `quantity-${width}`);
   }

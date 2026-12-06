@@ -202,7 +202,13 @@ it("keeps date and transfer edits local while only numeric changes notify balanc
         <tr>
           <QuantityEntryCells
             ref={ref}
-            row={{ ...createQuantityRow("2026-10", true), addedType: "转入", removedType: "转出" }}
+            row={{
+              ...createQuantityRow("2026-10", true),
+              addedCount: 1,
+              addedType: "转入",
+              removedCount: 1,
+              removedType: "转出",
+            }}
             index={0}
             animalDetails
             month="2026-10"
@@ -295,7 +301,13 @@ it("unmounts animal controls without discarding row values or its live save hand
 it("associates a transfer error with its input and clears only the edited row error without publishing the draft", () => {
   const ref = createRef<QuantityRowHandle>();
   const changed = vi.fn();
-  const row = { ...createQuantityRow("2026-10", true), addedType: "转入", removedType: "转出" };
+  const row = {
+    ...createQuantityRow("2026-10", true),
+    addedCount: 1,
+    addedType: "转入",
+    removedCount: 1,
+    removedType: "转出",
+  };
   render(
     <table>
       <tbody>
@@ -334,4 +346,10 @@ it("associates a transfer error with its input and clears only the edited row er
   fireEvent.change(animalCount, { target: { value: "2" } });
   expect(animalCount).not.toHaveAttribute("aria-invalid");
   expect(changed).toHaveBeenCalledTimes(2);
+
+  const removedCount = screen.getByLabelText("第 1 行减少");
+  fireEvent.change(removedCount, { target: { value: "0" } });
+  expect(screen.queryByLabelText("第 1 行转出伦理号")).not.toBeInTheDocument();
+  fireEvent.change(removedCount, { target: { value: "2" } });
+  expect(screen.getByLabelText("第 1 行转出伦理号")).not.toHaveAttribute("aria-invalid");
 });

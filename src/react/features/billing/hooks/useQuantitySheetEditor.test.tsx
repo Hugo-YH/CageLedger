@@ -528,7 +528,7 @@ describe("quantity editor draft lifecycle", () => {
     const { result } = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
     act(() => result.current.loadForEdit(savedSheet()));
-    const liveRow = { ...createQuantityRow("2026-09", true), addedCount: 2, removedType: "转出" };
+    const liveRow = { ...createQuantityRow("2026-09", true), addedCount: 2, removedCount: 1, removedType: "转出" };
     const setValidationIssues = vi.fn();
     result.current.rowRefs.current = [{ getRow: () => liveRow, setCalculated: vi.fn(), setValidationIssues }];
     act(() => result.current.requestSave(submitEvent()));

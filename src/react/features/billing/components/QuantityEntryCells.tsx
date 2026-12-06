@@ -15,8 +15,8 @@ import {
 } from "./quantityEntry";
 
 const relatedValidationFields: Partial<Record<keyof QuantitySheetRow, QuantitySheetValidationIssue["field"][]>> = {
-  addedCount: ["addedType"],
-  removedCount: ["removedType"],
+  addedCount: ["addedType", "transferInFromIacuc"],
+  removedCount: ["removedType", "transferOutToIacuc"],
   addedType: ["transferInFromIacuc"],
   removedType: ["transferOutToIacuc"],
 };
@@ -109,6 +109,8 @@ export const QuantityEntryCells = memo(
       [row, automaticDate, appliedOpening, date, animalCount, cageCount, clearValidationIssue],
     );
     const { addedCount, removedCount } = row;
+    const hasAddition = (addedCount ?? 0) > 0;
+    const hasRemoval = (removedCount ?? 0) > 0;
     useEffect(() => {
       onChanged();
     }, [addedCount, removedCount, animalCount, cageCount, onChanged]);
@@ -260,40 +262,45 @@ export const QuantityEntryCells = memo(
                 data-quantity-row={index}
                 data-quantity-field="addedCount"
               />
-              <Select
-                {...validation("addedType")}
-                aria-label={`第 ${index + 1} 行增加类型`}
-                className="quantity-type-select"
-                options={[
-                  { label: "类型", value: "" },
-                  { label: "购入", value: "购入" },
-                  { label: "转入", value: "转入" },
-                  { label: "分笼", value: "分笼" },
-                ]}
-                value={row.addedType}
-                onChange={(value) => update("addedType", value)}
-                onKeyDown={handleTab}
-                data-quantity-focusable="true"
-                data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
-                data-quantity-row={index}
-                data-quantity-field="addedType"
-              />
-              {fieldError("addedType")}
-              {row.addedType === "转入" ? (
+              {hasAddition ? (
                 <>
-                  <Input
-                    {...validation("transferInFromIacuc")}
-                    className="iacuc-lookup"
-                    aria-label={`第 ${index + 1} 行转入伦理号`}
-                    value={row.transferInFromIacuc}
-                    onChange={(event) => update("transferInFromIacuc", event.target.value.toUpperCase())}
+                  <Select
+                    {...validation("addedType")}
+                    aria-label={`第 ${index + 1} 行增加类型`}
+                    className="quantity-type-select"
+                    placeholder="类型"
+                    popupMatchSelectWidth={false}
+                    options={[
+                      { label: "购入", value: "购入" },
+                      { label: "转入", value: "转入" },
+                      { label: "分笼", value: "分笼" },
+                    ]}
+                    value={row.addedType || undefined}
+                    onChange={(value) => update("addedType", value)}
                     onKeyDown={handleTab}
                     data-quantity-focusable="true"
                     data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
                     data-quantity-row={index}
-                    data-quantity-field="addedTransferIn"
+                    data-quantity-field="addedType"
                   />
-                  {fieldError("transferInFromIacuc")}
+                  {fieldError("addedType")}
+                  {row.addedType === "转入" ? (
+                    <>
+                      <Input
+                        {...validation("transferInFromIacuc")}
+                        className="iacuc-lookup"
+                        aria-label={`第 ${index + 1} 行转入伦理号`}
+                        value={row.transferInFromIacuc}
+                        onChange={(event) => update("transferInFromIacuc", event.target.value.toUpperCase())}
+                        onKeyDown={handleTab}
+                        data-quantity-focusable="true"
+                        data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
+                        data-quantity-row={index}
+                        data-quantity-field="addedTransferIn"
+                      />
+                      {fieldError("transferInFromIacuc")}
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </div>
@@ -314,40 +321,45 @@ export const QuantityEntryCells = memo(
                 data-quantity-row={index}
                 data-quantity-field="removedCount"
               />
-              <Select
-                {...validation("removedType")}
-                aria-label={`第 ${index + 1} 行减少类型`}
-                className="quantity-type-select"
-                options={[
-                  { label: "类型", value: "" },
-                  { label: "取材", value: "取材" },
-                  { label: "死亡", value: "死亡" },
-                  { label: "转出", value: "转出" },
-                ]}
-                value={row.removedType}
-                onChange={(value) => update("removedType", value)}
-                onKeyDown={handleTab}
-                data-quantity-focusable="true"
-                data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
-                data-quantity-row={index}
-                data-quantity-field="removedType"
-              />
-              {fieldError("removedType")}
-              {row.removedType === "转出" ? (
+              {hasRemoval ? (
                 <>
-                  <Input
-                    {...validation("transferOutToIacuc")}
-                    className="iacuc-lookup"
-                    aria-label={`第 ${index + 1} 行转出伦理号`}
-                    value={row.transferOutToIacuc}
-                    onChange={(event) => update("transferOutToIacuc", event.target.value.toUpperCase())}
+                  <Select
+                    {...validation("removedType")}
+                    aria-label={`第 ${index + 1} 行减少类型`}
+                    className="quantity-type-select"
+                    placeholder="类型"
+                    popupMatchSelectWidth={false}
+                    options={[
+                      { label: "取材", value: "取材" },
+                      { label: "死亡", value: "死亡" },
+                      { label: "转出", value: "转出" },
+                    ]}
+                    value={row.removedType || undefined}
+                    onChange={(value) => update("removedType", value)}
                     onKeyDown={handleTab}
                     data-quantity-focusable="true"
                     data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
                     data-quantity-row={index}
-                    data-quantity-field="removedTransferOut"
+                    data-quantity-field="removedType"
                   />
-                  {fieldError("transferOutToIacuc")}
+                  {fieldError("removedType")}
+                  {row.removedType === "转出" ? (
+                    <>
+                      <Input
+                        {...validation("transferOutToIacuc")}
+                        className="iacuc-lookup"
+                        aria-label={`第 ${index + 1} 行转出伦理号`}
+                        value={row.transferOutToIacuc}
+                        onChange={(event) => update("transferOutToIacuc", event.target.value.toUpperCase())}
+                        onKeyDown={handleTab}
+                        data-quantity-focusable="true"
+                        data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
+                        data-quantity-row={index}
+                        data-quantity-field="removedTransferOut"
+                      />
+                      {fieldError("transferOutToIacuc")}
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </div>

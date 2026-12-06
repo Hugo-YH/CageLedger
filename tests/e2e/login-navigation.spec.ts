@@ -108,7 +108,8 @@ test("open intake, cages, and quantity entry", async ({ page }) => {
   ).toContainText("8014");
   await page.getByRole("switch", { name: "动物数量", exact: true }).click();
   await page.getByLabel("第 1 行增加", { exact: true }).fill("10");
-  await selectAntOptionByKeyboard(page, page.getByLabel("第 1 行增加类型", { exact: true }));
+  await page.getByRole("combobox", { name: "第 1 行增加类型", exact: true }).click();
+  await page.getByRole("option", { name: "购入", exact: true }).click();
   await expect(page.getByLabel("第 1 行结余总数", { exact: true })).toHaveAttribute("placeholder", "10");
 });
 

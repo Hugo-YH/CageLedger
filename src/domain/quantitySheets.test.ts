@@ -15,6 +15,7 @@ describe("quantity sheet domain", () => {
     sheet.rows = [
       { ...sheet.rows[0], id: "row-one", addedCount: 2, addedType: "" },
       { ...sheet.rows[0], id: "row-two", removedCount: 1, removedType: "转出", transferOutToIacuc: "" },
+      { ...sheet.rows[0], id: "row-zero", addedCount: 0, addedType: "转入", removedType: "转出" },
     ];
     expect(quantitySheetValidationIssues(sheet)).toEqual([
       { field: "addedType", rowId: "row-one", message: "2026-06-01 新增请选择类型" },

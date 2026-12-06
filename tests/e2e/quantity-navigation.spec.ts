@@ -50,6 +50,8 @@ test("quantity keyboard navigation preserves row order without measuring every f
     await expect(firstDate).toBeFocused();
   }
   await page.getByLabel("第 1 行增加", { exact: true }).fill("8");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("combobox", { name: "第 1 行增加类型", exact: true })).toBeFocused();
   await page.getByLabel("第 1 行减少", { exact: true }).fill("2");
   await page.getByLabel("第 1 行结余总数", { exact: true }).fill("6");
   await page.getByRole("switch", { name: "动物数量", exact: true }).setChecked(false);
@@ -84,13 +86,13 @@ test("quantity keyboard focus fully reveals controls in a short viewport", async
     await page.getByRole("switch", { name: "动物数量", exact: true }).setChecked(details);
     await page.mouse.move(0, 0);
     await page.getByLabel("第 16 行日期", { exact: true }).focus();
-    for (let index = 0; index < (details ? 6 : 1); index += 1) await page.keyboard.press("Tab");
+    for (let index = 0; index < (details ? 4 : 1); index += 1) await page.keyboard.press("Tab");
     const right = page.getByLabel("第 16 行结余笼数", { exact: true });
     await expect(right).toBeFocused();
     await right.fill("1234");
     for (const target of [right, page.getByLabel("第 15 行结余笼数", { exact: true })]) {
       if (target !== right) {
-        for (let index = 0; index < (details ? 7 : 2); index += 1) await page.keyboard.press("Shift+Tab");
+        for (let index = 0; index < (details ? 5 : 2); index += 1) await page.keyboard.press("Shift+Tab");
       }
       await expect(target).toBeFocused();
       const visibility = await target.evaluate((element) => {

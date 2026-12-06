@@ -250,17 +250,19 @@ export function quantitySheetValidationIssues(sheet: QuantitySheet) {
   )
     issues.push({ field: "customBillingSegments", message: "全部结余收费区间不能与其他自定义收费区间重叠" });
   for (const row of sheet.rows) {
-    if (Number(row.addedCount || 0) > 0 && !row.addedType)
+    const hasAddition = (row.addedCount ?? 0) > 0;
+    const hasRemoval = (row.removedCount ?? 0) > 0;
+    if (hasAddition && !row.addedType)
       issues.push({ field: "addedType", rowId: row.id, message: `${row.date || "未填日期"} 新增请选择类型` });
-    if (Number(row.removedCount || 0) > 0 && !row.removedType)
+    if (hasRemoval && !row.removedType)
       issues.push({ field: "removedType", rowId: row.id, message: `${row.date || "未填日期"} 减少请选择类型` });
-    if (row.addedType === "转入" && !row.transferInFromIacuc)
+    if (hasAddition && row.addedType === "转入" && !row.transferInFromIacuc)
       issues.push({
         field: "transferInFromIacuc",
         rowId: row.id,
         message: `${row.date || "未填日期"} 转入请填写伦理号`,
       });
-    if (row.removedType === "转出" && !row.transferOutToIacuc)
+    if (hasRemoval && row.removedType === "转出" && !row.transferOutToIacuc)
       issues.push({
         field: "transferOutToIacuc",
         rowId: row.id,
