@@ -282,7 +282,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
           {
             key: "download-quantity-attachments",
             icon: <ActionIcon name="download" />,
-            label: "批量下载附件",
+            label: selected.length > 1 ? "批量下载附件" : "下载附件",
             disabled: !selected.length || blocked || selectingAll || attachmentExport.isExporting,
             loading: attachmentExport.isExporting,
             onClick: () => void downloadSelectedAttachments(),

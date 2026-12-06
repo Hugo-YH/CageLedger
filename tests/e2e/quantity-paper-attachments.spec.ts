@@ -171,17 +171,18 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
       .click();
   }
 
+  const quantityActions = page.getByRole("group", { name: "已保存统计表操作", exact: true });
+  const downloadAttachment = quantityActions.getByRole("button", { name: "下载附件", exact: true });
+  await expect(downloadAttachment).toBeDisabled();
   await firstRow.getByRole("checkbox").check();
+  await expect(downloadAttachment).toBeEnabled();
   await page.getByRole("checkbox", { name: `选择 ${otherIacuc}`, exact: true }).check();
   const [selectedRequest, selectedArchive] = await Promise.all([
     page.waitForRequest(
       (request) => new URL(request.url()).pathname === "/api/pdf-exports" && request.method() === "POST",
     ),
     page.waitForEvent("download"),
-    page
-      .getByRole("group", { name: "已保存统计表操作", exact: true })
-      .getByRole("button", { name: "批量下载附件", exact: true })
-      .click(),
+    quantityActions.getByRole("button", { name: "批量下载附件", exact: true }).click(),
   ]);
   expect(selectedRequest.postDataJSON()).toEqual({ kind: "quantity_paper_attachments", ids: [item.id, thirdSheet.id] });
   expect(selectedArchive.suggestedFilename()).toBe("数量统计表纸质附件 批量下载.zip");
@@ -196,16 +197,20 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect(archive.suggestedFilename()).toBe(`${pi}课题组-数量统计表（2026年11月）.zip`);
   expect(zipPdfEntries(await archive.path())).toEqual([firstName, secondName].sort());
 
+  const settlementActions = page.getByRole("group", { name: "结算批量操作", exact: true });
+  const settlementDownload = settlementActions.getByRole("button", { name: "下载附件", exact: true });
+  await expect(settlementDownload).toBeDisabled();
   await candidate.getByRole("checkbox").check();
+  const otherCandidate = page.getByRole("row").filter({ hasText: otherPi }).getByRole("checkbox");
+  await otherCandidate.check();
+  await expect(settlementActions.getByRole("button", { name: "批量下载附件", exact: true })).toBeEnabled();
+  await otherCandidate.uncheck();
   const [settlementRequest, settlementArchive] = await Promise.all([
     page.waitForRequest(
       (request) => new URL(request.url()).pathname === "/api/pdf-exports" && request.method() === "POST",
     ),
     page.waitForEvent("download"),
-    page
-      .getByRole("group", { name: "结算批量操作", exact: true })
-      .getByRole("button", { name: "批量下载附件", exact: true })
-      .click(),
+    settlementDownload.click(),
   ]);
   expect(settlementRequest.postDataJSON()).toEqual({
     kind: "settlement_paper_attachments",

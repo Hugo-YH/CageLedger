@@ -20,7 +20,7 @@ export function SettlementBatchToolbar({
   pdfExporting,
   xlsxExporting,
   attachmentsDownloading,
-  canDownloadAttachments,
+  attachmentCandidateCount,
   batchStarting,
   batchWithdrawing,
   withdrawableCount,
@@ -40,7 +40,7 @@ export function SettlementBatchToolbar({
   pdfExporting: boolean;
   xlsxExporting: boolean;
   attachmentsDownloading: boolean;
-  canDownloadAttachments: boolean;
+  attachmentCandidateCount: number;
   batchStarting: boolean;
   batchWithdrawing: boolean;
   withdrawableCount: number;
@@ -129,9 +129,9 @@ export function SettlementBatchToolbar({
         {
           key: "download-settlement-attachments",
           icon: <ActionIcon name="download" />,
-          label: "批量下载附件",
+          label: attachmentCandidateCount > 1 ? "批量下载附件" : "下载附件",
           loading: attachmentsDownloading,
-          disabled: empty || !canDownloadAttachments || attachmentsDownloading,
+          disabled: empty || !attachmentCandidateCount || attachmentsDownloading,
           onClick: onDownloadAttachments,
         },
       ]}

@@ -306,7 +306,7 @@ export function SettlementCandidateList({
         batchWithdrawing={batchWithdrawing}
         pdfExporting={pdfExport.isExporting}
         attachmentsDownloading={attachmentExport.isExporting}
-        canDownloadAttachments={attachmentCandidates.length > 0}
+        attachmentCandidateCount={attachmentCandidates.length}
         selectedCandidates={selectedCandidates}
         selectingAll={selectingAll}
         onClearSelection={selection.clear}
