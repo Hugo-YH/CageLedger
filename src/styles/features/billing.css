@@ -570,14 +570,21 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 
 .react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(1),
 .react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(6) {
-  width: 132px;
+  width: 128px;
+}
+
+.react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(2),
+.react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(3),
+.react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(7),
+.react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(8) {
+  width: auto;
 }
 
 .react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(4),
 .react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(5),
 .react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(9),
 .react-quantity-layout .quantity-entry-table.animal-details-enabled th:nth-child(10) {
-  width: 86px;
+  width: 64px;
 }
 
 .react-quantity-layout .quantity-page-toolbar {

@@ -64,13 +64,29 @@ test("quantity workspace keeps its desktop and mobile layout contract", async ({
   expect(
     await optionLabels.evaluateAll((labels) => labels.every((label) => label.scrollWidth <= label.clientWidth)),
   ).toBe(true);
-  await page.keyboard.press("Escape");
+  await visibleOptions.getByText("转入", { exact: true }).click();
   await removedCount.fill("2");
   await expect(removedType).toBeVisible();
   expect((await removedCount.boundingBox())!.width).toBeLessThan(fullRemovedWidth);
   await removedType.click();
   await expect(visibleOptions).toHaveText(["取材", "死亡", "转出"]);
-  await page.keyboard.press("Escape");
+  await visibleOptions.getByText("转出", { exact: true }).click();
+  const selectedTransfers = entryTable.locator(".quantity-type-select .ant-select-content-has-value");
+  await expect(selectedTransfers).toHaveText(["转入", "转出"]);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await selectedTransfers.evaluateAll((labels) =>
+        labels.every((label) => {
+          const text = document.createRange();
+          text.selectNodeContents(label.firstChild!);
+          return text.getBoundingClientRect().width <= label.clientWidth;
+        }),
+      ),
+      `转入、转出的选中值在 ${width}px 视口应完整显示`,
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await addedCount.fill("");
   await expect(addedType).toHaveCount(0);
   await expect(removedType).toBeVisible();
