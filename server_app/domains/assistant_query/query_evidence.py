@@ -332,6 +332,23 @@ def _grouped_entity(groups):
     return None
 
 
+def available_slots_markdown(request, result):
+    """Summarize verified availability while leaving row details in the result table."""
+    if (
+        request["dataset"] != "slots"
+        or request.get("metrics")
+        or request.get("groupBy")
+        or not _has_filter(request, "available", {True})
+    ):
+        return None
+    row_count = len(result["rows"])
+    if not row_count:
+        return "本页没有可用空笼位。" if request.get("offset") else "当前查询范围内没有可用空笼位。"
+    page_only = result["nextOffset"] is not None or bool(request.get("offset"))
+    lead = "本页列出" if page_only else "找到"
+    return f"{lead} **{row_count} 个可用空笼位**。\n\n具体笼位见下方明细。"
+
+
 def _describe_rows(request, rows, paged, shape, question, matched_count=None):
     dataset = request["dataset"]
     spec = DATASETS[dataset]

@@ -1351,11 +1351,15 @@
   font-size: var(--text-xl);
 }
 
-[data-ui="markdown-content"] > :first-child {
+[data-ui="markdown-content"] > .markdown-rendered {
+  line-height: inherit;
+}
+
+:is([data-ui="markdown-content"], .markdown-rendered) > :first-child {
   margin-top: 0;
 }
 
-[data-ui="markdown-content"] > :last-child,
+:is([data-ui="markdown-content"], .markdown-rendered) > :last-child,
 [data-ui="markdown-content"] :is(li, blockquote) > :last-child {
   margin-bottom: 0;
 }

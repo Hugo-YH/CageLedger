@@ -79,7 +79,8 @@ afterEach(() => {
 
 async function open() {
   fireEvent.click(screen.getByRole("button", { name: "打开 CageLedger 助手" }));
-  return await screen.findByRole("textbox", { name: "业务查询问题" });
+  // The first open loads Ant Design X and the Markdown renderer in the test worker.
+  return await screen.findByRole("textbox", { name: "业务查询问题" }, { timeout: 3000 });
 }
 
 function render(ui: ReactElement) {
@@ -176,15 +177,24 @@ it("recovers the source question when a displayed page expires and disables its 
   expect(ask).toHaveBeenCalledTimes(1);
 });
 
-it("renders formatted replies and keeps questions and unformatted business text literal", async () => {
+it("renders Markdown and localized slot status in a structured reply while preserving literal text", async () => {
   ask
     .mockResolvedValueOnce({
       answer: "## 登记数量\n\n已登记 **12 只**。\n\n> 截至 10 月 30 日",
       textFormat: "markdown",
-      results: [],
+      results: [
+        {
+          dataset: "slots",
+          label: "笼位明细",
+          grain: "笼位",
+          columns: [{ key: "status", label: "当前笼位状态", type: "text" }],
+          rows: [{ status: "empty" }, { status: "reserved" }],
+          nextOffset: null,
+        },
+      ],
     })
     .mockResolvedValueOnce({ answer: "负责人 **李老师**", results: [] });
-  render(<AssistantDrawer mobile canLocate={() => false} locate={() => Promise.resolve(false)} />);
+  render(<AssistantDrawer mobile={false} canLocate={() => false} locate={() => Promise.resolve(false)} />);
   const input = await open();
   const submit = (value: string) => {
     fireEvent.change(input, { target: { value } });
@@ -194,6 +204,8 @@ it("renders formatted replies and keeps questions and unformatted business text 
   expect(await screen.findByRole("heading", { name: "登记数量", level: 2 })).toBeVisible();
   expect(screen.getByText("12 只").tagName).toBe("STRONG");
   expect(screen.getByText("截至 10 月 30 日").closest("blockquote")).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "空位" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "已预留" })).toBeVisible();
   expect(screen.getByText("**李老师**组养了多少只？")).toBeVisible();
   submit("负责人是谁？");
   expect(await screen.findByText("负责人 **李老师**")).toBeVisible();
@@ -429,9 +441,10 @@ it("asks for a source and switches sources while retaining the selected animal s
   ask
     .mockResolvedValueOnce({
       answer: "请选择数据来源。",
+      textFormat: "markdown",
       clarification: {
         title: "按哪个来源统计动物数量？",
-        description: "笼位图反映当前占用。数量统计表反映指定日期的结余。",
+        description: "**笼位图**反映当前占用。数量统计表反映指定日期的结余。",
       },
       context: scope,
       followUps: [
@@ -476,8 +489,8 @@ it("asks for a source and switches sources while retaining the selected animal s
   fireEvent.change(await open(), { target: { value: question } });
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
 
-  expect(await screen.findByRole("heading", { name: "按哪个来源统计动物数量？" })).toBeVisible();
-  expect(screen.getByText("笼位图反映当前占用。数量统计表反映指定日期的结余。")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "按哪个来源统计动物数量？", level: 4 })).toBeVisible();
+  expect(screen.getByText("笼位图", { exact: true }).tagName).toBe("STRONG");
   expect(screen.queryByText("请选择数据来源。")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "按数量统计表" })).toHaveStyle({ minHeight: "44px" });
   fireEvent.click(screen.getByRole("button", { name: "按笼位图" }));

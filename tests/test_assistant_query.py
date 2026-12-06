@@ -1019,6 +1019,9 @@ class AssistantQueryTests(unittest.TestCase):
             self.assertTrue(API_ROUTER.handle("POST", "/api/assistant/ask", handler))
             answer = handler.send_json.call_args.args[0]
             self.assertEqual(answer["requestId"], handler._request_id)
+            self.assertEqual(answer["textFormat"], "markdown")
+            self.assertTrue(answer["answer"].startswith("本页列出 **1 个可用空笼位**。\n\n"))
+            self.assertNotIn("架 1", answer["answer"])
             (first,) = answer["results"]
             self.assertEqual(first["rows"], [{"id": "slot-7", "rack.name": "架 1"}])
             self.assertIsNone(first["page"]["previousOffset"])

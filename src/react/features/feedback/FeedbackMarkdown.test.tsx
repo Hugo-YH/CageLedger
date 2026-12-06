@@ -46,7 +46,7 @@ it("never injects raw HTML, loads Markdown images or enables unsafe links", () =
   const { container } = render(
     <FeedbackMarkdown>
       {
-        '<img src=x onerror=alert(1)> 原始反馈\n\n<iframe src="https://example.com"></iframe>\n\n![截图](https://example.com/private.png)\n\n[脚本](javascript:alert%281%29) [数据](data:text/html,evil) [相对地址](/attachments/private) [凭据](https://user:password@example.com) [官网](https://example.com/docs)'
+        '<img src=x onerror=alert(1)> 原始反馈\n\n<iframe src="https://example.com"></iframe>\n\n![截图](https://example.com/private.png)\n\n[脚本](javascript:alert%281%29) [数据](data:text/html,evil) [相对地址](/attachments/private) [凭据](https://user:password@example.com) [官网](https://example.com/docs)\n\nhttps://example.com/unlinked'
       }
     </FeedbackMarkdown>,
   );
@@ -54,6 +54,7 @@ it("never injects raw HTML, loads Markdown images or enables unsafe links", () =
   expect(container.querySelector("img, iframe, script")).toBeNull();
   expect(screen.getByText("[图片：截图，请查看附件区]")).toBeInTheDocument();
   expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.getByText("https://example.com/unlinked").closest("a")).toBeNull();
   expect(screen.getByRole("link", { name: "官网" })).toHaveAttribute("href", "https://example.com/docs");
   expect(screen.getByRole("link", { name: "官网" })).toHaveAttribute("rel", "noopener noreferrer");
 });

@@ -58,6 +58,7 @@ from .query import authorize_use, authorized_snapshot, describe_catalog, in_room
 from .query_continuity import bind_implicit_refinement, continue_queries, remember_scope
 from .query_evidence import (
     PlanMismatch,
+    available_slots_markdown,
     normalize_answer_queries,
     prepare_queries,
     public_results,
@@ -612,6 +613,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
             today=today,
         )
         answer, evidence = render_readout(readout, results, answer, evidence)
+        reply = {"answer": answer}
+        if not readout and len(prepared) == 1 and (markdown := available_slots_markdown(prepared[0], results[0])):
+            reply = {"answer": markdown, "textFormat": "markdown"}
         if room_labels:
             other_labels = [label for label in evidence.get("scopeLabels", ()) if label != "已选饲养间"]
             evidence["scopeLabels"] = list(dict.fromkeys([*room_labels, *other_labels]))
@@ -650,7 +654,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
                 evidence["reviewStatus"] = "verified"
         if progress:
             progress("summarize", "整理查询结果")
-        result = complete({"answer": answer, "evidence": evidence, "results": results}, continues=topic_continues)
+        result = complete({**reply, "evidence": evidence, "results": results}, continues=topic_continues)
         token = remember_scope(
             actor,
             (

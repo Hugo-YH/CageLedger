@@ -16,6 +16,7 @@
 - 普通单选和日期在手机上使用底部面板。桌面与手机沿用相同字段值、校验和清除语义。多选、远程搜索、数字输入、datalist 及需要读取粘贴内容的文本域可保留能完整支持其行为的 Ant 控件。
 - 浏览器文件选择、可键盘操控的移动导航、笼位网格、扫码命中区域和打印允许使用原生交互实现。确需原生数字输入或带 datalist 的输入时，保留对应浏览器语义。其他原生业务控件按文件和用途登记在 `scripts/check_ui_contract.mjs`。
 - 助手首次打开后加载 `Bubble.List`、`Sender`、`Welcome` 和 `Prompts`。页面保留查询状态和权限逻辑，证据与反馈继续使用已有业务组件。使用组件语义样式和项目主题。见 [Ant Design Mobile](https://mobile.ant.design/) 与 [Ant Design X](https://x.ant.design/)。
+- 应用内的助手回答和反馈正文通过共享的 `MarkdownContent` 使用 `@ant-design/x-markdown`。将原始 HTML 显示为文字，外部图片显示为占位文字，链接沿用应用的 URL 校验。文档站使用 VitePress 的渲染链路。
 
 ## 视觉与交互
 
