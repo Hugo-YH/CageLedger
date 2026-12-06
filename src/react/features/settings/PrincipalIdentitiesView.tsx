@@ -1,4 +1,6 @@
-import { Alert, Button, Card, Input, Select, Space, Typography } from "antd";
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
+import { Alert, Button, Card, Space, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
 
@@ -73,10 +75,10 @@ export function PrincipalIdentitiesView({ user }: { user: SessionUser }) {
             title="项目负责人身份"
             titleSize="section"
             actions={
-              <Input.Search
+              <ResponsiveSearch
                 allowClear
                 aria-label="检索项目负责人"
-                onChange={(event) => setFilter(event.target.value)}
+                onChange={(value) => setFilter(value)}
                 placeholder="检索负责人"
                 value={filter}
               />

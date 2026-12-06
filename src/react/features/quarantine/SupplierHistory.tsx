@@ -1,8 +1,10 @@
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { CommandBar, ListRefreshStatus } from "../../components/ui";
 import { useState, type Key } from "react";
-import { Alert, Button, DatePicker, Input, Pagination, Select, Space, Table, Tag } from "antd";
+import { Alert, Button, DatePicker, Pagination, Space, Table, Tag } from "antd";
 import type { SupplierHistorySummary } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -36,7 +38,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
         ariaLabel="供应商历史查询"
         filters={
           <div className="quarantine-filter-grid">
-            <Input.Search
+            <ResponsiveSearch
               aria-label="查询供应商"
               placeholder="供应商"
               onSearch={(v) => set("supplier", v)}
@@ -64,7 +66,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
                 setExpanded([]);
               }}
             />
-            <Input.Search
+            <ResponsiveSearch
               aria-label="历史动物种类"
               placeholder="动物种类"
               onSearch={(v) => set("species", v)}

@@ -165,7 +165,7 @@ test("AI direct-sampling recognition and manual purpose correction work across v
   ]) {
     await page.setViewportSize(viewport);
     await expectDirectFields(page);
-    await page.getByRole("combobox", { name: "状态", exact: true }).scrollIntoViewIfNeeded();
+    await page.getByLabel("状态", { exact: true }).scrollIntoViewIfNeeded();
     expect(await page.locator(".workspace-view").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`direct-${viewport.width}.png`), animations: "disabled" });
   }

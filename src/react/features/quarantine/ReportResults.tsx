@@ -1,5 +1,7 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { memo, useCallback, useMemo } from "react";
-import { Input, Select, Table, Typography } from "antd";
+import { Table, Typography } from "antd";
 import type { QuarantineProject, QuarantineSample, QuarantineTest } from "../../../contracts/quarantine";
 import { reportResultOptions, resultLegend, resultSymbol } from "./shared";
 

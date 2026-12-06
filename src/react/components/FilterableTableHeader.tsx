@@ -1,5 +1,6 @@
+import { ResponsiveSearch } from "./ui/ResponsiveSearch";
 import { ActionIcon } from "./ui/ActionIcon";
-import { Alert, Button, Checkbox, Input, Popover, Skeleton, Space, Typography } from "antd";
+import { Alert, Button, Checkbox, Popover, Skeleton, Space, Typography } from "antd";
 import { FilterOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { DateFilterTree } from "./DateFilterTree";
@@ -134,12 +135,12 @@ export function FilterableColumnTitle({
       aria-label={`筛选${label}选项`}
       aria-busy={loading}
     >
-      <Input.Search
+      <ResponsiveSearch
         aria-label={`搜索${label}筛选选项`}
         allowClear
         placeholder="搜索当前列"
         value={search}
-        onChange={(event) => setSearch(event.target.value)}
+        onChange={(value) => setSearch(value)}
       />
       <div className={dateHierarchy ? "table-date-filter-options" : "table-filter-options"}>
         {error ? (

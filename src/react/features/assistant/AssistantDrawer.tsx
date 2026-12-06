@@ -1,6 +1,7 @@
-import { ArrowUpOutlined, DeleteOutlined, MessageOutlined, RobotOutlined, StopOutlined } from "@ant-design/icons";
-import { Button, Flex, FloatButton, Input, Tag, Typography, theme, type GetRef } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { DeleteOutlined, RobotOutlined } from "@ant-design/icons";
+import type { Sender } from "@ant-design/x";
+import { Button, Flex, FloatButton, Tag, Typography, theme, type GetRef } from "antd";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type {
   AssistantMessage,
@@ -10,15 +11,23 @@ import type {
 } from "../../../contracts/assistant";
 import { askAssistant } from "../../api/assistant";
 import { ApiError } from "../../api/client";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { Drawer } from "../../components/ui/Drawer";
 import {
-  AssistantConversation,
+  QUESTION_LIMIT,
   type QueryAttempt,
   type QueryFailure,
   type ResultFocus,
   type Submission,
   type Turn,
-} from "./AssistantConversation";
+} from "./assistantConversationState";
+
+const AssistantComposer = lazy(() =>
+  import("./AssistantConversation").then((module) => ({ default: module.AssistantComposer })),
+);
+const AssistantConversation = lazy(() =>
+  import("./AssistantConversation").then((module) => ({ default: module.AssistantConversation })),
+);
 
 type RecoveryDraft = { room?: AssistantRoom; notice: string };
 
@@ -29,7 +38,6 @@ function resultFocus(result: AssistantQueryResult, turnIndex: number, row?: numb
   return { record: { token: result.reference, row }, turnIndex, label: `${result.label} · ${range}` };
 }
 
-const QUESTION_LIMIT = 500;
 const HISTORY_TURNS = 4;
 const examples = ["查当前空笼位", "张三教授目前养了多少只动物？", "张三教授过去三个月产生多少饲养费？"];
 const resultReference =
@@ -94,7 +102,8 @@ export function AssistantDrawer({
   room?: AssistantRoom;
 }) {
   const { token } = theme.useToken();
-  const [open, setOpen] = useState(false);
+  // Keep the content mounted after the first open so a closed drawer retains its transcript.
+  const [open, setOpen] = useState<boolean>();
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState<QueryAttempt>();
@@ -108,11 +117,8 @@ export function AssistantDrawer({
   const [recovery, setRecovery] = useState<RecoveryDraft>();
   const currentRoom = room !== dismissedRoom ? room : undefined;
   const request = useRef<{ controller: AbortController; attempt: QueryAttempt } | undefined>(undefined);
-  const latestAnswer = useRef<HTMLDivElement>(null);
-  const latestActivity = useRef<HTMLDivElement>(null);
-  const questionInput = useRef<GetRef<typeof Input.TextArea>>(null);
+  const questionInput = useRef<GetRef<typeof Sender>>(null);
   const restoreInputFocus = useRef(false);
-  const hasProgress = Boolean(progressLabel);
   let latest = turns.length - 1;
   while (latest >= 0 && !answered(turns[latest])) latest--;
   const defaultAnchor = continuation ?? latest;
@@ -151,18 +157,9 @@ export function AssistantDrawer({
       questionInput.current?.focus({ preventScroll: true });
     }
   }, [pending]);
-  // Bring the first progress line into view if it wraps without scrolling on each later stage.
-  useEffect(() => {
-    if (!open) return;
-    if (!pending && latestAnswer.current) {
-      latestAnswer.current.scrollIntoView?.({ block: "start" });
-    } else {
-      latestActivity.current?.scrollIntoView?.({ block: "end" });
-    }
-  }, [open, turns, pending, hasProgress]);
 
   function submit(question: string, followUp?: Submission) {
-    if (request.current || !question) return;
+    if (request.current || !question || question.length > QUESTION_LIMIT) return;
     if (!followUp && expiredDraft) {
       prepareRecovery(expiredDraft.focus?.turnIndex ?? expiredDraft.anchor, expiredDraft.focus ? undefined : question);
       return;
@@ -360,10 +357,18 @@ export function AssistantDrawer({
             CageLedger 助手
           </Flex>
         }
-        open={open}
+        open={Boolean(open)}
         onClose={() => setOpen(false)}
         size={mobile ? "100%" : "min(620px, 100vw)"}
-        styles={{ body: { padding: token.padding } }}
+        styles={{
+          body: {
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            paddingBlock: token.padding,
+            paddingInline: token.paddingXS,
+          },
+        }}
         extra={
           turns.length || draft || pending ? (
             <Flex gap={token.marginXXS} wrap>
@@ -390,6 +395,8 @@ export function AssistantDrawer({
                 icon={mobile ? <DeleteOutlined aria-hidden /> : undefined}
                 style={mobile ? { minWidth: 44, minHeight: 44 } : undefined}
                 onClick={() => {
+                  if (request.current) restoreInputFocus.current = true;
+                  else questionInput.current?.focus({ preventScroll: true });
                   stop(false);
                   setTurns([]);
                   setFocus(undefined);
@@ -407,12 +414,7 @@ export function AssistantDrawer({
           ) : undefined
         }
         footer={
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit(draft.trim());
-            }}
-          >
+          open === undefined ? null : (
             <Flex vertical gap={token.marginXS} style={{ paddingBlockEnd: "env(safe-area-inset-bottom)" }}>
               {shownRoom || shownFocus || shownContinuation ? (
                 <Flex gap={token.marginXS} wrap aria-label="本次查询范围">
@@ -448,85 +450,49 @@ export function AssistantDrawer({
                   {recovery.notice}
                 </Typography.Text>
               ) : null}
-              <div className="assistant-composer">
-                <Input.TextArea
-                  variant="borderless"
-                  ref={questionInput}
-                  aria-label="业务查询问题"
-                  autoSize={{ minRows: 1, maxRows: mobile ? 3 : 5 }}
-                  maxLength={QUESTION_LIMIT}
+              <Suspense fallback={null}>
+                <AssistantComposer
+                  inputRef={questionInput}
                   value={draft}
-                  disabled={Boolean(pending)}
-                  placeholder={newTopic ? "输入新话题" : "输入业务查询问题"}
-                  style={{ fontSize: mobile ? token.fontSizeLG : undefined }}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onPressEnter={(event) => {
-                    if (event.nativeEvent.isComposing || event.shiftKey) return;
-                    event.preventDefault();
-                    void submit(draft.trim());
-                  }}
+                  pending={Boolean(pending)}
+                  mobile={mobile}
+                  newTopic={newTopic}
+                  recover={Boolean(expiredDraft)}
+                  onChange={setDraft}
+                  onSubmit={submit}
+                  onCancel={stop}
                 />
-                {pending ? (
-                  <Button
-                    aria-label="停止查询"
-                    icon={<StopOutlined aria-hidden />}
-                    style={{ minHeight: mobile ? 44 : undefined }}
-                    onClick={() => stop()}
-                  >
-                    停止
-                  </Button>
-                ) : (
-                  <Button
-                    type="primary"
-                    htmlType="submit"
-                    icon={<ArrowUpOutlined aria-hidden />}
-                    style={{ minHeight: mobile ? 44 : undefined }}
-                    disabled={!draft.trim()}
-                  >
-                    {expiredDraft ? "恢复查询" : "查询"}
-                  </Button>
-                )}
-              </div>
+              </Suspense>
             </Flex>
-          </form>
+          )
         }
       >
-        {!turns.length && !pending ? (
-          <Flex vertical gap={token.marginXS} align="start" className="assistant-prompts">
-            <Typography.Text strong>可以这样问</Typography.Text>
-            {(currentRoom
-              ? ["这里还有几个空笼位？", "这里这周会到多少动物？", "这里有哪些待进驻任务？"]
-              : examples
-            ).map((example) => (
-              <Button
-                key={example}
-                icon={<MessageOutlined aria-hidden />}
-                onClick={() => {
-                  setDraft(example);
-                  questionInput.current?.focus();
-                }}
-              >
-                {example}
-              </Button>
-            ))}
-          </Flex>
-        ) : null}
-        <AssistantConversation
-          turns={turns}
-          latest={latest}
-          pending={pending}
-          progressLabel={progressLabel}
-          mobile={mobile}
-          answerRef={latestAnswer}
-          activityRef={latestActivity}
-          canLocate={canLocate}
-          locate={findRecord}
-          onContinue={continueFrom}
-          onRecover={prepareRecovery}
-          onReference={referenceResult}
-          onRetry={runAttempt}
-          onSubmit={submit}
-        />
+        {open === undefined ? null : (
+          <Suspense fallback={<PageSkeleton embedded label="CageLedger 助手" variant="detail" />}>
+            <AssistantConversation
+              open={Boolean(open)}
+              turns={turns}
+              latest={latest}
+              pending={pending}
+              progressLabel={progressLabel}
+              mobile={mobile}
+              examples={
+                currentRoom ? ["这里还有几个空笼位？", "这里这周会到多少动物？", "这里有哪些待进驻任务？"] : examples
+              }
+              onExample={(question) => {
+                setDraft(question);
+                questionInput.current?.focus({ preventScroll: true });
+              }}
+              canLocate={canLocate}
+              locate={findRecord}
+              onContinue={continueFrom}
+              onRecover={prepareRecovery}
+              onReference={referenceResult}
+              onRetry={runAttempt}
+              onSubmit={submit}
+            />
+          </Suspense>
+        )}
       </Drawer>
     </>
   );

@@ -1,3 +1,4 @@
+import { StyleProvider } from "@ant-design/cssinjs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -206,7 +207,15 @@ function workspace(memory: Map<string, unknown>, client: QueryClient) {
 
 function view(memory = new Map<string, unknown>()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return { memory, client, ...render(workspace(memory, client)) };
+  // Keep the generated component styles out of jsdom's accessibility queries.
+  const styleContainer = document.createElement("div");
+  return {
+    memory,
+    client,
+    ...render(workspace(memory, client), {
+      wrapper: ({ children }) => <StyleProvider container={styleContainer}>{children}</StyleProvider>,
+    }),
+  };
 }
 
 beforeEach(() => {

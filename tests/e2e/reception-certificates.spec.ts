@@ -185,6 +185,12 @@ test("certificate original, manual confirmation and export use the real backend 
     await expect(page.getByRole("button", { name: "刷新", exact: true })).toBeEnabled();
     releaseDetail();
     const drawer = await uploadOriginal(page, id, response);
+    const separator = drawer.getByRole("separator", { name: "合格证原件分栏宽度", exact: true });
+    await expect(separator).toHaveAttribute("aria-valuenow", /^(42|43)$/);
+    await separator.press("ArrowRight");
+    await expect(separator).toHaveAttribute("aria-valuenow", /^(47|48)$/);
+    await separator.dblclick();
+    await expect(separator).toHaveAttribute("aria-valuenow", /^(42|43)$/);
     await drawer.getByRole("button", { name: "添加手工明细", exact: true }).click();
     for (const [label, value] of [
       ["合格证编号", "CERT-E2E-001"],

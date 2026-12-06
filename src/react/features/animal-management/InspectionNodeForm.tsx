@@ -1,4 +1,5 @@
-import { Button, Form, Input, InputNumber, Popconfirm, Space, Tag, Tooltip, Typography } from "antd";
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { Button, Form, InputNumber, Popconfirm, Space, Tag, Tooltip, Typography } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 
 import { Drawer } from "../../components/ui/Drawer";

@@ -20,7 +20,10 @@ test("admin can create infrastructure and manage a room account", async ({ page 
   await page.getByLabel("登录名", { exact: true }).fill("e2e_room_admin");
   await page.getByLabel("显示姓名", { exact: true }).fill("E2E 房间管理员");
   await page.getByLabel("初始密码", { exact: true }).fill("e2e-password");
-  await page.locator(".settings-room-access-group .ant-checkbox-wrapper").filter({ hasText: roomName }).click();
+  await page.getByPlaceholder("搜索饲养间").first().fill(roomName);
+  const source = page.getByRole("group", { name: "可授权饲养间", exact: true });
+  await source.getByRole("checkbox", { name: roomName, exact: true }).check();
+  await page.getByRole("button", { name: "授权", exact: true }).click();
   await page.getByRole("button", { name: "创建账号", exact: true }).click();
   const userItem = page.locator(".settings-user-collapse .ant-collapse-item").filter({ hasText: "E2E 房间管理员" });
   await expect(userItem).toBeVisible();
@@ -28,6 +31,32 @@ test("admin can create infrastructure and manage a room account", async ({ page 
   await userItem.getByRole("button", { name: "删除账号", exact: true }).click();
   await page.getByRole("button", { name: "确认删除", exact: true }).click();
   await expect(userItem).toHaveCount(0);
+});
+
+test("mobile room grants preserve hidden selections across filtering and desktop layout", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app");
+  const username = page.getByLabel("用户名", { exact: true });
+  await expect(username).toHaveCSS("font-size", "16px");
+  await username.fill("admin");
+  await page.getByLabel("密码", { exact: true }).fill("admin123");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "更多", exact: true })).toBeVisible();
+  await ensureTestInfrastructure(page);
+  await openSettingsView(page, "工作人员管理");
+  await page.getByLabel("登录名", { exact: true }).fill("e2e_mobile_room_draft");
+  const group = page.getByRole("group", { name: "饲养间授权", exact: true });
+  const room = group.getByRole("checkbox", { name: "8014", exact: true });
+  await room.press("Space");
+  await expect(room).toHaveAttribute("aria-checked", "true");
+  await group.getByLabel("搜索饲养间", { exact: true }).fill("查无此间");
+  await expect(room).toHaveCount(0);
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await expect(page.getByLabel("登录名", { exact: true })).toHaveValue("e2e_mobile_room_draft");
+  const target = page.getByRole("group", { name: "已授权饲养间", exact: true });
+  await expect(target.getByRole("checkbox", { name: "8014", exact: true })).toBeVisible();
+  const source = page.getByRole("group", { name: "可授权饲养间", exact: true });
+  await expect(source.getByRole("checkbox", { name: "8014", exact: true })).toHaveCount(0);
 });
 
 test(

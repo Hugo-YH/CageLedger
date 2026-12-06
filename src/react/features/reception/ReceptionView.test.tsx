@@ -290,18 +290,18 @@ it("keeps the successful page and pauses selection/export after a later page fai
   const toolbar = within(screen.getByLabelText("接收列表操作"));
   fireEvent.click(row.getByRole("checkbox", { name: `选择 ${record.batchNo}` }));
   failList = true;
-  fireEvent.click(screen.getByTitle("2"));
+  fireEvent.click(within(screen.getByTitle("2")).getByRole("button"));
   await screen.findByText("接收列表更新失败，暂显示上次成功结果；选择和导出已暂停");
   expect(screen.getByText(record.batchNo)).toBeInTheDocument();
   expect(toolbar.getByRole("button", { name: "导出Excel" })).toBeDisabled();
   expect(row.getByRole("checkbox", { name: `选择 ${record.batchNo}` })).toBeDisabled();
   expect(row.getByRole("button", { name: "合格证识别" })).toBeDisabled();
-  expect(screen.getByTitle("1")).toHaveClass("ant-pagination-item-active");
+  expect(within(screen.getByTitle("1")).getByRole("button")).toHaveAttribute("aria-current", "page");
   failList = false;
   fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: /重\s*试/ }));
   await screen.findByText("RECEPTION-TWO");
   expect(toolbar.getByRole("button", { name: "导出Excel" })).toBeEnabled();
-  expect(screen.getByTitle("2")).toHaveClass("ant-pagination-item-active");
+  expect(within(screen.getByTitle("2")).getByRole("button")).toHaveAttribute("aria-current", "page");
 });
 
 it("aborts a closed preview, ignores its late response, and clears selection when the authority source changes", async () => {

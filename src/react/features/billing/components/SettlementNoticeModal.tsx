@@ -1,4 +1,4 @@
-import { CopyOutlined } from "@ant-design/icons";
+import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { Alert, Button, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 
@@ -42,7 +42,7 @@ export function SettlementNoticeModal({
             {email.subject}
           </Typography.Text>
           <Button
-            icon={<CopyOutlined aria-hidden />}
+            icon={<ActionIcon name="copy" />}
             loading={pending}
             type="primary"
             onClick={() => void copyAndConfirm()}

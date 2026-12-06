@@ -1,6 +1,7 @@
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useEffect, useId, useRef, useState, memo, useCallback, useContext, type ReactNode } from "react";
-import { Alert, Button, Card, Collapse, Form, Input, Space, Tag, Typography } from "antd";
+import { Alert, Button, Card, Collapse, Form, Space, Tag, Typography } from "antd";
 
 import type { CageRoom, ManagedUser } from "../../../api/contracts";
 import { useSaveUser } from "../../../api/administration";

@@ -1,23 +1,11 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { ListRefreshStatus } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  AutoComplete,
-  Button,
-  Card,
-  Collapse,
-  DatePicker,
-  Form,
-  Input,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
+import { Alert, AutoComplete, Button, Card, Collapse, DatePicker, Form, Space, Table, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";

@@ -1,5 +1,7 @@
 import { App as AntApp, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
+import { ConfigProvider as MobileConfigProvider } from "antd-mobile";
+import mobileZhCN from "antd-mobile/es/locales/zh-CN";
 import dayjs from "dayjs";
 import "dayjs/locale/zh-cn";
 import { type PropsWithChildren, useEffect, useMemo, useState } from "react";
@@ -7,18 +9,19 @@ import { type PropsWithChildren, useEffect, useMemo, useState } from "react";
 import { createButtonConfig, createTheme } from "../../../theme/visual-system.mjs";
 
 import { useResolvedTheme } from "../../state/ui";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { useMobileMotion } from "../../hooks/useMobileMotion";
 
 dayjs.locale("zh-cn");
 
 export function AntdProvider({ children }: PropsWithChildren) {
   const resolvedTheme = useResolvedTheme();
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useMobileMotion();
   // Ant 6.5 adds its motion providers on the first disabled-motion render. Install
   // them on mount so a later preference change cannot remount forms and lose drafts.
   const [motionReady, setMotionReady] = useState(false);
   useEffect(() => setMotionReady(true), []);
-  const mobile = useMediaQuery("(max-width: 767px)");
+  const mobile = useIsMobileLayout();
   const config = useMemo(
     () => createTheme(resolvedTheme, { mobile, motion: motionReady && !reducedMotion }),
     [mobile, motionReady, reducedMotion, resolvedTheme],
@@ -45,7 +48,7 @@ export function AntdProvider({ children }: PropsWithChildren) {
           },
         }}
       >
-        {children}
+        <MobileConfigProvider locale={mobileZhCN}>{children}</MobileConfigProvider>
       </AntApp>
     </ConfigProvider>
   );

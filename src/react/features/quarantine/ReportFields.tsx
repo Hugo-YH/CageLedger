@@ -1,4 +1,6 @@
-import { Button, DatePicker, Form, Input, Select, Space, Table, Typography } from "antd";
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
+import { Button, DatePicker, Form, Space, Table, Typography } from "antd";
 import dayjs from "dayjs";
 import { useMemo } from "react";
 import type { QuarantineBatch, QuarantineProject, QuarantineTest } from "../../../contracts/quarantine";

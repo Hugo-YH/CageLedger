@@ -1,4 +1,5 @@
-import { Form, Input } from "antd";
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { Form } from "antd";
 import { DateInput } from "../../../components/ui";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { useId } from "react";

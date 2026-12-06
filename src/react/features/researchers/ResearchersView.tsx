@@ -1,5 +1,7 @@
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ReloadOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Input, Select, Space, Typography } from "antd";
+import { Alert, Button, Card, Space, Typography } from "antd";
 import { useState } from "react";
 
 import type { Researcher, ResearcherImportResult } from "../../../contracts/researchers";
@@ -60,14 +62,14 @@ export function ResearchersView({ user }: { user: SessionUser }) {
       <div className="workspace-body researchers-workspace-body">
         <Card className="researchers-list-card">
           <Space wrap className="researchers-filters">
-            <Input.Search
+            <ResponsiveSearch
               allowClear
               aria-label="搜索实验人员"
               placeholder="姓名、别名、账号、手机或邮箱"
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                if (!event.target.value) {
+              onChange={(value) => {
+                setSearch(value);
+                if (!value) {
                   setQ("");
                   setPage(1);
                 }

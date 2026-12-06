@@ -1,5 +1,7 @@
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
-import { Input, InputNumber, Select } from "antd";
+import { InputNumber } from "antd";
 import type { Occupancy } from "../../../api/contracts";
 import { DateInput } from "../../../components/ui";
 

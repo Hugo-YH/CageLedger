@@ -354,6 +354,7 @@
 }
 
 .room-access-fieldset {
+  container-type: inline-size;
   grid-column: 1 / -1;
   margin: 0;
   padding: 12px;
@@ -361,16 +362,36 @@
   border-radius: var(--radius-sm);
 }
 
-[data-feature="administration"] .settings-room-access-group {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-  gap: 8px 16px;
+[data-feature="administration"] .settings-room-access-section {
+  flex: 1;
 }
 
-[data-feature="administration"] .settings-room-access-group .ant-checkbox-wrapper {
-  min-width: 0;
-  margin-inline-start: 0;
+[data-feature="administration"] .settings-room-access-options {
+  padding: 0 var(--space-4) var(--space-2);
   overflow-wrap: anywhere;
+}
+
+@container (width < 420px) {
+  [data-feature="administration"] .settings-room-access-transfer {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  [data-feature="administration"] .settings-room-access-section {
+    flex: none;
+    height: 160px;
+  }
+
+  [data-feature="administration"] .settings-room-access-actions {
+    flex-direction: row;
+    justify-content: center;
+    margin-inline: 0;
+  }
+}
+
+[data-feature="administration"] .settings-room-access {
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 .room-access-fieldset legend {

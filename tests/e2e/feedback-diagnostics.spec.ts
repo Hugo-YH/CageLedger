@@ -47,7 +47,9 @@ test("diagnostics preview matches stored feedback and remains usable at all supp
     await page.setViewportSize(viewport);
     await expect(checkbox).toBeVisible();
     expect(await drawer.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy();
-    const controls = drawer.locator("input.ant-input,.ant-select,.feedback-diagnostics .ant-btn");
+    const controls = drawer.locator(
+      'input.ant-input:not(.ant-input-affix-wrapper input), .ant-input-affix-wrapper:has(input.ant-input), .ant-select, [data-ui="mobile-field"]:not([data-kind="multiline"]), [data-ui="mobile-field-trigger"], .feedback-diagnostics .ant-btn',
+    );
     const expectedHeights = viewport.width < 768 ? ["40px", "40px", "40px", "44px", "44px"] : Array(5).fill("32px");
     // Wait for the shared mobile theme and its height transition to settle.
     await expect

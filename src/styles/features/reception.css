@@ -3,13 +3,6 @@
   min-width: 0;
 }
 
-.reception-workspace .reception-certificate-layout {
-  display: grid;
-  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr);
-  gap: 16px;
-  align-items: start;
-}
-
 .reception-workspace .reception-certificate-original,
 .reception-workspace .reception-certificate-editor {
   min-width: 0;
@@ -102,7 +95,6 @@
     padding-inline: 12px;
   }
 
-  .reception-workspace .reception-certificate-layout,
   .reception-workspace .reception-certificate-fields {
     grid-template-columns: minmax(0, 1fr);
   }

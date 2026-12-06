@@ -1,5 +1,7 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { Alert, Button, Checkbox, Form, Input, Select, Space, Typography } from "antd";
+import { Alert, Button, Checkbox, Form, Space, Typography } from "antd";
 import type { UploadFile } from "antd";
 import { useRef, useState } from "react";
 

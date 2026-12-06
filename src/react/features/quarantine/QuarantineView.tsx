@@ -1,9 +1,11 @@
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { RecordWorklist } from "./RecordWorklist";
 import { BatchOverview } from "./BatchOverview";
 import { BatchReportExport } from "./BatchReportExport";
-import { App, Alert, Button, Empty, Input, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { App, Alert, Button, Empty, Space, Table, Tabs, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
@@ -249,7 +251,7 @@ export function QuarantineView({
                       setPage(1);
                     }}
                   />
-                  <Input.Search
+                  <ResponsiveSearch
                     aria-label="搜索检疫批次"
                     placeholder="按检疫批次编号搜索"
                     allowClear
@@ -631,7 +633,7 @@ export function QuarantineView({
               onChange={setMethod}
             />
           )}
-          <Input.Search
+          <ResponsiveSearch
             aria-label="搜索待填写检疫批次"
             placeholder="按检疫批次编号搜索"
             allowClear

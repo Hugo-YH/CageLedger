@@ -1,8 +1,10 @@
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { IntakeField as Field } from "./IntakeField";
 import { IntakeStatusTag } from "./IntakeStatusTag";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { RobotOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Col, Divider, Form, Input, Row, Select, Space, Typography } from "antd";
+import { Alert, Button, Card, Col, Divider, Form, Row, Space, Typography } from "antd";
 import { useRef } from "react";
 
 import type { IntakeBatch, IntakeBatchStatus, IntakePurpose } from "../../../api/contracts";

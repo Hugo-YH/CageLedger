@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingStatementResponse, SettlementCandidate, SessionUser } from "../../../api/contracts";
 import type { SettlementNoticePreview } from "../../../../contracts/settlements";
 import { requestJson } from "../../../api/client";
+import { queryKeys } from "../../../api/queryKeys";
 import { SettlementCandidateActions } from "./SettlementCandidateActions";
 import { SettlementPreviewProvider } from "./SettlementPreviewProvider";
 
@@ -289,7 +290,8 @@ describe("SettlementPreviewProvider", () => {
       write.resolve(statement({ "service-1": "v2" }));
       await write.promise;
     });
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(8);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.dashboardOverviewRoot });
   });
 
   it("keeps the failed preview open and retries the same candidate", async () => {

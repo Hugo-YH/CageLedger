@@ -1,7 +1,8 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useState } from "react";
 import { Selector as MobileSelector } from "antd-mobile";
-import { Alert, Button, Card, Checkbox, Form, Select, Space, Tag, Typography } from "antd";
+import { Alert, Button, Card, Checkbox, Form, Space, Tag, Typography } from "antd";
 
 import type { InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { AsyncActionButton, PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";

@@ -48,6 +48,8 @@ for (const viewport of [
   { width: 1180, height: 900 },
   { width: 760, height: 900 },
   { width: 844, height: 390 },
+  { width: 390, height: 844 },
+  { width: 667, height: 375 },
 ]) {
   test(
     `Ant system page inventory ${viewport.width}`,
@@ -62,7 +64,7 @@ for (const viewport of [
       for (const [group, label] of entries) {
         if (group === "系统设置") {
           await openSettingsView(page, label);
-        } else if (viewport.width <= 760) {
+        } else if (viewport.width < 768) {
           if (label === "总览" || label === "笼位管理") {
             await page.getByRole("tab", { name: label === "总览" ? "总览" : "笼位", exact: true }).click();
           } else {
@@ -84,7 +86,7 @@ for (const viewport of [
           const main = document.querySelector("main.workspace") || document.querySelector("main");
           const controls = [
             ...(main?.querySelectorAll<HTMLElement>(
-              ".ant-btn, .ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, input.ant-input, .adm-button",
+              '.ant-btn, .ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, input.ant-input, .adm-button, [data-ui="mobile-field"], [data-ui="mobile-switch"]',
             ) ?? []),
           ]
             .filter((el) => el.getClientRects().length && !el.closest('[aria-hidden="true"]'))
@@ -375,8 +377,9 @@ test("quarantine detail actions share one toolbar and remain reachable while scr
       contentType: "application/json",
     });
     await page.screenshot({ path: testInfo.outputPath(`quarantine-detail-${width}.png`), animations: "disabled" });
-    await page.getByRole("combobox", { name: "复检供应商" }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole("combobox", { name: "复检供应商" })).toBeVisible();
+    const retestSupplier = page.getByLabel("复检供应商", { exact: true });
+    await retestSupplier.scrollIntoViewIfNeeded();
+    await expect(retestSupplier).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`quarantine-retest-${width}.png`), animations: "disabled" });
   }
   await page.setViewportSize({ width: 1440, height: 900 });

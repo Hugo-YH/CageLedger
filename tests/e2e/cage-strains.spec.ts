@@ -18,18 +18,24 @@ test("mobile cage editor defaults a rabbit strain and keeps a different selectio
   const cage = map.getByRole("button", { name: /^8014-01-B1/ });
   await cage.click();
   const editor = page.getByRole("dialog", { name: "编辑笼位 8014-01-B1", exact: true });
-  const species = editor.getByRole("combobox", { name: "物种", exact: true });
+  const species = editor.getByRole("button", { name: "物种", exact: true });
   const strain = editor.getByRole("combobox", { name: "品系", exact: true });
   const options = page.locator(".ant-select-dropdown:visible .ant-select-item-option");
+  async function chooseSpecies(name: string) {
+    await species.click();
+    const picker = page.getByRole("dialog", { name: "物种", exact: true });
+    await picker.getByText(name, { exact: true }).click();
+    await expect(picker.getByRole("button", { name: `当前选择的是：${name}` })).toBeAttached();
+    await picker.getByRole("button", { name: "确定", exact: true }).click();
+    await expect(species).toHaveText(name);
+  }
 
-  await species.click();
-  await options.getByText("豚鼠", { exact: true }).click();
+  await chooseSpecies("豚鼠");
   await strain.click();
   await options.getByText("Hartley", { exact: true }).click();
   await expect(strain).toHaveValue("Hartley");
 
-  await species.click();
-  await options.getByText("兔", { exact: true }).click();
+  await chooseSpecies("兔");
   await expect(strain).toHaveValue("新西兰兔");
   await strain.click();
   await expect(options.getByText("新西兰兔", { exact: true })).toBeVisible();

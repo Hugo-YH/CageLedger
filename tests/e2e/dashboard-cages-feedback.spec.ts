@@ -97,7 +97,9 @@ test("dashboard cold skeleton fits narrow screens and reduced motion", async ({ 
   await testInfo.attach("dashboard-cold-mobile-style", { body: JSON.stringify(size), contentType: "application/json" });
   await page.screenshot({ path: testInfo.outputPath("dashboard-cold-mobile.png") });
   release();
-  await expect(page.getByRole("combobox", { name: "选择统计月份" })).toBeVisible();
+  const monthPicker = page.getByRole("button", { name: "选择统计月份", exact: true });
+  await expect(monthPicker).toBeVisible();
+  await expect(monthPicker).toHaveAttribute("aria-haspopup", "dialog");
 });
 
 test("cage request failures provide retry and retain an open editor during background failure", async ({

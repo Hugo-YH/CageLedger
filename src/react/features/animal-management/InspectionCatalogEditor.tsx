@@ -1,10 +1,10 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useMemo, useState } from "react";
 import type { Key } from "react";
-import { Alert, Button, Card, Form, Segmented, Select, Tag, Tree, Typography } from "antd";
+import { Alert, Button, Card, Form, Segmented, Tag, Tree, TreeSelect, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
-import { PlusOutlined, SaveOutlined, SendOutlined } from "@ant-design/icons";
 
 import { createClientId } from "../../../domain/id";
 import {
@@ -18,8 +18,29 @@ import { usePublishInspectionCatalogDraft, useSaveInspectionCatalogDraft } from 
 import { ApiError } from "../../api/client";
 import type { InspectionCatalogDraftResponse, InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { CommandBar, ModalPresence } from "../../components/ui";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { InspectionNodeForm } from "./InspectionNodeForm";
 import { InspectionPublishModal } from "./InspectionPublishModal";
+
+interface ParentOption {
+  value: string;
+  title: string;
+  children?: ParentOption[];
+}
+
+function selectableParents(nodes: CatalogTreeNode[]): ParentOption[] {
+  return nodes.flatMap((node) => {
+    if (node.nodeType === "ITEM" || node.nodeType === "MODULE") return [];
+    return [{ value: node.key, title: node.title, children: node.children && selectableParents(node.children) }];
+  });
+}
+
+function parentPaths(nodes: ParentOption[], path = ""): Array<{ value: string; label: string }> {
+  return nodes.flatMap((node) => {
+    const label = path ? `${path} / ${node.title}` : node.title;
+    return [{ value: node.value, label }, ...parentPaths(node.children ?? [], label)];
+  });
+}
 
 export function InspectionCatalogEditor({
   draft,
@@ -29,6 +50,7 @@ export function InspectionCatalogEditor({
   onExit: () => void;
 }) {
   const feedback = useOperationFeedback();
+  const mobile = useIsMobileLayout();
   const { message } = feedback;
   const [operationError, setOperationError] = useState("");
   const saveDraft = useSaveInspectionCatalogDraft();
@@ -61,17 +83,8 @@ export function InspectionCatalogEditor({
     [working.modules, working.nodes, moduleFilter],
   );
   const parentOptions = useMemo(
-    () =>
-      working.nodes
-        .filter(
-          (node) => node.moduleCode === addModule && (node.nodeType === "CATEGORY" || node.nodeType === "SUBCATEGORY"),
-        )
-        .sort((left, right) => (left.sortOrder || 0) - (right.sortOrder || 0))
-        .map((node) => ({
-          value: node.code,
-          label: `${node.nodeType === "CATEGORY" ? "分类" : "子分类"}：${node.name}`,
-        })),
-    [working.nodes, addModule],
+    () => selectableParents(catalogTreeData(working.modules, working.nodes, addModule)[0]?.children ?? []),
+    [working.modules, working.nodes, addModule],
   );
   const moduleOptions = useMemo(
     () => [
@@ -225,11 +238,11 @@ export function InspectionCatalogEditor({
             <Button icon={<ActionIcon name="back" />} onClick={onExit}>
               返回
             </Button>
-            <Button icon={<PlusOutlined aria-hidden="true" />} onClick={() => setAddOpen(true)}>
+            <Button icon={<ActionIcon name="create" />} onClick={() => setAddOpen(true)}>
               新增条目
             </Button>
             <Button
-              icon={<SaveOutlined aria-hidden="true" />}
+              icon={<ActionIcon name="save" />}
               disabled={!dirty || saveDraft.isPending}
               onClick={handleSaveClick}
             >
@@ -240,7 +253,7 @@ export function InspectionCatalogEditor({
         primaryAction={
           <Button
             type="primary"
-            icon={<SendOutlined aria-hidden="true" />}
+            icon={<ActionIcon name="send" />}
             disabled={diff.nodes.length === 0 || saveDraft.isPending || publishCatalog.isPending}
             onClick={handlePublishClick}
           >
@@ -286,6 +299,7 @@ export function InspectionCatalogEditor({
           <Form layout="vertical">
             <Form.Item label="巡检模块" required>
               <Select
+                aria-label="巡检模块"
                 value={addModule}
                 onChange={(value) => {
                   setAddModule(value);
@@ -299,13 +313,25 @@ export function InspectionCatalogEditor({
               />
             </Form.Item>
             <Form.Item label="所属分类 / 子分类" required>
-              <Select
-                value={addParentCode || undefined}
-                placeholder="选择条目归属的分类"
-                onChange={setAddParentCode}
-                options={parentOptions}
-                showSearch={{ optionFilterProp: "label" }}
-              />
+              {mobile ? (
+                <Select
+                  aria-label="所属分类 / 子分类"
+                  value={addParentCode || undefined}
+                  placeholder="选择条目归属的分类"
+                  onChange={setAddParentCode}
+                  options={parentPaths(parentOptions)}
+                />
+              ) : (
+                <TreeSelect
+                  aria-label="所属分类 / 子分类"
+                  value={addParentCode || undefined}
+                  placeholder="选择条目归属的分类"
+                  onChange={setAddParentCode}
+                  treeData={parentOptions}
+                  treeDefaultExpandAll
+                  showSearch={{ treeNodeFilterProp: "title" }}
+                />
+              )}
             </Form.Item>
           </Form>
           <Typography.Text type="secondary">新条目将在保存草稿后纳入目录，发布后进入巡检录入表单。</Typography.Text>

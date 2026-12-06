@@ -67,6 +67,7 @@ vi.mock("antd", () => {
         ))}
       </div>
     ),
+    ConfigProvider: { useConfig: () => ({ componentDisabled: false }) },
     Form: Object.assign(({ children }: { children: ReactNode }) => <div>{children}</div>, {
       Item: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     }),
@@ -74,6 +75,7 @@ vi.mock("antd", () => {
     Select: () => <select />,
     Space: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     Tag: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+    Transfer: () => null,
     Typography: { Text: ({ children }: { children: ReactNode }) => <span>{children}</span> },
   };
 });

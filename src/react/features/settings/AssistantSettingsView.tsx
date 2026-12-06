@@ -1,4 +1,6 @@
-import { Alert, Card, Flex, Radio, Select, Space, Switch, Typography, theme } from "antd";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
+import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
+import { Alert, Card, Flex, Radio, Space, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
 
 import type {

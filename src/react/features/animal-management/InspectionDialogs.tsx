@@ -1,5 +1,7 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useEffect, useState } from "react";
-import { Button, Form, Image, Input, Select, Space, Upload } from "antd";
+import { Button, Form, Image, Space, Upload } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type { UploadFile } from "antd";
 import { UploadOutlined } from "@ant-design/icons";

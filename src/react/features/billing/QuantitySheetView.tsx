@@ -1,5 +1,6 @@
+import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, Flex, Switch, Typography } from "antd";
+import { Alert, Button, Flex, Typography } from "antd";
 import { CheckCircleOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";

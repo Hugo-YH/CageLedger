@@ -1,7 +1,8 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useState } from "react";
 import { List as MobileList } from "antd-mobile";
-import { Button, Card, Empty, Form, Select, Tag } from "antd";
+import { Button, Card, Empty, Form, Tag } from "antd";
 import type { InspectionFindingSummary } from "../../api/contracts";
 import { useAnimalFindings } from "../../api/animalManagement";
 import { PageSkeleton, PageState, Pager, WorkspaceToolbar } from "../../components/WorkspaceUi";

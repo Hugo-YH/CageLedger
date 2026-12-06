@@ -1,7 +1,9 @@
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { useState } from "react";
-import { Alert, Button, Card, DatePicker, Empty, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, DatePicker, Empty, Space, Table, Tag, Typography } from "antd";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
 import type { QuarantineRecordRow, QuarantineWorklist } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
@@ -62,7 +64,7 @@ export function RecordWorklist({
         }
         filters={
           <div className="quarantine-filter-grid">
-            <Input.Search
+            <ResponsiveSearch
               aria-label="搜索检测记录"
               className="quarantine-filter-wide"
               placeholder={reports ? "报告号、批次、供应商或课题组" : "批次、供应商或课题组"}

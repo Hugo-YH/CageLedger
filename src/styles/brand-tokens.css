@@ -16,6 +16,8 @@
   --cl-control-height: 32px;
   --cl-control-height-small: 24px;
   --cl-control-height-mobile: 40px;
+  --cl-action-height-mobile: 44px;
+  --cl-input-font-size-mobile: 16px;
   --cl-form-max-width: 1200px;
   --cl-brand-1: #0958d9;
   --cl-brand-2: #003eb3;
@@ -99,6 +101,8 @@
   --cl-control-height: 32px;
   --cl-control-height-small: 24px;
   --cl-control-height-mobile: 40px;
+  --cl-action-height-mobile: 44px;
+  --cl-input-font-size-mobile: 16px;
   --cl-form-max-width: 1200px;
   --cl-brand-1: #5993d2;
   --cl-brand-2: #8dc5f8;

@@ -387,6 +387,11 @@
   margin: 0;
 }
 
+[data-feature="intake"] .intake-room-comparison-chart {
+  max-height: 24rem;
+  overflow: auto;
+}
+
 [data-feature="intake"] .intake-statistics-overview {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1,7 +1,8 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useRef, useState } from "react";
-import { Alert, Button, Select, Space, Tag } from "antd";
+import { Alert, Button, Space, Tag } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type { IntakeBatchListItem } from "../../../contracts/intake";
 import { downloadQuarantine, useQuarantineOverview } from "../../api/quarantine";

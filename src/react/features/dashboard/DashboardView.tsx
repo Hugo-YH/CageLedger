@@ -1,6 +1,7 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ApartmentOutlined, ClockCircleOutlined, InboxOutlined } from "@ant-design/icons";
-import { Alert, Badge, Button, Card, Col, Row, Select, Skeleton, Statistic, Tag, Typography, theme } from "antd";
+import { Alert, Badge, Button, Card, Col, Row, Skeleton, Statistic, Tag, Typography, theme } from "antd";
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { AreaConfig } from "@ant-design/plots/es/components/area";

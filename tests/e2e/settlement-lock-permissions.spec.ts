@@ -83,6 +83,7 @@ for (const [layout, viewport] of [
     test.setTimeout(60_000);
     await page.setViewportSize(viewport);
     const { operator, ordinary, month } = await seed(page);
+    if (layout === "mobile") await page.clock.setFixedTime(new Date(`${month}-15T12:00:00`));
     for (const [username, password] of [
       ["admin", "admin123"],
       [operator, "settlement-permissions"],
@@ -90,9 +91,19 @@ for (const [layout, viewport] of [
       await login(page, username, password);
       await openNavigationEntry(page, "结算管理", "汇总导出");
       await expect(page.getByRole("heading", { name: "汇总导出", exact: true })).toBeVisible();
-      const input = page.getByRole("textbox", { name: "结算月份", exact: true });
-      await input.fill(month);
-      await input.press("Enter");
+      if (layout === "mobile") {
+        const trigger = page.getByRole("button", { name: "结算月份", exact: true });
+        await expect(trigger).toHaveText(month);
+        await trigger.click();
+        await page
+          .getByRole("dialog", { name: "结算月份", exact: true })
+          .getByRole("button", { name: "确定", exact: true })
+          .click();
+      } else {
+        const input = page.getByRole("textbox", { name: "结算月份", exact: true });
+        await input.fill(month);
+        await input.press("Enter");
+      }
       const download = page.waitForEvent("download");
       await page.getByRole("button", { name: "导出月度汇总 Excel", exact: true }).click();
       const file = await download;

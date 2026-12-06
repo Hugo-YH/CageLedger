@@ -26,6 +26,7 @@ import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { DialogActivityContext } from "../../state/dialogActivity";
 import { CertificateGroupEditors } from "./CertificateGroupEditors";
+import { CertificateLayout } from "./CertificateLayout";
 import { CertificateOriginalActions } from "./CertificateOriginalActions";
 import { ReceptionCertificateReview } from "./ReceptionCertificateReview";
 import { ReceptionCertificatePreview } from "./ReceptionCertificatePreview";
@@ -418,7 +419,7 @@ export function ReceptionCertificateDrawer({
               </Button>
             </Flex>
           ) : null}
-          <div className="reception-certificate-layout">
+          <CertificateLayout>
             <section className="reception-certificate-original" aria-label="合格证原件">
               <Flex vertical gap={12}>
                 <Flex gap={8} wrap justify="space-between" align="center">
@@ -557,7 +558,7 @@ export function ReceptionCertificateDrawer({
                 ) : null}
               </Flex>
             </section>
-          </div>
+          </CertificateLayout>
         </Flex>
       )}
     </Modal>

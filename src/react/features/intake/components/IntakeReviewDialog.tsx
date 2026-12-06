@@ -1,5 +1,6 @@
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useState } from "react";
-import { Alert, Descriptions, Empty, Flex, Select, Spin, Tag, Typography } from "antd";
+import { Alert, Descriptions, Empty, Flex, Spin, Tag, Typography } from "antd";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
 
 import type {

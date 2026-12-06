@@ -1,4 +1,5 @@
-import { Alert, Input, Table } from "antd";
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { Alert, Table } from "antd";
 import type { CageSlot } from "../../../api/contracts";
 import { slotKey } from "../model";
 

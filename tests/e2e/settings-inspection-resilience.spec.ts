@@ -73,11 +73,16 @@ async function captureFormEvidence(page: Page, testInfo: TestInfo, name: string,
       expect(box?.y).toBeGreaterThanOrEqual(0);
       expect((box?.y || 0) + (box?.height || 0)).toBeLessThanOrEqual(height);
       await expect(target.locator(".ant-modal-body")).toHaveCSS("overflow-y", "auto");
-      for (const control of [
-        target.getByLabel("责任人", { exact: true }),
-        target.locator(".ant-picker"),
-        target.locator(".ant-select"),
-      ]) {
+      const owner = target.getByLabel("责任人", { exact: true });
+      const controls =
+        width < 768
+          ? [
+              owner.locator("xpath=ancestor::*[@data-ui='mobile-field'][1]"),
+              target.getByLabel("复查日期", { exact: true }),
+              target.getByLabel("处置状态", { exact: true }),
+            ]
+          : [owner, target.locator(".ant-picker"), target.locator(".ant-select")];
+      for (const control of controls) {
         await expect
           .poll(() => control.evaluate((el) => parseFloat(getComputedStyle(el).height)))
           .toBeCloseTo(width < 768 ? 40 : 32, 1);

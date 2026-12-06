@@ -91,6 +91,16 @@ test("statistics includes cross-page selection and copies a next-week housing br
   await expect(dialog.locator(".intake-statistics-metric").nth(0)).toContainText("30");
   await expect(dialog.locator(".intake-statistics-metric").nth(1)).toContainText("8");
   await expect(dialog.locator(".intake-statistics-metric").nth(2)).toContainText("12");
+  const comparison = dialog.getByRole("button", { name: "按饲养间比较" });
+  await comparison.click();
+  const roomCages = dialog.getByRole("list", { name: "各饲养间饲养笼数" });
+  await expect(roomCages.getByRole("listitem").filter({ hasText: "8014" })).toContainText("20 笼");
+  await expect(dialog.locator(".intake-room-comparison-chart canvas")).toBeVisible();
+  await dialog.getByText("动物数", { exact: true }).click();
+  const roomAnimals = dialog.getByRole("list", { name: "各饲养间饲养动物数" });
+  await expect(roomAnimals.getByRole("listitem").filter({ hasText: "8014" })).toContainText("32 只");
+  await expect(roomAnimals).not.toContainText("直接取材");
+  await comparison.click();
   const firstRoom = dialog.getByRole("region", { name: "2026年10月10日 8014", exact: true });
   await expect(firstRoom).toContainText("17 笼");
   await expect(firstRoom.locator("li")).toHaveCount(2);

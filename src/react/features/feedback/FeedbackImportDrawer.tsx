@@ -1,6 +1,7 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Alert, Button, Select, Skeleton, Space, Tag, Typography } from "antd";
+import { Alert, Button, Skeleton, Space, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { useRef, useState } from "react";
 

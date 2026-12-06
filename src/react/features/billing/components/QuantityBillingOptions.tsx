@@ -1,5 +1,7 @@
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { ResponsiveSwitch as Switch } from "../../../components/ui/ResponsiveSwitch";
 import type { CustomBillingSegment } from "../../../api/contracts";
-import { Button, Collapse, Input, InputNumber, Space, Switch, Tag, Typography } from "antd";
+import { Button, Collapse, InputNumber, Space, Tag, Typography } from "antd";
 import { customBillingUsesAllQuantity } from "../../../../domain/quantitySheets";
 import { Tooltip } from "../../../components/Tooltip";
 import { ActionIcon } from "../../../components/ui/ActionIcon";

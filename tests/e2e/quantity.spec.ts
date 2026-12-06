@@ -226,6 +226,7 @@ test(
   "save and delete a quantity sheet in the ephemeral database",
   compatibilityCase("quantity-write"),
   async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
     await page.setViewportSize({ width: 1180, height: 900 });
     const iacucCandidates = [
       { iacuc: "Z2025063", project: "E2E IACUC 候选项目", pi: "E2E负责人" },

@@ -1,6 +1,8 @@
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useRef, useState } from "react";
-import { Alert, Input, Select } from "antd";
+import { Alert } from "antd";
 import type { CageRack, CageSlot, Occupancy, OccupancyIntakeDetails } from "../../../api/contracts";
 import { useSaveOccupancy } from "../../../api/cages";
 import { ModalShell } from "../../../components/WorkspaceUi";

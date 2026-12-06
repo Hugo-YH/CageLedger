@@ -1,6 +1,7 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Empty, Flex, Row, Select, Statistic, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, Flex, Row, Statistic, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { DataQualityColumn, DataQualityFinding, DataQualityParams } from "../../../contracts/dataQuality";
 import { queryKeys } from "../../api/queryKeys";

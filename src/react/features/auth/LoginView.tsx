@@ -1,5 +1,6 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Alert, Button, Card, Form, Input, type InputRef } from "antd";
+import { Alert, Button, Card, Form, type InputRef } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";

@@ -1,6 +1,6 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { BarChartOutlined, CalendarOutlined, CopyOutlined } from "@ant-design/icons";
+import { BarChartOutlined, CalendarOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Collapse, Flex, Skeleton, Space, Statistic, Tag, Typography } from "antd";
 import { useMemo, useRef, useState } from "react";
 
@@ -16,6 +16,7 @@ import {
   intakeStatisticsText,
   type IntakeStatisticsPerson,
 } from "../../../../domain/intakeStatistics";
+import { IntakeRoomComparison } from "./IntakeRoomComparison";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { Modal, ModalPresence } from "../../../components/ui";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
@@ -83,7 +84,7 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
             <Button onClick={onClose}>关闭</Button>
             <Button
               type="primary"
-              icon={<CopyOutlined aria-hidden />}
+              icon={<ActionIcon name="copy" />}
               disabled={unavailable}
               loading={copyPending}
               onClick={() => void copyReport()}
@@ -155,6 +156,7 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
               />
             ) : null}
             {projects.isFetching ? <Typography.Text role="status">正在重新查询项目负责人…</Typography.Text> : null}
+            <IntakeRoomComparison days={report.days} />
             {report.days.map((day) => (
               <Card
                 key={day.date}

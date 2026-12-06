@@ -27,6 +27,17 @@ test(
 
     await page.getByRole("button", { name: "编辑目录" }).click();
     await expect(page.locator(".inspection-editor-panel")).toBeVisible();
+    await page.getByRole("button", { name: "新增条目", exact: true }).click();
+    const add = page.getByRole("dialog", { name: "新增巡检条目", exact: true });
+    await add.getByRole("combobox", { name: "所属分类 / 子分类", exact: true }).fill("环境条件");
+    await page
+      .locator(".ant-select-tree-title")
+      .filter({ hasText: /^环境条件$/ })
+      .click();
+    await add.getByRole("button", { name: "下一步", exact: true }).click();
+    const newItem = page.getByRole("dialog", { name: /新增条目/ });
+    await expect(newItem.getByLabel("条目编号", { exact: true })).toHaveValue(/^basic_01/);
+    await newItem.getByRole("button", { name: "取消", exact: true }).click();
     const treeNode = page
       .locator(".inspection-editor-tree .ant-tree-treenode:visible")
       .getByText(/^呼吸急促/)

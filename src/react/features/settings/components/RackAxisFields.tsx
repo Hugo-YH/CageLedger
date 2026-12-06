@@ -1,4 +1,6 @@
-import { Form, Input, Select, Typography } from "antd";
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
+import { Form, Typography } from "antd";
 import { useId } from "react";
 
 import type { generateAxisSlotCodes, RackAxisNumberingDraft } from "../model";

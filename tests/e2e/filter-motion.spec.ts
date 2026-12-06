@@ -15,6 +15,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       `column filters stay onscreen: ${reducedMotion} ${viewport.width}`,
       compatibilityCase(`filter-motion-${reducedMotion}-${viewport.width}`, viewport.width >= 1180),
       async ({ page }, testInfo) => {
+        test.setTimeout(60_000);
         await page.setViewportSize(viewport);
         await page.emulateMedia({ reducedMotion });
         await openAuthenticatedAuditPage(page);

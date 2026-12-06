@@ -78,6 +78,17 @@ test("bulk receipt reviews per-batch dates, preserves drafts on failure and expo
     await page.screenshot({ path: testInfo.outputPath("receipt-date-confirmation.png"), animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const dateLabel = `${ids[0]} 实际接收日期`;
+    const dateTrigger = dialog.getByRole("button", { name: dateLabel, exact: true });
+    await expect(dateTrigger).toHaveText("2026-11-01");
+    await dateTrigger.click();
+    const calendar = page.getByRole("dialog", { name: dateLabel, exact: true });
+    const anotherDate = calendar.getByRole("button", { name: "2026-11-03", exact: true });
+    await anotherDate.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(calendar).toBeHidden();
+    await expect(dateTrigger).toHaveText("2026-11-01");
+    await expect(dateTrigger).toBeFocused();
     await expect(dialog.getByRole("button", { name: "确认已接收", exact: true })).toBeVisible();
     await expect
       .poll(async () => {

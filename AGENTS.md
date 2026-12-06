@@ -34,7 +34,7 @@
 - 页面经 typed hooks 请求。TanStack Query 管业务数据，UI reducer 管显示偏好，高频草稿留在局部。写入精确失效查询键。
 - HTTP handler 管鉴权与响应，领域 service 管事务、校验、审计和缓存，repository 管 SQL 与兼容读写。新增业务进入领域层。新增或修改业务数据时维护[助手查询契约](docs/contracts/assistant-query.md)和查询目录，登记可查字段、口径、权限、稳定关联和定位 ID，复用领域服务提供只读查询。
 - 测试使用明确隔离的数据，`localhost` 本身不足以证明数据可丢弃。禁止直接改 SQLite、WAL 或运行时 JSON，禁止手工修改 `data/`、`web-dist/`、`dist/`、`node_modules/`。迁移保持幂等和旧库回填，移除旧字段、payload 或兼容迁移需在明确的迁移范围内。
-- 复用 Ant Design 组件、站内反馈和确认机制。主题以 `src/theme/visual-system.mjs` 为准，布局归属见 `src/styles/style-ownership.json`，`src/styles.css` 只负责样式入口。
+- 通用控件优先复用 Ant Design 和项目适配层。手机输入、选择、日期和开关使用响应式适配层，AI 助手首次打开时再加载 Ant Design X。原生交互例外见 [UI 组件标准](docs/contracts/ui-component-standard.md)。主题以 `src/theme/visual-system.mjs` 为准，布局归属见 `src/styles/style-ownership.json`，`src/styles.css` 只负责样式入口。
 
 ## 验证范围
 
@@ -44,7 +44,7 @@
 
 ## Skill 与代理分工
 
-按实际需要选择技能。Ant API 查询用 `antd`，界面一致性审查用 `antd-ui-audit`，巡检目录与参考图维护用 `inspection-catalog-editor`。专项设计、动效、选库与规划按技能触发范围使用。局部修改无需默认全仓扫描、阶段计划或多代理审查。
+按实际需要选择技能。Ant API 查询用 `antd`，界面一致性审查用 `antd-ui-audit`，巡检目录与参考图维护用 `inspection-catalog-editor`。编写 Ant 组件前查询锁定版本的组件 API、弃用项与语义槽位，视觉审查使用官方 [Design.md](https://ant.design/design.md)。专项设计、动效、选库与规划按技能触发范围使用。局部修改无需默认全仓扫描、阶段计划或多代理审查。
 
 主代理与子代理沿用 Codex 官方默认模型、推理和上下文，由客户端选择。主代理直接处理小修，只委派能减少工作量且边界清楚的实现任务。默认最多一名执行子代理，子代理不继续委派。明确目标、文件范围、约束和验收，返回改动与检查证据。关键结算、减免、权限、迁移及最终审查归主代理。同一问题连续两轮修复仍失败，或遇到业务歧义与越界依赖，交回主代理。详见[代理指令维护](docs/contracts/agent-instructions.md)。
 

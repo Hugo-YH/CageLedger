@@ -1,3 +1,4 @@
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useTaskFeedback } from "../../../components/TaskFeedbackContext";
 import { ModalPresence } from "../../../components/ui/ModalPresence";
@@ -6,7 +7,7 @@ import { queryKeys } from "../../../api/queryKeys";
 import { BatchFailureDetails } from "../../../components/BatchFailureDetails";
 import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspaceMemory";
 import { ListViewControls, type ListDensity } from "../../../components/ui/ListViewControls";
-import { Alert, Button, Popconfirm, Select, Tag } from "antd";
+import { Alert, Button, Popconfirm, Tag } from "antd";
 import { ExclamationCircleOutlined, LockOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 

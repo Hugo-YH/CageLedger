@@ -1,5 +1,6 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Descriptions, Form, Input, Space, Typography } from "antd";
+import { Alert, Button, Descriptions, Form, Space, Typography } from "antd";
 import { useRef, useState } from "react";
 
 import type { Researcher, ResearcherEditable } from "../../../contracts/researchers";

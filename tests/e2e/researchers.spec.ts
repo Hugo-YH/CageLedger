@@ -273,7 +273,7 @@ test("researcher list keeps its card, filters, pagination and fixed actions insi
     await expect(card).toBeVisible();
     const right = async () => (await card.boundingBox())!.x + (await card.boundingBox())!.width;
     await expect.poll(right).toBeLessThanOrEqual(width);
-    const filters = card.locator(".ant-input-search");
+    const filters = card.locator('.researchers-filters :is(.ant-input-search, [data-ui="mobile-input-action"])');
     await expect
       .poll(async () => (await filters.boundingBox())!.x + (await filters.boundingBox())!.width)
       .toBeLessThanOrEqual(await right());

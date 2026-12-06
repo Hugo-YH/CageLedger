@@ -1,5 +1,6 @@
+import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { Alert, Card, Flex, Switch, Typography } from "antd";
+import { Alert, Card, Flex, Typography } from "antd";
 import { useEffect, useState } from "react";
 
 import {

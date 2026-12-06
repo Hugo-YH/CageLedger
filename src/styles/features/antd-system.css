@@ -15,6 +15,7 @@
   --adm-font-family: var(--font-sans);
   --adm-font-size-main: 14px;
   --adm-radius-l: var(--radius-panel);
+  --adm-popup-z-index: calc(var(--cl-z-modal) + 120);
   --app-page-bg: var(--bg);
   --app-surface: var(--surface);
   --app-surface-subtle: var(--surface-soft);
@@ -38,6 +39,93 @@
   --app-warning-bg: var(--warning-soft);
   --app-error-bg: var(--danger-soft);
   --app-primary-hover-bg: color-mix(in srgb, var(--app-primary) 5%, transparent);
+}
+
+[data-ui="mobile-field"],
+[data-ui="mobile-field-trigger"] {
+  min-width: 0;
+  min-height: var(--cl-control-height-mobile);
+  font-size: var(--cl-input-font-size-mobile);
+}
+
+[data-ui="mobile-field"] {
+  display: flex;
+  align-items: center;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+[data-ui="mobile-field"] > * {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-ui="mobile-field"][data-kind="multiline"] {
+  padding-block: 6px;
+}
+
+[data-ui="mobile-field"][data-disabled="true"] {
+  background: var(--surface-soft);
+  cursor: not-allowed;
+}
+
+[data-ui="mobile-field"]:focus-within {
+  border-color: var(--cl-color-primary);
+  box-shadow: 0 0 0 2px var(--cl-color-primary-bg);
+}
+
+:is([data-ui="mobile-field"], [data-ui="mobile-field-trigger"])[data-status="error"] {
+  border-color: var(--danger-text);
+}
+
+:is([data-ui="mobile-field"], [data-ui="mobile-field-trigger"])[data-status="warning"] {
+  border-color: var(--warning-text);
+}
+
+[data-ui="mobile-input-action"] {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-ui="mobile-input-action"] > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-ui="mobile-field-trigger"] {
+  justify-content: space-between;
+  height: var(--cl-control-height-mobile);
+  padding-inline: 11px;
+  text-align: start;
+}
+
+[data-ui="mobile-field-trigger"][data-placeholder="true"] {
+  color: var(--muted);
+}
+
+[data-ui="mobile-search"] {
+  --adm-font-size-9: var(--cl-input-font-size-mobile);
+}
+
+[data-ui="mobile-field-popup"] {
+  --adm-color-background: var(--surface-overlay);
+  --adm-color-white: var(--surface);
+  --adm-color-light: var(--muted);
+}
+
+/* PickerView has no slot for the wheel itself, where its touch gesture is attached. */
+[data-ui="mobile-field-popup"] .adm-picker-view-column-wheel {
+  touch-action: none;
+}
+
+[data-ui="mobile-switch"] {
+  display: inline-flex;
+  align-items: center;
 }
 
 .ant-app {

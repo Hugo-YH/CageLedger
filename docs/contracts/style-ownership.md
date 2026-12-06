@@ -43,3 +43,5 @@
 ## Ant Design 边界
 
 `antd-system.css` 管理 ConfigProvider 对应 Token、全局可访问性修正和必要的 reset 补丁。业务域内的 `.ant-*` 选择器必须由对应的 `data-feature`、`data-ui` 或已登记的浮层根标识限定。样式门禁会阻止未登记的全局 Ant 覆盖；元素基线中的 `:not(.ant-*)` 保护规则不视为 Ant 组件覆盖。
+
+通用响应式字段使用适配层提供的 `data-ui` 标识。需要调整 Ant 组件内部样式时，从当前版本的 `classNames`、`styles` 或组件 Token 配置入口绑定。已移除的 `.ant-select-selector`、`.ant-modal-content`、`.ant-collapse-content` 和 `.ant-collapse-content-box` 由 UI 门禁检查。助手样式统一限定在 `.assistant-drawer`，Ant Design X 语义槽位使用该作用域下的业务类名。

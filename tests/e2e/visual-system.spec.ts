@@ -1,5 +1,29 @@
-import { expect, openQuantityEntry, test } from "./fixtures";
+import { expect, openNavigationEntry, openQuantityEntry, test } from "./fixtures";
 import { openAuthenticatedAuditPage } from "./auditSession";
+
+test("mobile month selection confirms the same year-month value used on desktop", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openAuthenticatedAuditPage(page);
+  await openNavigationEntry(page, "技术服务费管理", "录入技术服务明细");
+  const trigger = page.getByRole("button", { name: "月份", exact: true });
+  await expect(trigger).toHaveText(/^\d{4}-\d{2}$/);
+  const [year, month] = (await trigger.innerText()).split("-");
+  const earlier = Number(month) > 1;
+  const selectedMonth = Number(month) + (earlier ? -1 : 1);
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "月份", exact: true });
+  await picker
+    .getByRole("button", { name: `选择${earlier ? "上" : "下"}一项：${selectedMonth} 月`, exact: true })
+    .press("Enter");
+  await expect(picker.getByRole("button", { name: `当前选择的是：${selectedMonth} 月`, exact: true })).toBeAttached();
+  await picker.getByRole("button", { name: "确定", exact: true }).press("Enter");
+  const selected = `${year}-${String(selectedMonth).padStart(2, "0")}`;
+  await expect(trigger).toHaveText(selected);
+  await expect(trigger).toBeFocused();
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await expect(page.getByRole("textbox", { name: "月份", exact: true })).toHaveValue(selected);
+});
 
 test("native dashboard skeletons become still without replacing content or issuing another read", async ({
   page,

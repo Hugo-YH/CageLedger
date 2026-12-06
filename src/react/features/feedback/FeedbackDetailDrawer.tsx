@@ -1,6 +1,7 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { LinkOutlined, SendOutlined } from "@ant-design/icons";
-import { Alert, Button, Collapse, Input, Space, Tag, Typography } from "antd";
+import { Alert, Button, Collapse, Space, Tag, Typography } from "antd";
 import type { UploadFile } from "antd";
 import { useEffect, useRef, useState } from "react";
 

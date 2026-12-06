@@ -45,7 +45,7 @@ import {
 } from "./workspaceNavigation";
 import { SyringeOutlined } from "../../components/ui/SyringeOutlined";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
-import { useMobileMotion } from "../../hooks/useMobileMotion";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 const settingsIcon: Record<SettingsIcon, ReactNode> = {
   grid: <AppstoreOutlined aria-hidden />,
@@ -95,7 +95,7 @@ export function MobileNavigation({
   onRefresh: () => void;
   onSignOut: () => void;
 }) {
-  const reducedMotion = useMobileMotion();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const visible = useViewVisibility();
   const activeKey = mobileKey(activeView);
   const tabs = MOBILE_TABS.filter(({ view }) => view === null || visible(view));

@@ -3,7 +3,7 @@ import { useLayoutEffect } from "react";
 
 import { useMediaQuery } from "./useMediaQuery";
 
-/** The single lazy mobile navigation owns the library's JavaScript motion setting. */
+/** The top-level UI provider owns the library's JavaScript motion setting. */
 export function useMobileMotion() {
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   useLayoutEffect(() => {

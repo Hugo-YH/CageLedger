@@ -1,14 +1,8 @@
-import { useEffect, useState } from "react";
+import { visualSystem } from "../../theme/visual-system.mjs";
+import { useMediaQuery } from "./useMediaQuery";
 
-const MOBILE_BREAKPOINT = "(max-width: 767px)";
+const MOBILE_BREAKPOINT = `(max-width: ${visualSystem.mobileBreakpoint - 1}px)`;
 
 export function useIsMobileLayout() {
-  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_BREAKPOINT).matches);
-  useEffect(() => {
-    const media = window.matchMedia(MOBILE_BREAKPOINT);
-    const onChange = () => setIsMobile(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-  return isMobile;
+  return useMediaQuery(MOBILE_BREAKPOINT);
 }

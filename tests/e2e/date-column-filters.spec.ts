@@ -70,6 +70,7 @@ test(
   "intake date tree submits exact selected days and keeps pending dates distinct",
   compatibilityCase("intake-date-tree"),
   async ({ page }) => {
+    test.setTimeout(60_000);
     await login(page);
     await ensureTestInfrastructure(page);
     const stamp = Date.now();

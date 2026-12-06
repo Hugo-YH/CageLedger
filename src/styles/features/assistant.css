@@ -8,55 +8,62 @@
   color: var(--primary-text);
 }
 
-.assistant-drawer .assistant-question {
-  align-self: end;
-  max-width: 90%;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-panel) var(--radius-panel) var(--radius-xs) var(--radius-panel);
+.assistant-drawer .assistant-conversation {
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.assistant-drawer :is(.assistant-bubbles, .assistant-bubble-scroll) {
+  block-size: 100%;
+}
+
+.assistant-drawer .assistant-bubble-scroll {
+  overscroll-behavior: contain;
+}
+
+.assistant-drawer .assistant-answer-body {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.assistant-drawer .assistant-bubbles .assistant-question-surface {
   background: var(--primary-soft);
-  color: var(--text);
+}
+
+.assistant-drawer .assistant-question {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.assistant-drawer .assistant-prompts .ant-btn {
-  max-width: 100%;
-  min-height: 44px;
-  height: auto;
-  padding-block: var(--space-2);
-  white-space: normal;
-  text-align: start;
+.assistant-drawer .assistant-empty {
+  min-block-size: 0;
+  padding-inline: var(--space-2);
+  overflow: auto;
 }
 
-.assistant-drawer .assistant-prompts .anticon {
+.assistant-drawer .assistant-prompt {
+  max-width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.assistant-drawer .assistant-prompt:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: -2px;
+}
+
+.assistant-drawer .assistant-prompt .anticon {
   color: var(--primary-text);
 }
 
 .assistant-drawer .assistant-composer {
-  display: flex;
-  align-items: end;
-  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--control-bg);
 }
 
 .assistant-drawer .assistant-composer:focus-within {
   border-color: var(--primary-text);
   box-shadow: var(--focus-ring);
-}
-
-.assistant-drawer .assistant-composer textarea {
-  align-self: center;
-  flex: 1 1 0;
-  min-width: 0;
-  resize: none;
-}
-
-.assistant-drawer .assistant-composer button {
-  flex-shrink: 0;
 }
 
 .assistant-drawer .assistant-continuation {

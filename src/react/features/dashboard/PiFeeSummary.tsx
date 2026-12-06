@@ -1,5 +1,6 @@
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { formatPersonNames } from "../../../domain/personNames";
-import { Empty, Input, Typography, type TableProps } from "antd";
+import { Empty, Typography, type TableProps } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
 import type { PiOverview } from "../../api/dashboardOverview";
@@ -78,15 +79,15 @@ export function PiFeeSummary({ items }: { items: PiOverview[] }) {
             <Typography.Text type="secondary">{unavailable} 位负责人金额待核算或核查</Typography.Text>
           ) : null}
         </div>
-        <Input.Search
+        <ResponsiveSearch
           allowClear
           aria-label="搜索项目负责人"
           className="ant-dashboard-pi-search"
           placeholder="搜索项目负责人"
           value={search}
           onSearch={() => setPage(1)}
-          onChange={(event) => {
-            setSearch(event.target.value);
+          onChange={(value) => {
+            setSearch(value);
             setPage(1);
           }}
         />

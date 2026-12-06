@@ -1,4 +1,6 @@
-import { Button, Card, Collapse, Form, Input, InputNumber, Popconfirm, Select, Space, Tag, Typography } from "antd";
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
+import { Button, Card, Collapse, Form, InputNumber, Popconfirm, Space, Tag, Typography } from "antd";
 import { cloneElement, type ReactElement } from "react";
 
 import type { ReceptionCertificateLine } from "../../../contracts/reception";

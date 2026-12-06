@@ -1,7 +1,8 @@
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { useId, useState } from "react";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import type { CageRack, CageRoom, CageSlot } from "../../../api/contracts";
-import { Alert, Button, Form, Input, Select as AntSelect } from "antd";
+import { Alert, Button, Form, Select as AntSelect } from "antd";
 import { ModalShell } from "../../../components/WorkspaceUi";
 import {
   checkManualSlotCodes,

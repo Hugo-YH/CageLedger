@@ -1,5 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StyleProvider } from "@ant-design/cssinjs";
+import { act, cleanup, fireEvent, render as renderDom, screen, waitFor } from "@testing-library/react";
 import type { DrawerProps } from "antd";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { AssistantAnswer, AssistantContext, AssistantTarget } from "../../../contracts/assistant";
@@ -47,10 +49,14 @@ class ResizeObserverMock {
   disconnect() {}
 }
 
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+
 beforeEach(() => {
   ask.mockReset();
   loadPage.mockReset();
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
+  vi.stubGlobal("IntersectionObserver", ResizeObserverMock);
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
     media: query,
@@ -66,6 +72,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScrollIntoView);
+  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   vi.unstubAllGlobals();
 });
 
@@ -73,6 +81,61 @@ async function open() {
   fireEvent.click(screen.getByRole("button", { name: "打开 CageLedger 助手" }));
   return await screen.findByRole("textbox", { name: "业务查询问题" });
 }
+
+function render(ui: ReactElement) {
+  // Keep real component markup and accessibility queries while leaving stylesheet layout to the browser suite.
+  const styleContainer = document.createElement("div");
+  return renderDom(ui, {
+    wrapper: ({ children }) => <StyleProvider container={styleContainer}>{children}</StyleProvider>,
+  });
+}
+
+it("fills a suggested question and submits only on plain Enter after Chinese composition", async () => {
+  ask.mockResolvedValueOnce({ answer: "查询完成。", results: [] });
+  render(<AssistantDrawer mobile canLocate={() => false} locate={vi.fn()} />);
+  const input = await open();
+  expect(input).toHaveAttribute("maxlength", "500");
+  expect(screen.getByRole("button", { name: "查询" })).toBeDisabled();
+  fireEvent.click(await screen.findByRole("button", { name: "查当前空笼位" }));
+  expect(input).toHaveValue("查当前空笼位");
+  expect(input).toHaveFocus();
+
+  fireEvent.compositionStart(input);
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true, keyCode: 229 });
+  fireEvent.compositionEnd(input);
+  fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+  expect(ask).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(await screen.findByText("查询完成。")).toBeVisible();
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(input).toHaveValue("");
+});
+
+it("clears a pending conversation without displaying late progress or a late answer", async () => {
+  let finish: (answer: AssistantAnswer) => void = () => {};
+  ask.mockReturnValueOnce(new Promise<AssistantAnswer>((resolve) => (finish = resolve)));
+  render(<AssistantDrawer mobile canLocate={() => false} locate={vi.fn()} />);
+  const input = await open();
+  sendQuestion(input, "查当前空笼位");
+  const [, , signal, , , progress] = ask.mock.calls[0];
+  expect(input).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "清空对话" }));
+  expect(signal.aborted).toBe(true);
+  await act(() => {
+    progress?.({ type: "progress", stage: "reading", label: "迟到进度" });
+    finish({ answer: "迟到答复", results: [] });
+    return Promise.resolve();
+  });
+  expect(screen.getByRole("heading", { name: "可以这样问" })).toBeVisible();
+  expect(screen.queryByText("已停止查询。")).not.toBeInTheDocument();
+  expect(screen.queryByText(/迟到|正在查询/u)).not.toBeInTheDocument();
+  expect(input).toHaveValue("");
+  expect(input).toBeEnabled();
+  expect(input).toHaveFocus();
+});
 
 it("clears the table when paging detects a change in authorization", async () => {
   ask.mockResolvedValue({
@@ -273,7 +336,7 @@ it("starts a fee reply at the scoped headline and discloses monthly sources and 
     expect(screen.getByText(/1 个月由数量统计表暂算 · 2026 年 11 月无记录/)).toBeVisible();
     expect(screen.getByText("2026 年 10 月 未登记单位支持金额。")).toBeVisible();
     expect(screen.queryByText("结算账单快照")).not.toBeInTheDocument();
-    expect(scroll).toHaveBeenLastCalledWith({ block: "start" });
+    expect(scroll).toHaveBeenLastCalledWith({ block: "start", behavior: "instant" });
     expect(scroll.mock.contexts.at(-1)).toContainElement(screen.getByRole("heading", { name: "张三的饲养费" }));
 
     const disclosure = screen.getByRole("button", { name: "逐月明细" });

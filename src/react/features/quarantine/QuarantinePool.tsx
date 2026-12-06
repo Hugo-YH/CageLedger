@@ -1,3 +1,4 @@
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
@@ -6,7 +7,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useState } from "react";
-import { Alert, Button, DatePicker, Select, Space, Table, Tag } from "antd";
+import { Alert, Button, DatePicker, Space, Table, Tag } from "antd";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";

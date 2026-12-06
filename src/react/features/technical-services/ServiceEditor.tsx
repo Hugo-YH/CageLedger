@@ -1,7 +1,9 @@
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../domain/personNames";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Typography } from "antd";
+import { Alert, Button, Descriptions, Form, InputNumber, Typography } from "antd";
 
 import type { IacucIndexItem } from "../../../contracts/administration";
 import type { TechnicalServiceSheet } from "../../../contracts/technicalServices";

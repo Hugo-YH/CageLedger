@@ -3,6 +3,9 @@ import { theme } from "antd";
 /** Shared by ConfigProvider and the static CSS generator. No page-owned palette. */
 export const visualSystem = {
   mobileBreakpoint: 768,
+  mobileControlHeight: 40,
+  mobileActionHeight: 44,
+  mobileInputFontSize: 16,
   siderBackground: "#001529",
   formMaxWidth: 1200,
   fontFamily:
@@ -54,7 +57,8 @@ export function createTheme(mode, { mobile = false, motion = true } = {}) {
   const primaryControl = dark ? palette.blue6 : palette.blue7;
   // Recompute typography aliases with the mobile font seed: fontHeight, lineHeight
   // and vertical padding must change together to preserve the 40px control height.
-  const inputTypography = mobile ? { algorithm: true, fontSize: 16, lineHeight: 1.5 } : {};
+  const inputFontSize = mobile ? visualSystem.mobileInputFontSize : 14;
+  const inputTypography = mobile ? { algorithm: true, fontSize: inputFontSize, lineHeight: 1.5 } : {};
   return {
     algorithm,
     token: {
@@ -73,7 +77,7 @@ export function createTheme(mode, { mobile = false, motion = true } = {}) {
       lineHeight: 22 / 14,
       borderRadius: 6,
       borderRadiusLG: 8,
-      controlHeight: mobile ? 40 : 32,
+      controlHeight: mobile ? visualSystem.mobileControlHeight : 32,
       controlHeightSM: 24,
       controlHeightLG: 40,
       // Normal supporting text must remain readable on both container and layout surfaces.
@@ -86,7 +90,9 @@ export function createTheme(mode, { mobile = false, motion = true } = {}) {
     },
     components: {
       Button: {
-        ...(mobile ? { controlHeight: 44, controlHeightSM: 44 } : {}),
+        ...(mobile
+          ? { controlHeight: visualSystem.mobileActionHeight, controlHeightSM: visualSystem.mobileActionHeight }
+          : {}),
         colorPrimary: primaryControl,
         colorPrimaryHover: dark ? palette.blue5 : palette.blue8,
         colorPrimaryActive: dark ? palette.blue4 : palette.blue9,
@@ -124,10 +130,10 @@ export function createTheme(mode, { mobile = false, motion = true } = {}) {
             }
           : {}),
       },
-      Input: { ...inputTypography, inputFontSize: mobile ? 16 : 14 },
-      InputNumber: { ...inputTypography, inputFontSize: mobile ? 16 : 14 },
+      Input: { ...inputTypography, inputFontSize },
+      InputNumber: { ...inputTypography, inputFontSize },
       Select: inputTypography,
-      DatePicker: { ...inputTypography, inputFontSize: mobile ? 16 : 14 },
+      DatePicker: { ...inputTypography, inputFontSize },
       Form: { itemMarginBottom: 24 },
     },
   };

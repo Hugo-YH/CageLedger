@@ -4,6 +4,7 @@ import {
   CheckCircleOutlined,
   ClearOutlined,
   CodeOutlined,
+  CopyOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
@@ -29,6 +30,7 @@ import type { ComponentProps } from "react";
 const actionIcons = {
   back: ArrowLeftOutlined,
   clear: ClearOutlined,
+  copy: CopyOutlined,
   create: PlusOutlined,
   document: BookOutlined,
   download: DownloadOutlined,

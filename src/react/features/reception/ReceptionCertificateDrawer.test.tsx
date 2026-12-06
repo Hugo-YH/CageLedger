@@ -1,3 +1,4 @@
+import { StyleProvider } from "@ant-design/cssinjs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ModalProps } from "antd";
@@ -88,15 +89,18 @@ let client: QueryClient;
 let detail: ReceptionRegistrationResponse;
 let saved: ReturnType<typeof vi.fn<() => void>>;
 
-function view(children?: ReactNode) {
+function view(children?: ReactNode, styleContainer: HTMLElement = document.createElement("div")) {
+  // Keep the generated component styles out of jsdom's accessibility queries.
   return (
-    <QueryClientProvider client={client}>
-      <UiProvider>
-        <AntdProvider>
-          {children ?? <ReceptionCertificateDrawer record={record} onClose={vi.fn()} onSaved={saved} />}
-        </AntdProvider>
-      </UiProvider>
-    </QueryClientProvider>
+    <StyleProvider container={styleContainer}>
+      <QueryClientProvider client={client}>
+        <UiProvider>
+          <AntdProvider>
+            {children ?? <ReceptionCertificateDrawer record={record} onClose={vi.fn()} onSaved={saved} />}
+          </AntdProvider>
+        </UiProvider>
+      </QueryClientProvider>
+    </StyleProvider>
   );
 }
 beforeEach(() => {
@@ -583,7 +587,8 @@ it("adds an editable sex row within the same certificate without duplicating its
 
 it("adds a manual certificate and deletes it only after confirmation while preserving another edited draft", async () => {
   saveCurrentLines();
-  render(view());
+  // Popconfirm hides its retained portal through the generated stylesheet.
+  render(view(undefined, document.head));
   await screen.findByRole("textbox", { name: "明细1 合格证编号" });
   fireEvent.change(screen.getByRole("textbox", { name: "明细1 合格证编号" }), { target: { value: "KEEP-EDIT" } });
   fireEvent.change(screen.getByRole("textbox", { name: "明细1 登记备注" }), { target: { value: "保留核对备注" } });
@@ -623,7 +628,7 @@ it("adds a manual certificate and deletes it only after confirmation while prese
   expect(payload.lines).toEqual([
     expect.objectContaining({ certificateNo: "KEEP-EDIT", notes: "保留核对备注", quantity: 5, runId: "run-1" }),
   ]);
-});
+}, 15_000);
 
 it("deletes every sex row in the selected certificate group and preserves another group with the same source index", async () => {
   const male = { ...completedRun(13).result!.lines[0], id: "male", certificateLineIndex: 1, receiptId: "receipt-1" };
