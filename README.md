@@ -14,7 +14,7 @@
 | 动物巡检     | 巡检目录、参考图、巡检记录、异常登记、处置和复查                                 |
 | 饲养费管理   | 月度数量统计表、逐日计费、转入转出镜像记录、自定义收费、项目负责人合表和减免分配 |
 | 结算管理     | 两类费用独立出单、PDF／Excel、单据跟踪、交回登记、报销单补录与月度汇总           |
-| 业务数据助手 | 获授权的系统管理员可查询当前在养只数、空笼位、待进驻任务和饲养费                 |
+| 业务数据助手 | 获授权的账号可查询在养只数、空笼位、待进驻任务和饲养费，并核对来源与定位记录     |
 | 帮助与反馈   | 站内反馈、截图与 Markdown、Gitea 处理进展同步、管理员导入历史工单                |
 | 系统管理     | IACUC 索引、账号和房间授权、备份恢复、操作日志与运行状态                         |
 
@@ -44,7 +44,7 @@ docker run -d --name cageledger --restart unless-stopped \
 
 ## 技术栈
 
-- 前端：React 19、TypeScript、Vite、Ant Design、antd-mobile、TanStack Query、TanStack Virtual
+- 前端使用 React 19、TypeScript、Vite、Ant Design、antd-mobile、Ant Design X、TanStack Query 和 TanStack Virtual。助手回答与反馈正文使用 XMarkdown。
 - 后端：Python 3.13 标准库 HTTP 服务，领域 service／repository 分层
 - 数据库：SQLite，WAL 模式
 - 打印与导出：Playwright／Chromium、LibreOffice Writer、Excel
@@ -59,7 +59,7 @@ docker run -d --name cageledger --restart unless-stopped \
 要求 Node.js `>=22.12.0 <23` 和 Python 3.13；版本文件分别为 `.nvmrc`、`.python-version`。克隆仓库并进入项目目录后执行：
 
 ```bash
-npx --yes --package npm@11.21.1 npm ci
+npx --yes --package npm@11.21.1 npm ci --strict-peer-deps
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 CAGELEDGER_EPHEMERAL_DB=1 npm run dev
@@ -85,6 +85,7 @@ CAGELEDGER_EPHEMERAL_DB=1 npm run dev
 | 任务           | 入口                                                           |
 | -------------- | -------------------------------------------------------------- |
 | 操作系统       | [快速开始](wiki/快速开始.md)、[操作手册](wiki/用户操作手册.md) |
+| 只读查询       | [业务数据助手](wiki/工作台导航.md#业务数据助手)                |
 | 安装和维护     | [运维导航](wiki/运维导航.md)、[安全说明](SECURITY.md)          |
 | 修改代码或文档 | [参与开发](CONTRIBUTING.md)、[工程文档索引](docs/README.md)    |
 | 查阅计划和版本 | [开发路线图](docs/ROADMAP.md)、[更新日志](wiki/更新日志.md)    |

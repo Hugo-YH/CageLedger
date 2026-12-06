@@ -1,17 +1,28 @@
 # UI 组件标准
 
-全系统界面以 Ant Design 为桌面和平板基线，移动端使用 antd-mobile。业务页面通过 `src/react/components/ui/` 的适配组件保持统一视觉和交互。
+工作台以 Ant Design 为基础，移动导航与适合触屏的表单控件使用 Ant Design Mobile。通过 `src/react/components/ui/` 的适配层统一交互、主题和可访问性。组件 API、弃用通知和语义样式以 `package-lock.json` 锁定的版本为准。
 
 ## 组件选型
 
-| 场景       | 标准组件                                                     |
-| ---------- | ------------------------------------------------------------ |
-| 页面框架   | `Layout`、`Sider`、`Menu`、`Breadcrumb`                      |
-| 页面操作   | `Button`、`Space`、`Dropdown`、`Tooltip`                     |
-| 表单       | `Form`、`Input`、`Select`、`DatePicker`、`Switch`、`Upload`  |
-| 列表与筛选 | `Table`、`Pagination`、`Tag`、`Badge`                        |
-| 反馈       | `App.useApp()`、`message`、`notification`、`Result`、`Empty` |
-| 浮层       | `Modal`、`Drawer`、`Popover`、`Image.PreviewGroup`           |
+| 场景            | 标准组件                                                               |
+| --------------- | ---------------------------------------------------------------------- |
+| 页面框架        | `Layout`、`Sider`、`Menu`、`Breadcrumb`                                |
+| 页面操作        | `Button`、`Space`、`Dropdown`、`Tooltip`                               |
+| 表单            | `Form`、`Input`、`Select`、`DatePicker`、`Switch`、`Upload`            |
+| 列表与筛选      | `Table`、`Pagination`、`Tag`、`Badge`                                  |
+| 反馈            | `App.useApp()`、`message`、`notification`、`Result`、`Empty`           |
+| 浮层            | 适配层 `Modal`、`Drawer` 与 Ant `Popover`、`Image.PreviewGroup`        |
+| 触屏导航与表单  | `TabBar`、`Popup`、响应式输入、单选、日期和开关                        |
+| 助手对话        | Ant Design X 的 `Bubble.List`、`Sender`、`Welcome`、`Prompts`          |
+| 应用内 Markdown | 共享 `MarkdownContent`，底层为 `@ant-design/x-markdown` 的 `XMarkdown` |
+
+新增界面先检索已锁定版本的 Ant Design、Ant Design Mobile 或 Ant Design X，再检查项目适配层能否支撑需求。笼位图、数量网格、巡检评分和打印等专用界面复用主题 Token 与通用交互。可运行 `npm run check:antd-design` 核对组件使用，并按[测试与质量](/development/testing-and-quality)验证实际表现。 [Ant Design](https://ant.design/components/overview-cn) · [Ant Design Mobile](https://mobile.ant.design/) · [Ant Design X](https://x.ant.design/) · [Design.md](https://ant.design/design.md)
+
+## Markdown 与结构化明细
+
+- 助手通过 `textFormat: "markdown"` 声明回答或澄清说明的排版，普通文本按原文显示。反馈正文与回复支持 Markdown。
+- 网页工作台和手机浏览器复用 `MarkdownContent`。应用将原始 HTML 显示为文字，外部图片显示为占位文字，链接经应用校验。反馈中的图片请通过附件上传。 [XMarkdown](https://x.ant.design/x-markdowns/introduce)
+- 查询结论可以使用 Markdown。需要分页、定位或逐条追问的业务记录由助手明细组件展示，桌面使用 Ant `Table`，手机显示列表。 [业务数据助手](/guide/navigation#业务数据助手)
 
 ## 操作层级
 
@@ -36,7 +47,7 @@
 
 主题唯一来源为 `src/theme/visual-system.mjs`。应用直接消费，CSS 与文档站变量由 `node scripts/generate_theme.mjs` 派生。桌面正文 14px/22px、控件 32px；手机输入文字 16px、控件 40px、按钮触控目标至少 44px。页面标题 24px/32px，分区标题 16px/24px。普通表单最大 1200px、桌面两列、手机一列。关键动作保持可见，明确标记的低频操作进入“更多”。报告与打印使用专属版式。
 
-完整约定见 `docs/contracts/ui-component-standard.md`、`docs/contracts/ui-color-system.md` 与 `docs/contracts/ui-interaction-system.md`。
+完整约定见仓库的 [UI 组件契约](https://git.cellnucle.us/hugo/cageledger/src/branch/main/docs/contracts/ui-component-standard.md)、[Ant Design 视觉语言](https://git.cellnucle.us/hugo/cageledger/src/branch/main/docs/contracts/antd-design-language.md)和[交互系统](https://git.cellnucle.us/hugo/cageledger/src/branch/main/docs/contracts/ui-interaction-system.md)。
 
 ## 文档站的设计边界
 

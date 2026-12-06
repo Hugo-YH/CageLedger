@@ -1,6 +1,6 @@
 # 当前实现与兼容边界
 
-本次核对基线为 `main` 的 `11c85df`，对应 `v1.31.7` / Build 276，核对日期为 2026-11-09。它是本次整理的可追溯采样点，不将版本号固定为后续开发要求；新任务先同步 Gitea，再读取 `package.json`、当前导航、调用链与路由登记。
+新任务先同步 Gitea，再从 `package.json` 和 Git 提交确认源码版本，沿当前导航、调用链与路由登记核对。已部署实例的版本与 Build 可在「关于系统」或 `/api/health` 的 `system` 字段核对。
 
 用户入口说明见 [Wiki 当前版本与兼容边界](../../wiki/当前版本与兼容边界.md)。模块目录分工见 [module-boundaries.md](module-boundaries.md)，HTTP 接口登记见 [api-inventory.json](api-inventory.json)。
 
@@ -32,10 +32,11 @@
 - `technical-service-settlement` 视图值保留并转入共用结算列表；技术服务费当前独立录入、独立出单，与饲养费共用结算列表和单据跟踪。
 - `IntakeReviewDialog` 是当前预约图文核对入口；`IntakeRecognitionMergeDialog` 是保留的旧文字补充界面。旧协议和图片兼容格式由后端继续支持，不能随旧弹窗一起删除。
 - `LedgerListShared` 仍被当前流程页面复用；扫码 Worker 通过 `new Worker(new URL(..., import.meta.url))` 加载。目录名、旧名称和普通 import 搜索不足以判定模块退役。
+- 工作台按助手使用授权展示入口。助手对话使用 Ant Design X，声明 Markdown 格式的回答和反馈正文通过共享的 `MarkdownContent` 渲染。查询、权限及明细定位见 [助手查询契约](assistant-query.md)。
 
 ## 兼容与删除边界
 
-本轮整理不删除旧组件、接口、数据库字段、payload、迁移或历史审计。前端可达性核对只覆盖已声明的生产入口和可静态解析的依赖；不能证明某个后端接口没有外部调用方，也不能替代动态运行、角色权限或业务回归。
+移除旧组件、接口、数据库字段、payload、迁移或历史审计时，要单独核对兼容范围。前端静态可达性核对覆盖已声明的生产入口和可解析的依赖。后端调用方、角色权限及实际业务流程分别验证。
 
 `frontend-lifecycle.json` 登记业务组件的保留理由和替代入口，`npm run check:frontend-lifecycle` 核对其与当前依赖图是否一致。检查发现未登记的不可达实现、已重新接入却仍标为历史的实现时，需要人工核实，而不是自动删除或自动接受新基线。
 

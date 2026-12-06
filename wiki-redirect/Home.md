@@ -6,6 +6,8 @@
 
 - [CageLedger 文档站](https://cl.cellnucle.us/docs/)
 - [使用指南](https://cl.cellnucle.us/docs/guide/)
+- [业务数据助手](https://cl.cellnucle.us/docs/guide/navigation#业务数据助手)
+- [帮助与反馈](https://cl.cellnucle.us/docs/guide/feedback)
 - [部署与运维](https://cl.cellnucle.us/docs/operations/)
 - [开发与维护](https://cl.cellnucle.us/docs/development/)
 
@@ -14,6 +16,7 @@
 - [文档源文件](https://git.cellnucle.us/hugo/cageledger/src/branch/main/wiki)
 - [工程文档索引](https://git.cellnucle.us/hugo/cageledger/src/branch/main/docs/README.md)
 - [开发路线图](https://git.cellnucle.us/hugo/cageledger/src/branch/main/docs/ROADMAP.md)
+- [面向 AI 工具的文档索引](https://cl.cellnucle.us/docs/llms.txt)
 
 ## 查看版本与下载
 

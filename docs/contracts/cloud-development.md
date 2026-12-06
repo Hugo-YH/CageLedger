@@ -33,7 +33,7 @@ Gitea 是日常代码上游，GitHub `origin` 仅保留为平台导入入口。�
 
 ## 工具与依赖
 
-Node 使用 22.x（当前验证 22.23.3），npm 使用 11.21.1，Python 使用 3.13。运行和开发依赖分别以 `requirements.txt`、`requirements-dev.txt` 为准；项目 Python 命令自动选择 `.venv`。
+Node 使用 `>=22.12.0 <23`（当前验证 22.23.3），npm 使用 11.21.1，Python 使用 3.13。开发依赖由 `requirements-dev.txt` 安装，其中引用 `requirements.txt` 的依赖范围。生产 Python 依赖由 `requirements-runtime.txt` 锁定。项目 Python 命令自动选择 `.venv`。
 
 ```bash
 npm ci --no-audit --no-fund
@@ -106,7 +106,7 @@ Docker 网络构建保持代理与 TLS 验证，使用 BuildKit secret 临时挂
 
 ```bash
 npm run publish:registry -- --archive dist/CageLedger-image-X.Y.Z-arm64.tar.gz --state-dir ../CageLedger-registry-state/X.Y.Z
-npm run release:cloud -- --publish
+npm run release:cloud -- --registry-state-dir ../CageLedger-registry-state/X.Y.Z --publish
 ```
 
 确认 Gitea 当前最新正式 Release 为本次版本后，执行正式发布的最后一步。
@@ -117,12 +117,12 @@ npm run publish:registry -- --archive dist/CageLedger-image-X.Y.Z-arm64.tar.gz -
 
 `publish:registry --update-latest` 核验已发表的同版本 Release，并回读仅含 ARM64 的 `latest` 索引摘要，确认它与版本镜像一致。发布最新正式版的授权默认包含这一步。若 Release 已发表但 `latest` 更新或核验失败，记录已发表的 Release 和待完成项，保留同版本凭据以便续跑此步骤。
 
-`release:cloud` 要求已有源码、标签、归档和 Packages 核验凭据匹配。默认附小型来源与 Registry 摘要 JSON、`PULL.txt` 和下载权限探针。创建和发表前通过远端元数据核验同版本已成功的 Packages 凭据及实时 ARM64 manifest、索引、config 和 blob 身份。凭据默认在仓库外 `CageLedger-registry-state/<版本>`，可用 `--registry-state-dir` 选择。无匹配凭据或远端摘要冲突时停止。生产 NAS 的部署需要单独授权。
+`release:cloud` 要求已有源码、标签、归档和 Packages 核验凭据匹配。默认附小型来源与 Registry 摘要 JSON、`PULL.txt` 和下载权限探针。创建和发表前通过远端元数据核验同版本已成功的 Packages 凭据及实时 ARM64 manifest、索引、config 和 blob 身份。将 Packages 的 `--state-dir` 原样传入 Release 的 `--registry-state-dir`。省略时，Release 在仓库外的 `<检出目录名>-registry-state/<版本>` 下查找凭据，区分目录名的大小写。无匹配凭据或远端摘要冲突时停止。生产 NAS 的部署需要单独授权。
 
 明确需要离线交付时使用：
 
 ```bash
-npm run release:cloud -- --offline-image --publish
+npm run release:cloud -- --registry-state-dir ../CageLedger-registry-state/X.Y.Z --offline-image --publish
 ```
 
 此时额外附 ARM64 离线镜像分片、加载说明、SHA256、来源清单和下载重组脚本；不附离线源码包。默认轻量模式和离线模式使用不同的 v2 receipt 身份，不接管旧模式或未知 Release，不给已发布版本追加附件。遗留 `--image-only` 只作兼容，不能代替显式 `--offline-image`，也不能重新启用源码上传。

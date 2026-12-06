@@ -41,10 +41,10 @@
 
 ```bash
 npm run publish:registry -- --archive dist/CageLedger-image-X.Y.Z-arm64.tar.gz --state-dir ../CageLedger-registry-state/X.Y.Z
-npm run release:cloud -- --publish
+npm run release:cloud -- --registry-state-dir ../CageLedger-registry-state/X.Y.Z --publish
 ```
 
-`release:cloud` 校验已备好的标签、产物、Packages 凭据及远端镜像身份，然后发表 Release。它不自动改版本、测试、构建、提交、创建标签或推送代码。当前入口仅支持 `main` 上的正式 `X.Y.Z`。
+将 Packages 的 `--state-dir` 原样传入 Release 的 `--registry-state-dir`。`release:cloud` 校验已备好的标签、产物、Packages 凭据及远端镜像身份，然后发表 Release。它不自动改版本、测试、构建、提交、创建标签或推送代码。当前入口仅支持 `main` 上的正式 `X.Y.Z`。
 
 默认 Release 只附小型来源／镜像摘要清单、拉取指引和权限探针。Packages 按同摘要层复用，Release 核验远端索引、manifest、config 与 blob 身份；镜像拉取时的 tag／digest 机制可参考 Docker 官方说明。<sup>[1](#参考资料)</sup>
 
@@ -63,7 +63,7 @@ npm run publish:registry -- --archive dist/CageLedger-image-X.Y.Z-arm64.tar.gz -
 明确需要离线交付时，将 Release 命令改为：
 
 ```bash
-npm run release:cloud -- --offline-image --publish
+npm run release:cloud -- --registry-state-dir ../CageLedger-registry-state/X.Y.Z --offline-image --publish
 ```
 
 该模式额外上传镜像分片、加载说明、SHA256 与重组脚本，并完整回读核验，仍不上传源码包。轻量模式与离线模式使用不同凭据，不给已有正式版本补附另一模式的附件。

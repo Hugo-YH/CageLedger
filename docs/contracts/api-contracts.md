@@ -170,7 +170,7 @@ AI仅产生待核对草稿，不确认登记；逐证逐行保留证号、品系
 
 ## 数据核查只读页面
 
-系统管理员通过“系统设置 → 数据核查”读取既有留档，桌面和手机共用入口；房间管理员不可见，所有接口均在读取数据库前校验管理员权限。`GET /api/data-quality/latest/issues` 在同一次只读查询中选择最新留档并返回与指定留档问题列表相同的结构，未有留档时返回 `scan:null`、空列表和空筛选项；`GET /api/data-quality/scans` 分页返回留档摘要；`GET /api/data-quality/scans/{scanId}/issues` 提供当次留档的问题分页、`code`／`reviewStatus` 列筛选与排序；`GET /api/data-quality/scans/{scanId}/issues/{issueId}` 按需读取关联快照及校验后的证据。证据缺失或SHA-256不匹配返回409，不展示为正常或空证据。
+系统管理员通过“系统设置 → 数据维护 → 数据核查”读取既有留档，桌面和手机共用入口；房间管理员不可见，所有接口均在读取数据库前校验管理员权限。`GET /api/data-quality/latest/issues` 在同一次只读查询中选择最新留档并返回与指定留档问题列表相同的结构，未有留档时返回 `scan:null`、空列表和空筛选项；`GET /api/data-quality/scans` 分页返回留档摘要；`GET /api/data-quality/scans/{scanId}/issues` 提供当次留档的问题分页、`code`／`reviewStatus` 列筛选与排序；`GET /api/data-quality/scans/{scanId}/issues/{issueId}` 按需读取关联快照及校验后的证据。证据缺失或SHA-256不匹配返回409，不展示为正常或空证据。
 
 列表、计数和分类按所选扫描的清单计算，不使用全局问题登记的最新分类替代历史结果。详情只能读取该次留档包含的问题，历史证据不被后续留档覆盖。没有核查留档与一次核查零问题分别展示。扫描时间、当时最新业务写入、核查范围和输入／备份指纹保留原含义，零问题不表示所有业务数据已经通过完整检查。
 
