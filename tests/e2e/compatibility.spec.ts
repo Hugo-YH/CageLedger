@@ -28,8 +28,23 @@ test("quantity date button works without native showPicker", async ({ page }) =>
   });
   await login(page);
   await openQuantityEntry(page);
-  await page.getByRole("button", { name: "选择第 1 行日期", exact: true }).click();
-  await expect(page.locator(".ant-picker-dropdown, .ant-popover").filter({ visible: true })).toBeInViewport();
+  const date = page.getByRole("textbox", { name: "第 1 行日期", exact: true });
+  const dateButton = page.getByRole("button", { name: "选择第 1 行日期", exact: true });
+  const calendar = page.locator(".quantity-date-calendar");
+  await expect(dateButton).toHaveCSS("opacity", "0");
+  await expect(dateButton).toHaveCSS("pointer-events", "none");
+  await date.click();
+  await expect(dateButton).toHaveCSS("opacity", "1");
+  await expect(dateButton).toHaveCSS("pointer-events", "auto");
+  await date.press("Alt+ArrowDown");
+  await expect(calendar).toBeInViewport();
+  await expect(dateButton).toHaveCSS("opacity", "1");
+  await expect(calendar.getByRole("button", { name: await date.inputValue(), exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(calendar).toBeHidden();
+  await expect(dateButton).toBeFocused();
+  await page.getByRole("textbox", { name: "月份", exact: true }).focus();
+  await expect(dateButton).toHaveCSS("opacity", "0");
 });
 
 for (const settings of [
@@ -62,6 +77,7 @@ for (const settings of [
       const dateButton = page.getByRole("button", { name: "选择第 1 行日期", exact: true });
       await expect(dateButton).toHaveCSS("height", settings.width < 768 ? "44px" : "28px");
       await expect(dateButton).toHaveCSS("width", settings.width < 768 ? "44px" : "28px");
+      await activate(page.getByRole("textbox", { name: "第 1 行日期", exact: true }));
       await activate(dateButton);
       const calendar = page.locator(".quantity-date-calendar");
       await expect(calendar).toBeInViewport();

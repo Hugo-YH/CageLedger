@@ -157,13 +157,22 @@ export const QuantityEntryCells = memo(
             <Input
               name="rowDate"
               aria-label={`第 ${index + 1} 行日期`}
+              aria-keyshortcuts="Alt+ArrowDown"
               type="text"
               inputMode="numeric"
               autoComplete="off"
               placeholder=""
               value={automaticDate ?? (row.rawDateInput || row.date)}
               onChange={(event) => setDate(event.target.value)}
-              onKeyDown={handleTab}
+              onKeyDown={(event) => {
+                if (month && event.altKey && event.key === "ArrowDown") {
+                  event.preventDefault();
+                  datePickerTrigger.current?.focus({ preventScroll: true });
+                  setDatePickerOpen(true);
+                  return;
+                }
+                handleTab(event);
+              }}
               data-quantity-focusable="true"
               data-quantity-page={Math.floor(index / QUANTITY_ROWS_PER_PAGE)}
               data-quantity-row={index}
@@ -388,7 +397,7 @@ export const QuantityEntryCells = memo(
 );
 function CalendarIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M7 2h2v3h6V2h2v3h3v17H4V5h3zm11 8H6v10h12zM6 7v1h12V7z" />
     </svg>
   );
