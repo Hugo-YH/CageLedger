@@ -166,30 +166,77 @@ def paper_metadata_by_scope(conn, scopes):
 def workflow_paper_metadata(conn, workflow, statement):
     if workflow.get("sourceType") not in QUANTITY_SOURCE_TYPES:
         return []
+    return [paper_metadata(row) for row in statement_paper_attachment_rows(conn, statement, workflow)]
+
+
+def statement_paper_attachment_rows(conn, statement, scope_fallback):
     ids = statement.get("sourceIds")
     ids = [item for item in ids if isinstance(item, str) and item] if isinstance(ids, list) else []
     if not ids and statement.get("sourceId"):
         ids = [statement["sourceId"]]
     if ids:
-        return [paper_metadata(row) for row in attachment_rows_for_sheets(conn, ids)]
-    iacucs = statement.get("iacucs") or workflow.get("iacucs") or [workflow.get("iacuc")]
-    scope = (statement.get("month") or workflow.get("month"), statement.get("pi") or workflow.get("pi"))
-    return [paper_metadata(row) for row in attachment_rows_for_scopes(conn, [scope]) if row["iacuc"] in iacucs]
+        return attachment_rows_for_sheets(conn, ids)
+    iacucs = statement.get("iacucs") or scope_fallback.get("iacucs") or [scope_fallback.get("iacuc")]
+    scope = (statement.get("month") or scope_fallback.get("month"), statement.get("pi") or scope_fallback.get("pi"))
+    return [row for row in attachment_rows_for_scopes(conn, [scope]) if row["iacuc"] in iacucs]
+
+
+def _unique_archive_name(stem, extension, used):
+    name = f"{stem}{extension}"
+    suffix = 2
+    while unicodedata.normalize("NFC", name).casefold() in used:
+        name = f"{stem} ({suffix}){extension}"
+        suffix += 1
+    used.add(unicodedata.normalize("NFC", name).casefold())
+    return name
+
+
+def _pi_folder_name(pi):
+    name = _filename_stem(pi or "未填写项目负责人") or "未填写项目负责人"
+    if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".", 1)[0], re.IGNORECASE):
+        return f"_{name}"
+    return name
+
+
+class _PaperZip:
+    def __init__(self, archive, *, grouped):
+        self.archive = archive
+        self.grouped = grouped
+        self.folders = {}
+        self.used_folders = set()
+        self.used_files = set()
+
+    def _member(self, pi, filename):
+        stem = filename.removesuffix(".pdf")
+        if self.grouped:
+            if pi not in self.folders:
+                self.folders[pi] = _unique_archive_name(_pi_folder_name(pi), "", self.used_folders)
+            stem = f"{self.folders[pi]}/{stem}"
+        return _unique_archive_name(stem, ".pdf", self.used_files)
+
+    def add_attachment(self, row, *, pi=None):
+        pi = row["pi"] if pi is None else pi
+        with (
+            open_paper_attachment(row) as source,
+            self.archive.open(self._member(pi, _paper_filename(row)), "w") as member,
+        ):
+            shutil.copyfileobj(source, member)
+
+    def add_summary(self, pi, filename, content):
+        filename = "".join(char for char in filename if not unicodedata.category(char).startswith("C"))
+        self.archive.writestr(self._member(pi, filename), content)
+
+
+@contextmanager
+def open_paper_zip(output, *, grouped):
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+        yield _PaperZip(archive, grouped=grouped)
 
 
 def write_paper_zip(rows, output):
-    taken_names = set()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+    with open_paper_zip(output, grouped=False) as archive:
         for row in rows:
-            name = _paper_filename(row)
-            stem = name.removesuffix(".pdf")
-            suffix = 2
-            while name.casefold() in taken_names:
-                name = f"{stem} ({suffix}).pdf"
-                suffix += 1
-            taken_names.add(name.casefold())
-            with open_paper_attachment(row) as source, archive.open(name, "w") as member:
-                shutil.copyfileobj(source, member)
+            archive.add_attachment(row)
 
 
 def paper_zip_filename(month, pi):

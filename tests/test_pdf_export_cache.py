@@ -66,6 +66,25 @@ class PdfExportCacheTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 cache.get_job(job.id, {"id": "user-2", "role": "manager"})
 
+    def test_failed_zip_writer_discards_the_partial_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = PdfExportCache(root)
+            user = {"id": "user-1", "role": "manager"}
+
+            def write(output, progress):
+                output.write(b"first entry")
+                progress(1)
+                raise OSError("second attachment disappeared")
+
+            job = cache.enqueue_zip(owner_id=user["id"], filename="附件.zip", total=2, write=write)
+            failed = wait_for(cache, job.id, user)
+            self.assertEqual(failed.status, "failed")
+            self.assertIn("附件打包失败", failed.error)
+            self.assertEqual(list((root / "jobs").iterdir()), [])
+            with self.assertRaises(ValueError):
+                cache.open_job(failed)
+
     def test_user_job_runs_before_queued_background_warmup(self):
         with tempfile.TemporaryDirectory() as directory:
             cache = PdfExportCache(Path(directory))

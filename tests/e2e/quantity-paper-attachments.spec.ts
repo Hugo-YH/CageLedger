@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import {
   ensureTestInfrastructure,
@@ -17,6 +18,28 @@ const photo = (name: string) => ({
     "base64",
   ),
 });
+
+function zipPdfEntries(path: string): string[] {
+  const output = execFileSync(
+    process.execPath,
+    [
+      "scripts/run_python.mjs",
+      "-c",
+      [
+        "import json, sys",
+        "from zipfile import ZipFile",
+        "with ZipFile(sys.argv[1]) as archive:",
+        "    entries = [entry for entry in archive.infolist() if not entry.is_dir()]",
+        "    for entry in entries:",
+        "        assert archive.read(entry).startswith(b'%PDF-'), entry.filename",
+        "    print(json.dumps(sorted(entry.filename for entry in entries)))",
+      ].join("\n"),
+      path,
+    ],
+    { encoding: "utf8" },
+  );
+  return JSON.parse(output);
+}
 
 test("quantity entry opens help popovers and accepts paper file drops", async ({ page }) => {
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
@@ -59,13 +82,19 @@ test("quantity entry opens help popovers and accepts paper file drops", async ({
   await expect(pending).toHaveText([/page-2\.png/, /page-1\.pdf/]);
 });
 
-test("paper sheets download by sheet and PI month, and issuance prevents changing the source", async ({ page }) => {
-  test.setTimeout(60_000);
+test("downloads single and selected paper sheets and settlement bundles, and protects issued sources", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
   const month = "2026-11";
   const iacuc = "Z2026126";
   const pi = "纸质表验证负责人";
+  const otherPi = "纸表另一项目负责人";
+  const otherIacuc = "Z2026128";
   const firstName = `${pi}课题组 ${iacuc}-数量统计表（2026年11月）8014 E2E 房间管理员.pdf`;
   const secondName = `${pi}课题组 ${iacuc}-数量统计表（2026年11月）8015 测试管理员.pdf`;
+  const thirdName = `${otherPi}课题组 ${otherIacuc}-数量统计表（2026年11月）8015 测试管理员.pdf`;
+  const summaryName = `${pi}课题组实验动物饲养费核算汇总表 2026年11月.pdf`;
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -114,6 +143,11 @@ test("paper sheets download by sheet and PI month, and issuance prevents changin
     multipart: { payload: JSON.stringify({ sheet: secondSheet }), file: photo("other-room.png") },
   });
   expect(second.status(), await second.text()).toBe(201);
+  const thirdSheet = { ...secondSheet, id: "paper-test-other-pi", pi: otherPi, iacuc: otherIacuc };
+  const third = await page.request.post("/api/quantity-sheets", {
+    multipart: { payload: JSON.stringify({ sheet: thirdSheet }), file: photo("other-pi.png") },
+  });
+  expect(third.status(), await third.text()).toBe(201);
 
   await openSavedQuantitySheets(page);
   const firstRow = page
@@ -137,15 +171,50 @@ test("paper sheets download by sheet and PI month, and issuance prevents changin
       .click();
   }
 
+  await firstRow.getByRole("checkbox").check();
+  await page.getByRole("checkbox", { name: `选择 ${otherIacuc}`, exact: true }).check();
+  const [selectedRequest, selectedArchive] = await Promise.all([
+    page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/pdf-exports" && request.method() === "POST",
+    ),
+    page.waitForEvent("download"),
+    page
+      .getByRole("group", { name: "已保存统计表操作", exact: true })
+      .getByRole("button", { name: "批量下载附件", exact: true })
+      .click(),
+  ]);
+  expect(selectedRequest.postDataJSON()).toEqual({ kind: "quantity_paper_attachments", ids: [item.id, thirdSheet.id] });
+  expect(selectedArchive.suggestedFilename()).toBe("数量统计表纸质附件 批量下载.zip");
+  expect(zipPdfEntries(await selectedArchive.path())).toEqual([`${pi}/${firstName}`, `${otherPi}/${thirdName}`].sort());
+
   await openNavigationEntry(page, "结算管理", "结算列表");
   const candidate = page.getByRole("row").filter({ hasText: pi });
   const [archive] = await Promise.all([
     page.waitForEvent("download"),
     candidate.getByRole("button", { name: "下载纸质附件", exact: true }).click(),
   ]);
-  const zipped = await readFile(await archive.path());
   expect(archive.suggestedFilename()).toBe(`${pi}课题组-数量统计表（2026年11月）.zip`);
-  for (const name of [firstName, secondName]) expect(zipped.includes(Buffer.from(name))).toBe(true);
+  expect(zipPdfEntries(await archive.path())).toEqual([firstName, secondName].sort());
+
+  await candidate.getByRole("checkbox").check();
+  const [settlementRequest, settlementArchive] = await Promise.all([
+    page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/pdf-exports" && request.method() === "POST",
+    ),
+    page.waitForEvent("download"),
+    page
+      .getByRole("group", { name: "结算批量操作", exact: true })
+      .getByRole("button", { name: "批量下载附件", exact: true })
+      .click(),
+  ]);
+  expect(settlementRequest.postDataJSON()).toEqual({
+    kind: "settlement_paper_attachments",
+    items: [{ month, pi, sourceType: "quantity_sheet" }],
+  });
+  expect(settlementArchive.suggestedFilename()).toBe("饲养费结算资料 批量下载.zip");
+  expect(zipPdfEntries(await settlementArchive.path())).toEqual(
+    [firstName, secondName, summaryName].map((name) => `${pi}/${name}`).sort(),
+  );
 
   const issued = await page.request.post("/api/billing-statements/generate-by-pi", {
     data: { pi, month, sourceType: "quantity_sheet", persist: true, initiate: true },

@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from server_app.domains.billing.frozen import frozen_statement
+from server_app.http import send_file_download
 from server_app.pdf import (
     billing_statement_filename,
     build_pdf_zip,
@@ -16,6 +17,7 @@ from server_app.pdf import (
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfQueueFull, pdf_export_cache
 from server_app.pdf.renderer import PDF_RENDER_PRIORITY_WARM
 from server_app.runtime_logging import emit_event
+from server_app.web.paper_attachment_exports import enqueue_quantity_paper_zip, enqueue_settlement_paper_zip
 
 PDF_CACHE_ACTOR = {"id": "system-pdf-cache", "role": "admin", "displayName": "系统 PDF 缓存"}
 
@@ -250,6 +252,22 @@ def _start_pdf_export_from_body(
                 generate_statement,
                 clean_text,
             )
+        elif kind == "quantity_paper_attachments":
+            job = enqueue_quantity_paper_zip(
+                body.get("ids"),
+                user,
+                connect_db=connect_db,
+                get_quantity_sheet=get_quantity_sheet,
+                validate_permission=validate_permission,
+            )
+        elif kind == "settlement_paper_attachments":
+            job = enqueue_settlement_paper_zip(
+                body.get("items"),
+                user,
+                connect_db=connect_db,
+                generate_statement=generate_statement,
+                validate_permission=validate_permission,
+            )
         else:
             raise ValueError("PDF 导出类型无效")
         status = HTTPStatus.OK if job.status == "ready" else HTTPStatus.ACCEPTED
@@ -283,7 +301,8 @@ def download_pdf_export_job(handler, job_id):
         return
     try:
         job = pdf_export_cache.get_job(job_id, user)
-        handler.send_download(pdf_export_cache.read_job(job), job.filename, job.content_type)
+        with pdf_export_cache.open_job(job) as stream:
+            send_file_download(handler, stream, job.filename, job.content_type)
     except LookupError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
     except PermissionError as exc:

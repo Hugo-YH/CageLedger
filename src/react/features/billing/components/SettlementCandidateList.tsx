@@ -48,6 +48,10 @@ export function SettlementCandidateList({
   }, [filters]);
   const selection = useSettlementSelection();
   const { selectedCandidates, allFilteredSelected, selectingAll } = selection;
+  const attachmentCandidates = useMemo(
+    () => selectedCandidates.filter((candidate) => candidate.feeType === "feeding"),
+    [selectedCandidates],
+  );
   const [batchFailures, setBatchFailures] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const feedback = useOperationFeedback();
@@ -62,6 +66,7 @@ export function SettlementCandidateList({
   const batchWithdrawing = batchAction === "withdraw";
   const [xlsxExporting, setXlsxExporting] = useState(false);
   const pdfExport = usePdfExport();
+  const attachmentExport = usePdfExport();
   const exportingXlsx = useRef(false);
 
   useSelectionScope(
@@ -161,6 +166,21 @@ export function SettlementCandidateList({
     } finally {
       exportingXlsx.current = false;
       setXlsxExporting(false);
+    }
+  }
+
+  async function downloadSelectedAttachments() {
+    if (blocked || batchActionRef.current || selectingAll || !attachmentCandidates.length) return;
+    if (attachmentCandidates.length !== selectedCandidates.length) {
+      void feedback.message.info(`本次仅下载 ${attachmentCandidates.length} 项饲养费结算附件。`);
+    }
+    try {
+      await attachmentExport.exportPdf({
+        kind: "settlement_paper_attachments",
+        items: attachmentCandidates.map((candidate) => settlementCandidateScope(candidate, source)),
+      });
+    } catch {
+      // The shared task host already reports this download failure.
     }
   }
 
@@ -285,6 +305,8 @@ export function SettlementCandidateList({
         batchStarting={batchStarting}
         batchWithdrawing={batchWithdrawing}
         pdfExporting={pdfExport.isExporting}
+        attachmentsDownloading={attachmentExport.isExporting}
+        canDownloadAttachments={attachmentCandidates.length > 0}
         selectedCandidates={selectedCandidates}
         selectingAll={selectingAll}
         onClearSelection={selection.clear}
@@ -292,6 +314,7 @@ export function SettlementCandidateList({
         xlsxExporting={xlsxExporting}
         onExportPdf={() => void exportCandidates(selectedCandidates)}
         onExportXlsx={() => void exportCandidatesXlsx(selectedCandidates)}
+        onDownloadAttachments={() => void downloadSelectedAttachments()}
         onInitiate={() => setBatchConfirmOpen(true)}
         onWithdraw={() => setBatchWithdrawOpen(true)}
       />

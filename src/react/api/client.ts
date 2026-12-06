@@ -175,7 +175,9 @@ export async function requestDownload(url: string, init: RequestInit = {}): Prom
 
 export type PdfExportRequest =
   | { kind: "quantity_sheet"; ids: string[] }
-  | { kind: "billing_statement"; items: Array<{ month: string; pi: string; sourceType: string }> };
+  | { kind: "billing_statement"; items: Array<{ month: string; pi: string; sourceType: string }> }
+  | { kind: "quantity_paper_attachments"; ids: string[] }
+  | { kind: "settlement_paper_attachments"; items: Array<{ month: string; pi: string; sourceType: string }> };
 
 export type PdfExportJob = {
   id: string;

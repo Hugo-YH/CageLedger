@@ -93,6 +93,67 @@ describe("usePdfExport", () => {
     expect(feedback.complete).toHaveBeenCalledTimes(1);
   });
 
+  it("prepares and downloads an attachment ZIP while keeping PDF progress separate", async () => {
+    const archive = {
+      ...ready,
+      id: "export-zip",
+      filename: "attachments.zip",
+      downloadUrl: "/api/pdf-export-jobs/export-zip/download",
+    };
+    const attachmentPayload = { kind: "quantity_paper_attachments" as const, ids: ["sheet-1", "sheet-2"] };
+    vi.mocked(startPdfExport).mockResolvedValueOnce({ ...archive, status: "queued", downloadUrl: "" });
+    vi.mocked(getPdfExportJob).mockResolvedValueOnce(archive);
+    vi.mocked(feedback.start).mockReturnValueOnce("task-zip").mockReturnValueOnce("task-pdf");
+    const { result } = renderHook(() => ({ attachments: usePdfExport(), pdf: usePdfExport() }), { wrapper });
+
+    let download: Promise<PdfExportJob> | undefined;
+    act(() => {
+      download = result.current.attachments.exportPdf(attachmentPayload);
+    });
+    expect(result.current.attachments.isExporting).toBe(true);
+    expect(result.current.pdf.isExporting).toBe(false);
+    await act(async () => {
+      await result.current.pdf.exportPdf(payload);
+    });
+    expect(result.current.attachments.isExporting).toBe(true);
+    expect(result.current.pdf.job).toEqual(ready);
+    expect(downloadFromUrl).toHaveBeenCalledExactlyOnceWith(ready.downloadUrl);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await download;
+    });
+    expect(startPdfExport).toHaveBeenNthCalledWith(1, attachmentPayload);
+    expect(getPdfExportJob).toHaveBeenCalledExactlyOnceWith(archive.id);
+    expect(downloadFromUrl).toHaveBeenNthCalledWith(2, archive.downloadUrl);
+    expect(feedback.complete).toHaveBeenNthCalledWith(
+      2,
+      "task-zip",
+      "附件压缩包已生成，下载已开始。",
+      "附件压缩包已生成",
+    );
+    expect(result.current.attachments.isExporting).toBe(false);
+    expect(result.current.attachments.job).toEqual(archive);
+  });
+
+  it("rejects an attachment job download URL outside the existing job route", async () => {
+    const attachmentPayload = {
+      kind: "settlement_paper_attachments" as const,
+      items: [{ month: "2026-12", pi: "课题组甲", sourceType: "quantity_sheet" }],
+    };
+    vi.mocked(startPdfExport).mockResolvedValueOnce({
+      ...ready,
+      downloadUrl: "https://other.example.test/attachments.zip",
+    });
+    const { result } = renderHook(usePdfExport, { wrapper });
+
+    await act(async () => {
+      await expect(result.current.exportPdf(attachmentPayload)).rejects.toThrow("下载链接不可用");
+    });
+    expect(downloadFromUrl).not.toHaveBeenCalled();
+    expect(result.current.isExporting).toBe(false);
+  });
+
   it("releases the initial request lock on failure and permits retry", async () => {
     vi.mocked(startPdfExport).mockRejectedValueOnce(new Error("无法创建导出任务"));
     const { result } = renderHook(usePdfExport, { wrapper });

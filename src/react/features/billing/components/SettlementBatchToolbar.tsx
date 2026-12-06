@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
 
-import { CommandBar, HelpPopover } from "../../../components/ui";
+import { ActionIcon, CommandBar, HelpPopover } from "../../../components/ui";
 import type { SettlementCandidate } from "../../../api/contracts";
 
 export function SettlementBatchToolbar({
@@ -19,12 +19,15 @@ export function SettlementBatchToolbar({
   selectingAll,
   pdfExporting,
   xlsxExporting,
+  attachmentsDownloading,
+  canDownloadAttachments,
   batchStarting,
   batchWithdrawing,
   withdrawableCount,
   allSelectedNonInitiative,
   onExportPdf,
   onExportXlsx,
+  onDownloadAttachments,
   onWithdraw,
   onInitiate,
   onClearSelection,
@@ -36,12 +39,15 @@ export function SettlementBatchToolbar({
   selectingAll: boolean;
   pdfExporting: boolean;
   xlsxExporting: boolean;
+  attachmentsDownloading: boolean;
+  canDownloadAttachments: boolean;
   batchStarting: boolean;
   batchWithdrawing: boolean;
   withdrawableCount: number;
   allSelectedNonInitiative: boolean;
   onExportPdf: () => void;
   onExportXlsx: () => void;
+  onDownloadAttachments: () => void;
   onWithdraw: () => void;
   onInitiate: () => void;
   onClearSelection: () => void;
@@ -59,7 +65,13 @@ export function SettlementBatchToolbar({
       className="settlement-action-bar app-command-bar-list"
       ariaLabel="结算批量操作"
       sticky={Boolean(
-        selectedCount || selectingAll || pdfExporting || xlsxExporting || batchStarting || batchWithdrawing,
+        selectedCount ||
+        selectingAll ||
+        pdfExporting ||
+        xlsxExporting ||
+        attachmentsDownloading ||
+        batchStarting ||
+        batchWithdrawing,
       )}
       context={
         <HelpPopover label="结算合表说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
@@ -113,6 +125,14 @@ export function SettlementBatchToolbar({
           loading: xlsxExporting,
           disabled: empty,
           onClick: onExportXlsx,
+        },
+        {
+          key: "download-settlement-attachments",
+          icon: <ActionIcon name="download" />,
+          label: "批量下载附件",
+          loading: attachmentsDownloading,
+          disabled: empty || !canDownloadAttachments || attachmentsDownloading,
+          onClick: onDownloadAttachments,
         },
       ]}
       primaryAction={

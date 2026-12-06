@@ -41,10 +41,18 @@ export function usePdfExport() {
       };
       const run = async () => {
         assertCurrentSession();
-        const taskId = tasks.start({ title: "正在生成 PDF", detail: exportLabel(payload), progress: 0 });
+        const attachmentArchive =
+          payload.kind === "quantity_paper_attachments" || payload.kind === "settlement_paper_attachments";
+        const generated = attachmentArchive ? "附件压缩包已生成" : "PDF 已生成";
+        const failureTitle = attachmentArchive ? "附件压缩包生成失败" : "PDF 生成失败";
+        const taskId = tasks.start({
+          title: attachmentArchive ? "正在整理附件" : "正在生成 PDF",
+          detail: exportLabel(payload),
+          progress: 0,
+        });
         let previousTaskUpdate: { detail: string; progress: number | undefined } | null = null;
         const updateTaskProgress = (next: PdfExportJob) => {
-          const update = { detail: progressLabel(next), progress: jobProgress(next) };
+          const update = { detail: progressLabel(next, attachmentArchive), progress: jobProgress(next) };
           if (sameTaskProgress(previousTaskUpdate, update)) return;
           previousTaskUpdate = update;
           tasks.update(taskId, update);
@@ -69,14 +77,20 @@ export function usePdfExport() {
             pollInterval = nextPollInterval(previous, current, pollInterval);
             updateJob(current);
           }
-          if (current.status === "failed") throw new Error(current.error || "PDF 生成失败");
-          if (!current.downloadUrl) throw new Error("PDF 已生成，但下载链接不可用");
+          if (current.status === "failed") throw new Error(current.error || failureTitle);
+          if (
+            !current.downloadUrl ||
+            (attachmentArchive &&
+              current.downloadUrl !== `/api/pdf-export-jobs/${encodeURIComponent(current.id)}/download`)
+          ) {
+            throw new Error(`${generated}，但下载链接不可用`);
+          }
           assertCurrentSession();
           downloadFromUrl(current.downloadUrl);
-          tasks.complete(taskId, "PDF 已生成，下载已开始。", "PDF 已生成");
+          tasks.complete(taskId, `${generated}，下载已开始。`, generated);
           return current;
         } catch (error) {
-          const message = error instanceof Error ? error.message : "PDF 生成失败";
+          const message = error instanceof Error ? error.message : failureTitle;
           if (mounted.current && currentJob.current) {
             const failed = { ...currentJob.current, status: "failed" as const, error: message };
             if (!samePdfExportJob(currentJob.current, failed)) {
@@ -84,7 +98,7 @@ export function usePdfExport() {
               setJob(failed);
             }
           }
-          tasks.fail(taskId, message, "PDF 生成失败");
+          tasks.fail(taskId, message, failureTitle);
           throw error;
         }
       };
@@ -138,10 +152,15 @@ export function settlementExportProgress(completed = 0, total = 0) {
 
 function exportLabel(payload: PdfExportRequest) {
   if (payload.kind === "billing_statement") return "正在汇总结算单数据。";
+  if (payload.kind === "quantity_paper_attachments") return `正在整理 ${payload.ids.length} 张数量统计表的附件。`;
+  if (payload.kind === "settlement_paper_attachments") return `正在整理 ${payload.items.length} 项饲养费结算附件。`;
   return payload.ids.length > 1 ? `正在生成 ${payload.ids.length} 份数量统计表。` : "正在生成数量统计表。";
 }
 
-function progressLabel(job: PdfExportJob) {
+function progressLabel(job: PdfExportJob, attachmentArchive: boolean) {
+  if (attachmentArchive) {
+    return job.total > 1 ? `已处理 ${job.completed}/${job.total} 项。` : "正在整理附件并生成 ZIP。";
+  }
   return job.total > 1 ? `已完成 ${job.completed}/${job.total} 份。` : "正在排版并生成文件。";
 }
 

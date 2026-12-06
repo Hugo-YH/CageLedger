@@ -13,6 +13,7 @@ from itertools import count
 from pathlib import Path
 from queue import PriorityQueue
 from threading import Lock, Thread
+from typing import BinaryIO
 
 from server_app.config import PDF_CACHE_MAX_BYTES, PDF_CACHE_PATH, PDF_CACHE_TTL_SECONDS, PDF_EXPORT_MAX_PENDING
 from server_app.pdf.cache_work import ArtifactWork, PdfExportJob, PendingArtifacts, ScheduledTask
@@ -163,6 +164,25 @@ class PdfExportCache:
         render: Callable[[Callable[[int], None]], bytes],
         priority: int = PDF_PRIORITY_USER,
     ) -> PdfExportJob:
+        return self.enqueue_zip(
+            owner_id=owner_id,
+            filename=filename,
+            total=total,
+            write=lambda output, progress: output.write(render(progress)),
+            priority=priority,
+            failure_message="PDF 生成失败，请重试；如持续失败请联系管理员",
+        )
+
+    def enqueue_zip(
+        self,
+        *,
+        owner_id: str,
+        filename: str,
+        total: int,
+        write: Callable[[BinaryIO, Callable[[int], None]], None],
+        priority: int = PDF_PRIORITY_USER,
+        failure_message: str = "附件打包失败，请重试；如持续失败请联系管理员",
+    ) -> PdfExportJob:
         with self._lock:
             self._cleanup_jobs_locked(reserve=1)
             self._admit_locked(priority)
@@ -175,7 +195,7 @@ class PdfExportCache:
                 priority=priority,
             )
         try:
-            self._submit(priority, lambda: self._run_batch(job.id, render))
+            self._submit(priority, lambda: self._run_batch(job.id, write, failure_message))
         except Exception:
             self._fail(job.id, "PDF 后台任务暂时无法启动，请重试")
             raise
@@ -255,17 +275,19 @@ class PdfExportCache:
             return job
 
     def read_job(self, job: PdfExportJob) -> bytes:
+        with self.open_job(job) as stream:
+            return stream.read()
+
+    def open_job(self, job: PdfExportJob) -> BinaryIO:
         with self._lock:
             if job.status == "failed":
                 raise ValueError(job.error or "PDF 生成失败，请重新导出")
             if job.status != "ready" or not job.path:
                 raise ValueError("PDF 文件仍在生成中")
             try:
-                stream = job.path.open("rb")
+                return job.path.open("rb")
             except FileNotFoundError as exc:
                 raise ValueError("PDF 缓存已失效，请重新导出") from exc
-        with stream:
-            return stream.read()
 
     def job_payload(self, job: PdfExportJob) -> dict:
         return {
@@ -314,20 +336,25 @@ class PdfExportCache:
                     self._active_keys.pop(key, None)
                 self._prune_version_locked(key)
 
-    def _run_batch(self, job_id: str, render: Callable[[Callable[[int], None]], bytes]):
+    def _run_batch(self, job_id: str, write, failure_message):
         self._set_status(job_id, "rendering")
         started_at = time.perf_counter()
         try:
-            body = render(lambda completed: self._set_completed(job_id, completed))
             path = self.root / "jobs" / f"{job_id}.zip"
-            self._write(path, body)
+            temporary = self._stage_file(
+                path, lambda output: write(output, lambda done: self._set_completed(job_id, done))
+            )
+            try:
+                os.replace(temporary, path)
+            finally:
+                temporary.unlink(missing_ok=True)
             job = self._jobs[job_id]
             self._complete(job_id, path, job.total)
             emit_event("pdf_batch_export_completed", jobId=job_id, count=job.total)
             self._record_render(time.perf_counter() - started_at)
         except Exception as exc:
             emit_event("pdf_batch_export_failed", level=logging.WARNING, error=exc, rate_limit=True, jobId=job_id)
-            self._fail(job_id, "PDF 生成失败，请重试；如持续失败请联系管理员")
+            self._fail(job_id, failure_message)
             self._record_render(time.perf_counter() - started_at, failed=True)
 
     def _admit_locked(self, priority):
@@ -448,20 +475,16 @@ class PdfExportCache:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def _write(self, path: Path, body: bytes):
-        temporary = self._stage(path, body)
-        try:
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
     def _stage(self, path: Path, body: bytes):
+        return self._stage_file(path, lambda stream: stream.write(body))
+
+    def _stage_file(self, path: Path, write):
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
         temporary = Path(temporary_name)
         try:
             with os.fdopen(descriptor, "wb") as stream:
-                stream.write(body)
+                write(stream)
             return temporary
         except BaseException:
             temporary.unlink(missing_ok=True)

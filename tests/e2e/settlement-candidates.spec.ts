@@ -20,6 +20,7 @@ const sheetIds = [
   "sheet-e2e-settlement-6",
   "sheet-e2e-settlement-7",
 ];
+const workflowStatusSheetIds = ["sheet-e2e-workflow-status-1", "sheet-e2e-workflow-status-2"];
 
 test("settlement filters remain clickable while the list refreshes", async ({ page }) => {
   await page.goto("/app");
@@ -72,7 +73,7 @@ test("settlement filters remain clickable while the list refreshes", async ({ pa
 });
 
 test.afterEach(async ({ page }) => {
-  for (const id of sheetIds) await page.request.delete(`/api/quantity-sheets/${id}`);
+  for (const id of [...sheetIds, ...workflowStatusSheetIds]) await page.request.delete(`/api/quantity-sheets/${id}`);
 });
 
 test("selecting all settlement candidates fetches later pages concurrently without starting a settlement", async ({
@@ -292,9 +293,9 @@ test("settlement list shows 结算状态 column and filters by initiated workflo
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
   await ensureTestInfrastructure(page);
 
-  for (const [index, id] of sheetIds.entries()) {
+  for (const [index, id] of workflowStatusSheetIds.entries()) {
     const pi = index === 0 ? "E2E 已发起负责人" : "E2E 未发起负责人";
-    await page.request.post("/api/quantity-sheets", {
+    const saved = await page.request.post("/api/quantity-sheets", {
       data: {
         sheet: {
           id,
@@ -316,11 +317,12 @@ test("settlement list shows 结算状态 column and filters by initiated workflo
         },
       },
     });
+    expect(saved.ok(), await saved.text()).toBe(true);
   }
   const generated = await page.request.post("/api/billing-statements/generate-by-pi", {
     data: { pi: "E2E 已发起负责人", month, sourceType: "quantity_sheet", status: "draft", persist: true },
   });
-  expect(generated.ok()).toBeTruthy();
+  expect(generated.ok(), await generated.text()).toBe(true);
 
   await page.reload();
   await openBillingNavigation(page);

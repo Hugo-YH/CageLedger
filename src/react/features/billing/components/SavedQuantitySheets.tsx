@@ -63,6 +63,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const [deleteError, setDeleteError] = useState("");
   const [printPending, setPrintPending] = useState(false);
   const pdfExport = usePdfExport();
+  const attachmentExport = usePdfExport();
   const iacucExpiry = useIacucExpiry();
   const detail = useQuantitySheetDetail(viewId);
   const remove = useDeleteQuantitySheet();
@@ -236,6 +237,15 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
     }
   }
 
+  async function downloadSelectedAttachments() {
+    if (!selected.length || blocked || selectingAll) return;
+    try {
+      await attachmentExport.exportPdf({ kind: "quantity_paper_attachments", ids: selected });
+    } catch {
+      // The shared task host already reports this download failure.
+    }
+  }
+
   return (
     <>
       <CommandBar
@@ -246,7 +256,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
         selection={{
           count: selected.length,
           onClear: clear,
-          pending: selectingAll || printPending || pdfExport.isExporting,
+          pending: selectingAll || printPending || pdfExport.isExporting || attachmentExport.isExporting,
         }}
         context={
           <Tag color="blue">
@@ -268,6 +278,14 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
             disabled: !selected.length || blocked || selectingAll || printPending,
             loading: printPending,
             onClick: () => void printSelected(),
+          },
+          {
+            key: "download-quantity-attachments",
+            icon: <ActionIcon name="download" />,
+            label: "批量下载附件",
+            disabled: !selected.length || blocked || selectingAll || attachmentExport.isExporting,
+            loading: attachmentExport.isExporting,
+            onClick: () => void downloadSelectedAttachments(),
           },
         ]}
         primaryAction={

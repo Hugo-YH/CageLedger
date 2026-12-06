@@ -1,6 +1,10 @@
+import io
 import json
 import sqlite3
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from server_app.composition import (
@@ -10,6 +14,8 @@ from server_app.composition import (
 )
 from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacuc_upload
 from server_app.legacy import initialize_schema
+from server_app.repositories.quantity_paper_attachments import save_paper_attachment
+from server_app.web.paper_attachment_exports import enqueue_settlement_paper_zip
 from server_app.web.pdf_exports import (
     _enqueue_billing_pdf,
     _frozen_pdf_cache_key,
@@ -552,6 +558,61 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
         )
         progress.assert_has_calls([unittest.mock.call(1), unittest.mock.call(2)])
         generated.assert_not_called()
+
+    def test_settlement_archive_pairs_frozen_sources_with_its_pdf_and_keeps_a_month_without_attachments(self):
+        self.insert_sheet("included", month="2027-03")
+        self.insert_sheet("excluded", month="2027-03", iacuc="OUTSIDE-FROZEN")
+        self.insert_sheet("no-attachment", month="2027-04")
+        frozen, lines = self.insert_workflow(
+            "archive", "statement_sent", month="2027-03", source_ids=["included"], amount=111
+        )
+        stored_name = f"{'0' * 32}.pdf"
+        for sheet_id in ("included", "excluded"):
+            save_paper_attachment(self.conn, sheet_id, stored_name, "2027-03-31", ADMIN["id"])
+        self.conn.commit()
+
+        requests = [{"month": month, "pi": "王力", "sourceType": "quantity_sheet"} for month in ("2027-03", "2027-04")]
+        generate = Mock(wraps=generate_billing_statement_by_pi)
+        with patch("server_app.web.paper_attachment_exports.pdf_export_cache.enqueue_zip") as enqueue:
+            enqueue_settlement_paper_zip(
+                [*requests, requests[0]],
+                ADMIN,
+                connect_db=lambda: self.conn,
+                generate_statement=generate,
+                validate_permission=Mock(),
+            )
+        queued = enqueue.call_args.kwargs
+        self.assertEqual(queued["total"], 2)
+
+        self.conn.execute("UPDATE billing_workflows SET workflow_status = 'statement_generated'")
+        self.conn.commit()
+        progress = Mock()
+        output = io.BytesIO()
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("server_app.domains.quantity.paper_attachments.PAPER_ATTACHMENT_ROOT", Path(root)),
+            patch(
+                "server_app.web.paper_attachment_exports.render_billing_statement_pdf", return_value=b"%PDF summary"
+            ) as render,
+        ):
+            (Path(root) / stored_name).write_bytes(b"%PDF paper")
+            queued["write"](output, progress)
+
+        render.assert_any_call(frozen, lines)
+        self.assertEqual(generate.call_count, 1)
+        self.assertEqual(generate.call_args.args[1]["month"], "2027-04")
+        progress.assert_has_calls([unittest.mock.call(1), unittest.mock.call(2)])
+        with zipfile.ZipFile(output) as archive:
+            paper = f"王力/王力课题组 {IACUC}-数量统计表（2027年03月）测试房间.pdf"
+            self.assertEqual(
+                archive.namelist(),
+                [
+                    paper,
+                    "王力/王力课题组实验动物饲养费核算汇总表 2027年03月.pdf",
+                    "王力/王力课题组实验动物饲养费核算汇总表 2027年04月.pdf",
+                ],
+            )
+            self.assertEqual(archive.read(paper), b"%PDF paper")
 
 
 if __name__ == "__main__":

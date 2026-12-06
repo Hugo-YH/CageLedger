@@ -1851,10 +1851,11 @@
         {
           "method": "POST",
           "path": "/api/pdf-exports",
-          "purpose": "排队导出PDF",
+          "purpose": "排队导出 PDF 或纸质附件 ZIP",
           "request": "{kind,ids或items}",
           "response": "导出任务",
-          "protection": "download"
+          "protection": "download",
+          "notes": "批量纸质附件使用 `quantity_paper_attachments`（`ids`）或 `settlement_paper_attachments`（`items` 中的 `month`、`pi`、`sourceType: quantity_sheet`）。任务完成后下载 ZIP。空请求或无效参数返回 400，所选统计表均无纸质附件时返回 404。"
         },
         {
           "method": "GET",
