@@ -16,6 +16,17 @@ const payloads = ["workflow-1", "workflow-2", "workflow-3"].map((workflowId) => 
   note: "批量锁定结算流程",
 }));
 
+const refreshKeys = [
+  queryKeys.quantitySheetsRoot,
+  queryKeys.reimbursementRoot,
+  queryKeys.settlementCandidatesRoot,
+  queryKeys.workflowsRoot,
+  ["filter-options", "billing-workflows"],
+  ["technical-services"],
+  queryKeys.reimbursementLedgerRoot,
+  queryKeys.dashboardOverviewRoot,
+];
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((fulfill) => {
@@ -65,15 +76,7 @@ describe("workflow batch refresh", () => {
         body: JSON.stringify(payload),
       });
     });
-    expect(invalidate.mock.calls).toEqual([
-      [{ queryKey: queryKeys.reimbursementRoot }],
-      [{ queryKey: queryKeys.settlementCandidatesRoot }],
-      [{ queryKey: queryKeys.workflowsRoot }],
-      [{ queryKey: ["filter-options", "billing-workflows"] }],
-      [{ queryKey: ["technical-services"] }],
-      [{ queryKey: queryKeys.reimbursementLedgerRoot }],
-      [{ queryKey: queryKeys.dashboardOverviewRoot }],
-    ]);
+    expect(invalidate.mock.calls.map(([options]) => options?.queryKey)).toEqual(refreshKeys);
     expect(result.current.completed).toBe(3);
   });
 
@@ -88,7 +91,7 @@ describe("workflow batch refresh", () => {
       });
     });
     expect(requestJson).toHaveBeenCalledTimes(3);
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(refreshKeys.length);
   });
 
   it("reconciles once even if every response fails, without retrying writes", async () => {
@@ -99,7 +102,7 @@ describe("workflow batch refresh", () => {
       expect((await result.current.run(payloads)).failures).toHaveLength(3);
     });
     expect(requestJson).toHaveBeenCalledTimes(3);
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(refreshKeys.length);
   });
 
   it("retains its lock until the final refresh completes", async () => {
@@ -111,7 +114,7 @@ describe("workflow batch refresh", () => {
     act(() => {
       completion = result.current.run(payloads);
     });
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(7));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(refreshKeys.length));
     expect(result.current.isPending).toBe(true);
     expect(result.current.run(payloads)).toBe(completion);
     await act(async () => {
@@ -138,7 +141,7 @@ describe("workflow batch refresh", () => {
     first.resolve({});
     await completion;
     expect(requestJson).toHaveBeenCalledTimes(3);
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(refreshKeys.length);
   });
 
   it("does nothing for an empty selection", async () => {
@@ -158,7 +161,7 @@ describe("workflow batch refresh", () => {
     act(() => {
       completion = result.current.mutateAsync(payloads[0]);
     });
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(7));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(refreshKeys.length));
     expect(result.current.isPending).toBe(true);
     await act(async () => {
       refresh.resolve();

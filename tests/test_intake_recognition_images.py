@@ -283,17 +283,33 @@ class ImageRecognitionTests(unittest.TestCase):
         chat.assert_not_called()
 
     @patch("server_app.services.ai.DEEPSEEK_API_KEY", "fake-test-key")
+    @patch("server_app.services.ai.DEEPSEEK_API_URL", "https://api.deepseek.com/chat/completions")
+    @patch("server_app.services.ai.DEEPSEEK_MODEL", "deepseek-flash")
     @patch("server_app.services.ai.urlopen")
     def test_transport_uses_vision_model_and_image_blocks_without_changing_plain_text_shape(self, urlopen):
         urlopen.return_value.__enter__.return_value.read.return_value = (
             b'{"choices":[{"message":{"content":"{\\"ok\\":true}"}}]}'
         )
-        result, _ = deepseek_chat_json("rules", "text", image_urls=[image_input()["dataUrl"]], model="vision-test")
+        image_url = image_input()["dataUrl"]
+        result, _ = deepseek_chat_json("rules", "text", image_urls=[image_url], model="vision-test")
         self.assertEqual(result, {"ok": True})
         body = json.loads(urlopen.call_args.args[0].data)
         self.assertEqual(body["model"], "vision-test")
-        self.assertEqual(body["messages"][1]["content"][1]["type"], "image_url")
+        self.assertEqual(
+            body["messages"][1]["content"],
+            [
+                {"type": "text", "text": "text"},
+                {"type": "image_url", "image_url": {"url": image_url, "detail": "original"}},
+            ],
+        )
+
         deepseek_chat_json("rules", "text")
+        body = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(body["messages"][1]["content"], "text")
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+
+        with patch("server_app.services.ai.DEEPSEEK_API_URL", "https://gateway.example.test/chat/completions"):
+            deepseek_chat_json("rules", "text")
         body = json.loads(urlopen.call_args.args[0].data)
         self.assertEqual(body["messages"][1]["content"], "text")
         self.assertNotIn("thinking", body)

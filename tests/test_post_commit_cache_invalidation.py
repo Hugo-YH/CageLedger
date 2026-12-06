@@ -13,6 +13,7 @@ from server_app.cache import (
     invalidate_data_cache,
 )
 from server_app.domains.iacuc import auto_import
+from server_app.persistence.billing_schema import initialize_billing_schema
 from server_app.web import handler_support, reimbursement_actions, technical_services, workflow_actions
 
 
@@ -108,6 +109,8 @@ class PostCommitCacheInvalidationTests(unittest.TestCase):
                 self.assertEqual(self.handler.response[0]["amount"], 2)
 
     def test_principal_and_quantity_writes_clear_repopulated_data(self):
+        initialize_billing_schema(self.reader)
+        self.handler.headers = {"Content-Type": "application/json"}
         keys = [
             "principal_identities",
             "principal_types_by_pi",
@@ -125,7 +128,8 @@ class PostCommitCacheInvalidationTests(unittest.TestCase):
                     self.update_and_fill_old(conn, keys)
                     return {"amount": 2}, ["audit"]
 
-                def save(conn, *_):
+                def save(conn, *_, paper_attachment):
+                    self.assertIsNone(paper_attachment)
                     self.update_and_fill_old(conn, keys)
                     return {"id": "s", "month": "m", "pi": "p"}, None, [], ["audit"], 200, {}
 
