@@ -290,6 +290,7 @@ export const QuantityEntryCells = memo(
                         {...validation("transferInFromIacuc")}
                         className="iacuc-lookup"
                         aria-label={`第 ${index + 1} 行转入伦理号`}
+                        placeholder="转出 IACUC"
                         value={row.transferInFromIacuc}
                         onChange={(event) => update("transferInFromIacuc", event.target.value.toUpperCase())}
                         onKeyDown={handleTab}
@@ -349,6 +350,7 @@ export const QuantityEntryCells = memo(
                         {...validation("transferOutToIacuc")}
                         className="iacuc-lookup"
                         aria-label={`第 ${index + 1} 行转出伦理号`}
+                        placeholder="转入 IACUC"
                         value={row.transferOutToIacuc}
                         onChange={(event) => update("transferOutToIacuc", event.target.value.toUpperCase())}
                         onKeyDown={handleTab}

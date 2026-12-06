@@ -221,6 +221,8 @@ it("keeps date and transfer edits local while only numeric changes notify balanc
     </table>,
   );
   expect(changed).toHaveBeenCalledOnce();
+  expect(screen.getByRole("textbox", { name: "第 1 行转入伦理号" })).toHaveAttribute("placeholder", "转出 IACUC");
+  expect(screen.getByRole("textbox", { name: "第 1 行转出伦理号" })).toHaveAttribute("placeholder", "转入 IACUC");
   fireEvent.change(screen.getByRole("textbox", { name: "第 1 行日期" }), { target: { value: "2026-10-12" } });
   fireEvent.change(screen.getByRole("textbox", { name: "第 1 行转入伦理号" }), { target: { value: "Z-IN" } });
   fireEvent.change(screen.getByRole("textbox", { name: "第 1 行转出伦理号" }), { target: { value: "Z-OUT" } });
