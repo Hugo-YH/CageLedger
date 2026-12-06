@@ -280,23 +280,24 @@ test(
     await expect(project).toHaveValue("E2E IACUC 候选项目");
     await expect(project).toBeFocused();
     await expect(page.getByRole("dialog", { name: "确认保存数量统计表", exact: true })).toHaveCount(0);
-    await page.getByRole("combobox", { name: "房间号", exact: true }).click();
+    const room = page.getByRole("combobox", { name: "房间号", exact: true });
+    await room.click();
     await page.locator(".ant-select-dropdown").getByText("8014", { exact: true }).click();
     const registrar = page.getByRole("textbox", { name: "登记人员", exact: true });
+    const roomManager = page.getByRole("textbox", { name: "房间管理员", exact: true });
     await expect(registrar).toHaveValue("系统管理员");
-    await expect(page.getByRole("textbox", { name: "房间管理员", exact: true })).toHaveValue("E2E 房间管理员");
-    await expect(registrar).toHaveAttribute("readonly", "");
-    await expect(registrar).toBeEnabled();
-    await registrar.focus();
-    await expect(registrar).toBeFocused();
-    // WebKit on Linux does not select native read-only input text with Ctrl+A.
-    await registrar.click({ clickCount: 3 });
-    expect(await registrar.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([
-      0,
-      "系统管理员".length,
-    ]);
-    await registrar.press("x");
-    await expect(registrar).toHaveValue("系统管理员");
+    await expect(roomManager).toHaveValue("E2E 房间管理员");
+    for (const field of [registrar, roomManager]) {
+      await expect(field).toBeDisabled();
+      await field.click({ force: true });
+      await expect(field).not.toBeFocused();
+    }
+    await room.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator('label[for="quantity-sheet-month"] :focus')).toBeVisible();
+    await room.focus();
+    await page.keyboard.press("Tab");
+    await expect(iacucInput).toBeFocused();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);

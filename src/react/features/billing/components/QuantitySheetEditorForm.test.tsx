@@ -105,12 +105,15 @@ it("groups basic fields in reading order and distinguishes the room administrato
   const view = render(form(editor));
   const registrar = screen.getByRole("textbox", { name: "登记人员" });
   const room = screen.getByRole("combobox", { name: "房间号" });
+  const roomManager = screen.getByRole("textbox", { name: "房间管理员" });
   expect(registrar.compareDocumentPosition(room)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  expect(screen.getByLabelText("房间管理员")).toHaveAttribute("placeholder", "请先选择房间");
+  expect(registrar).toBeDisabled();
+  expect(roomManager).toBeDisabled();
+  expect(roomManager).toHaveAttribute("placeholder", "请先选择房间");
   editor.draft = { ...editor.draft, roomId: "room" };
   editor.selectedRoom = { id: "room", name: "未配置管理员的房间" };
   view.rerender(form(editor));
-  expect(screen.getByLabelText("房间管理员")).toHaveAttribute("placeholder", "该房间未配置管理员");
+  expect(roomManager).toHaveAttribute("placeholder", "该房间未配置管理员");
 });
 
 it("associates root errors, focuses the first field and keeps browser constraints enabled", () => {

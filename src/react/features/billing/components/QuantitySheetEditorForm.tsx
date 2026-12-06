@@ -362,7 +362,15 @@ function ReadOnlyField({ label, value, placeholder }: { label: string; value: st
         {label}
         <Tag aria-hidden="true" variant="filled" className="quantity-field-source" icon={<LockOutlined />} />
       </label>
-      <ReadOnlyInput id={id} variant="filled" value={value} placeholder={placeholder || "-"} />
+      <ReadOnlyInput
+        id={id}
+        variant="filled"
+        value={value}
+        placeholder={placeholder || "-"}
+        title="系统自动填写"
+        style={{ color: "var(--text)" }}
+        disabled
+      />
     </div>
   );
 }
