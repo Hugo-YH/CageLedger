@@ -254,7 +254,8 @@ test(
     expect(savedMonth).toMatch(/^\d{4}-\d{2}$/);
     const iacucInput = page.getByRole("combobox", { name: "IACUC 编号", exact: true });
     const project = page.getByRole("textbox", { name: "项目名称", exact: true });
-    await expect(project).toHaveAccessibleDescription("待匹配");
+    await expect(project).toHaveAttribute("placeholder", "待匹配");
+    await expect(page.getByText("待匹配", { exact: true })).toHaveCount(0);
     await expect(project).toBeEditable();
     await expect(page.getByRole("textbox", { name: "房间管理员", exact: true })).toHaveAttribute(
       "placeholder",

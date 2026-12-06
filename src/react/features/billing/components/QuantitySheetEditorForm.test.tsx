@@ -73,7 +73,8 @@ function sourceField(label: string) {
 it("distinguishes matching, missing sources and manual values and exposes restore only for a differing current source", () => {
   const editor = editorFixture();
   const view = render(form(editor));
-  expect(sourceField("项目名称").getByText("待匹配")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "项目名称" })).toHaveAttribute("placeholder", "待匹配");
+  expect(sourceField("项目名称").queryByText("待匹配")).not.toBeInTheDocument();
   editor.draft = { ...editor.draft, project: "人工项目" };
   view.rerender(form(editor));
   expect(sourceField("项目名称").getByText("手动填写")).toBeInTheDocument();
@@ -99,9 +100,12 @@ it("distinguishes matching, missing sources and manual values and exposes restor
   expect(screen.queryByRole("button", { name: "恢复项目名称来源值" })).not.toBeInTheDocument();
 });
 
-it("distinguishes an unselected room from a selected room without an administrator", () => {
+it("groups basic fields in reading order and distinguishes the room administrator empty states", () => {
   const editor = editorFixture();
   const view = render(form(editor));
+  const registrar = screen.getByRole("textbox", { name: "登记人员" });
+  const room = screen.getByRole("combobox", { name: "房间号" });
+  expect(registrar.compareDocumentPosition(room)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.getByLabelText("房间管理员")).toHaveAttribute("placeholder", "请先选择房间");
   editor.draft = { ...editor.draft, roomId: "room" };
   editor.selectedRoom = { id: "room", name: "未配置管理员的房间" };

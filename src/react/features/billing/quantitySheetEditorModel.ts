@@ -29,7 +29,7 @@ export function quantityAutoFillState(
         ? "手动填写"
         : matched
           ? "来源未提供"
-          : "待匹配",
+          : undefined,
     canRestore: Boolean(differs),
   };
 }

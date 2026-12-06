@@ -105,6 +105,7 @@ export function QuantitySheetEditorForm({
               />
               <QuantityFieldError issues={validationIssues} target={{ field: "month" }} />
             </label>
+            <ReadOnlyField label="登记人员" value={user.displayName} />
             <label
               className="field-required quantity-ant-field quantity-ant-field-required"
               htmlFor="quantity-sheet-room"
@@ -124,7 +125,6 @@ export function QuantitySheetEditorForm({
               />
               <QuantityFieldError issues={validationIssues} target={{ field: "roomId" }} />
             </label>
-            <ReadOnlyField label="登记人员" value={user.displayName} />
             <ReadOnlyField
               label="房间管理员"
               value={selectedRoom?.roomManager || ""}
@@ -296,14 +296,14 @@ function AutoFilledField({
 }) {
   const id = useId();
   const inputRef = useRef<InputRef>(null);
-  const state = quantityAutoFillState(value, source, matched, personNames);
+  const { label: sourceLabel, canRestore } = quantityAutoFillState(value, source, matched, personNames);
   const sourceId = `${id}-source`;
   const inputProps = {
     ref: inputRef,
     id,
     "aria-label": label,
-    "aria-describedby": sourceId,
-    placeholder: "可手动填写",
+    "aria-describedby": sourceLabel ? sourceId : undefined,
+    placeholder: sourceLabel ? undefined : "待匹配",
     variant: "underlined" as const,
     value,
   };
@@ -316,15 +316,17 @@ function AutoFilledField({
     <div className="quantity-ant-field quantity-auto-field">
       <label htmlFor={id}>
         {label}
-        <Tag
-          id={sourceId}
-          variant="filled"
-          color={matched && source?.trim() ? "blue" : undefined}
-          className="quantity-field-source"
-          title={matched ? "与当前 IACUC 来源比较，可按实际情况修订" : "尚未匹配当前 IACUC，可手动填写"}
-        >
-          {state.label}
-        </Tag>
+        {sourceLabel ? (
+          <Tag
+            id={sourceId}
+            variant="filled"
+            color={matched && source?.trim() ? "blue" : undefined}
+            className="quantity-field-source"
+            title={matched ? "与当前 IACUC 来源比较，可按实际情况修订" : "尚未匹配当前 IACUC"}
+          >
+            {sourceLabel}
+          </Tag>
+        ) : null}
       </label>
       {hint ? (
         <Popover placement="top" open title={hint.title} content={hint.content}>
@@ -333,7 +335,7 @@ function AutoFilledField({
       ) : (
         input
       )}
-      {state.canRestore ? (
+      {canRestore ? (
         <Button
           htmlType="button"
           type="link"
@@ -353,16 +355,14 @@ function AutoFilledField({
 }
 
 function ReadOnlyField({ label, value, placeholder }: { label: string; value: string; placeholder?: string }) {
-  const labelId = useId();
+  const id = useId();
   return (
-    <div aria-labelledby={labelId} className="quantity-ant-field" role="group">
-      <span id={labelId}>
+    <div className="quantity-ant-field">
+      <label htmlFor={id}>
         {label}
-        <Tag variant="filled" className="quantity-field-source" icon={<LockOutlined aria-hidden="true" />}>
-          系统带入
-        </Tag>
-      </span>
-      <ReadOnlyInput variant="filled" aria-label={label} value={value} placeholder={placeholder || "-"} />
+        <Tag aria-hidden="true" variant="filled" className="quantity-field-source" icon={<LockOutlined />} />
+      </label>
+      <ReadOnlyInput id={id} variant="filled" value={value} placeholder={placeholder || "-"} />
     </div>
   );
 }
