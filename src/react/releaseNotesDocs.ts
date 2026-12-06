@@ -3,6 +3,20 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.38.2",
+    build: "306",
+    releasedAt: "2026-12-06",
+    title: "桌面与手机工作台",
+    items: [
+      "统一桌面与手机的表单、表格、工具栏、弹窗和操作反馈。手机端常用的单选和日期字段在底部面板确认，桌面与手机使用相同的字段值和校验规则。",
+      "页面初次加载时显示骨架。减少动画模式下保留加载和状态反馈，浅色与深色模式沿用同一套状态色与操作层级。",
+      "更新助手的推荐问题、输入区和对话界面。查询空笼位时先突出显示数量，展开下方明细可查看具体笼位，状态统一显示为中文。",
+      "助手回答和反馈正文使用 Ant Design X 的 Markdown 渲染器。标题、列表、表格和引用按 Markdown 排版，反馈图片仍可通过附件查看。",
+      "更新 Wiki 中的桌面与手机操作、助手授权、反馈、离线部署和发布说明，修正失效的章节链接与 `llms.txt` 路径。",
+      "修复云端 WebKit 启动和移动端 React 19 依赖兼容问题。",
+    ],
+  },
+  {
     version: "1.38.1",
     build: "305",
     releasedAt: "2026-12-06",
