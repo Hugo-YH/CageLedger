@@ -7,8 +7,10 @@ from server_app.db import connect_db
 from server_app.domains.billing.candidates import list_settlement_candidates
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
 from server_app.domains.quantity.facade import list_quantity_sheets_by_month_pi
+from server_app.domains.quantity.paper_attachments import QUANTITY_SOURCE_TYPES, workflow_paper_metadata
 from server_app.domains.workflow.facade import (
     current_funding_book_options,
+    get_billing_version,
     get_billing_workflow_detail,
     list_billing_workflow_events,
     list_billing_workflow_lines,
@@ -67,11 +69,16 @@ class ReadBillingActionsMixin:
             if not workflow:
                 self.send_json({"error": "结算流程不存在"}, HTTPStatus.NOT_FOUND)
                 return
+            attachments = []
+            if workflow.get("sourceType") in QUANTITY_SOURCE_TYPES:
+                version = get_billing_version(conn, workflow["currentVersionId"]) or {}
+                attachments = workflow_paper_metadata(conn, workflow, version.get("statement") or {})
             self.send_json(
                 {
                     "workflow": with_withdrawal_capabilities(conn, user, [workflow])[0],
                     "versions": list_billing_workflow_versions(conn, workflow_id),
                     "events": list_billing_workflow_events(conn, workflow_id),
+                    "quantitySheetAttachments": attachments,
                 }
             )
         return

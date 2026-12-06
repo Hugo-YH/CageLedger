@@ -28,6 +28,7 @@ export function QuantitySheetView({
   const [editingId, setEditingId] = useState("");
   const editor = useQuantitySheetEditor(user, mode, Boolean(editingId));
   const editingDetail = useQuantitySheetDetail(editingId);
+  const editingSheet = editingDetail.data?.item;
   const {
     draft,
     editorRows,
@@ -58,10 +59,17 @@ export function QuantitySheetView({
   }, [closeEditor]);
 
   useEffect(() => {
-    if (!editingId || !editingDetail.data?.item) return;
-    loadForEdit(editingDetail.data.item);
+    if (
+      !editingId ||
+      editingDetail.isFetching ||
+      editingDetail.isError ||
+      !editingSheet ||
+      editingSheet.lockedForSettlement
+    )
+      return;
+    loadForEdit(editingSheet);
     setEditingId("");
-  }, [editingDetail.data, editingId, loadForEdit]);
+  }, [editingDetail.isError, editingDetail.isFetching, editingId, editingSheet, loadForEdit]);
 
   const entryToolbar =
     mode === "entry" ? (
@@ -89,7 +97,13 @@ export function QuantitySheetView({
         }
         actions={navigationAction}
         responsiveActions={[
-          { key: "new-quantity-sheet", icon: <ActionIcon name="create" />, label: "新建", onClick: startNew },
+          {
+            key: "new-quantity-sheet",
+            icon: <ActionIcon name="create" />,
+            label: "新建",
+            disabled: save.isPending,
+            onClick: startNew,
+          },
         ]}
         primaryAction={
           <Tooltip content={saveHint(editorRows, animalDetails)}>
@@ -176,7 +190,12 @@ export function QuantitySheetView({
       )}
       <ModalPresence>
         {mode === "saved" && (editingId || editingDialog) ? (
-          <ModalShell ariaLabel="编辑数量统计表" className="quantity-edit-modal" onClose={dismissEditor}>
+          <ModalShell
+            ariaLabel="编辑数量统计表"
+            className="quantity-edit-modal"
+            busy={save.isPending}
+            onClose={dismissEditor}
+          >
             <div className="modal-shell-head">
               <div>
                 <h2>编辑数量统计表</h2>
@@ -184,11 +203,15 @@ export function QuantitySheetView({
                   {editingId
                     ? editingDetail.isError
                       ? "读取失败，可重试或关闭。"
-                      : "正在读取统计表…"
+                      : editingSheet?.lockedForSettlement
+                        ? `${editingSheet.month} · ${editingSheet.iacuc}`
+                        : "正在读取统计表…"
                     : `${draft.month} · ${draft.iacuc}`}
                 </p>
               </div>
-              <ActionButton onClick={dismissEditor}>关闭</ActionButton>
+              <ActionButton disabled={save.isPending} onClick={dismissEditor}>
+                关闭
+              </ActionButton>
             </div>
             <div className="modal-shell-body">
               {editingId ? (
@@ -198,6 +221,8 @@ export function QuantitySheetView({
                     detail={editingDetail.error?.message}
                     retry={() => void editingDetail.refetch()}
                   />
+                ) : editingSheet?.lockedForSettlement ? (
+                  <PageState title="数量统计表已锁定" detail="该数量统计表已用于结算，不能编辑或删除。" />
                 ) : (
                   <PageSkeleton compact label="编辑数量统计表" rows={4} variant="form" />
                 )
@@ -244,9 +269,10 @@ export function QuantitySheetView({
       <ModalPresence>
         {confirmSave ? (
           <ConfirmSave
-            key={confirmSave.id}
-            sheet={confirmSave}
+            key={confirmSave.sheet.id}
+            sheet={confirmSave.sheet}
             room={selectedRoom}
+            paperFileCount={confirmSave.paperFiles.length}
             onCancel={() => setConfirmSave(null)}
             onConfirm={() => void persistSheet()}
             pending={save.isPending}

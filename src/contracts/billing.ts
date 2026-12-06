@@ -1,4 +1,4 @@
-import type { BillingUnit } from "./quantity";
+import type { BillingUnit, QuantitySheetPaperAttachment } from "./quantity";
 import type { PagedResponse } from "./common";
 
 export interface BillingStatementLine {
@@ -74,6 +74,7 @@ export interface SettlementCandidate {
   workflowId?: string;
   workflowStatus?: string;
   canWithdraw?: boolean;
+  quantitySheetAttachments?: QuantitySheetPaperAttachment[];
 }
 
 export interface SettlementCandidateListParams {

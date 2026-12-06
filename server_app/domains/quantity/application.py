@@ -22,6 +22,7 @@ from server_app.domains.quantity.facade import (
     list_quantity_sheets_by_month_pi,
 )
 from server_app.domains.quantity.validation_context import QuantityValidationContext
+from server_app.domains.workflow.constants import FROZEN_WORKFLOW_STATUSES
 from server_app.repositories.billing import (
     delete_quantity_sheet_by_id as delete_quantity_sheet_by_id_repository,
 )
@@ -39,13 +40,15 @@ from server_app.repositories.billing import (
 )
 from server_app.repositories.entities import read_principal_type_by_pi as read_principal_type_by_pi_repository
 from server_app.repositories.payload import dump_json, placeholders
+from server_app.repositories.quantity_paper_attachments import save_paper_attachment
 from server_app.repositories.quantity_save_context import read_transfer_applications
 from server_app.repositories.quantity_sheets import (
     get_quantity_sheet_for_write as get_quantity_sheet_repository,
 )
+from server_app.repositories.workflow_documents import protected_quantity_sheet_ids
 from server_app.services.quantity import sync_quantity_sheet_transfer_rows as sync_quantity_sheet_transfer_rows_service
 from server_app.shared import as_float, as_int, clean_text, new_id, now_iso
-from server_app.shared.concurrency import begin_write, require_current_version
+from server_app.shared.concurrency import StaleWriteError, begin_write, require_current_version
 
 
 def quantity_service_deps():
@@ -58,6 +61,7 @@ def quantity_service_deps():
         "normalize_iacuc_number": normalize_iacuc_number,
         "quantity_sheet_db_values": quantity_sheet_db_values,
         "read_transfer_applications": read_transfer_applications,
+        "require_editable_sheets": require_editable_quantity_sheets,
         "select_quantity_sheets_for_transfer": select_quantity_sheets_for_transfer_repository,
         "update_quantity_sheet": update_quantity_sheet_repository,
     }
@@ -102,7 +106,12 @@ def get_current_billing_statement(conn, statement_id):
     return get_current_billing_statement_repository(conn, clean_text(statement_id))
 
 
-def save_quantity_sheet(conn, payload, actor, sheet_id=None):
+def require_editable_quantity_sheets(conn, sheet_ids):
+    if protected_quantity_sheet_ids(conn, FROZEN_WORKFLOW_STATUSES, sheet_ids=sheet_ids):
+        raise StaleWriteError("操作涉及已发起结算的数量统计表，请先撤回相关结算至已生成。")
+
+
+def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment=None):
     started_at = time.perf_counter()
     begin_write(conn)
     now = now_iso()
@@ -111,14 +120,15 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None):
     sheet["manager"] = clean_text(actor.get("displayName", ""))
     sheet["roomManager"] = clean_text(room.get("roomManager", ""))
     validate_quantity_sheet_permission(actor, sheet)
+    previous_sheet = get_quantity_sheet_repository(conn, sheet["id"])
+    exists = previous_sheet is not None
+    if exists:
+        require_editable_quantity_sheets(conn, [sheet["id"]])
+        require_current_version(previous_sheet, payload.get("expectedUpdatedAt"), "数量统计表")
     context = QuantityValidationContext(conn, sheet, room)
     validate_quantity_sheet_animal_requirements(conn, sheet, room=room)
     validate_quantity_sheet_free_cage_settings(conn, sheet, context=context)
     validate_quantity_sheet_tier_priority(conn, sheet, context=context)
-    previous_sheet = get_quantity_sheet_repository(conn, sheet["id"])
-    exists = previous_sheet is not None
-    if exists:
-        require_current_version(previous_sheet, payload.get("expectedUpdatedAt"), "数量统计表")
     db_values = quantity_sheet_db_values(sheet)
     if exists:
         update_quantity_sheet_repository(conn, sheet, db_values)
@@ -136,6 +146,23 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None):
     validate_custom_billing_segments(changed_sheets, read_rooms_for_quantity_sheets(conn, changed_sheets))
     event = audit_event(actor, action, "quantity_sheet", sheet["id"], message, [], now, None, sheet)
     events = [event, *transfer_events]
+    if paper_attachment:
+        paper_attachment.previous_name = save_paper_attachment(
+            conn, sheet["id"], paper_attachment.stored_name, now, actor["id"]
+        )
+        events.append(
+            audit_event(
+                actor,
+                "quantity_sheet.paper_attachment_saved",
+                "quantity_sheet",
+                sheet["id"],
+                f"{actor['displayName']} 保存 {sheet['iacuc']} {sheet['month']} 数量统计表纸质附件",
+                [],
+                now,
+                {"hasPaperAttachment": bool(paper_attachment.previous_name)},
+                {"hasPaperAttachment": True},
+            )
+        )
     write_audit_events(conn, events)
     log_perf(
         "quantity_sheet.save",
@@ -154,8 +181,10 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None):
 
 
 def delete_quantity_sheet(conn, actor, sheet_id):
+    begin_write(conn)
     sheet = get_quantity_sheet(conn, sheet_id)
     validate_quantity_sheet_permission(actor, sheet)
+    require_editable_quantity_sheets(conn, [sheet_id])
     now = now_iso()
     delete_quantity_sheet_by_id_repository(conn, sheet_id)
     event = audit_event(

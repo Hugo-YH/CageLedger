@@ -17,13 +17,40 @@ def parse_multipart_upload(content_type, raw):
 
 
 def parse_multipart_files(content_type, raw, *, max_files):
+    files = [(filename, body) for _, filename, body in _multipart_parts(content_type, raw, {"file"})]
+    if len(files) > max_files:
+        raise ValueError(
+            "每次请求只能上传一个 file 文件" if max_files == 1 else f"每次最多上传 {max_files} 个 file 文件"
+        )
+    if not files:
+        raise ValueError("没有找到上传字段 file")
+    return files
+
+
+def parse_multipart_files_with_payload(content_type, raw, *, max_files):
+    payload = None
+    files = []
+    for field, filename, body in _multipart_parts(content_type, raw, {"payload", "file"}):
+        if field == "payload":
+            if payload is not None:
+                raise ValueError("每次请求只能提交一个 payload 字段")
+            payload = body
+        else:
+            if len(files) >= max_files:
+                raise ValueError(f"每次最多上传 {max_files} 个文件")
+            files.append((filename, body))
+    if payload is None or not files:
+        raise ValueError("请同时提交 payload 和 file 字段")
+    return payload, files
+
+
+def _multipart_parts(content_type, raw, fields):
     if content_type.split(";", 1)[0].strip().lower() != "multipart/form-data":
         raise ValueError("请使用 multipart/form-data 上传文件")
     boundaries = _multipart_boundaries(raw, _multipart_boundary(content_type))
     delimiter = next(boundaries, None)
     if delimiter is None or delimiter[2]:
         raise ValueError("上传请求 multipart 格式不完整")
-    files = []
     for following in boundaries:
         headers, body_start = _multipart_headers(raw, delimiter[1], following[0])
         part_end = following[0]
@@ -33,28 +60,16 @@ def parse_multipart_files(content_type, raw, *, max_files):
         elif part_end and raw[part_end - 1] in (10, 13):
             part_end -= 1
         part_end = max(body_start, part_end)
-        if (
-            headers.get_content_disposition() == "form-data"
-            and headers.get_param("name", header="content-disposition") == "file"
-        ):
-            files.append((headers, body_start, part_end))
+        field = headers.get_param("name", header="content-disposition")
+        if headers.get_content_disposition() == "form-data" and field in fields:
+            if headers.get_content_maintype() in ("multipart", "message") or "Content-Transfer-Encoding" in headers:
+                raise ValueError("上传文件必须使用原始二进制内容")
+            yield field, headers.get_filename() or "", raw[body_start:part_end]
         if following[2]:
             break
         delimiter = following
     else:
         raise ValueError("上传请求 multipart 格式不完整")
-    if len(files) > max_files:
-        raise ValueError(
-            "每次请求只能上传一个 file 文件" if max_files == 1 else f"每次最多上传 {max_files} 个 file 文件"
-        )
-    result = []
-    for headers, body_start, body_end in files:
-        if headers.get_content_maintype() in ("multipart", "message") or "Content-Transfer-Encoding" in headers:
-            raise ValueError("上传文件必须使用原始二进制内容")
-        result.append((headers.get_filename() or "", raw[body_start:body_end]))
-    if not result:
-        raise ValueError("没有找到上传字段 file")
-    return result
 
 
 def _multipart_boundaries(raw, boundary):

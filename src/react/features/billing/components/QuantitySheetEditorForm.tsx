@@ -16,6 +16,7 @@ import { QuantityFieldError } from "./QuantityFieldError";
 import { QuantityBillingOptions } from "./QuantityBillingOptions";
 import { QuantityEditorPages } from "./QuantityEditorPages";
 import { QuantityIacucValidity } from "./QuantityIacucValidity";
+import { QuantityPaperUpload } from "./QuantityPaperUpload";
 
 export function QuantitySheetEditorForm({
   editor,
@@ -228,6 +229,13 @@ export function QuantitySheetEditorForm({
             />
           </div>
         </div>
+        <QuantityPaperUpload
+          key={draft.id}
+          files={editor.paperFiles}
+          onFiles={editor.setPaperFiles}
+          saved={editor.savedPaperAttachment}
+          disabled={Boolean(editor.confirmSave) || editor.save.isPending}
+        />
         <QuantityBillingOptions editor={editor} />
       </div>
       <div className="quantity-page-toolbar compact">

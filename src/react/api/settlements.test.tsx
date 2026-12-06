@@ -161,8 +161,9 @@ describe("shared settlement actions", () => {
     await act(() => result.current.preview.mutateAsync(target));
     expect(invalidate).not.toHaveBeenCalled();
     await act(() => result.current.initiate.mutateAsync({ ...target, sourceVersions: { sheet: "v1" } }));
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(8);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["filter-options", "billing-workflows"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.quantitySheetsRoot });
     invalidate.mockClear();
     vi.mocked(requestJson).mockRejectedValueOnce(new Error("冲突"));
     await act(async () => {
@@ -205,6 +206,7 @@ describe("shared settlement actions", () => {
   it("refreshes each distinct active workflow-related query once and only marks inactive data stale", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const targets: Array<{ id: string; queryKey: readonly unknown[] }> = [
+      { id: "quantity sheets", queryKey: queryKeys.quantitySheets({ limit: 5, offset: 0 }) },
       { id: "reimbursements", queryKey: queryKeys.reimbursementRoot },
       { id: "settlement candidates", queryKey: queryKeys.settlementCandidatesRoot },
       { id: "workflows", queryKey: queryKeys.workflowsRoot },

@@ -32,6 +32,11 @@ FINANCE_DATASETS: dict[str, Dataset] = {
             "roomId": ("room_id", "饲养间 ID"),
             "roomName": ("room_name", "表内饲养间名称"),
             "manager": ("manager", "登记人", "people"),
+            "hasPaperAttachment": (
+                "EXISTS (SELECT 1 FROM quantity_sheet_paper_attachments a WHERE a.sheet_id = quantity_sheets.id)",
+                "是否有纸质数量统计表附件",
+                "boolean",
+            ),
             "updatedAt": ("updated_at", "更新时间"),
         },
         relations={"room": _link("rooms", "roomId"), "rows": _link("quantity_rows", "id", "sheetId", many=True)},

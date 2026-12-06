@@ -62,8 +62,14 @@ def frozen_workflow_version(conn, month, pi, source_type, statuses, *, source_id
     return json.loads(row["payload"])
 
 
-def protected_quantity_sheet_ids(conn, statuses):
+def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
+    if sheet_ids is not None and not sheet_ids:
+        return set()
     placeholders = ",".join("?" for _ in statuses)
+    requested = "AND q.id IN (SELECT value FROM json_each(?))" if sheet_ids is not None else ""
+    params = list(statuses)
+    if sheet_ids is not None:
+        params.append(json.dumps(list(sheet_ids)))
     rows = conn.execute(
         f"""SELECT DISTINCT q.id
             FROM quantity_sheets q
@@ -71,6 +77,7 @@ def protected_quantity_sheet_ids(conn, statuses):
             LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
             WHERE w.source_type IN ('quantity_sheet', 'pi_merged_quantity_sheet')
               AND w.workflow_status IN ({placeholders})
+              {requested}
               AND (
                 EXISTS (SELECT 1 FROM json_each(v.payload, '$.statement.sourceIds') s WHERE s.value=q.id)
                 OR json_extract(v.payload, '$.statement.sourceId')=q.id
@@ -84,6 +91,6 @@ def protected_quantity_sheet_ids(conn, statuses):
                   )
                 )
               )""",
-        list(statuses),
+        params,
     ).fetchall()
     return {row["id"] for row in rows}

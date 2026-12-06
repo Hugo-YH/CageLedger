@@ -86,6 +86,10 @@ def quantity_sheet_route(path):
     return _after_prefix(path, "/api/quantity-sheets/")
 
 
+def quantity_sheet_paper_attachment_route(path):
+    return _between(path, "/api/quantity-sheets/", "/paper-attachment")
+
+
 def billing_statement_route(path):
     return _after_prefix(path, "/api/billing-statements/")
 

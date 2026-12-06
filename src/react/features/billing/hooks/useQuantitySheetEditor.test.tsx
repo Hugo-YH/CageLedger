@@ -44,7 +44,12 @@ describe("quantity editor draft lifecycle", () => {
   let saveResponse: (sheet: QuantitySheet) => Response | Promise<Response>;
   let lookupResponse: (() => Promise<Response>) | undefined;
   let openingResponse: (search: URLSearchParams, signal?: AbortSignal | null) => Response | Promise<Response>;
-  let writes: Array<{ url: string; method: string; body: { sheet: QuantitySheet; expectedUpdatedAt: string } }>;
+  let writes: Array<{
+    url: string;
+    method: string;
+    body: { sheet: QuantitySheet; expectedUpdatedAt: string };
+    paperFiles?: FormDataEntryValue[];
+  }>;
   let memory: Map<string, unknown>;
   function wrapper({ children }: { children: ReactNode }) {
     return (
@@ -63,8 +68,9 @@ describe("quantity editor draft lifecycle", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (init?.method === "POST" || init?.method === "PUT") {
-        const body = JSON.parse(String(init.body));
-        writes.push({ url, method: init.method, body });
+        const multipart = init.body instanceof FormData ? init.body : undefined;
+        const body = JSON.parse(String(multipart ? multipart.get("payload") : init.body));
+        writes.push({ url, method: init.method, body, paperFiles: multipart?.getAll("file") });
         return saveResponse(body.sheet);
       }
       if (url === "/api/quantity-sheet-rooms") return Response.json({ items: rooms });
@@ -188,8 +194,8 @@ describe("quantity editor draft lifecycle", () => {
       setCalculated: vi.fn(),
     }));
     act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.confirmSave?.rows[0].cageCount).toBe(8);
-    expect(result.current.confirmSave?.pageCount).toBe(2);
+    expect(result.current.confirmSave?.sheet.rows[0].cageCount).toBe(8);
+    expect(result.current.confirmSave?.sheet.pageCount).toBe(2);
     await act(async () => result.current.persistSheet());
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({
@@ -245,7 +251,7 @@ describe("quantity editor draft lifecycle", () => {
       result.current.recalculate();
       result.current.requestSave(submitEvent());
     });
-    expect(result.current.confirmSave?.rows[0].cageCount).toBe(9);
+    expect(result.current.confirmSave?.sheet.rows[0].cageCount).toBe(9);
     expect(frames.size).toBe(1);
     const calls = handles[0].setCalculated.mock.calls.length;
     unmount();
@@ -381,6 +387,36 @@ describe("quantity editor draft lifecycle", () => {
     expect(result.current.editingDialog).toBe(true);
     expect(result.current.confirmSave).toBeNull();
     expect(result.current.noticeKind).toBe("error");
+  });
+
+  it("submits the confirmed file order and keeps files available after a failed save", async () => {
+    const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
+    await waitFor(() => expect(result.current.metadataReady).toBe(true));
+    const paperAttachment = { sheetId: "existing-sheet", fileName: "之前的纸质附件.pdf" };
+    const files = [new File(["PDF"], "第一页.pdf"), new File(["PNG"], "第二页.png")];
+    act(() => result.current.loadForEdit({ ...savedSheet(), paperAttachment }));
+    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
+    const row = result.current.draft.rows[0];
+    result.current.rowRefs.current = [{ getRow: () => row, setCalculated: vi.fn() }];
+    act(() => result.current.setPaperFiles(files));
+    act(() => result.current.requestSave(submitEvent()));
+    saveResponse = () => Response.json({ error: "附件处理失败" }, { status: 400 });
+    await act(async () => result.current.persistSheet());
+    expect(writes[0]).toMatchObject({
+      method: "PUT",
+      body: { expectedUpdatedAt: "original-version" },
+      paperFiles: [{ name: "第一页.pdf" }, { name: "第二页.png" }],
+    });
+    expect(result.current.notice).toBe("附件处理失败");
+    expect(result.current.paperFiles).toEqual(files);
+    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
+
+    act(() => result.current.requestSave(submitEvent()));
+    saveResponse = (sheet) => Response.json({ item: { ...sheet, paperAttachment, updatedAt: "server-version" } });
+    await act(async () => result.current.persistSheet());
+    expect(writes[1].paperFiles).toEqual(writes[0].paperFiles);
+    expect(result.current.paperFiles).toEqual([]);
+    expect(result.current.savedPaperAttachment).toBeUndefined();
   });
 
   it("keeps custom segments while applying the existing exemption and room-unit rules", async () => {

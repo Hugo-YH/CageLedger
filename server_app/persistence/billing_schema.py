@@ -50,6 +50,16 @@ def initialize_billing_schema(conn):
     )
     conn.execute(
         """
+        CREATE TABLE IF NOT EXISTS quantity_sheet_paper_attachments (
+            sheet_id TEXT PRIMARY KEY REFERENCES quantity_sheets(id) ON DELETE CASCADE,
+            stored_name TEXT NOT NULL,
+            uploaded_at TEXT NOT NULL,
+            uploaded_by TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS intake_batches (
             id TEXT PRIMARY KEY,
             batch_no TEXT NOT NULL,

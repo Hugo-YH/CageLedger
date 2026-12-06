@@ -1,6 +1,9 @@
 """Compatibility-facing quantity sheet queries backed by the canonical repository."""
 
+from server_app.domains.quantity.paper_attachments import paper_metadata
+from server_app.domains.workflow.constants import FROZEN_WORKFLOW_STATUSES
 from server_app.repositories.filter_options import filtered_where
+from server_app.repositories.quantity_paper_attachments import attachment_rows_for_sheets
 from server_app.repositories.quantity_sheets import (
     get_quantity_sheet as get_quantity_sheet_repository,
 )
@@ -15,6 +18,7 @@ from server_app.repositories.quantity_sheets import (
 from server_app.repositories.quantity_sheets import (
     list_quantity_sheets_page as list_page_repository,
 )
+from server_app.repositories.workflow_documents import protected_quantity_sheet_ids
 
 
 def list_quantity_sheets_page(conn, filters, *, ids_only=False):
@@ -32,6 +36,16 @@ def get_quantity_sheet(conn, sheet_id):
     return row
 
 
+def quantity_sheet_presentation(conn, sheets):
+    ids = [sheet["id"] for sheet in sheets]
+    protected = protected_quantity_sheet_ids(conn, FROZEN_WORKFLOW_STATUSES, sheet_ids=ids)
+    attachments = {row["id"]: paper_metadata(row) for row in attachment_rows_for_sheets(conn, ids)}
+    return [
+        {**sheet, "lockedForSettlement": sheet["id"] in protected, "paperAttachment": attachments.get(sheet["id"])}
+        for sheet in sheets
+    ]
+
+
 __all__ = [
     "get_quantity_sheet",
     "list_quantity_sheet_filter_options",
@@ -39,4 +53,5 @@ __all__ = [
     "list_quantity_sheets_by_month_iacuc",
     "list_quantity_sheets_by_month_pi",
     "list_quantity_sheets_page",
+    "quantity_sheet_presentation",
 ]

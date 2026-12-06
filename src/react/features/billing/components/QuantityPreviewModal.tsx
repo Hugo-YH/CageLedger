@@ -3,10 +3,12 @@ import { Alert, Button, Space } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useMemo } from "react";
 import type { QuantitySheet } from "../../../api/contracts";
+import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
 import { ActionButton } from "../../../components/ui";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
 import { openQuantitySheetsPrint, quantitySheetPagesMarkup } from "../../../print/quantitySheets";
 import { usePdfExport } from "../hooks/usePdfExport";
+import { PaperAttachmentDownloadButton } from "./PaperAttachmentDownloadButton";
 
 export function QuantityPreviewModal({
   sheet,
@@ -38,6 +40,9 @@ export function QuantityPreviewModal({
       className="quantity-react-preview"
       footer={
         <Space wrap>
+          {sheet?.paperAttachment && !error ? (
+            <PaperAttachmentDownloadButton download={() => downloadQuantitySheetPaperAttachment(sheet.id)} />
+          ) : null}
           <ActionButton
             className="info-button"
             disabled={!sheet || Boolean(error)}
@@ -74,6 +79,9 @@ export function QuantityPreviewModal({
           description={error}
           action={<Button onClick={onRetry}>重试读取</Button>}
         />
+      ) : null}
+      {sheet?.lockedForSettlement && !error ? (
+        <Alert type="info" showIcon title="该数量统计表已用于结算，不能编辑或删除。" />
       ) : null}
       {loading || (!sheet && !error) ? (
         <PageSkeleton compact label="数量统计表预览" rows={4} variant="detail" />

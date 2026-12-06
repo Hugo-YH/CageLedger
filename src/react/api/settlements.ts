@@ -152,6 +152,10 @@ export function fetchSettlementCandidates(params: SettlementCandidateListParams,
   );
 }
 
+export function downloadSettlementPaperAttachments(month: string, pi: string) {
+  return requestDownload(`/api/settlement-candidates/paper-attachments?${new URLSearchParams({ month, pi })}`);
+}
+
 export async function fetchAllSettlementCandidates(params: SettlementCandidateListParams, signal?: AbortSignal) {
   params = individualPeople(params);
   const limit = 100;

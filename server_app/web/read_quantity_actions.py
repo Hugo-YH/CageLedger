@@ -1,5 +1,7 @@
 """Domain-specific GET adapters; connection and permission boundaries unchanged."""
 
+import re
+import tempfile
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlparse
 
@@ -9,10 +11,20 @@ from server_app.domains.quantity.facade import (
     get_quantity_sheet,
     list_quantity_sheet_filter_options,
     list_quantity_sheets_page,
+    quantity_sheet_presentation,
 )
 from server_app.domains.quantity.opening_balance import previous_month_opening_balance
+from server_app.domains.quantity.paper_attachments import (
+    PaperAttachmentUnavailable,
+    open_paper_attachment,
+    paper_metadata,
+    paper_zip_filename,
+    write_paper_zip,
+)
+from server_app.http import send_file_download
 from server_app.repositories.billing import find_latest_quantity_sheet_pi as find_latest_quantity_sheet_pi_repository
 from server_app.repositories.payload import read_payloads
+from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, attachment_rows_for_sheets
 from server_app.shared import clean_text
 from server_app.web.pdf_exports import download_quantity_sheet_pdf
 
@@ -21,15 +33,16 @@ class ReadQuantityActionsMixin:
     def get_quantity_sheets(self, path):
         if not self.require_user():
             return
-        # The existing projection is already the summary contract. Keep the
-        # unqualified legacy response byte-for-byte compatible.
         query = parse_qs(urlparse(self.path).query)
         view = clean_text(query.get("view", [""])[0])
         if view not in ("", "summary", "ids"):
             self.send_json({"error": "列表视图无效"}, HTTPStatus.BAD_REQUEST)
             return
         with connect_db() as conn:
-            self.send_json(list_quantity_sheets_page(conn, self.list_filters(), ids_only=view == "ids"))
+            result = list_quantity_sheets_page(conn, self.list_filters(), ids_only=view == "ids")
+            if view != "ids":
+                result = {**result, "items": quantity_sheet_presentation(conn, result["items"])}
+            self.send_json(result)
         return
 
     def get_quantity_sheets_filter_options(self, path):
@@ -87,6 +100,46 @@ class ReadQuantityActionsMixin:
         )
         return
 
+    def get_quantity_sheet_paper_attachment(self, path, sheet_id):
+        user = self.require_user()
+        if not user:
+            return
+        try:
+            with connect_db() as conn:
+                validate_quantity_sheet_permission(user, get_quantity_sheet(conn, sheet_id))
+                rows = attachment_rows_for_sheets(conn, [sheet_id])
+            if not rows:
+                raise LookupError("这张数量统计表尚未上传纸质附件")
+            with open_paper_attachment(rows[0]) as paper:
+                send_file_download(self, paper, paper_metadata(rows[0])["fileName"], "application/pdf")
+        except LookupError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except PermissionError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except PaperAttachmentUnavailable as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
+
+    def get_settlement_quantity_paper_zip(self, path):
+        if not self.require_user():
+            return
+        query = parse_qs(urlparse(self.path).query)
+        month = clean_text(query.get("month", [""])[0])
+        pi = clean_text(query.get("pi", [""])[0])
+        if not pi or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+            self.send_json({"error": "请提供有效的统计月份和项目负责人"}, HTTPStatus.BAD_REQUEST)
+            return
+        with connect_db() as conn:
+            rows = attachment_rows_for_scopes(conn, [(month, pi)])
+        if not rows:
+            self.send_json({"error": "该项目负责人在所选月份没有纸质附件"}, HTTPStatus.NOT_FOUND)
+            return
+        try:
+            with tempfile.TemporaryFile() as archive:
+                write_paper_zip(rows, archive)
+                send_file_download(self, archive, paper_zip_filename(month, pi), "application/zip")
+        except PaperAttachmentUnavailable as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
+
     def get_quantity_sheet(self, path, sheet_id):
         user = self.require_user()
         if not user:
@@ -95,7 +148,7 @@ class ReadQuantityActionsMixin:
             with connect_db() as conn:
                 sheet = get_quantity_sheet(conn, sheet_id)
                 validate_quantity_sheet_permission(user, sheet)
-                self.send_json({"item": sheet})
+                self.send_json({"item": quantity_sheet_presentation(conn, [sheet])[0]})
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:

@@ -1,0 +1,196 @@
+"""Compose paper attachments and keep the downloadable PDF with its source sheet."""
+
+import logging
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unicodedata
+import zipfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from uuid import uuid4
+
+from PIL import Image, ImageOps
+
+from server_app.config import DATA_ROOT
+from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, attachment_rows_for_sheets
+
+PAPER_ATTACHMENT_ROOT = DATA_ROOT / "files" / "quantity-sheets"
+MAX_PAPER_FILES = 20
+MAX_PAPER_UPLOAD_BYTES = 30 * 1024 * 1024
+MAX_PAPER_PDF_BYTES = 64 * 1024 * 1024
+MAX_PHOTO_PIXELS = 32_000_000
+QUANTITY_SOURCE_TYPES = ("quantity_sheet", "pi_merged_quantity_sheet")
+_STORED_NAME = re.compile(r"[0-9a-f]{32}\.pdf")
+_INVALID_FILENAME = re.compile(r'[<>:"/\\|?*]')
+_LOG = logging.getLogger(__name__)
+
+
+class PaperAttachmentUnavailable(RuntimeError):
+    pass
+
+
+@dataclass
+class PreparedPaperAttachment:
+    stored_name: str
+    previous_name: str | None = None
+
+
+def _photo_pdf(content, target):
+    try:
+        with Image.open(BytesIO(content), formats=["JPEG", "PNG"]) as image:
+            if image.width * image.height > MAX_PHOTO_PIXELS:
+                raise ValueError("单张照片不能超过 3200 万像素")
+            with ImageOps.exif_transpose(image) as page:
+                if "A" in page.getbands() or "transparency" in page.info:
+                    with page.convert("RGBA") as rgba, Image.new("RGB", page.size, "white") as flattened:
+                        flattened.paste(rgba, mask=rgba.getchannel("A"))
+                        flattened.save(target, "PDF", resolution=150, quality=90)
+                else:
+                    with page.convert("RGB") as rgb:
+                        rgb.save(target, "PDF", resolution=150, quality=90)
+    except (Image.DecompressionBombError, OSError, SyntaxError) as exc:
+        raise ValueError("照片无法读取，请上传有效的 JPEG 或 PNG 文件") from exc
+
+
+def _compose_pdf(files, directory):
+    if len(files) > MAX_PAPER_FILES or sum(len(content) for _, content in files) > MAX_PAPER_UPLOAD_BYTES:
+        raise ValueError("每张统计表最多上传 20 个文件，合计不能超过 30 MiB")
+    inputs = []
+    for index, (_, content) in enumerate(files):
+        path = directory / f"{index}.pdf"
+        if content.startswith(b"%PDF-"):
+            path.write_bytes(content)
+        elif content.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+            _photo_pdf(content, path)
+        else:
+            raise ValueError("纸质附件仅支持 PDF、JPEG 或 PNG")
+        inputs.append(path)
+    output = directory / "combined.pdf"
+    try:
+        subprocess.run(
+            ["pdfunite", *inputs, output],
+            check=True,
+            capture_output=False,
+            stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        raise PaperAttachmentUnavailable("暂时无法合成纸质附件，请稍后重试") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("无法合成附件，请检查 PDF 是否损坏、加密或没有页面") from exc
+    if not output.is_file() or output.stat().st_size > MAX_PAPER_PDF_BYTES:
+        raise ValueError("合成的 PDF 无效或超过 64 MiB，请缩小附件后重试")
+    return output
+
+
+def _stored_path(name):
+    if not _STORED_NAME.fullmatch(name or ""):
+        raise PaperAttachmentUnavailable("纸质附件存储记录无效")
+    return PAPER_ATTACHMENT_ROOT / name
+
+
+def discard_paper_attachment(name):
+    if name:
+        try:
+            _stored_path(name).unlink(missing_ok=True)
+        except (OSError, PaperAttachmentUnavailable):
+            _LOG.warning("Unable to remove an unreferenced quantity-sheet paper attachment", exc_info=True)
+
+
+@contextmanager
+def prepare_paper_attachment(files):
+    if not files:
+        yield None
+        return
+    prepared = PreparedPaperAttachment(f"{uuid4().hex}.pdf")
+    try:
+        PAPER_ATTACHMENT_ROOT.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=PAPER_ATTACHMENT_ROOT) as staging:
+            pdf = _compose_pdf(files, Path(staging))
+            pdf.chmod(0o600)
+            os.replace(pdf, _stored_path(prepared.stored_name))
+    except OSError as exc:
+        discard_paper_attachment(prepared.stored_name)
+        raise PaperAttachmentUnavailable("纸质附件保存失败，请稍后重试") from exc
+    try:
+        yield prepared
+    except BaseException:
+        discard_paper_attachment(prepared.stored_name)
+        raise
+    else:
+        discard_paper_attachment(prepared.previous_name)
+
+
+def open_paper_attachment(row):
+    try:
+        return _stored_path(row["stored_name"]).open("rb")
+    except OSError as exc:
+        raise PaperAttachmentUnavailable("纸质附件文件暂时不可读取") from exc
+
+
+def _filename_stem(text):
+    clean = "".join(char for char in text if not unicodedata.category(char).startswith("C"))
+    clean = _INVALID_FILENAME.sub("_", clean)
+    return clean.encode("utf-8")[:220].decode("utf-8", "ignore").strip(" .")
+
+
+def _month_label(month):
+    year, separator, number = month.partition("-")
+    return f"{year}年{number}月" if separator else month
+
+
+def _paper_filename(row):
+    pi = f"{row['pi']}课题组 " if row["pi"] else ""
+    manager = f" {row['room_manager']}" if row["room_manager"] else ""
+    name = f"{pi}{row['iacuc']}-数量统计表（{_month_label(row['month'])}）{row['room_name'] or ''}{manager}"
+    return f"{_filename_stem(name)}.pdf"
+
+
+def paper_metadata(row):
+    return {"sheetId": row["id"], "fileName": _paper_filename(row)}
+
+
+def paper_metadata_by_scope(conn, scopes):
+    result = {}
+    for row in attachment_rows_for_scopes(conn, scopes):
+        result.setdefault((row["month"], row["pi"]), []).append(paper_metadata(row))
+    return result
+
+
+def workflow_paper_metadata(conn, workflow, statement):
+    if workflow.get("sourceType") not in QUANTITY_SOURCE_TYPES:
+        return []
+    ids = statement.get("sourceIds")
+    ids = [item for item in ids if isinstance(item, str) and item] if isinstance(ids, list) else []
+    if not ids and statement.get("sourceId"):
+        ids = [statement["sourceId"]]
+    if ids:
+        return [paper_metadata(row) for row in attachment_rows_for_sheets(conn, ids)]
+    iacucs = statement.get("iacucs") or workflow.get("iacucs") or [workflow.get("iacuc")]
+    scope = (statement.get("month") or workflow.get("month"), statement.get("pi") or workflow.get("pi"))
+    return [paper_metadata(row) for row in attachment_rows_for_scopes(conn, [scope]) if row["iacuc"] in iacucs]
+
+
+def write_paper_zip(rows, output):
+    taken_names = set()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+        for row in rows:
+            name = _paper_filename(row)
+            stem = name.removesuffix(".pdf")
+            suffix = 2
+            while name.casefold() in taken_names:
+                name = f"{stem} ({suffix}).pdf"
+                suffix += 1
+            taken_names.add(name.casefold())
+            with open_paper_attachment(row) as source, archive.open(name, "w") as member:
+                shutil.copyfileobj(source, member)
+
+
+def paper_zip_filename(month, pi):
+    return f"{_filename_stem(f'{pi}课题组-数量统计表（{_month_label(month)}）')}.zip"

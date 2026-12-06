@@ -353,11 +353,11 @@
     "server_app/web/read_routes.py": "0f2737bacd52aa9bb111c46c177d9972019ceb6fa9e8152de59dc0f8bbc4f776",
     "server_app/web/write_routes.py": "24da022f8716d711ab9769582ec1fe156317aa0eec2daacdc323a84dac4638b7",
     "server_app/web/entity_contracts.py": "eff3ad76da49a345636bd533912801cfd7268afd73002a0cb6cef36b078f6086",
-    "server_app/web/route_matchers.py": "66db439ae4460f041f2907fb01ff976553d686cded3eea044b367660a0f3baca",
+    "server_app/web/route_matchers.py": "31bb0d00469005a6bbf164e5a52548b2eba29defc7a6109a24b2d608b5d65a9b",
     "server_app/web/technical_services.py": "1e1366584826fbba027c0317fb6824ae648586fc26cbac1226407c30c6e20610",
     "server_app/web/data_quality.py": "1358fd2965baae6e913f6dfd94ab8007f64a6ea23906add4b8bbb5aef1d8aa4c",
     "server_app/web/system_features.py": "841504e28e9a794d88cd9bb2c6bfa01c12458f15f71aab9db6ec6d1d5069ec89",
-    "server_app/web/assistant_query.py": "2b4800def54134b3d91f13c82d57f7994b6de99dca8be48140a41503d347fb81",
+    "server_app/web/assistant_query.py": "f509dff14a9e52992c5a5bf8bea417213e018c0bb2125ddf32eb45875fe3ecab",
     "server_app/web/researchers.py": "cc45c24c07570828ac4a8404c9e4b555fb0197e09c5ee80f73d66ee75864a8ff",
     "server_app/web/feedback.py": "25cff663192a7f47c55ea8e6908f991b56019fd35de94fcec4e92a4d050768f9",
     "server_app/web/quarantine.py": "ac857408fe4643bcdbaec6f9a87ee483581df9c65d981bed1067051feef33f85",
@@ -371,7 +371,7 @@
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "server_app/web/route_definitions/operations.py": "9512452503f76f374d4742e17cb6bb28e9012cafacc0ffe8b19441b502c65502",
     "server_app/web/route_definitions/platform.py": "8530af5c804f93af957f5147e16cb824437576f0b49251ddf3b44dcdc333298c",
-    "server_app/web/route_definitions/settlement.py": "93f798e924f7ebefb3049bcb32074dcec3fcdfdccf39a0650bebe8efbb6ec77f",
+    "server_app/web/route_definitions/settlement.py": "e1fd89bca82a2a94b482768d71ce4fa1c7ea2e713f49404c2ed658bb084e29b7",
     "server_app/web/route_definitions/support.py": "da3848715fadefeec17cce2ade3a3824dde449e7ab68221620a7e29927f4c5ba"
   },
   "groups": [
@@ -1647,10 +1647,19 @@
           "permission": "login"
         },
         {
+          "method": "GET",
+          "path": "/api/quantity-sheets/{id}/paper-attachment",
+          "purpose": "下载单张统计表的纸质附件",
+          "request": "id",
+          "response": "合成 PDF；无附件返回 404",
+          "protection": "download",
+          "permission": "login"
+        },
+        {
           "method": "POST",
           "path": "/api/quantity-sheets",
           "purpose": "新建或兼容保存统计表",
-          "request": "{sheet,expectedUpdatedAt?}",
+          "request": "{sheet,expectedUpdatedAt?} 或 multipart payload、file[]",
           "response": "{item,affectedItems,auditLogs,perf}",
           "protection": "quantity_save"
         },
@@ -1658,7 +1667,7 @@
           "method": "PUT",
           "path": "/api/quantity-sheets/{id}",
           "purpose": "编辑统计表",
-          "request": "{sheet,expectedUpdatedAt?}",
+          "request": "{sheet,expectedUpdatedAt?} 或 multipart payload、file[]",
           "response": "{item,affectedItems,auditLogs,perf}",
           "protection": "quantity_save"
         },
@@ -1744,6 +1753,15 @@
           "request": "column及列表条件；可选personFilterMode=individual按单个人筛选，省略保留原精确匹配",
           "response": "{items}",
           "protection": "cache_read",
+          "permission": "settlement_view"
+        },
+        {
+          "method": "GET",
+          "path": "/api/settlement-candidates/paper-attachments",
+          "purpose": "下载同月同负责人的纸质数量统计表 ZIP",
+          "request": "month,pi",
+          "response": "单表 PDF 的 ZIP；无附件返回 404",
+          "protection": "download",
           "permission": "settlement_view"
         },
         {

@@ -1,5 +1,10 @@
 export type BillingUnit = "cage_day" | "animal_day";
 
+export interface QuantitySheetPaperAttachment {
+  sheetId: string;
+  fileName: string;
+}
+
 export interface CustomBillingSegment {
   id: string;
   startDate: string;
@@ -61,6 +66,8 @@ export interface QuantitySheet {
   pageCount: number;
   rows: QuantitySheetRow[];
   updatedAt: string;
+  paperAttachment?: QuantitySheetPaperAttachment | null;
+  lockedForSettlement?: boolean;
 }
 
 /** Fields projected by the paginated list; full rows are fetched only for editing and printing. */
@@ -83,6 +90,8 @@ export type QuantitySheetListItem = Omit<
     | "initialAnimalCount"
     | "billingUnit"
     | "updatedAt"
+    | "paperAttachment"
+    | "lockedForSettlement"
   >,
   "billingUnit"
 > & { billingUnit: BillingUnit | "" };

@@ -10,7 +10,7 @@ import type {
   QuantitySheetOpeningBalance,
   QuantitySheetWriteResponse,
 } from "./contracts";
-import { requestJson } from "./client";
+import { requestDownload, requestJson, requestMultipart } from "./client";
 import { useColumnFilterOptions } from "./filterOptions";
 import { loadAllPages } from "./pagination";
 import { queryKeys } from "./queryKeys";
@@ -130,21 +130,37 @@ export function fetchQuantitySheetsForPrint(ids: string[]) {
   });
 }
 
+export function downloadQuantitySheetPaperAttachment(sheetId: string) {
+  return requestDownload(`/api/quantity-sheets/${encodeURIComponent(sheetId)}/paper-attachment`);
+}
+
 export function useSaveQuantitySheet() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ sheet, exists }: { sheet: QuantitySheet; exists: boolean }) =>
-      requestJson<QuantitySheetWriteResponse>(
-        exists ? `/api/quantity-sheets/${encodeURIComponent(sheet.id)}` : "/api/quantity-sheets",
-        {
-          method: exists ? "PUT" : "POST",
-          body: JSON.stringify({ sheet, expectedUpdatedAt: exists ? sheet.updatedAt : "" }),
-        },
-      ),
+    mutationFn: ({
+      sheet,
+      exists,
+      paperFiles = [],
+    }: {
+      sheet: QuantitySheet;
+      exists: boolean;
+      paperFiles?: File[];
+    }) => {
+      const url = exists ? `/api/quantity-sheets/${encodeURIComponent(sheet.id)}` : "/api/quantity-sheets";
+      const method = exists ? "PUT" : "POST";
+      const payload = JSON.stringify({ sheet, expectedUpdatedAt: exists ? sheet.updatedAt : "" });
+      if (!paperFiles.length) return requestJson<QuantitySheetWriteResponse>(url, { method, body: payload });
+
+      const form = new FormData();
+      form.set("payload", payload);
+      paperFiles.forEach((file) => form.append("file", file));
+      return requestMultipart<QuantitySheetWriteResponse>(url, form, { method });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.quantitySheetsRoot });
       void queryClient.invalidateQueries({ queryKey: ["filter-options", "quantity-sheets"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.settlementCandidatesRoot });
+      void queryClient.invalidateQueries({ queryKey: ["billing-workflows", "detail"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboardOverviewRoot });
     },
   });
@@ -161,6 +177,7 @@ export function useDeleteQuantitySheet() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.quantitySheetsRoot });
       void queryClient.invalidateQueries({ queryKey: ["filter-options", "quantity-sheets"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.settlementCandidatesRoot });
+      void queryClient.invalidateQueries({ queryKey: ["billing-workflows", "detail"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboardOverviewRoot });
     },
   });

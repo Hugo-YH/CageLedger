@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { createQuantitySheet } from "../../../../domain/quantitySheets";
@@ -38,6 +38,9 @@ function editorFixture() {
     editorRows: [],
     notice: "",
     noticeKind: "info",
+    paperFiles: [],
+    setPaperFiles: vi.fn(),
+    save: { isPending: false },
     iacucLookup: { error: "", apply: vi.fn() },
     iacucOptions: [],
     iacucMatch: undefined,
@@ -133,5 +136,17 @@ it("associates root errors, focuses the first field and keeps browser constraint
   expect(iacuc).toBeRequired();
   fireEvent.invalid(iacuc);
   expect(editor.validateEditor).toHaveBeenCalledWith(element);
+  expect(editor.requestSave).not.toHaveBeenCalled();
+});
+
+it("collects a mixed PDF and image selection in order for the regular save action", async () => {
+  const editor = editorFixture();
+  const { container } = render(form(editor));
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(input).toHaveAttribute("multiple");
+  const first = new File(["pdf"], "首页.pdf", { type: "application/pdf" });
+  const second = new File(["png"], "续页.png", { type: "image/png" });
+  fireEvent.change(input, { target: { files: [first, second] } });
+  await waitFor(() => expect(editor.setPaperFiles).toHaveBeenCalledExactlyOnceWith([first, second]));
   expect(editor.requestSave).not.toHaveBeenCalled();
 });

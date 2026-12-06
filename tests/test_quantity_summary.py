@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.domains.quantity.facade import list_quantity_sheets_page
+from server_app.legacy import initialize_schema
 from server_app.web import read_quantity_actions
 
 
@@ -12,9 +13,7 @@ class QuantitySummaryTests(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("""CREATE TABLE quantity_sheets (
-            id TEXT, month TEXT, iacuc TEXT, room_id TEXT, room_name TEXT, manager TEXT,
-            project TEXT, pi TEXT, owner TEXT, funding TEXT, updated_at TEXT, payload TEXT)""")
+        initialize_schema(self.conn)
         payload = {
             "contact": "联系人",
             "roomManager": "管理员",
@@ -67,6 +66,8 @@ class QuantitySummaryTests(unittest.TestCase):
             summary = handler.response
         self.assertEqual(summary, legacy)
         self.assertEqual(summary[0]["items"][0]["updatedAt"], "v1")
+        self.assertIsNone(summary[0]["items"][0]["paperAttachment"])
+        self.assertFalse(summary[0]["items"][0]["lockedForSettlement"])
         self.assertNotIn("rows", summary[0]["items"][0])
 
     def test_ids_projection_has_same_filter_order_and_pagination_without_decoding_payload(self):

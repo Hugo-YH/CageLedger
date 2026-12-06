@@ -67,6 +67,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const detail = useQuantitySheetDetail(viewId);
   const remove = useDeleteQuantitySheet();
   const items = data?.items || EMPTY_SHEETS;
+  const deleteLocked = items.some((item) => item.id === deleteId && item.lockedForSettlement);
   const total = data?.page.total || 0;
   const iacucExpiryByCode = useMemo(
     () =>
@@ -127,6 +128,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
               <Space size={4} wrap className="quantity-iacuc-cell">
                 <span title={text}>{text}</span>
                 {projectEndDate ? <IacucExpiryTag endDate={projectEndDate} /> : null}
+                {item.lockedForSettlement ? <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag> : null}
               </Space>
             );
           }
@@ -141,6 +143,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
         className: narrow ? "quantity-saved-compact-action" : undefined,
         align: "right",
         render: (_, item) => {
+          const writeDisabled = blocked || item.lockedForSettlement;
           const preview = () => setViewId(item.id);
           const edit = () => onEdit(item.id);
           const confirmDelete = () => {
@@ -159,13 +162,19 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
                     disabled: blocked,
                     onClick: preview,
                   },
-                  { key: "edit", label: "编辑", icon: <ActionIcon name="edit" />, disabled: blocked, onClick: edit },
+                  {
+                    key: "edit",
+                    label: "编辑",
+                    icon: <ActionIcon name="edit" />,
+                    disabled: writeDisabled,
+                    onClick: edit,
+                  },
                   {
                     key: "delete",
                     label: "删除",
                     icon: <ActionIcon name="remove" />,
                     danger: true,
-                    disabled: blocked,
+                    disabled: writeDisabled,
                     onClick: confirmDelete,
                   },
                 ]}
@@ -176,10 +185,10 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
               <Button color="blue" variant="filled" disabled={blocked} onClick={preview}>
                 预览
               </Button>
-              <Button type="primary" disabled={blocked} onClick={edit}>
+              <Button type="primary" disabled={writeDisabled} onClick={edit}>
                 编辑
               </Button>
-              <Button danger disabled={blocked} onClick={confirmDelete}>
+              <Button danger disabled={writeDisabled} onClick={confirmDelete}>
                 删除
               </Button>
             </Space>
@@ -352,11 +361,11 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
                 <Space>
                   <ActionButton onClick={() => setDeleteId("")}>取消</ActionButton>
                   <ActionButton
-                    disabled={blocked || remove.isPending}
+                    disabled={blocked || deleteLocked || remove.isPending}
                     loading={remove.isPending}
                     tone="destructive"
                     onClick={async () => {
-                      if (blocked || remove.isPending) return;
+                      if (blocked || deleteLocked || remove.isPending) return;
                       const isCurrent = deleteRequest.begin();
                       setDeleteError("");
                       try {
@@ -378,7 +387,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
               open
               title="删除数量统计表"
             >
-              <p>删除后，该统计表将退出结算合表范围。</p>
+              <p>{deleteLocked ? "该数量统计表已用于结算，不能删除。" : "删除后，该统计表将退出结算合表范围。"}</p>
               {deleteError ? <Alert role="alert" type="error" title={deleteError} /> : null}
             </Modal>
           ) : null}

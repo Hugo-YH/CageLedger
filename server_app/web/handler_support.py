@@ -30,6 +30,13 @@ from server_app.domains.iacuc.sync import (
 )
 from server_app.domains.intake.duplicates import IntakeDuplicateConfirmationRequired
 from server_app.domains.intake.recognition_uploads import UploadExpired
+from server_app.domains.quantity.facade import quantity_sheet_presentation
+from server_app.domains.quantity.paper_attachments import (
+    MAX_PAPER_FILES,
+    PaperAttachmentUnavailable,
+    discard_paper_attachment,
+    prepare_paper_attachment,
+)
 from server_app.domains.state.infrastructure_commands import (
     write_infrastructure as write_infrastructure_state,
 )
@@ -42,16 +49,19 @@ from server_app.repositories.entities import (
     list_placement_tasks_page,
 )
 from server_app.repositories.filter_options import filtered_where
+from server_app.repositories.quantity_paper_attachments import stored_name
 from server_app.shared import clean_text
-from server_app.shared.concurrency import StaleWriteError
+from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.web import route_matchers
 from server_app.web.entity_contracts import ENTITY_ORDER_BY, WRITABLE_ENTITY_ENDPOINTS
+from server_app.web.multipart import parse_multipart_files_with_payload
 from server_app.web.pdf_exports import (
     invalidate_all_pdf_cache,
     invalidate_pdf_cache_for_sheets,
     schedule_pdf_cache_refresh,
 )
 from server_app.web.ports import app_ports
+from server_app.web.request_body import parse_json_object
 
 
 class HandlerSupportMixin:
@@ -267,6 +277,9 @@ class HandlerSupportMixin:
     def quantity_sheet_route(self, path):
         return route_matchers.quantity_sheet_route(path)
 
+    def quantity_sheet_paper_attachment_route(self, path):
+        return route_matchers.quantity_sheet_paper_attachment_route(path)
+
     def billing_statement_route(self, path):
         return route_matchers.billing_statement_route(path)
 
@@ -339,14 +352,23 @@ class HandlerSupportMixin:
         if not user:
             return
         try:
-            body = self.read_json_body()
-            with connect_db() as conn:
+            file_parts = []
+            content_type = self.headers.get("Content-Type", "")
+            if content_type.split(";", 1)[0].strip().lower() == "multipart/form-data":
+                raw_payload, file_parts = parse_multipart_files_with_payload(
+                    content_type, self.read_raw_body(), max_files=MAX_PAPER_FILES
+                )
+                body = parse_json_object(raw_payload)
+            else:
+                body = self.read_json_body()
+            with prepare_paper_attachment(file_parts) as paper_attachment, connect_db() as conn:
                 sheet, previous_sheet, affected_sheets, audit_logs, status, perf = app_ports().save_quantity_sheet(
-                    conn, body, user, sheet_id
+                    conn, body, user, sheet_id, paper_attachment=paper_attachment
                 )
                 invalidate_quantity_sheet_candidate_snapshots(
                     conn, [item for item in (previous_sheet, sheet, *affected_sheets) if item]
                 )
+                item = quantity_sheet_presentation(conn, [sheet])[0]
                 conn.commit()
             invalidate_data_cache("principal_identities")
             invalidate_data_cache_prefixes("quantity_sheets::", "billing_workflows::", "dashboard_overview::")
@@ -359,7 +381,7 @@ class HandlerSupportMixin:
                 billing_scopes={(item.get("month", ""), item.get("pi", "")) for item in changed_sheets},
             )
             self.send_json(
-                {"item": sheet, "affectedItems": affected_sheets, "auditLogs": audit_logs, "perf": perf}, status
+                {"item": item, "affectedItems": affected_sheets, "auditLogs": audit_logs, "perf": perf}, status
             )
         except StaleWriteError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
@@ -367,6 +389,8 @@ class HandlerSupportMixin:
             self.send_json({"error": "数量统计表 id 已存在"}, HTTPStatus.CONFLICT)
         except PermissionError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except PaperAttachmentUnavailable as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
         except ValueError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -413,9 +437,12 @@ class HandlerSupportMixin:
             return
         try:
             with connect_db() as conn:
+                begin_write(conn)
+                attachment_name = stored_name(conn, sheet_id)
                 sheet, audit_logs = app_ports().delete_quantity_sheet(conn, user, sheet_id)
                 invalidate_quantity_sheet_candidate_snapshots(conn, [sheet])
                 conn.commit()
+            discard_paper_attachment(attachment_name)
             invalidate_data_cache("principal_identities")
             invalidate_data_cache_prefixes("quantity_sheets::", "billing_workflows::", "dashboard_overview::")
             invalidate_pdf_cache_for_sheets([sheet])
@@ -426,6 +453,8 @@ class HandlerSupportMixin:
                 billing_scopes={(sheet.get("month", ""), sheet.get("pi", ""))},
             )
             self.send_json({"ok": True, "auditLogs": audit_logs})
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:

@@ -7,12 +7,14 @@ import { roomBillingProfile } from "../../../../domain/quantitySheets";
 export function ConfirmSave({
   sheet,
   room,
+  paperFileCount = 0,
   pending,
   onCancel,
   onConfirm,
 }: {
   sheet: QuantitySheet;
   room?: CageRoom;
+  paperFileCount?: number;
   pending: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -25,15 +27,22 @@ export function ConfirmSave({
       className="quantity-save-confirm"
       footer={
         <Space>
-          <Button onClick={onCancel}>取消</Button>
+          <Button disabled={pending} onClick={onCancel}>
+            取消
+          </Button>
           <Button loading={pending} type="primary" onClick={onConfirm}>
             {pending ? "正在保存…" : "确认保存"}
           </Button>
         </Space>
       }
       open
+      closable={!pending}
+      keyboard={!pending}
+      mask={{ closable: !pending }}
       title="确认保存数量统计表"
-      onCancel={onCancel}
+      onCancel={() => {
+        if (!pending) onCancel();
+      }}
     >
       <div className="quantity-save-confirm-kicker">保存前核对</div>
       <div className="quantity-save-confirm-content">
@@ -79,6 +88,12 @@ export function ConfirmSave({
             <dt>梯度策略</dt>
             <dd>{sheet.tierCagePriority !== null ? "当前伦理优先承接" : "自动分配"}</dd>
           </div>
+          {paperFileCount ? (
+            <div>
+              <dt>纸质附件</dt>
+              <dd>{paperFileCount} 个文件，将合并为一份 PDF</dd>
+            </div>
+          ) : null}
         </dl>
       </div>
     </Modal>

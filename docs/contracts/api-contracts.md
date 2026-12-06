@@ -418,6 +418,13 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 `fullExemption=true` 表示当前 IACUC 在项目有效期内按每日实际饲养量全额减免；该减免独立于 PI 普通减免额度，并保留在结算明细、PDF 和报销台账中。
 月度汇总导出允许系统管理员或具有 `billingLockAllowed` 授权的账号访问，菜单、页面与 API 使用同一授权口径。饲养费汇总覆盖数量统计表来源，实时复用按 PI 合表的计费、减免和梯度规则。工作簿按 `IACUC + 设施` 分行，IACUC 索引提供经费和实验日期，结算单列显示单据跟踪登记的结算单交回状态，报销单的经费本编号、报销单编号、报销金额和报销备注仅取单据跟踪交回登记或补录且未撤回的报销单，报销金额为登记报销单金额汇总，无登记时为空，单号列填入全部报销单号；每次导出写入审计日志。
 
+### 纸质数量统计表
+
+- `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 继续接受原 JSON。选传附件时使用 multipart，`payload` 为原 JSON 字符串，按顺序追加 `file`。同张表最多 20 个 PDF、JPEG 或 PNG，合计 30 MiB；合成 PDF 后随统计表保存。补传可以替换已有 PDF，不传文件保留此前附件。统计表保存失败时不替换原附件。
+- `GET /api/quantity-sheets/{id}/paper-attachment` 按单表下载合成的 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。`GET /api/settlement-candidates/paper-attachments?month=…&pi=…` 返回该月份及负责人已上传的全部单表 PDF 的 ZIP；重名文件依次追加序号。两处沿用统计表和结算的登录要求，无附件返回 404。
+- 数量统计表列表和详情返回 `paperAttachment` 及 `lockedForSettlement`，纯 ID 查询仍只返回 ID。结算列表饲养费行及流程详情通过 `quantitySheetAttachments` 标识来源附件。流程详情按当前版本的来源表关联；旧版本缺少来源 ID 时按所存月份、负责人和 IACUC 范围查找。页面只在已保存统计表和结算列表提供附件下载。
+- 已发起、已登记或已归档的有效结算版本保护其引用的统计表，保存、删除或转移镜像涉及这些表时返回 409。写事务中重新检查状态；撤回到已生成可恢复编辑与补传。附件随 `quantity_sheet_paper_attachments` 和数据目录中的 `files/quantity-sheets/` 一起备份。
+
 ## 流程与报销台账
 
 | 方法     | 路径                                              | 请求或参数                                                     | 响应                                                                                                                |

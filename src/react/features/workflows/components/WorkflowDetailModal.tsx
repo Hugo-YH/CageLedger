@@ -5,6 +5,7 @@ import { Modal } from "../../../components/ui/Modal";
 import { useState } from "react";
 
 import { tagColors } from "../../../../theme/visual-system.mjs";
+import type { QuantitySheetPaperAttachment } from "../../../../contracts/quantity";
 import { ReimbursementReturnTag } from "../../../components/BillingTags";
 import type { BillingWorkflow, BillingWorkflowEvent } from "../../../api/workflows";
 import { useWorkflowDetail } from "../../../api/workflows";
@@ -118,8 +119,18 @@ export function WorkflowDetailModal({
   );
 }
 
-function WorkflowDetailContent({ target }: { target: { workflow: BillingWorkflow; events: BillingWorkflowEvent[] } }) {
+function WorkflowDetailContent({
+  target,
+}: {
+  target: {
+    workflow: BillingWorkflow;
+    events: BillingWorkflowEvent[];
+    quantitySheetAttachments?: QuantitySheetPaperAttachment[];
+  };
+}) {
   const workflow = target.workflow;
+  const workflowAttachments = workflow.attachments || [];
+  const paperAttachments = target.quantitySheetAttachments || [];
   const [expandedHistory, setExpandedHistory] = useState<Set<string>>(() => new Set());
 
   const revised = Number(workflow?.currentVersionNo || 1) > 1;
@@ -329,9 +340,9 @@ function WorkflowDetailContent({ target }: { target: { workflow: BillingWorkflow
       </section>
       <section className="workflow-detail-section" aria-label="附件">
         <Typography.Title level={4}>附件</Typography.Title>
-        {(workflow?.attachments || []).length ? (
+        {workflowAttachments.length ? (
           <Flex vertical gap={8}>
-            {(workflow?.attachments || []).map((attachment) => (
+            {workflowAttachments.map((attachment) => (
               <Button
                 key={attachment.id}
                 icon={<DownloadOutlined aria-hidden />}
@@ -349,9 +360,20 @@ function WorkflowDetailContent({ target }: { target: { workflow: BillingWorkflow
               </Button>
             ))}
           </Flex>
-        ) : (
+        ) : null}
+        {paperAttachments.length ? (
+          <Flex vertical gap={4}>
+            <Typography.Text strong>纸质数量统计表</Typography.Text>
+            {paperAttachments.map((attachment) => (
+              <Typography.Text key={attachment.sheetId} style={{ overflowWrap: "anywhere" }}>
+                {attachment.fileName}
+              </Typography.Text>
+            ))}
+          </Flex>
+        ) : null}
+        {!workflowAttachments.length && !paperAttachments.length ? (
           <Typography.Text type="secondary">无附件</Typography.Text>
-        )}
+        ) : null}
       </section>
     </div>
   );

@@ -83,6 +83,18 @@ ROUTE_GROUPS = {
         {"method": "GET", "paths": ("/api/quantity-sheet-rooms",), "action": "get_quantity_sheet_rooms"},
         {
             "method": "GET",
+            "paths": ("/api/settlement-candidates/paper-attachments",),
+            "action": "get_settlement_quantity_paper_zip",
+        },
+        {
+            "method": "GET",
+            "paths": ("/api/quantity-sheets/{id}/paper-attachment",),
+            "matcher": "quantity_sheet_paper_attachment_route",
+            "parameters": ("sheet_id",),
+            "action": "get_quantity_sheet_paper_attachment",
+        },
+        {
+            "method": "GET",
             "paths": ("/api/quantity-sheets/{id}/pdf",),
             "matcher": "quantity_sheet_pdf_route",
             "parameters": ("sheet_id",),

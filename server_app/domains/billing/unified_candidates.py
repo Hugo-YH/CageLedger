@@ -2,6 +2,7 @@
 
 import json
 
+from server_app.domains.quantity.paper_attachments import paper_metadata_by_scope
 from server_app.domains.technical_services import listing as services_listing
 from server_app.domains.technical_services import repository as services_repo
 from server_app.domains.workflow.permissions import with_withdrawal_capabilities
@@ -132,6 +133,10 @@ def list_candidates(conn, actor, filters, calculate, *, prepare_calculations=Non
         }
         for row in rows
     ]
+    feeding = [item for item in items if item["feeType"] == "feeding"]
+    attachments = paper_metadata_by_scope(conn, [(item["month"], item["pi"]) for item in feeding])
+    for item in feeding:
+        item["quantitySheetAttachments"] = attachments.get((item["month"], item["pi"]), [])
     return {
         "items": with_withdrawal_capabilities(conn, actor, items, id_key="workflowId"),
         "page": services_listing.page(total, limit, offset),

@@ -1,5 +1,6 @@
 import gzip
 import json
+import shutil
 import time
 import unicodedata
 from http import HTTPStatus
@@ -54,6 +55,18 @@ def send_json(handler, payload, status=HTTPStatus.OK, extra_headers=None):
 
 def send_download(handler, body, filename, content_type, status=HTTPStatus.OK):
     """Return a private attachment with a standards-compliant UTF-8 filename."""
+    _send_download_headers(handler, len(body), filename, content_type, status)
+    handler.wfile.write(body)
+
+
+def send_file_download(handler, source, filename, content_type):
+    size = source.seek(0, 2)
+    source.seek(0)
+    _send_download_headers(handler, size, filename, content_type, HTTPStatus.OK)
+    shutil.copyfileobj(source, handler.wfile)
+
+
+def _send_download_headers(handler, size, filename, content_type, status):
     # Filenames may originate in multipart metadata. Keep header controls out of
     # both parameters and bound the encoded header even for hostile input.
     safe_filename = "".join(
@@ -66,11 +79,10 @@ def send_download(handler, body, filename, content_type, status=HTTPStatus.OK):
         ascii_filename = f"CageLedger-download{extension}"
     handler.send_response(status)
     handler.send_header("Content-Type", content_type)
-    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Content-Length", str(size))
     handler.send_header(
         "Content-Disposition",
         f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(safe_filename, safe='')}",
     )
     handler.send_header("Cache-Control", "no-store")
     handler.end_headers()
-    handler.wfile.write(body)

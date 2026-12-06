@@ -2,6 +2,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect } from "react";
 
 import type { PagedResponse, ReimbursementDetailResponse, ReimbursementRecord, ReimbursementStatus } from "./contracts";
+import type { QuantitySheetPaperAttachment } from "../../contracts/quantity";
 import { requestJson, requestMultipart } from "./client";
 import { queryKeys } from "./queryKeys";
 import { individualPeople } from "./personNames";
@@ -189,6 +190,7 @@ export function advanceWorkflow(payload: WorkflowAdvancePayload) {
 
 export async function invalidateWorkflowQueries(client: QueryClient) {
   await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.quantitySheetsRoot }),
     client.invalidateQueries({ queryKey: queryKeys.reimbursementRoot }),
     client.invalidateQueries({ queryKey: queryKeys.settlementCandidatesRoot }),
     client.invalidateQueries({ queryKey: queryKeys.workflowsRoot }),
@@ -284,6 +286,7 @@ export async function fetchWorkflowDetail(workflowId: string, signal?: AbortSign
     workflow: BillingWorkflow;
     versions: unknown[];
     events: BillingWorkflowEvent[];
+    quantitySheetAttachments?: QuantitySheetPaperAttachment[];
   }>(`/api/billing-workflows/${encodeURIComponent(workflowId)}`, { signal });
 }
 

@@ -76,12 +76,14 @@ vi.mock("../../components/WorkspaceUi", () => ({
   AsyncActionButton: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
   ModalShell: ({ children }: { children: ReactNode }) => <section role="dialog">{children}</section>,
   PageSkeleton: ({ label }: { label: string }) => <p>{label}加载中</p>,
-  PageState: ({ title, retry }: { title: string; retry: () => void }) => (
+  PageState: ({ title, retry }: { title: string; retry?: () => void }) => (
     <div>
       <p>{title}</p>
-      <button type="button" onClick={retry}>
-        重试
-      </button>
+      {retry ? (
+        <button type="button" onClick={retry}>
+          重试
+        </button>
+      ) : null}
     </div>
   ),
 }));
@@ -156,6 +158,15 @@ describe("QuantitySheetView saved editor", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     api.detail = { ...api.detail, data: { item: sheet }, isPending: false };
     view.rerender(<QuantitySheetView user={user} mode="saved" />);
+    expect(api.loadForEdit).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale edit shortcut when fresh detail reports the settlement lock", () => {
+    const view = render(<QuantitySheetView user={user} mode="saved" />);
+    fireEvent.click(screen.getByRole("button", { name: "编辑第一条" }));
+    api.detail = { ...api.detail, data: { item: { ...sheet, lockedForSettlement: true } }, isPending: false };
+    view.rerender(<QuantitySheetView user={user} mode="saved" />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("数量统计表已锁定");
     expect(api.loadForEdit).not.toHaveBeenCalled();
   });
 
