@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 import type { QuantitySheet, QuantitySheetRow } from "../../api/contracts";
-import { createQuantityRow } from "../../../domain/quantitySheets";
+import { createQuantityRow, normalizeQuantitySheet } from "../../../domain/quantitySheets";
 import { formatPersonNames } from "../../../domain/personNames";
 
 export const QUANTITY_ROWS_PER_PAGE = 31;
@@ -44,6 +44,21 @@ export function makeEditorRows(sheet: QuantitySheet) {
 export function hasRowContent(row: QuantitySheetRow) {
   return Boolean(row.date || row.addedCount || row.removedCount || row.animalCount != null || row.cageCount != null);
 }
+
+export function collectQuantitySheet(
+  draft: QuantitySheet,
+  rowHandles: Array<{ getRow: () => QuantitySheetRow } | null>,
+  metadata: Pick<QuantitySheet, "manager" | "roomManager" | "billingUnit" | "animalDetailEnabled">,
+) {
+  const snapshot = rowHandles.map((handle) => handle?.getRow()).filter((row): row is QuantitySheetRow => Boolean(row));
+  return normalizeQuantitySheet({
+    ...draft,
+    ...metadata,
+    rows: snapshot.filter(hasRowContent),
+    pageCount: Math.max(Math.ceil(snapshot.length / QUANTITY_ROWS_PER_PAGE), 1),
+  });
+}
+
 export function saveHint(rows: QuantitySheetRow[], animalDetails: boolean) {
   return `${Math.max(rows.length / QUANTITY_ROWS_PER_PAGE, 1)} 页 · ${rows.filter(hasRowContent).length} 行 · ${animalDetails ? "记录动物数量" : "仅记录笼数"}`;
 }

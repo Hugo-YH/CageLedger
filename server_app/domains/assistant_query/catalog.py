@@ -52,6 +52,7 @@ TABLE_DISPOSITIONS: dict[str, str] = {
     "placement_tasks": "placement_tasks",
     "principal_identities": "principal_identities",
     "project_sync_snapshots": "project_sync_snapshots",
+    "quantity_sheet_paper_attachments": "quantity_sheets.hasPaperAttachment; storage paths are internal",
     "quantity_sheet_transfer_dirty": "internal: transfer index refresh markers",
     "quantity_sheet_transfer_links": "internal: derived, rebuildable transfer index",
     "quantity_sheets": "quantity_sheets, quantity_rows",

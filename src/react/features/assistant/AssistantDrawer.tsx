@@ -1,58 +1,25 @@
 import { ArrowUpOutlined, DeleteOutlined, MessageOutlined, RobotOutlined, StopOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, FloatButton, Input, Spin, Tag, Typography, theme, type GetRef } from "antd";
+import { Button, Flex, FloatButton, Input, Tag, Typography, theme, type GetRef } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import type {
-  AssistantAction,
-  AssistantAnswer,
-  AssistantAskOptions,
-  AssistantContext,
-  AssistantDialogue,
   AssistantMessage,
   AssistantQueryResult,
-  AssistantRecord,
   AssistantRoom,
   AssistantTarget,
 } from "../../../contracts/assistant";
 import { askAssistant } from "../../api/assistant";
 import { ApiError } from "../../api/client";
-import { MarkdownContent } from "../../components/MarkdownContent";
 import { Drawer } from "../../components/ui/Drawer";
-import { AssistantChoices } from "./AssistantChoices";
-import { AssistantFeedback } from "./AssistantFeedback";
-import { AssistantResults } from "./AssistantResults";
+import {
+  AssistantConversation,
+  type QueryAttempt,
+  type QueryFailure,
+  type ResultFocus,
+  type Submission,
+  type Turn,
+} from "./AssistantConversation";
 
-type AnsweredTurn = AssistantAnswer & {
-  status: "answered";
-  question: string;
-  previousQuestion?: string;
-  room?: AssistantRoom;
-  parent: number;
-  submission?: "scoped" | "standalone";
-};
-type Turn = AnsweredTurn | { status: "failed" | "stopped"; attempt: QueryAttempt; error?: QueryFailure };
-type Submission =
-  | { context: AssistantContext; action: AssistantAction; dialogue?: AssistantDialogue; turnIndex: number }
-  | { turnIndex: number; clearRoom?: boolean; clarificationChoice?: string }
-  | { standalone: true; clearRoom?: boolean };
-type ResultFocus = { record: AssistantRecord; turnIndex: number; label: string };
-type QueryAttempt = {
-  question: string;
-  anchor: number;
-  history: AssistantMessage[];
-  dialogue?: AssistantDialogue;
-  context?: AssistantContext;
-  action?: AssistantAction;
-  room?: AssistantRoom;
-  focus?: ResultFocus;
-  options?: AssistantAskOptions;
-  standalone?: boolean;
-  scoped?: boolean;
-  anchored?: boolean;
-  fromDraft?: boolean;
-  selectedBranch?: boolean;
-};
-type QueryFailure = { message: string; status?: number; requestId?: string };
 type RecoveryDraft = { room?: AssistantRoom; notice: string };
 
 function resultFocus(result: AssistantQueryResult, turnIndex: number, row?: number): ResultFocus | undefined {
@@ -362,6 +329,15 @@ export function AssistantDrawer({
     setContinuation(undefined);
   }
 
+  function referenceResult(index: number, result: AssistantQueryResult, row?: number) {
+    const selected = resultFocus(result, index, row);
+    if (row) continueFrom(index, selected);
+    else {
+      setViewedPage(selected);
+      if (focus?.turnIndex === index) resetContinuation();
+    }
+  }
+
   async function findRecord(target: AssistantTarget) {
     if (await locate(target)) setOpen(false);
   }
@@ -536,167 +512,22 @@ export function AssistantDrawer({
             ))}
           </Flex>
         ) : null}
-        <Flex vertical gap={token.marginMD} role="log" aria-label="查询对话">
-          {turns.map((turn, index) => {
-            if (turn.status !== "answered") {
-              const { attempt, error } = turn;
-              const status = error?.status;
-              const canRetry = status === undefined || status === 200 || status === 429 || status >= 500;
-              const canRenew = status === 410 && Boolean(answered(turns[attempt.focus?.turnIndex ?? attempt.anchor]));
-              return (
-                <Flex key={index} vertical gap={token.marginXS}>
-                  <div className="assistant-question">
-                    {attempt.room ? <Tag>{attempt.room.name}</Tag> : null}
-                    {attempt.question}
-                  </div>
-                  {error ? (
-                    <Alert
-                      role="alert"
-                      type="error"
-                      title={error.message}
-                      description={error.requestId ? `查询编号 ${error.requestId}` : undefined}
-                      showIcon
-                    />
-                  ) : (
-                    <Typography.Text type="secondary">已停止查询。</Typography.Text>
-                  )}
-                  {canRetry || canRenew ? (
-                    <Flex>
-                      <Button
-                        size="small"
-                        style={{ minHeight: mobile ? 44 : undefined }}
-                        disabled={Boolean(pending)}
-                        onClick={() => {
-                          if (canRenew)
-                            prepareRecovery(
-                              attempt.focus?.turnIndex ?? attempt.anchor,
-                              attempt.focus ? undefined : attempt.question,
-                            );
-                          else void runAttempt(attempt);
-                        }}
-                      >
-                        {canRenew ? (attempt.focus ? "恢复来源查询" : "恢复这轮问题") : "重试这轮查询"}
-                      </Button>
-                    </Flex>
-                  ) : null}
-                </Flex>
-              );
-            }
-            const {
-              question,
-              room: askedRoom,
-              answer,
-              textFormat,
-              clarification,
-              summary,
-              evidence,
-              results,
-              context,
-              dialogue,
-              followUps,
-              previousQuestion,
-            } = turn;
-            return (
-              <Flex key={index} vertical gap={token.marginSM}>
-                <div className="assistant-question">
-                  {askedRoom ? <Tag>{askedRoom.name}</Tag> : null}
-                  {question}
-                </div>
-                <Flex ref={index === turns.length - 1 ? latestAnswer : undefined} vertical gap={token.marginSM}>
-                  {answer && !summary && !clarification ? (
-                    <div className={evidence ? "assistant-conclusion" : undefined}>
-                      <MarkdownContent tableLabel="回答表格" plainText={textFormat !== "markdown"}>
-                        {answer}
-                      </MarkdownContent>
-                    </div>
-                  ) : null}
-                  <AssistantResults
-                    results={results}
-                    summary={summary}
-                    evidence={evidence}
-                    hasMessage={Boolean(answer || clarification)}
-                    mobile={mobile}
-                    canLocate={canLocate}
-                    locate={findRecord}
-                    onReference={
-                      pending
-                        ? undefined
-                        : (result, row) => {
-                            const selected = resultFocus(result, index, row);
-                            if (row) continueFrom(index, selected);
-                            else {
-                              setViewedPage(selected);
-                              if (focus?.turnIndex === index) resetContinuation();
-                            }
-                          }
-                    }
-                    onRecover={pending ? undefined : () => prepareRecovery(index)}
-                  />
-                  <AssistantChoices
-                    clarification={
-                      clarification && !clarification.options && dialogue?.pending?.options
-                        ? { ...clarification, options: dialogue.pending.options }
-                        : clarification
-                    }
-                    textFormat={textFormat}
-                    followUps={followUps?.filter((choice) => "question" in choice || context)}
-                    mobile={mobile}
-                    pending={Boolean(pending)}
-                    onChoose={(choice) => {
-                      if ("clarificationChoice" in choice) {
-                        submit(choice.label, { turnIndex: index, clarificationChoice: choice.clarificationChoice });
-                      } else if ("question" in choice) {
-                        void submit(
-                          choice.question,
-                          choice.continuesPrevious
-                            ? { turnIndex: index, clearRoom: choice.clearRoom }
-                            : { standalone: true, clearRoom: choice.clearRoom },
-                        );
-                      } else if (context)
-                        void submit(choice.label, { context, action: choice.action, dialogue, turnIndex: index });
-                    }}
-                  />
-                  <Flex align="center" gap={token.marginXS} wrap>
-                    {index !== latest ? (
-                      <Button
-                        type="text"
-                        size="small"
-                        disabled={Boolean(pending)}
-                        style={{ minHeight: mobile ? 44 : undefined }}
-                        aria-label={`继续追问：${question}`}
-                        onClick={() => continueFrom(index)}
-                      >
-                        继续追问
-                      </Button>
-                    ) : null}
-                    <AssistantFeedback turn={turn} previousQuestion={previousQuestion} />
-                  </Flex>
-                </Flex>
-              </Flex>
-            );
-          })}
-          {pending ? (
-            <Flex vertical gap={token.marginXS}>
-              <div className="assistant-question">{pending.question}</div>
-              <Flex vertical gap={token.marginXXS} role="status">
-                <Flex align="center" gap={token.marginXS}>
-                  <Spin size="small" aria-hidden />
-                  <Typography.Title level={5} style={{ margin: 0 }}>
-                    正在查询
-                  </Typography.Title>
-                </Flex>
-                <Typography.Text
-                  aria-hidden={!hasProgress}
-                  type="secondary"
-                  style={{ minBlockSize: token.fontSize * token.lineHeight, overflowWrap: "anywhere" }}
-                >
-                  {progressLabel}
-                </Typography.Text>
-              </Flex>
-            </Flex>
-          ) : null}
-          <div ref={latestActivity} />
-        </Flex>
+        <AssistantConversation
+          turns={turns}
+          latest={latest}
+          pending={pending}
+          progressLabel={progressLabel}
+          mobile={mobile}
+          answerRef={latestAnswer}
+          activityRef={latestActivity}
+          canLocate={canLocate}
+          locate={findRecord}
+          onContinue={continueFrom}
+          onRecover={prepareRecovery}
+          onReference={referenceResult}
+          onRetry={runAttempt}
+          onSubmit={submit}
+        />
       </Drawer>
     </>
   );

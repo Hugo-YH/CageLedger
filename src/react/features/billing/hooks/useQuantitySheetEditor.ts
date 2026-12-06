@@ -6,7 +6,6 @@ import type {
   CustomBillingSegment,
   QuantitySheet,
   QuantitySheetPaperAttachment,
-  QuantitySheetRow,
   SessionUser,
 } from "../../../api/contracts";
 import { usePrincipalIdentities } from "../../../api/administration";
@@ -25,15 +24,14 @@ import {
 } from "../../../../domain/quantitySheets";
 import type { QuantityRowHandle } from "../components/QuantityEditorPages";
 import {
+  collectQuantitySheet,
   defaultQuantitySheetMonth,
-  QUANTITY_ROWS_PER_PAGE,
   makeEditorRows,
-  hasRowContent,
   hasExpandedBillingOptions,
+  quantityAutoFillState,
   type QuantitySaveReceipt,
 } from "../quantitySheetEditorModel";
 import { useQuantityIacuc } from "./useQuantityIacuc";
-import { quantityAutoFillState } from "../quantitySheetEditorModel";
 import { useQuantityValidation } from "./useQuantityValidation";
 
 const normalizeIacuc = (value: string) => value.trim().toUpperCase();
@@ -293,25 +291,13 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     }));
   }
 
-  function collectSheet() {
-    const snapshot = rowRefs.current
-      .map((handle) => handle?.getRow())
-      .filter((row): row is QuantitySheetRow => Boolean(row));
-    const rows = snapshot.filter(hasRowContent);
-    return normalizeQuantitySheet({
-      ...draft,
+  function validateEditor(form?: HTMLFormElement) {
+    const sheet = collectQuantitySheet(draft, rowRefs.current, {
       manager: user.displayName,
       roomManager: selectedRoom?.roomManager || "",
-      rows,
-      pageCount: Math.max(Math.ceil(snapshot.length / QUANTITY_ROWS_PER_PAGE), 1),
       billingUnit: unit,
       animalDetailEnabled: animalDetails,
-      updatedAt: draft.updatedAt,
     });
-  }
-
-  function validateEditor(form?: HTMLFormElement) {
-    const sheet = collectSheet();
     const issues = validateSheet({ ...sheet, month: draft.month }, form);
     if (issues.some((issue) => issue.field === "customBillingSegments")) setOptionsExpanded(true);
     if (issues.length) {

@@ -11,9 +11,7 @@ from server_app.services.ai import deepseek_chat_json
 from .animal_question import (
     explicit_count_metric,
     explicit_person_role,
-    explicit_person_roles,
     inherit_headcount_subject,
-    recognize_headcount,
     selected_count_metric,
 )
 from .animal_sources import room_headcount_scope
@@ -21,8 +19,10 @@ from .answer_shape import review_only_inverts_verified_rank, unpack_answer_shape
 from .answers import business_answer, clarify_scope, legacy_answer
 from .business_routes import asks_saved_sheet_metadata
 from .business_workflows import WORKFLOW_GUIDE, local_query_plan, workflow_answer
-from .capabilities import mentions_business_topic, planner_catalog
+from .capabilities import planner_catalog
 from .comparison_calendar import ground_month_comparison
+from .conversation_local import chosen_room_from_dialogue, local_answer
+from .conversation_model import AssistantModelError, AssistantUnavailable, call_planning_model
 from .dialogue import (
     CLARIFICATION_FIELDS,
     MAX_MESSAGE_LENGTH,
@@ -39,7 +39,6 @@ from .feedback_modules import FeedbackModuleChoice, feedback_module_guard
 from .grounding import ground_question, query_room_labels
 from .intent import (
     Clarification,
-    Scope,
     business_today,
     explicit_fee_metric_scope,
     follow_up,
@@ -50,8 +49,7 @@ from .intent import (
     text_follow_up,
 )
 from .model import QueryError, QueryLimitError
-from .model_routing import note_model_repair, raise_if_model_turn_cancelled, request_model_json, track_model_turn
-from .operational_questions import operational_answer
+from .model_routing import note_model_repair, raise_if_model_turn_cancelled, track_model_turn
 from .paging import PageExpired
 from .planner_prompts import PLANNER, REVIEWER, SMART_PLANNER
 from .planner_repair import QueryRepair, repair_context
@@ -88,26 +86,6 @@ from .verified_readouts import plan_readout, render_readout, spoken_question
 
 PLANNING_SLOTS = BoundedSemaphore(2)
 _REVIEW_REASONS = {"source", "unit", "period", "scope", "grain"}
-_MODEL_ERRORS = {
-    "model_call_budget": "本轮已用完模型调用次数，可以缩小查询范围后重试。",
-    "model_deadline": "本轮模型查询已超时，请重试。",
-    "model_timeout": "模型响应超时，请重试。",
-    "model_rate_limited": "模型当前请求较多，请稍后重试。",
-    "model_configuration": "模型连接配置不可用，请联系管理员。",
-    "model_truncated_response": "模型未能完整返回查询方案，可以先查询一个指标。",
-}
-
-
-class AssistantModelError(RuntimeError):
-    """The configured model could not produce a readable query plan."""
-
-    def __init__(self, message="", *, code="assistant_model_error"):
-        super().__init__(message)
-        self.code = code
-
-
-class AssistantUnavailable(AssistantModelError):
-    """Natural-language planning is unavailable or busy."""
 
 
 def _plan(catalog, question, history, context_kind=None, dialogue=None, context_scope=None):
@@ -124,34 +102,18 @@ def _plan(catalog, question, history, context_kind=None, dialogue=None, context_
 
 
 def _call_model(system, prompt):
-    if not DEEPSEEK_API_KEY:
-        raise AssistantUnavailable("尚未配置 DeepSeek，暂时无法解析自然语言问题", code="model_configuration")
-    if not PLANNING_SLOTS.acquire(blocking=False):
-        raise AssistantUnavailable("助手当前繁忙，请稍后重试", code="model_busy")
-    try:
-        return request_model_json(deepseek_chat_json, system, prompt, smart=ASSISTANT_SMART_QUERY)
-    except (ValueError, OSError) as exc:
-        code = getattr(exc, "code", "assistant_model_error")
-        error = AssistantUnavailable if code in {"model_configuration", "model_rate_limited"} else AssistantModelError
-        raise error(_MODEL_ERRORS.get(code, "暂时无法从模型取得查询，请稍后重试"), code=code) from exc
-    finally:
-        PLANNING_SLOTS.release()
+    return call_planning_model(
+        system,
+        prompt,
+        api_key=DEEPSEEK_API_KEY,
+        slots=PLANNING_SLOTS,
+        transport=deepseek_chat_json,
+        smart=ASSISTANT_SMART_QUERY,
+    )
 
 
 def _review(catalog, question, history, dialogue, hint, metadata):
     return _call_model(SMART_PLANNER + REVIEWER, review_payload(catalog, question, history, dialogue, hint, metadata))
-
-
-def _chosen_room(actor, dialogue, question, choice_id, today, page_room_id, database_path):
-    pending = (dialogue or {}).get("pending", {})
-    if pending.get("field") == "room" and pending.get("options"):
-        original = dialogue["question"]
-        available = ground_question(actor, original, today, room_id=page_room_id, database_path=database_path)
-        if selected := available.select_room(question, choice_id):
-            return selected
-    if choice_id:
-        raise QueryError("这个澄清选项已不可用，请重新查询。")
-    return None
 
 
 @track_model_turn
@@ -211,7 +173,9 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
         progress("resolve_question", "识别提问与查询范围")
     grounding = None
     if ASSISTANT_SMART_QUERY and not pinned and "action" not in body:
-        chosen_room = _chosen_room(actor, dialogue, question, choice_id, today, page_room_id, database_path)
+        chosen_room = chosen_room_from_dialogue(
+            actor, dialogue, question, choice_id, today, page_room_id, database_path
+        )
         if chosen_room:
             question = chosen_room.question
         ground_text = question if chosen_room else room_choice_question(dialogue, question)
@@ -271,69 +235,23 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
         return answer_scope(scope, continues=True)
     standalone = not (context or dialogue or history or focus)
 
-    def local_answer():
-        if headcount := recognize_headcount(question):
-            person, species, source = headcount
-            if ASSISTANT_SMART_QUERY and mentions_business_topic(person) and not explicit_person_role(question, person):
-                # A business phrase can fit the same Chinese grammar as a short personal name.
-                return None
-            metric = explicit_count_metric(question)
-            scope = Scope(
-                "current_animals",
-                person,
-                source=source,
-                species=species,
-                count_metric="cages" if metric == "cages" else None,
-            )
-            if len(explicit_person_roles(question)) > 1:
-                return clarify(
-                    "请确认按项目负责人还是实验负责人查询。",
-                    scope,
-                )
-            role = explicit_person_role(question, person)
-            if context and context.kind == "current_animals" and context.person == person:
-                # A standalone local parse cannot safely choose between a previous ledger date and today.
-                if context.ledger_period:
-                    return None
-                return answer_scope(
-                    replace(
-                        context,
-                        species=species or context.species,
-                        source=source or context.source,
-                        person_role=role or context.person_role,
-                        count_metric=(metric or context.count_metric) if context.count_metric else scope.count_metric,
-                    ),
-                    continues=True,
-                )
-            return answer_scope(replace(scope, person_role=role))
-        if room_id and question.rstrip("？?。") == "这里还有几个空笼位":
-            counts = run_queries(
-                actor,
-                [
-                    {
-                        "dataset": "slots",
-                        "filters": [{"field": "available", "op": "eq", "value": True}],
-                        "metrics": [{"op": "count", "as": "slots"}],
-                    }
-                ],
-                room_id=room_id,
-                database_path=database_path,
-                progress=progress,
-            )
-            free = counts[0]["rows"][0]["slots"]
-            return complete({"answer": f"所选饲养间有 **{free} 个空笼位**。", "textFormat": "markdown", "results": []})
-        operational = operational_answer(
+    def answer_locally():
+        return local_answer(
             actor,
             question,
             today,
+            context=context,
+            room_id=room_id,
             database_path=database_path,
             progress=progress,
-            clarify_fee=context is None,
-            room_id=room_id,
+            smart=ASSISTANT_SMART_QUERY,
+            clarify=clarify,
+            answer_scope=answer_scope,
+            complete=complete,
+            execute_queries=run_queries,
         )
-        return complete(operational) if operational else None
 
-    if standalone and (reply := local_answer()):
+    if standalone and (reply := answer_locally()):
         return reply
     catalog = describe_catalog(actor, database_path=database_path)
     previous = planner_dialogue(dialogue)
@@ -412,7 +330,7 @@ def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, c
                     ),
                     continues=True,
                 )
-        if not standalone and not pinned and (reply := local_answer()):
+        if not standalone and not pinned and (reply := answer_locally()):
             return reply
         raise
 

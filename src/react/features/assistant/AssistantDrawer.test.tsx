@@ -965,7 +965,7 @@ it("rebuilds an expired refined scope as a draft without reusing its token or se
   sendQuestion(input, followUp);
   expect(await screen.findByRole("alert")).toHaveTextContent("查询结果已过期");
   expect(ask.mock.calls[2][6]).toEqual(lastScope);
-  fireEvent.click(screen.getByRole("button", { name: "恢复查询", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^恢复查询$/ }));
   const draft = `${root}。\n${refinement}。\n${followUp}`;
   expect(input).toHaveValue(draft);
   expect(input).toHaveFocus();
