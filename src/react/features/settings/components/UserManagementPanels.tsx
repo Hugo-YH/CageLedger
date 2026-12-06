@@ -137,8 +137,10 @@ export const UserList = memo(function UserList({
       />
       <Collapse
         className="settings-user-collapse"
+        classNames={{ header: "settings-user-collapse-header", body: "settings-user-collapse-body" }}
         items={items.map((item) => ({
           key: item.id,
+          className: "settings-user-collapse-item",
           label: <UserListLabel current={item.id === currentUserId} user={item} />,
           children: (
             <UserEditor

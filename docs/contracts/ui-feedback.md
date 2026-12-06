@@ -136,4 +136,4 @@ Ant 容器在 `src/react/components/ui/AntdProvider.tsx`，统一配置桌面右
 - [Ant Design Message](https://ant.design/components/message/)：顶部居中的轻量、自动消失的操作反馈。
 - [Ant Design Alert](https://ant.design/components/alert/)：需要持续关注的原位提示容器。
 
-核对基线为本仓库安装的 Ant Design 6.5.2 及其本地类型；在线文档可能对应更新版本，实现时以 lockfile、本地类型和组件实际能力为准。
+核对基线为本仓库安装的 Ant Design 6.7.2 及其本地类型；在线文档可能对应更新版本，实现时以 lockfile、本地类型和组件实际能力为准。

@@ -204,8 +204,7 @@
   flex: 1;
 }
 
-[data-ui="mobile-page"] .inspection-subsection-label .inspection-subsection-state,
-[data-ui="mobile-page"] .inspection-subsection-label .inspection-all-normal {
+[data-ui="mobile-page"] .inspection-subsection-label .inspection-subsection-state {
   flex: none;
 }
 

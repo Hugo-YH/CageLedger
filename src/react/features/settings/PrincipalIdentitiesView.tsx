@@ -1,5 +1,5 @@
 import { Alert, Button, Card, Input, Select, Space, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import type { TableColumnsType } from "antd";
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
 
 import { formatPersonNames } from "../../../domain/personNames";
@@ -34,7 +34,7 @@ export function PrincipalIdentitiesView({ user }: { user: SessionUser }) {
     [rows, currentPage, pageSize],
   );
 
-  const columns = useMemo<ColumnsType<PrincipalIdentity>>(
+  const columns = useMemo<TableColumnsType<PrincipalIdentity>>(
     () => [
       { title: "项目负责人", dataIndex: "pi", key: "pi", render: (value: string) => formatPersonNames(value) },
       {

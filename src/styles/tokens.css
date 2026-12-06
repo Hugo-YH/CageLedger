@@ -49,7 +49,7 @@
   --surface-raised: var(--cl-color-surface);
   --toolbar-bg: var(--cl-color-surface);
   --control-bg: var(--cl-color-surface);
-  --surface-overlay: var(--cl-color-surface);
+  --surface-overlay: var(--cl-color-elevated);
   --button-secondary-bg: var(--cl-color-surface);
   --panel-soft: var(--cl-color-surface-soft);
   --surface-soft: var(--cl-color-surface-soft);
@@ -137,7 +137,7 @@
   --shadow-fade-right: -8px 0 16px color-mix(in srgb, var(--text) 8%, transparent);
   --shadow-fade-left: 8px 0 16px color-mix(in srgb, var(--text) 8%, transparent);
   --shadow-edge-light: -8px 0 12px var(--surface);
-  --focus-ring: 0 0 0 2px var(--cl-color-primary-border);
+  --focus-ring: 0 0 0 2px var(--primary-text);
   --focus-ring-danger: 0 0 0 2px var(--danger-line);
   --focus-ring-warning: 0 0 0 2px var(--warning-line);
   --focus-ring-info: 0 0 0 2px var(--info-line);

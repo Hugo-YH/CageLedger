@@ -1,7 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { LinkOutlined, SendOutlined } from "@ant-design/icons";
 import { Alert, Button, Collapse, Input, Space, Tag, Typography } from "antd";
-import type { UploadFile } from "antd/es/upload/interface";
+import type { UploadFile } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import type { FeedbackItem } from "../../../contracts/feedback";

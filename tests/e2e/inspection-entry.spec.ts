@@ -70,7 +70,7 @@ test("mobile inspection module selector keeps long labels within its options", a
   );
 
   await abnormalModule
-    .locator(".inspection-section-collapse > .ant-collapse-item > .ant-collapse-header")
+    .locator(".inspection-section-collapse > .ant-collapse-item > .ant-collapse-header > .ant-collapse-title")
     .first()
     .click();
   const subsectionOverflow = await abnormalModule
@@ -100,7 +100,8 @@ test("section normal confirmation preserves finding metadata and saves every ans
   await expect(page.locator(".ant-select-dropdown:visible")).toHaveCount(0);
   const module = page.locator('.inspection-module-card[data-module="basicAssessment"]');
   const section = module.locator(".inspection-section").first();
-  await section.locator(".ant-collapse-header").click();
+  const sectionToggle = section.getByRole("button", { name: /环境条件/ });
+  await sectionToggle.click();
   const sectionAnswerCount = await section.locator(".inspection-node").count();
   expect(sectionAnswerCount).toBeGreaterThan(1);
   const first = section.locator(".inspection-node").first();
@@ -117,8 +118,10 @@ test("section normal confirmation preserves finding metadata and saves every ans
   await expect(first.getByRole("button", { name: "异常", exact: true })).toHaveAttribute("aria-pressed", "true");
   await section.getByRole("button", { name: "全部正常", exact: true }).click();
   await expect(section.locator(".inspection-section-state")).toContainText("已确认");
+  await expect(sectionToggle).toHaveAttribute("aria-expanded", "true");
   const normalButtons = module.getByRole("button", { name: "全部正常", exact: true });
   for (let index = 0; index < (await normalButtons.count()); index += 1) await normalButtons.nth(index).click();
+  await expect(module.locator(".ant-collapse-title[aria-expanded=true]")).toHaveCount(1);
   const catalog = await (await page.request.get("/api/animal-inspection-catalog")).json();
   const expectedAnswers = catalog.nodes.filter(
     (node: { moduleCode: string; nodeType: string }) =>

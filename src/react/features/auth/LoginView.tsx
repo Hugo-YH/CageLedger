@@ -1,5 +1,5 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Alert, Button, Form, Input, type InputRef } from "antd";
+import { Alert, Button, Card, Form, Input, type InputRef } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
@@ -29,7 +29,7 @@ export function LoginView() {
 
   return (
     <main className="login-page">
-      <section className="login-card">
+      <Card className="login-card">
         <div className="brand login-brand">
           <div className="brand-mark">
             <img src="/cageledger-icon.svg" alt="" />
@@ -63,7 +63,7 @@ export function LoginView() {
           <small>中山大学中山眼科中心 · 实验动物中心</small>
           <small>© 2026 中山大学中山眼科中心 实验动物中心. Licensed under Apache-2.0.</small>
         </div>
-      </section>
+      </Card>
     </main>
   );
 }

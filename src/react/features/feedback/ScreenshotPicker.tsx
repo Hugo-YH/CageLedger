@@ -1,6 +1,6 @@
 import { UploadOutlined } from "@ant-design/icons";
 import { Button, Form, Upload } from "antd";
-import type { UploadFile } from "antd/es/upload/interface";
+import type { UploadFile } from "antd";
 
 export function ScreenshotPicker({
   canAdd,

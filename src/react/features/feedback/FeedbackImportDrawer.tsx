@@ -1,7 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { Alert, Button, Select, Skeleton, Space, Tag, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import type { TableColumnsType } from "antd";
 import { useRef, useState } from "react";
 
 import type { FeedbackImportCandidate, FeedbackImportResult } from "../../../contracts/feedback";
@@ -29,7 +29,7 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
   const repository = preview.data?.repository;
   const selectionValid = !numbers.length || selectionRepository === repository;
   const candidates = preview.data?.items || [];
-  const columns: ColumnsType<FeedbackImportCandidate> = [
+  const columns: TableColumnsType<FeedbackImportCandidate> = [
     { title: "工单", dataIndex: "number", width: 90, render: (number: number) => `#${number}` },
     { title: "标题", dataIndex: "title", width: 280 },
     {

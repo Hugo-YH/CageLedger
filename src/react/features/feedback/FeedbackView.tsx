@@ -1,7 +1,7 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Space, Tag, Tooltip, Typography, type GetRef } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import type { TableColumnsType } from "antd";
 import { useMemo, useRef, useState } from "react";
 
 import type {
@@ -94,7 +94,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
     );
   }
 
-  const columns: ColumnsType<FeedbackListItem> = [
+  const columns: TableColumnsType<FeedbackListItem> = [
     { title: columnTitle("number", "编号"), dataIndex: "number", width: 88, render: (number) => `#${number}` },
     {
       title: columnTitle("title", "反馈内容"),

@@ -280,20 +280,16 @@ body {
 }
 
 .login-page {
-  min-height: 100vh;
+  height: 100dvh;
   display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--surface-soft);
+  place-items: safe center;
+  overflow: auto;
+  padding: var(--space-6);
+  background: var(--bg);
 }
 
 .login-card {
   width: min(420px, 100%);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
-  padding: 24px;
 }
 
 .login-brand {
@@ -306,9 +302,7 @@ body {
 }
 
 .login-error {
-  color: var(--danger-text);
-  min-height: 20px;
-  font-size: 14px;
+  margin-block-end: var(--space-4);
 }
 
 button,

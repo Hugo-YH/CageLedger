@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Button, Form, Image, Input, Select, Space, Upload } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type { UploadFile } from "antd";
-import type { RcFile } from "antd/es/upload/interface";
 import { UploadOutlined } from "@ant-design/icons";
 
 import type { InspectionAnswer, InspectionCatalogNode } from "../../api/contracts";
@@ -12,6 +11,8 @@ export type ReferencePreview = {
   initialIndex: number;
   title: string;
 };
+
+type SelectedPhoto = NonNullable<UploadFile["originFileObj"]>;
 
 export function FindingCaptureDialog({
   node,
@@ -31,7 +32,7 @@ export function FindingCaptureDialog({
   const [animalIdentifier, setAnimalIdentifier] = useState(answer?.animalIdentifier || "");
   const [note, setNote] = useState(answer?.note || "");
   const [subOption, setSubOption] = useState(answer?.subOption || "");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<SelectedPhoto[]>([]);
   const [photoError, setPhotoError] = useState("");
   const [preview, setPreview] = useState("");
   useEffect(
@@ -159,14 +160,12 @@ export function FindingCaptureDialog({
                 setPhotoError("");
                 return false;
               }}
-              fileList={
-                files.map((file) => ({
-                  uid: (file as RcFile).uid || `${file.name}-${file.lastModified}`,
-                  originFileObj: file as RcFile,
-                  name: file.name,
-                  status: "done",
-                })) as UploadFile[]
-              }
+              fileList={files.map((file) => ({
+                uid: file.uid || `${file.name}-${file.lastModified}`,
+                originFileObj: file,
+                name: file.name,
+                status: "done",
+              }))}
               listType="picture"
               onPreview={(file) => {
                 if (file.originFileObj) setPreview(URL.createObjectURL(file.originFileObj));
@@ -176,7 +175,7 @@ export function FindingCaptureDialog({
               onChange={({ fileList }) =>
                 setFiles(
                   fileList
-                    .reduce<File[]>((next, item) => {
+                    .reduce<SelectedPhoto[]>((next, item) => {
                       if (item.originFileObj) next.push(item.originFileObj);
                       return next;
                     }, [])
@@ -219,6 +218,7 @@ export function ReferenceImageDialog({ preview, onClose }: { preview: ReferenceP
     <Modal
       centered
       className="inspection-image-modal"
+      classNames={{ container: "inspection-image-modal-container" }}
       destroyOnHidden
       footer={null}
       onCancel={onClose}
@@ -229,7 +229,7 @@ export function ReferenceImageDialog({ preview, onClose }: { preview: ReferenceP
           {preview.images.length > 1 ? <small>{preview.images.length} 张参考图例</small> : null}
         </span>
       }
-      width={Math.min(920, typeof window === "undefined" ? 920 : window.innerWidth - 32)}
+      width="min(920px, calc(100vw - 32px))"
     >
       <Image.PreviewGroup>
         <div className="inspection-image-gallery" aria-label="参考图例列表">
@@ -237,7 +237,7 @@ export function ReferenceImageDialog({ preview, onClose }: { preview: ReferenceP
             <figure key={image.url}>
               <Image
                 alt={image.desc || `${preview.title}图例 ${index + 1}`}
-                preview={{ mask: "放大查看" }}
+                preview={{ cover: "放大查看" }}
                 src={image.url}
               />
               <figcaption>{image.desc || `图例 ${index + 1}`}</figcaption>

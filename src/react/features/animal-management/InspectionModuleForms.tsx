@@ -18,6 +18,8 @@ const MODULE_ANNOTATIONS: Partial<Record<InspectionModuleCode, string>> = {
   abnormalAnimalAssessment: "体况与外观",
 };
 
+const inspectionCollapseStyles = { title: { flex: 1, minWidth: 0 } };
+
 export function InspectionModuleForm({
   moduleCode,
   nodes,
@@ -122,8 +124,10 @@ function InspectionRegionSection({
       <Collapse
         className="inspection-section-collapse"
         bordered
+        collapsible="header"
         expandIconPlacement="end"
         size="small"
+        styles={inspectionCollapseStyles}
         items={[
           {
             key: region.key,
@@ -137,10 +141,12 @@ function InspectionRegionSection({
                   {stateLabel}
                 </Tag>
                 <span className="inspection-section-count">{region.itemCount} 项</span>
-                <Button className="inspection-all-normal" size="small" type="link" onClick={() => onMarkNormal(items)}>
-                  全部正常
-                </Button>
               </span>
+            ),
+            extra: (
+              <Button className="inspection-all-normal" size="small" type="link" onClick={() => onMarkNormal(items)}>
+                全部正常
+              </Button>
             ),
             children: region.groups.map((group) => (
               <InspectionSubsection
@@ -186,8 +192,10 @@ function InspectionSection({
     <section className={`inspection-section ${findings ? "has-findings" : ""}`} aria-label={category}>
       <Collapse
         className="inspection-section-collapse"
+        collapsible="header"
         expandIconPlacement="end"
         size="small"
+        styles={inspectionCollapseStyles}
         items={[
           {
             key: "items",
@@ -200,10 +208,12 @@ function InspectionSection({
                   {stateLabel}
                 </Tag>
                 <span className="inspection-section-count">{items.length} 项</span>
-                <Button className="inspection-all-normal" size="small" type="link" onClick={() => onMarkNormal(items)}>
-                  全部正常
-                </Button>
               </span>
+            ),
+            extra: (
+              <Button className="inspection-all-normal" size="small" type="link" onClick={() => onMarkNormal(items)}>
+                全部正常
+              </Button>
             ),
             children: (
               <InspectionItems
@@ -246,9 +256,11 @@ function InspectionSubsection({
     <section className={`inspection-subsection ${findings ? "has-findings" : ""}`} aria-label={name}>
       <Collapse
         className="inspection-subsection-collapse"
+        collapsible="header"
         expandIconPlacement="end"
         ghost
         size="small"
+        styles={inspectionCollapseStyles}
         items={[
           {
             key: "items",
@@ -258,10 +270,12 @@ function InspectionSubsection({
                 <Tag className="inspection-subsection-state" color={stateTone}>
                   {stateLabel}
                 </Tag>
-                <Button className="inspection-all-normal" size="small" type="link" onClick={() => onMarkNormal(items)}>
-                  全部正常
-                </Button>
               </span>
+            ),
+            extra: (
+              <Button className="inspection-all-normal" size="small" type="link" onClick={() => onMarkNormal(items)}>
+                全部正常
+              </Button>
             ),
             children: (
               <InspectionItems

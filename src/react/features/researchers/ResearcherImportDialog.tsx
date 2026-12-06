@@ -60,7 +60,7 @@ export function ResearcherImportDialog({
         </Space>
       }
     >
-      <Space orientation="vertical" size="middle" className="researcher-dialog-content">
+      <Space orientation="vertical" size="medium" className="researcher-dialog-content">
         <Alert
           showIcon
           type="info"

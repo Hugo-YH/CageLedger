@@ -99,14 +99,6 @@
   background: var(--app-surface-subtle);
 }
 
-[data-feature="animal-management"]
-  .inspection-section-collapse
-  > .ant-collapse-item
-  > .ant-collapse-content
-  > .ant-collapse-content-box {
-  padding: 0;
-}
-
 .inspection-section-label {
   display: flex;
   flex: 1;
@@ -146,10 +138,6 @@
 .inspection-section-count {
   flex: none;
   white-space: nowrap;
-}
-
-.inspection-section-label > .inspection-all-normal {
-  flex: none;
 }
 
 .animal-management-workspace .inspection-help-trigger.ant-btn {

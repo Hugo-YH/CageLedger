@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ColumnsType } from "antd/es/table";
+import type { TableColumnsType } from "antd";
 import { afterEach, expect, it, vi } from "vitest";
 import type { PrincipalIdentity, SessionUser } from "../../api/contracts";
 import { UiProvider } from "../../state/ui";
@@ -48,7 +48,7 @@ vi.mock("../../components/ui", () => ({
     columns,
     dataSource,
   }: {
-    columns: ColumnsType<PrincipalIdentity>;
+    columns: TableColumnsType<PrincipalIdentity>;
     dataSource: PrincipalIdentity[];
   }) => (
     <div>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { theme } from "antd";
 import { createButtonConfig, createTheme, resolveTheme, tagColors } from "./visual-system.mjs";
 
 function rgb(color: string, background = [255, 255, 255]): number[] {
@@ -64,12 +65,17 @@ describe.each(["light", "dark"] as const)("%s visual system", (mode) => {
 
   it("uses shared motion timing while reduced-motion eliminates it without changing layout", () => {
     const token = resolveTheme(mode);
-    expect([token.motionDurationFast, token.motionDurationMid, token.motionDurationSlow]).toEqual([
-      "0.15s",
-      "0.2s",
-      "0.25s",
-    ]);
-    expect(token.motionEaseOut).toBe("cubic-bezier(0.2, 0, 0, 1)");
+    const official = theme.getDesignToken();
+    for (const key of [
+      "motionDurationFast",
+      "motionDurationMid",
+      "motionDurationSlow",
+      "motionEaseOut",
+      "motionEaseInOut",
+      "motionEaseInOutCirc",
+    ] as const) {
+      expect(token[key]).toBe(official[key]);
+    }
     expect(createTheme(mode, { motion: false }).token?.motion).toBe(false);
     expect(createTheme(mode, { mobile: true }).components?.Button?.controlHeight).toBeGreaterThanOrEqual(44);
   });

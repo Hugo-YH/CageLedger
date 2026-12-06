@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Col, Empty, Flex, Row, Select, Statistic, Tag, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import type { TableColumnsType } from "antd";
 import type { DataQualityColumn, DataQualityFinding, DataQualityParams } from "../../../contracts/dataQuality";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -65,7 +65,7 @@ export function DataQualityView() {
       />
     );
   }
-  const columns: ColumnsType<DataQualityFinding> = [
+  const columns: TableColumnsType<DataQualityFinding> = [
     { key: "code", title: title("code", "问题分类"), width: 204, render: (_, item) => item.codeLabel },
     {
       key: "reviewStatus",
@@ -144,7 +144,7 @@ export function DataQualityView() {
               />
             )}
             <Card>
-              <Flex wrap gap="middle" align="center">
+              <Flex wrap gap="medium" align="center">
                 <label htmlFor="data-quality-scan">核查留档</label>
                 <Select
                   id="data-quality-scan"

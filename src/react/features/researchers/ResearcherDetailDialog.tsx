@@ -144,7 +144,7 @@ function ResearcherEditor({
         </Space>
       }
     >
-      <Space orientation="vertical" size="middle" className="researcher-dialog-content">
+      <Space orientation="vertical" size="medium" className="researcher-dialog-content">
         <Typography.Text type="secondary">账号为通讯录唯一标识，与系统登录账号独立。</Typography.Text>
         {error ? (
           <Alert

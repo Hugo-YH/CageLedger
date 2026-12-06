@@ -528,8 +528,12 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   vertical-align: top;
 }
 
-.react-quantity-layout .quantity-entry-table .ant-input,
-.react-quantity-layout .quantity-entry-table .ant-select-selector {
+.react-quantity-layout .quantity-entry-table .quantity-type-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.react-quantity-layout .quantity-entry-table .ant-input {
   width: 100%;
   min-width: 0;
   min-height: 32px;

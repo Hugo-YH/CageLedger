@@ -349,7 +349,6 @@ export function AssistantDrawer({
         className="ant-workspace-assistant-trigger"
         icon={<RobotOutlined aria-hidden />}
         tooltip="CageLedger 助手"
-        type="primary"
         style={{ insetBlockEnd: mobile ? "calc(72px + env(safe-area-inset-bottom))" : token.marginXL }}
         onClick={() => setOpen(true)}
       />

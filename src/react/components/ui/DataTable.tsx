@@ -99,7 +99,7 @@ function ResizableDataTable<RecordType extends object>({
   resizeKey,
   scroll,
   components,
-  size = "middle",
+  size = "medium",
   refreshing,
   ...props
 }: DataTableProps<RecordType>) {
@@ -199,7 +199,7 @@ function ResizableDataTable<RecordType extends object>({
         components={mergedComponents}
         data-ui="data-table"
         scroll={mergedScroll}
-        size={size}
+        size={size === "middle" ? "medium" : size}
       />
     </>
   );

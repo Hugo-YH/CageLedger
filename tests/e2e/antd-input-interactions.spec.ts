@@ -69,7 +69,7 @@ test("inspection photos have a visible picker, thumbnail preview and mobile layo
   await page.getByRole("combobox", { name: "饲养间", exact: true }).click();
   await page.getByText("8014", { exact: true }).last().click();
   const section = page.locator('.inspection-module-card[data-module="basicAssessment"] .inspection-section').first();
-  await section.locator(".ant-collapse-header").click();
+  await section.getByRole("button", { name: /环境条件/ }).click();
   await expect(section.locator(".ant-collapse-panel")).not.toHaveClass(/ant-motion-collapse/);
   await section.locator(".inspection-node").first().getByRole("button", { name: "异常", exact: true }).click();
   const dialog = page.getByRole("dialog");

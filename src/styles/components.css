@@ -324,12 +324,6 @@
   grid-column: 1 / -1;
 }
 
-.quantity-change-editor.missing-type .ant-select-selector,
-.quantity-change-editor.missing-transfer .iacuc-lookup input {
-  border-color: var(--amber);
-  background: var(--surface-soft);
-}
-
 .quantity-balance-input,
 .quantity-entry-table input[required] {
   border-color: var(--amber);
@@ -1089,7 +1083,7 @@
 
 .app-data-table .react-resizable-handle:focus-visible {
   outline: 0;
-  box-shadow: 0 0 0 2px var(--ant-color-primary-border-hover);
+  box-shadow: var(--focus-ring);
 }
 
 .app-data-table [data-ui="data-table"] .ant-table-tbody > tr > td:not(.ant-table-cell-ellipsis) {

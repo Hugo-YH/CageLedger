@@ -45,10 +45,6 @@
   color: var(--app-text);
 }
 
-.ant-empty-description {
-  color: var(--app-text-secondary) !important;
-}
-
 .ant-workspace .workspace-summary {
   margin: 4px 0 0;
   font-size: 14px;
@@ -97,12 +93,6 @@
   width: 100%;
 }
 
-.app-modal-root .ant-modal-content {
-  overflow: hidden;
-  padding: 0;
-  border-radius: 8px;
-}
-
 .app-modal-root .modal-shell {
   width: 100%;
   min-width: 0;
@@ -110,13 +100,13 @@
   padding: 20px 24px;
   border: 0;
   border-radius: 0;
-  background: var(--app-surface);
+  background: var(--surface-overlay);
 }
 
 .app-modal-root .modal-shell-head {
   top: 0;
   border-color: var(--app-border);
-  background: var(--app-surface);
+  background: var(--surface-overlay);
   backdrop-filter: none;
 }
 
@@ -256,7 +246,7 @@
 
 .ant-workspace .ant-table-region:focus-visible {
   outline: 0;
-  box-shadow: 0 0 0 2px var(--ant-color-primary-border-hover);
+  box-shadow: var(--focus-ring);
 }
 
 .ant-workspace .ant-table-region .ant-table-wrapper {
@@ -797,7 +787,7 @@
 
 .app-data-table .table-filter-button:focus-visible {
   outline: 0;
-  box-shadow: 0 0 0 2px var(--ant-color-primary-border-hover);
+  box-shadow: var(--focus-ring);
 }
 
 /* Inspection uses Ant Card, Tag and Collapse. Domain colors remain inside
@@ -828,20 +818,8 @@
   border-top-color: var(--app-border);
 }
 
-.ant-workspace .inspection-module-card .inspection-all-normal {
-  margin-left: auto;
-}
-
 .ant-workspace .inspection-module-card .inspection-section-collapse .ant-collapse-header {
   color: var(--ant-color-text);
-}
-
-.ant-workspace .inspection-module-card .inspection-section-collapse .ant-collapse-content {
-  border-top-color: var(--app-border);
-}
-
-.ant-workspace .inspection-module-card .inspection-section-collapse .ant-collapse-content-box {
-  padding: 0 !important;
 }
 
 @media (width >= 768px) {
@@ -855,8 +833,8 @@
   }
 }
 
-.inspection-image-modal .ant-modal-content {
-  padding: 20px 24px 24px;
+.inspection-image-modal-container {
+  padding-block-end: var(--space-6);
 }
 
 .inspection-image-modal .ant-modal-header {
@@ -970,28 +948,25 @@
   background: transparent;
 }
 
-.ant-workspace .settings-user-collapse > .ant-collapse-item {
+.ant-workspace .settings-user-collapse > .settings-user-collapse-item {
   overflow: hidden;
-  margin-bottom: 12px;
+  margin-block-end: var(--space-4);
   border: 1px solid var(--app-border);
   border-radius: var(--ant-border-radius-lg, 8px);
 }
 
-.ant-workspace .settings-user-collapse > .ant-collapse-item:last-child {
-  margin-bottom: 0;
+.ant-workspace .settings-user-collapse > .settings-user-collapse-item:last-child {
+  margin-block-end: 0;
 }
 
-.ant-workspace .settings-user-collapse > .ant-collapse-item > .ant-collapse-header {
+.ant-workspace .settings-user-collapse-header {
   align-items: center;
-  padding: 16px;
+  padding: var(--space-4);
 }
 
-.ant-workspace .settings-user-collapse .ant-collapse-content {
-  border-top: 1px solid var(--app-border);
-}
-
-.ant-workspace .settings-user-collapse .ant-collapse-content-box {
-  padding: 16px;
+.ant-workspace .settings-user-collapse-body {
+  border-block-start: 1px solid var(--app-border);
+  padding: var(--space-4);
 }
 
 .ant-workspace .settings-user-editor {
@@ -1127,13 +1102,8 @@
 }
 
 @media (width < 768px) {
-  .inspection-image-modal .ant-modal {
-    max-width: calc(100vw - 24px);
-    margin-inline: 12px;
-  }
-
-  .inspection-image-modal .ant-modal-content {
-    padding: 16px;
+  .inspection-image-modal-container {
+    padding: var(--space-4);
   }
 
   .inspection-image-gallery {

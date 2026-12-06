@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { Alert, Button, Card, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import type { TableColumnsType } from "antd";
 
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -21,7 +21,7 @@ export function LogsView() {
   const total = retained.data?.page.total || 0;
   const shownPageSize = retained.data?.page.limit || pageSize;
   const shownPage = retained.data ? Math.floor(retained.data.page.offset / shownPageSize) + 1 : page;
-  const columns: ColumnsType<AuditEvent> = [
+  const columns: TableColumnsType<AuditEvent> = [
     {
       title: "操作记录",
       dataIndex: "message",

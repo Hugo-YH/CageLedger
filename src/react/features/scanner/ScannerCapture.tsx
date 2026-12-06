@@ -75,7 +75,7 @@ export function ScannerCapture({ snapshot }: { snapshot: ScannerSnapshot }) {
         const timing = {
           duration: ALIGN_MS,
           delay: HOLD_MS,
-          easing: getComputedStyle(stage).getPropertyValue("--ease-in-out").trim() || "cubic-bezier(0.2, 0, 0, 1)",
+          easing: getComputedStyle(stage).getPropertyValue("--ease-in-out").trim() || undefined,
           fill: "both" as const,
         };
         const alignment = plane.animate([{ transform: from }, { transform: to }], timing);

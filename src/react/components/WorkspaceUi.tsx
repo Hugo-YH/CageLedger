@@ -128,6 +128,7 @@ export function ModalShell({
       }}
       open
       rootClassName={`app-modal-root ${className}`.trim()}
+      styles={{ container: { overflow: "hidden", padding: 0 }, header: { marginBottom: 0 } }}
       title={<span className="app-visually-hidden">{ariaLabel}</span>}
       width={width}
     >

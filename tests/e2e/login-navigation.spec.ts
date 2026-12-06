@@ -22,6 +22,23 @@ async function openAuthenticatedWorkspace(page: Page) {
   await expect(page.getByRole("heading", { name: workspaceTitle, exact: true })).toBeVisible();
 }
 
+test("the sign-in card remains reachable on a short viewport", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/app");
+
+  const username = page.getByLabel("用户名", { exact: true });
+  const signIn = page.getByRole("button", { name: "登录", exact: true });
+  await expect(username).toBeFocused();
+  await signIn.click();
+  await expect(page.getByText("请输入用户名", { exact: true })).toBeVisible();
+  await expect(page.getByText("请输入密码", { exact: true })).toBeVisible();
+  await expect(signIn).toBeInViewport({ ratio: 1 });
+  const footer = page.locator(".login-version");
+  await footer.scrollIntoViewIfNeeded();
+  await expect(footer).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("landscape-login.png"), animations: "disabled" });
+});
+
 test("sign in within the warm workspace budget", async ({ page }) => {
   // Load the workspace modules before measuring login in the Vite development server.
   await openAuthenticatedWorkspace(page);

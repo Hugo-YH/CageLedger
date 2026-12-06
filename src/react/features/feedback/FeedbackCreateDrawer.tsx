@@ -1,6 +1,6 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { Alert, Button, Checkbox, Form, Input, Select, Space, Typography } from "antd";
-import type { UploadFile } from "antd/es/upload/interface";
+import type { UploadFile } from "antd";
 import { useRef, useState } from "react";
 
 import {
