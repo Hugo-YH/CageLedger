@@ -164,7 +164,7 @@ def options(conn, actor, query):
     if column not in set(repository.FIELDS) | {"receiptDate"}:
         raise ValueError("接收列表筛选列无效")
     with log_stage("reception_read", "filter_options", component="reception"):
-        return {"items": repository.filter_options(conn, repository.context(conn), column, params["columnFilters"])}
+        return {"items": repository.filter_options(conn, column, params["columnFilters"])}
 
 
 def registration_lines(item, batch):

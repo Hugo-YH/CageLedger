@@ -212,7 +212,7 @@ class ReceptionTests(unittest.TestCase):
         try:
             rows = repository.selected(self.conn, source, [self.batch["id"]])
             self.assertEqual([row["id"] for row in rows], [self.batch["id"]])
-            self.assertTrue(repository.filter_options(self.conn, source, "supplier", {}))
+            self.assertTrue(repository.filter_options(self.conn, "supplier", {}))
             self.assertEqual(repository.page(self.conn, source, service.parameters({"sortKey": ["batchNo"]}))[1], 14)
         finally:
             self.conn.set_authorizer(None)
@@ -224,6 +224,24 @@ class ReceptionTests(unittest.TestCase):
         values = service.options(self.conn, ACTOR, {"column": ["pi"], "columnFilters": [filters]})
         self.assertEqual({item["value"] for item in values["items"]}, {"申请负责人", "共同负责人"})
         self.assertEqual(self.listed(columnFilters=json.dumps({"batchNo": ["' OR 1=1 --"]}))["page"]["total"], 0)
+
+    def test_filter_options_only_read_applications_when_the_column_or_active_filter_uses_them(self):
+        other_supplier = "其他合成供应商"
+        self.put(reservation(2, status="received", iacuc="Z2026999", supplier=other_supplier))
+        primary_supplier = self.batch["supplier"]
+
+        def options(column, filters):
+            query = {"column": [column], "columnFilters": [json.dumps(filters)], "sortKey": ["pi"]}
+            return {item["value"]: item["count"] for item in service.options(self.conn, ACTOR, query)["items"]}
+
+        with patch.object(repository, "context", side_effect=AssertionError("unexpected application index read")):
+            self.assertEqual(options("supplier", {"pi": []}), {primary_supplier: 1, other_supplier: 1})
+            self.assertEqual(options("receiptDate", {"supplier": [primary_supplier]}), {"2026-10-30": 1})
+
+        self.assertEqual(options("supplier", {"pi": ["共同负责人"]}), {primary_supplier: 1})
+        self.assertEqual(options("supplier", {"owner": ["申请实验人"]}), {primary_supplier: 1})
+        self.assertEqual(options("supplier", {"projectMatched": ["false"]}), {other_supplier: 1})
+        self.assertEqual(options("projectMatched", {"supplier": [primary_supplier]}), {"true": 1})
 
     def test_empty_iacuc_cannot_match_an_empty_application(self):
         self.batch["iacuc"] = ""

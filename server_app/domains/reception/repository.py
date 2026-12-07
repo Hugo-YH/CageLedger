@@ -145,11 +145,13 @@ def page(conn, source, params):
     return rows, count
 
 
-def filter_options(conn, source, column, filters):
+def filter_options(conn, column, filters):
     where, values = clause(filters, exclude=column, conn=conn)
+    projects = column in ("pi", "owner", "projectMatched") or project_filters(filters)
+    applications = context(conn)["json"] if projects else "[]"
     base, join = query_source(
         dates=column == "receiptDate" or bool(filters.get("receiptDate")),
-        projects=column in ("pi", "owner", "projectMatched") or project_filters(filters),
+        projects=projects,
     )
     if column == "receiptDate":
         sql = base + "SELECT r.value value,count(DISTINCT b.id) count" + join
@@ -165,7 +167,7 @@ def filter_options(conn, source, column, filters):
         sql += f" WHERE {where} GROUP BY value ORDER BY value"
     items = [
         {"value": str(row["value"] or ""), "label": str(row["value"] or "未填写"), "count": row["count"]}
-        for row in conn.execute(sql, [source["json"], *values])
+        for row in conn.execute(sql, [applications, *values])
     ]
     return person_options({"personFilterMode": "individual"}, column, items)
 
