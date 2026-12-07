@@ -118,6 +118,39 @@ class QuarantineWorkflowTests(unittest.TestCase):
         frozen = service.source_snapshot(self.conn, {"id": "source", "intakeId": actual["id"]}, [])
         self.assertEqual((frozen["intakeDate"], frozen["receiptDateSource"]), ("2026-09-03", "actual"))
 
+    def test_pool_count_reads_receipt_dates_only_for_date_filters(self):
+        self.add_intake("missing", intakeDate="2026-02-30", receipts=[{"actualReceiptDate": "2026-02-31"}])
+        self.add_intake("available", receipts=[{"actualReceiptDate": "2026-09-03"}])
+        self.add_intake("claimed", receipts=[{"actualReceiptDate": "2026-09-03"}])
+        self.add_intake("printed", "printed", receipts=[{"actualReceiptDate": "2026-09-03"}])
+        raw = copy.deepcopy(self.batch)
+        raw["sources"] += [{"intakeId": None}, {"intakeId": "claimed"}]
+        repo.save(self.conn, "batches", raw)
+
+        for filters, count, dates in (
+            ({}, 2, False),
+            ({"state": "all", "dateFrom": "", "dateTo": ""}, 3, False),
+            ({"dateFrom": "2026-09-03"}, 1, True),
+            ({"state": "all", "dateTo": "2026-09-03"}, 2, True),
+        ):
+            with self.subTest(filters=filters):
+                queries = []
+                self.conn.set_trace_callback(queries.append)
+                try:
+                    page = repo.list_page(self.conn, "sources", {"limit": "1", "view": "summary", **filters})
+                finally:
+                    self.conn.set_trace_callback(None)
+                self.assertEqual(page["page"]["total"], count)
+                self.assertEqual(page["page"]["hasMore"], count > 1)
+                self.assertEqual(len(page["items"]), 1)
+                count_query, page_query, _ = queries
+                self.assertEqual(
+                    "MATERIALIZE received_dates"
+                    in " ".join(row[3] for row in self.conn.execute(f"EXPLAIN QUERY PLAN {count_query}")),
+                    dates,
+                )
+                self.assertIn("$.actualReceiptDate", page_query)
+
     def test_completion_covers_unsampled_intake_and_keeps_receipt_state(self):
         animal = self.add_intake("not-sampled")
         self.batch["sources"].append({"id": "not-sampled", "intakeId": animal["id"]})

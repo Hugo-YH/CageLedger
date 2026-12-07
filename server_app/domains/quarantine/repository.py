@@ -256,7 +256,7 @@ def batch_number_exists(conn, batch_no, exclude_id=""):
 def list_page(conn, table, params):
     limit = min(200, max(1, int(params.get("limit", 30))))
     offset = max(0, int(params.get("offset", 0)))
-    base, date_projection = "", ""
+    base, date_projection, count_query = "", "", ""
     if table == "batches":
         source, order = "quarantine_batches", "updated_at DESC, id"
         where = "instr(lower(json_extract(payload, '$.name')), lower(?)) > 0"
@@ -282,13 +282,14 @@ def list_page(conn, table, params):
             )"""
             args.extend(methods)
     else:
+        received = "json_extract(payload, '$.status')='received'"
         actual = "trim(json_extract(r.value,'$.actualReceiptDate'))"
         original = "trim(json_extract(payload,'$.intakeDate'))"
         base = f"""WITH received_dates AS MATERIALIZED (
             SELECT id, payload, CASE WHEN {sql_valid_date(original)} THEN {original} END original_date,
                 (SELECT min({actual}) FROM json_each(payload, '$.receipts') r
                  WHERE r.type='object' AND {sql_valid_date(actual)}) actual_date
-             FROM intake_batches WHERE json_extract(payload, '$.status')='received'
+             FROM intake_batches WHERE {received}
         ), received AS (
             SELECT *, COALESCE(actual_date, original_date, '') receipt_date FROM received_dates
         ) """
@@ -314,7 +315,10 @@ def list_page(conn, table, params):
                 FROM quarantine_batches q, json_each(q.payload, '$.sources') s
                 WHERE json_extract(s.value, '$.intakeId') IS NOT NULL
             )"""
-    total = conn.execute(f"{base}SELECT COUNT(*) FROM {source} WHERE {where}", args).fetchone()[0]
+        if not (start or end):
+            # Dates still determine the page order, but every received row qualifies for the date-free count.
+            count_query = f"SELECT COUNT(*) FROM intake_batches WHERE {received} AND {where}"
+    total = conn.execute(count_query or f"{base}SELECT COUNT(*) FROM {source} WHERE {where}", args).fetchone()[0]
     projection = "payload"
     decode = json.loads
     if table != "batches" and params.get("view") == "summary":
