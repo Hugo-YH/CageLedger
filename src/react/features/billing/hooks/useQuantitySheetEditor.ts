@@ -32,6 +32,7 @@ import {
   type QuantitySaveReceipt,
 } from "../quantitySheetEditorModel";
 import { useQuantityIacuc } from "./useQuantityIacuc";
+import { useQuantityRowBalances } from "./useQuantityRowBalances";
 import { useQuantityValidation } from "./useQuantityValidation";
 
 const normalizeIacuc = (value: string) => value.trim().toUpperCase();
@@ -132,42 +133,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     previousPi.trim() !== iacucMatch?.pi.trim();
   const save = useSaveQuantitySheet();
 
-  const recalculationFrame = useRef<number | null>(null);
-  const calculateBalances = useCallback(() => {
-    let animals = 0;
-    let cages = 0;
-    let hasAnimalBalance = false;
-    rowRefs.current.forEach((handle) => {
-      if (!handle) return;
-      const row = handle.getRow();
-      hasAnimalBalance ||= Number(row.animalCount || 0) > 0;
-      const autoAnimals = Math.max(animals + Number(row.addedCount || 0) - Number(row.removedCount || 0), 0);
-      animals = row.animalCount == null ? autoAnimals : row.animalCount;
-      cages = row.cageCount == null ? (animalDetails ? animals : cages) : row.cageCount;
-      handle.setCalculated(animals, cages);
-    });
-    if (hasAnimalBalance) rowRefs.current.forEach((handle) => handle?.clearValidationIssue?.("animalCount"));
-  }, [animalDetails]);
-
-  const cancelRecalculation = useCallback(() => {
-    if (recalculationFrame.current !== null) cancelAnimationFrame(recalculationFrame.current);
-    recalculationFrame.current = null;
-  }, []);
-  const recalculate = useCallback(() => {
-    if (recalculationFrame.current !== null) return;
-    // All mounted/edited rows share one pass, reading their current local drafts.
-    recalculationFrame.current = requestAnimationFrame(() => {
-      recalculationFrame.current = null;
-      calculateBalances();
-    });
-  }, [calculateBalances]);
-
-  useEffect(() => {
-    cancelRecalculation();
-    recalculate();
-    return cancelRecalculation;
-  }, [cancelRecalculation, recalculate, editorRows]);
-
+  const recalculate = useQuantityRowBalances(rowRefs, editorRows, animalDetails);
   const customBillingSegmentCount = draft.customBillingSegments.length;
 
   useEffect(() => {
