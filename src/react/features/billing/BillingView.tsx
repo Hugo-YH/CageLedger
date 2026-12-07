@@ -1,15 +1,24 @@
 import { Button } from "antd";
+import { lazy, Suspense } from "react";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { CommandBar } from "../../components/ui";
+import { PageSkeleton } from "../../components/PageSkeleton";
 
-import { QuantitySheetView } from "./QuantitySheetView";
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
 import type { WorkspaceView } from "../../state/ui";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
-import { SettlementCandidateList } from "./components/SettlementCandidateList";
-import { MonthlyBillingSummary } from "./components/MonthlyBillingSummary";
+
+const QuantitySheetView = lazy(() =>
+  import("./QuantitySheetView").then((module) => ({ default: module.QuantitySheetView })),
+);
+const SettlementCandidateList = lazy(() =>
+  import("./components/SettlementCandidateList").then((module) => ({ default: module.SettlementCandidateList })),
+);
+const MonthlyBillingSummary = lazy(() =>
+  import("./components/MonthlyBillingSummary").then((module) => ({ default: module.MonthlyBillingSummary })),
+);
 
 type BillingMode = "cage-map" | "quantity-entry" | "quantity-saved" | "settlement" | "monthly-summary";
 
@@ -73,7 +82,11 @@ export function BillingView({
   );
   return (
     <section className="workspace-view billing-workspace react-billing-view" data-feature="billing" aria-label={title}>
-      <div className="workspace-body billing-workspace-body">{body}</div>
+      <div className="workspace-body billing-workspace-body">
+        <Suspense fallback={<PageSkeleton label={title} variant={mode === "quantity-entry" ? "form" : "table"} />}>
+          {body}
+        </Suspense>
+      </div>
     </section>
   );
 }

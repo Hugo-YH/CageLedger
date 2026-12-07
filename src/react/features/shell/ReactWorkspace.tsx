@@ -52,6 +52,7 @@ import { setDiagnosticPage } from "../../diagnostics/collector";
 import { SyringeOutlined } from "../../components/ui/SyringeOutlined";
 import { ReleaseAnnouncementGate } from "./ReleaseAnnouncementGate";
 import { canOpenWorkspaceView, isViewVisible } from "../../state/workspaceViews";
+import { BillingView } from "../billing/BillingView";
 
 const QuarantineView = lazy(() =>
   import("../quarantine/QuarantineView").then((module) => ({ default: module.QuarantineView })),
@@ -76,7 +77,6 @@ const AnimalManagementView = lazy(() =>
 const TechnicalServiceView = lazy(() =>
   import("../technical-services/TechnicalServiceView").then((module) => ({ default: module.TechnicalServiceView })),
 );
-const BillingView = lazy(() => import("../billing/BillingView").then((module) => ({ default: module.BillingView })));
 const WorkflowCenterView = lazy(() =>
   import("../workflows/WorkflowCenterView").then((module) => ({ default: module.WorkflowCenterView })),
 );
