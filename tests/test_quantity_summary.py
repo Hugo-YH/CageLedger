@@ -97,6 +97,21 @@ class QuantitySummaryTests(unittest.TestCase):
         invalidate_data_cache_prefixes("quantity_sheets")
         self.assertEqual(list_quantity_sheets_page(self.conn, filters, ids_only=True), ids)
 
+    def test_hot_page_preserves_each_sort_directions_cold_read_order(self):
+        self.conn.execute(
+            """INSERT INTO quantity_sheets SELECT 'newer',month,iacuc,room_id,room_name,manager,project,pi,owner,
+               funding,'v2',payload FROM quantity_sheets WHERE id='sheet'"""
+        )
+        self.conn.commit()
+        filters = {"limit": 2, "offset": 0, "sortKey": "updatedAt"}
+        cases = (("asc", ["sheet", "newer"]), (" asc ", ["newer", "sheet"]))
+        for order in (cases, tuple(reversed(cases))):
+            invalidate_data_cache_prefixes("quantity_sheets")
+            for direction, expected in (*order, *order):
+                with self.subTest(first=order[0][0], direction=direction):
+                    page = list_quantity_sheets_page(self.conn, {**filters, "sortDir": direction})
+                    self.assertEqual([item["id"] for item in page["items"]], expected)
+
     def test_ids_http_view_retains_login_guard_and_rejects_unknown_view(self):
         class Handler(read_quantity_actions.ReadQuantityActionsMixin):
             path = "/api/quantity-sheets?view=ids"

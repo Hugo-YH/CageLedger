@@ -1,10 +1,15 @@
 import copy
 import json
+import sqlite3
 import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from server_app.domains.quarantine import repository as repo
 from server_app.domains.quarantine import service, workflow
 from server_app.shared.concurrency import StaleWriteError
+from server_app.web import quarantine
 from tests import test_quarantine as fixtures
 from tests.test_quarantine import sample_test
 
@@ -150,6 +155,49 @@ class QuarantineWorkflowTests(unittest.TestCase):
                     dates,
                 )
                 self.assertIn("$.actualReceiptDate", page_query)
+
+    def test_pool_count_page_and_status_see_same_snapshot_during_a_concurrent_claim(self):
+        self.add_intake("available", receipts=[{"actualReceiptDate": "2026-09-03"}])
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "quarantine.sqlite"
+            with (
+                closing(sqlite3.connect(database)) as reader,
+                closing(sqlite3.connect(database, timeout=0.5)) as writer,
+            ):
+                self.conn.backup(reader)
+                reader.execute("PRAGMA journal_mode=WAL")
+                reader.row_factory = sqlite3.Row
+                updates = []
+
+                def claim_before_page(statement):
+                    if updates or not statement.startswith("WITH received_dates"):
+                        return
+                    with writer:
+                        repo.save(
+                            writer,
+                            "batches",
+                            {
+                                "id": "concurrent",
+                                "name": "并发覆盖",
+                                "updatedAt": "2026-09-03",
+                                "sources": [{"intakeId": "available"}],
+                            },
+                            create=True,
+                        )
+                    updates.append(True)
+
+                reader.set_trace_callback(claim_before_page)
+                try:
+                    page = quarantine.get(None, reader, ["sources"], {"view": "summary"})
+                finally:
+                    reader.set_trace_callback(None)
+                self.assertEqual(updates, [True])
+                self.assertFalse(reader.in_transaction)
+                self.assertEqual(page["page"]["total"], 1)
+                self.assertEqual(
+                    [(item["id"], item["quarantineStatus"]) for item in page["items"]], [("available", "待检疫")]
+                )
+                self.assertEqual(quarantine.get(None, reader, ["sources"], {})["page"]["total"], 0)
 
     def test_completion_covers_unsampled_intake_and_keeps_receipt_state(self):
         animal = self.add_intake("not-sampled")

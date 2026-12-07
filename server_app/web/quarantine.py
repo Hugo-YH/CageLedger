@@ -75,7 +75,8 @@ def get(handler, conn, parts, params):
     if parts == ["batch-number"]:
         return {"batchNo": service.next_batch_number(conn, params.get("businessDate", ""))}
     if parts in (["sources"], ["batches"]):
-        return repo.list_page(conn, parts[0], params)
+        with repo.read_snapshot(conn):
+            return repo.list_page(conn, parts[0], params)
     if len(parts) == 2 and parts[0] == "batches":
         return service.batch_detail(conn, parts[1], overview=params.get("view") == "overview")
     if len(parts) == 2 and parts[0] == "tests":

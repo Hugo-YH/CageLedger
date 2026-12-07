@@ -148,10 +148,10 @@ class HandlerSupportMixin:
                 payload = list_intake_batches_page(conn, filters, filtered_where, ENTITY_ORDER_BY)
                 from server_app.domains.quarantine.workflow import decorate_intakes
 
+                items = [item.copy() for item in payload["items"]]
                 started = time.perf_counter()
-                decorate_intakes(conn, payload["items"])
-                log_perf("intake.quarantine_links", started, rows=len(payload["items"]))
-                items = payload["items"]
+                decorate_intakes(conn, items)
+                log_perf("intake.quarantine_links", started, rows=len(items))
                 page = payload["page"]
             elif table == "placement_tasks":
                 filters = self.list_filters()

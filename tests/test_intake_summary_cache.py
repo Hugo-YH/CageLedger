@@ -6,10 +6,13 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache_prefixes
+from server_app.domains.quarantine import repository as quarantine_repo
 from server_app.repositories.entities import list_intake_batches_page
 from server_app.repositories.filter_options import filtered_where
+from server_app.web import handler_support
 from server_app.web.entity_contracts import ENTITY_ORDER_BY
 
 
@@ -55,6 +58,41 @@ class IntakeSummaryCacheTests(unittest.TestCase):
         self.assertEqual(self.listing(conn)["items"][0]["batchNo"], "DRAFT")
         conn.rollback()
         self.assertEqual(self.listing(conn)["items"][0]["batchNo"], "COMMITTED")
+
+    def test_http_quarantine_decoration_does_not_mutate_cached_or_previous_response_rows(self):
+        class Handler(handler_support.HandlerSupportMixin):
+            path = "/api/intake-batches?view=summary"
+
+            def list_filters(self):
+                return {"limit": 20, "offset": 0}
+
+            def send_json(self, payload):
+                self.response = payload
+
+        _, conn = self.database("quarantine.sqlite", "COMMITTED")
+        quarantine_repo.ensure_schema(conn)
+        batch = {
+            "id": "quarantine",
+            "name": "检疫批次",
+            "updatedAt": "2026-11-03",
+            "sources": [{"intakeId": "same-id"}],
+        }
+        with conn:
+            quarantine_repo.save(conn, "batches", batch, create=True)
+        cached = self.listing(conn)
+        handler = Handler()
+        with patch.object(handler_support, "connect_db", return_value=conn):
+            handler.send_entity_list("intake_batches", {"id": "admin"})
+            first = handler.response
+            batch["completedAt"] = "2026-11-04"
+            with conn:
+                quarantine_repo.save(conn, "batches", batch)
+            handler.send_entity_list("intake_batches", {"id": "admin"})
+
+        self.assertEqual(first["items"][0]["quarantineStatus"], "检疫中")
+        self.assertEqual(handler.response["items"][0]["quarantineStatus"], "已检疫")
+        self.assertNotIn("quarantineStatus", cached["items"][0])
+        self.assertNotIn("quarantineBatches", cached["items"][0])
 
     def test_concurrent_cold_readers_share_one_rebuild_and_writes_invalidate_it(self):
         path, conn = self.database("concurrent.sqlite", "COMMITTED")
