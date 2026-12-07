@@ -77,10 +77,18 @@ test("records repeatable list, search and save UI performance evidence", async (
     expect(firstListEntry.apiRequests).toBeGreaterThan(0);
 
     const search = page.getByRole("searchbox", { name: "搜索检疫批次", exact: true });
+    const other = page.getByRole("row").filter({ hasText: "性能基线批次 00" });
+    await expect(other).toBeVisible();
     const searchResponse = await measure(page, async () => {
+      const filtered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/quarantine/batches" && url.searchParams.get("search") === targetName;
+      });
       await search.fill(targetName);
       await search.press("Enter");
+      expect((await filtered).ok()).toBe(true);
       await expect(page.getByRole("row").filter({ hasText: targetName })).toBeVisible();
+      await expect(other).toHaveCount(0);
     });
     expect(searchResponse.apiRequests).toBeGreaterThan(0);
 
