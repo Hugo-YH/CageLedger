@@ -151,6 +151,20 @@ class PersonFilterTests(unittest.TestCase):
         options = list_quantity_sheet_filter_options(self.conn, self.params(), filtered_where, "pi")
         self.assertEqual({o["value"] for o in options["items"]}, {"陈晓卿", "李壮", "陈晓卿甲"})
 
+    def test_cached_quantity_person_filter_does_not_repeat_the_name_lookup(self):
+        filters = self.params(["陈晓卿"])
+        before = list_quantity_sheets_page(self.conn, filters, filtered_where)
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        self.addCleanup(self.conn.set_trace_callback, None)
+
+        self.assertEqual(list_quantity_sheets_page(self.conn, filters, filtered_where), before)
+        self.assertEqual(statements, [])
+
+        invalidate_data_cache_prefixes("quantity_sheets")
+        self.assertEqual(list_quantity_sheets_page(self.conn, filters, filtered_where), before)
+        self.assertTrue(any("SELECT DISTINCT" in sql for sql in statements))
+
     def test_candidates_keep_joint_pi_groups_and_amounts(self):
         result = list_billing_candidate_snapshots_page(self.conn, "quantity_sheet", self.params(["陈晓卿", "李壮"]))
         self.assertEqual(result["page"]["total"], 4)

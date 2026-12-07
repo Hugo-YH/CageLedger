@@ -76,9 +76,6 @@ def list_quantity_sheets_by_month(conn, month):
 
 
 def list_quantity_sheets_page(conn, filters, filtered_where, *, ids_only=False):
-    _cache_generation = cache_generation()
-    where, params = quantity_sheet_where(filters, filtered_where, conn=conn)
-    order_by = quantity_sheet_order_by(filters)
     key = cache_key(
         "quantity_sheets",
         view="ids" if ids_only else "summary",
@@ -96,6 +93,9 @@ def list_quantity_sheets_page(conn, filters, filtered_where, *, ids_only=False):
     cached = cache_get(key, connection=conn)
     if cached is not None:
         return cached
+    _cache_generation = cache_generation()
+    where, params = quantity_sheet_where(filters, filtered_where, conn=conn)
+    order_by = quantity_sheet_order_by(filters)
     where_clause = f" WHERE {where}" if where else ""
     total = conn.execute(f"SELECT COUNT(*) AS total FROM quantity_sheets{where_clause}", params).fetchone()["total"]
     projection = (
