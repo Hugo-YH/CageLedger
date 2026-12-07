@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { FormEvent, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { QuantitySheet, SessionUser } from "../../../api/contracts";
+import type { QuantitySheet, QuantitySheetWritePayload, SessionUser } from "../../../api/contracts";
 import { WorkspaceMemory } from "../../../state/workspaceMemory";
 import { createQuantityRow, normalizeQuantitySheet } from "../../../../domain/quantitySheets";
 import { useQuantitySheetEditor } from "./useQuantitySheetEditor";
@@ -47,7 +47,7 @@ describe("quantity editor draft lifecycle", () => {
   let writes: Array<{
     url: string;
     method: string;
-    body: { sheet: QuantitySheet; expectedUpdatedAt: string };
+    body: QuantitySheetWritePayload;
     paperFiles?: FormDataEntryValue[];
   }>;
   let memory: Map<string, unknown>;
@@ -393,7 +393,7 @@ describe("quantity editor draft lifecycle", () => {
     const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
     const paperAttachment = { sheetId: "existing-sheet", fileName: "之前的纸质附件.pdf" };
-    const files = [new File(["PDF"], "第一页.pdf"), new File(["PNG"], "第二页.png")];
+    const files = [new File(["PDF"], "第一页.pdf"), new File(["HEIC"], "第二页.heic", { type: "image/heic" })];
     act(() => result.current.loadForEdit({ ...savedSheet(), paperAttachment }));
     expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
     const row = result.current.draft.rows[0];
@@ -405,7 +405,7 @@ describe("quantity editor draft lifecycle", () => {
     expect(writes[0]).toMatchObject({
       method: "PUT",
       body: { expectedUpdatedAt: "original-version" },
-      paperFiles: [{ name: "第一页.pdf" }, { name: "第二页.png" }],
+      paperFiles: [{ name: "第一页.pdf" }, { name: "第二页.heic" }],
     });
     expect(result.current.notice).toBe("附件处理失败");
     expect(result.current.paperFiles).toEqual(files);
@@ -416,6 +416,45 @@ describe("quantity editor draft lifecycle", () => {
     await act(async () => result.current.persistSheet());
     expect(writes[1].paperFiles).toEqual(writes[0].paperFiles);
     expect(result.current.paperFiles).toEqual([]);
+    expect(result.current.savedPaperAttachment).toBeUndefined();
+  });
+
+  it("stages saved attachment removal until the versioned save succeeds and lets a replacement supersede it", async () => {
+    const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
+    await waitFor(() => expect(result.current.metadataReady).toBe(true));
+    const paperAttachment = { sheetId: "existing-sheet", fileName: "之前的纸质附件.pdf" };
+    act(() => result.current.loadForEdit({ ...savedSheet(), paperAttachment }));
+    const row = result.current.draft.rows[0];
+    result.current.rowRefs.current = [{ getRow: () => row, setCalculated: vi.fn() }];
+
+    act(() => result.current.setRemovePaperAttachment(true));
+    expect(result.current.removePaperAttachment).toBe(true);
+    expect(writes).toHaveLength(0);
+    act(() => result.current.setRemovePaperAttachment(false));
+    expect(result.current.removePaperAttachment).toBe(false);
+    act(() => result.current.setRemovePaperAttachment(true));
+    act(() => result.current.setPaperFiles([new File(["HEIC"], "替换照片.heic")]));
+    expect(result.current.removePaperAttachment).toBe(false);
+    act(() => result.current.setPaperFiles([]));
+    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
+
+    act(() => result.current.setRemovePaperAttachment(true));
+    act(() => result.current.requestSave(submitEvent()));
+    expect(result.current.confirmSave?.removePaperAttachment).toBe(true);
+    saveResponse = () => Response.json({ error: "统计表已更新" }, { status: 409 });
+    await act(async () => result.current.persistSheet());
+    expect(writes[0]).toMatchObject({
+      method: "PUT",
+      body: { expectedUpdatedAt: "original-version", removePaperAttachment: true },
+    });
+    expect(writes[0].paperFiles).toBeUndefined();
+    expect(result.current.removePaperAttachment).toBe(true);
+    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
+
+    act(() => result.current.requestSave(submitEvent()));
+    saveResponse = (sheet) => Response.json({ item: { ...sheet, paperAttachment: null, updatedAt: "server-version" } });
+    await act(async () => result.current.persistSheet());
+    expect(result.current.removePaperAttachment).toBe(false);
     expect(result.current.savedPaperAttachment).toBeUndefined();
   });
 

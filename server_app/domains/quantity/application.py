@@ -40,7 +40,7 @@ from server_app.repositories.billing import (
 )
 from server_app.repositories.entities import read_principal_type_by_pi as read_principal_type_by_pi_repository
 from server_app.repositories.payload import dump_json, placeholders
-from server_app.repositories.quantity_paper_attachments import save_paper_attachment
+from server_app.repositories.quantity_paper_attachments import delete_paper_attachment, save_paper_attachment
 from server_app.repositories.quantity_save_context import read_transfer_applications
 from server_app.repositories.quantity_sheets import (
     get_quantity_sheet_for_write as get_quantity_sheet_repository,
@@ -48,7 +48,7 @@ from server_app.repositories.quantity_sheets import (
 from server_app.repositories.workflow_documents import protected_quantity_sheet_ids
 from server_app.services.quantity import sync_quantity_sheet_transfer_rows as sync_quantity_sheet_transfer_rows_service
 from server_app.shared import as_float, as_int, clean_text, new_id, now_iso
-from server_app.shared.concurrency import StaleWriteError, begin_write, require_current_version
+from server_app.shared.concurrency import StaleWriteError, begin_write, require_current_version, require_exact_version
 
 
 def quantity_service_deps():
@@ -114,6 +114,13 @@ def require_editable_quantity_sheets(conn, sheet_ids):
 
 def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment=None):
     started_at = time.perf_counter()
+    remove_paper_attachment = payload.get("removePaperAttachment", False)
+    if not isinstance(remove_paper_attachment, bool):
+        raise ValueError("删除纸质附件标志必须为布尔值")
+    if remove_paper_attachment and paper_attachment is not None:
+        raise ValueError("不能同时删除并上传纸质附件")
+    if remove_paper_attachment and not clean_text(sheet_id):
+        raise ValueError("删除纸质附件需要指定已保存的数量统计表")
     begin_write(conn)
     now = now_iso()
     sheet = normalize_quantity_sheet(payload, sheet_id, now)
@@ -123,9 +130,18 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
     validate_quantity_sheet_permission(actor, sheet)
     previous_sheet = get_quantity_sheet_repository(conn, sheet["id"])
     exists = previous_sheet is not None
+    if remove_paper_attachment and not exists:
+        raise LookupError("数量统计表不存在")
     if exists:
         require_editable_quantity_sheets(conn, [sheet["id"]])
-        require_current_version(previous_sheet, payload.get("expectedUpdatedAt"), "数量统计表")
+        if remove_paper_attachment:
+            require_exact_version(
+                previous_sheet.get("updatedAt"),
+                payload.get("expectedUpdatedAt"),
+                "数量统计表版本已变化或未提供，请刷新后重新删除纸质附件。",
+            )
+        else:
+            require_current_version(previous_sheet, payload.get("expectedUpdatedAt"), "数量统计表")
     context = QuantityValidationContext(conn, sheet, room)
     validate_quantity_sheet_animal_requirements(conn, sheet, room=room)
     validate_quantity_sheet_free_cage_settings(conn, sheet, context=context)
@@ -164,6 +180,20 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
                 now,
                 {"hasPaperAttachment": bool(paper_attachment.previous_name)},
                 {"hasPaperAttachment": True},
+            )
+        )
+    elif remove_paper_attachment and delete_paper_attachment(conn, sheet["id"]):
+        events.append(
+            audit_event(
+                actor,
+                "quantity_sheet.paper_attachment_deleted",
+                "quantity_sheet",
+                sheet["id"],
+                f"{actor['displayName']} 删除 {sheet['iacuc']} {sheet['month']} 数量统计表纸质附件",
+                [],
+                now,
+                {"hasPaperAttachment": True},
+                {"hasPaperAttachment": False},
             )
         )
     write_audit_events(conn, events)

@@ -35,6 +35,7 @@ import { useQuantityIacuc } from "./useQuantityIacuc";
 import { useQuantityValidation } from "./useQuantityValidation";
 
 const normalizeIacuc = (value: string) => value.trim().toUpperCase();
+const emptyPaperDraft = { files: [], removeSaved: false };
 
 export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved", editRequested = false) {
   const feedback = useOperationFeedback();
@@ -69,13 +70,19 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   const iacucLookup = useQuantityIacuc(draft.iacuc, fillFromIacuc);
   const [editorRows, setEditorRows] = useState(() => makeEditorRows(draft));
   const [exists, setExists] = useState(false);
-  const [paperFiles, setPaperFiles] = useState<File[]>([]);
+  const [{ files: paperFiles, removeSaved: removePaperAttachment }, setPaperDraft] = useState<{
+    files: File[];
+    removeSaved: boolean;
+  }>(emptyPaperDraft);
   const [savedPaperAttachment, setSavedPaperAttachment] = useState<QuantitySheetPaperAttachment>();
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"success" | "error" | "info">("info");
-  const [confirmSave, setConfirmSave] = useState<{ sheet: QuantitySheet; exists: boolean; paperFiles: File[] } | null>(
-    null,
-  );
+  const [confirmSave, setConfirmSave] = useState<{
+    sheet: QuantitySheet;
+    exists: boolean;
+    paperFiles: File[];
+    removePaperAttachment: boolean;
+  } | null>(null);
   const saving = useRef(false);
   const saveRequest = useLatestRequest(Boolean(confirmSave));
   useEffect(() => saveRequest.invalidate(), [confirmSave, saveRequest]);
@@ -321,7 +328,17 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       return;
     }
     setNotice("");
-    setConfirmSave({ sheet, exists, paperFiles });
+    setConfirmSave({ sheet, exists, paperFiles, removePaperAttachment });
+  }
+
+  function setPaperFiles(files: File[]) {
+    if (draft.lockedForSettlement) return;
+    setPaperDraft((current) => ({ files, removeSaved: !files.length && current.removeSaved }));
+  }
+
+  function setRemovePaperAttachment(removeSaved: boolean) {
+    if (!exists || !savedPaperAttachment || draft.lockedForSettlement) return;
+    setPaperDraft((current) => ({ ...current, removeSaved: removeSaved && !current.files.length }));
   }
 
   async function persistSheet() {
@@ -354,7 +371,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       resetValidation();
       setEditorRows(makeEditorRows(next));
       setExists(false);
-      setPaperFiles([]);
+      setPaperDraft(emptyPaperDraft);
       setSavedPaperAttachment(undefined);
       setConfirmSave(null);
       if (mode === "saved") setEditingDialog(false);
@@ -384,13 +401,14 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     setEditorRows(makeEditorRows(next));
     setExists(false);
     setConfirmSave(null);
-    setPaperFiles([]);
+    setPaperDraft(emptyPaperDraft);
     setSavedPaperAttachment(undefined);
     setNotice("");
     setOptionsExpanded(false);
   }
 
   function loadForEdit(sheet: QuantitySheet) {
+    if (sheet.lockedForSettlement) return;
     resetValidation();
     iacucLookup.reset();
     const next = normalizeQuantitySheet(sheet);
@@ -399,7 +417,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     setEditorRows(makeEditorRows(next));
     setExists(true);
     setConfirmSave(null);
-    setPaperFiles([]);
+    setPaperDraft(emptyPaperDraft);
     setSavedPaperAttachment(sheet.paperAttachment ?? undefined);
     setOptionsExpanded(hasExpandedBillingOptions(next));
     if (mode === "saved") setEditingDialog(true);
@@ -408,7 +426,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   function closeEditor() {
     iacucLookup.reset();
     setConfirmSave(null);
-    setPaperFiles([]);
+    setPaperDraft(emptyPaperDraft);
     setSavedPaperAttachment(undefined);
     setEditingDialog(false);
   }
@@ -426,6 +444,8 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     paperFiles,
     setPaperFiles,
     savedPaperAttachment,
+    removePaperAttachment,
+    setRemovePaperAttachment,
     confirmSave,
     setConfirmSave,
     editingDialog,

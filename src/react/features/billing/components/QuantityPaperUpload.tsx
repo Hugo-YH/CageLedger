@@ -7,23 +7,42 @@ import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheet
 import { HelpPopover } from "../../../components/ui";
 import { PaperAttachmentDownloadButton } from "./PaperAttachmentDownloadButton";
 
+const paperFileExtensions = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"];
+const acceptedPaperFiles = [
+  ...paperFileExtensions,
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/heic",
+  "image/heif",
+  "image/webp",
+].join(",");
+
 export function QuantityPaperUpload({
   files,
   onFiles,
   saved,
+  savedUpdatedAt,
+  removeSaved,
+  onRemoveSaved,
   disabled,
 }: {
   files: File[];
   onFiles: (files: File[]) => void;
   saved?: QuantitySheetPaperAttachment;
+  savedUpdatedAt?: string;
+  removeSaved: boolean;
+  onRemoveSaved: (remove: boolean) => void;
   disabled: boolean;
 }) {
   const [error, setError] = useState("");
 
   function addFiles(selected: File[]) {
     const next = [...files, ...selected];
-    if (selected.some((file) => !/\.(pdf|jpe?g|png)$/i.test(file.name) || !file.size)) {
-      setError("请选择非空的 PDF、JPEG 或 PNG 文件。");
+    if (
+      selected.some((file) => !file.size || !paperFileExtensions.some((ext) => file.name.toLowerCase().endsWith(ext)))
+    ) {
+      setError("请选择非空的 PDF、JPEG、PNG、HEIC、HEIF 或 WebP 文件。");
       return;
     }
     if (next.length > 20 || next.reduce((bytes, file) => bytes + file.size, 0) > 30 * 1024 * 1024) {
@@ -39,21 +58,38 @@ export function QuantityPaperUpload({
       <div className="field-cluster-head">
         <h3>纸质数量统计表</h3>
         <HelpPopover label="纸质数量统计表上传说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-          选填。支持 PDF、JPEG、PNG，最多 20 个文件，合计不超过 30 MiB。保存时按列表顺序合并为一份 PDF。
+          选填。支持 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计不超过 30 MiB。保存时按列表顺序合并为一份
+          PDF。
         </HelpPopover>
       </div>
       <div className="field-cluster-body">
         <Flex vertical gap={8}>
           {saved ? (
-            <Flex wrap gap={8} align="center">
-              <Typography.Text type="secondary">
-                {files.length ? "保存后将替换现有附件。" : "已有纸质附件。"}
-              </Typography.Text>
-              <PaperAttachmentDownloadButton download={() => downloadQuantitySheetPaperAttachment(saved.sheetId)} />
+            <Flex vertical gap={4}>
+              <Typography.Text style={{ overflowWrap: "anywhere" }}>{saved.fileName}</Typography.Text>
+              <Typography.Text type="secondary">已合并为一份 PDF。</Typography.Text>
+              {removeSaved ? (
+                <Typography.Text type="secondary">确认保存后将移除已保存附件。</Typography.Text>
+              ) : files.length ? (
+                <Typography.Text type="secondary">保存后将替换现有附件。</Typography.Text>
+              ) : null}
+              <Flex wrap gap={8} align="center">
+                <PaperAttachmentDownloadButton
+                  download={() => downloadQuantitySheetPaperAttachment(saved.sheetId, savedUpdatedAt)}
+                />
+                <Button
+                  danger={!removeSaved}
+                  disabled={disabled || Boolean(files.length)}
+                  htmlType="button"
+                  onClick={() => onRemoveSaved(!removeSaved)}
+                >
+                  {removeSaved ? "撤销移除" : "移除已保存附件"}
+                </Button>
+              </Flex>
             </Flex>
           ) : null}
           <Upload.Dragger
-            accept={{ format: ".pdf,.jpg,.jpeg,.png", filter: "native" }}
+            accept={{ format: acceptedPaperFiles, filter: "native" }}
             beforeUpload={(file, selected) => {
               if (!disabled && file === selected[0]) addFiles(selected);
               return Upload.LIST_IGNORE;

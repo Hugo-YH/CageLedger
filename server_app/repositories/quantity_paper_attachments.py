@@ -22,6 +22,10 @@ def save_paper_attachment(conn, sheet_id, name, uploaded_at, uploaded_by):
     return previous
 
 
+def delete_paper_attachment(conn, sheet_id):
+    return conn.execute("DELETE FROM quantity_sheet_paper_attachments WHERE sheet_id = ?", (sheet_id,)).rowcount == 1
+
+
 def _attachment_rows(conn, scope, params):
     return conn.execute(
         f"""SELECT q.id, q.month, q.pi, q.iacuc, q.room_name,

@@ -424,7 +424,8 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 
 ### 纸质数量统计表
 
-- `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 继续接受原 JSON。选传附件时使用 multipart，`payload` 为原 JSON 字符串，按顺序追加 `file`。同张表最多 20 个 PDF、JPEG 或 PNG，合计 30 MiB；合成 PDF 后随统计表保存。补传可以替换已有 PDF，不传文件保留此前附件。统计表保存失败时不替换原附件。
+- `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 接受原 JSON。上传多个附件时使用 multipart，`payload` 为原 JSON 字符串，按页面顺序追加多个同名 `file`。每张表接受 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计 30 MiB。照片需为单张静态图片。服务端校验内容并合成为一份 PDF，保留原 PDF 页数。补传替换已有 PDF。未提供文件或删除操作时保留已有附件。
+- `PUT /api/quantity-sheets/{id}` 传 `removePaperAttachment: true` 和准确的 `expectedUpdatedAt` 时移除已保存的整份合并 PDF，统计表仍保留。缺少版本、版本过期或统计表被结算锁定时返回 409。删除与上传不能在同一个请求提交，冲突返回 400。附件记录与审计在同一事务提交，旧文件在提交成功后清理，已固定附件版本的 ZIP 可继续完成。
 - `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算行走 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement`，已发起结算仅返回快照对应源表的附件，未发起采用当次月份及负责人范围。省略 `scope` 沿用旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。
 - 两个列表工具栏的「下载附件」和「批量下载附件」均使用 `POST /api/pdf-exports`，只提交实际选中项。表头全选覆盖当前筛选结果中的所有可选记录，包含其他页。任务沿用 `GET /api/pdf-export-jobs/{id}` 查询进度，完成后由 `GET /api/pdf-export-jobs/{id}/download` 下载 ZIP。
   - `{ kind: "quantity_paper_attachments", ids }` 按统计表 ID 打包已经上传并合成的纸质附件 PDF。跳过没有附件的表，全部所选表都没有附件时返回 404。

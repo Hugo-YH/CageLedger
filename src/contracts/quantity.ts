@@ -105,6 +105,12 @@ export interface QuantitySheetListParams {
   personFilterMode?: "individual";
 }
 
+export interface QuantitySheetWritePayload {
+  sheet: QuantitySheet;
+  expectedUpdatedAt: string;
+  removePaperAttachment?: boolean;
+}
+
 export interface QuantitySheetWriteResponse {
   item: QuantitySheet;
   affectedItems?: QuantitySheet[];

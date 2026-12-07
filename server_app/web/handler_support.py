@@ -361,7 +361,14 @@ class HandlerSupportMixin:
                 body = parse_json_object(raw_payload)
             else:
                 body = self.read_json_body()
+            remove_paper_attachment = body.get("removePaperAttachment") is True
+            if remove_paper_attachment and file_parts:
+                raise ValueError("不能同时删除并上传纸质附件")
+            removed_attachment_name = None
             with prepare_paper_attachment(file_parts) as paper_attachment, connect_db() as conn:
+                if remove_paper_attachment and sheet_id:
+                    begin_write(conn)
+                    removed_attachment_name = stored_name(conn, clean_text(sheet_id))
                 sheet, previous_sheet, affected_sheets, audit_logs, status, perf = app_ports().save_quantity_sheet(
                     conn, body, user, sheet_id, paper_attachment=paper_attachment
                 )
@@ -370,6 +377,8 @@ class HandlerSupportMixin:
                 )
                 item = quantity_sheet_presentation(conn, [sheet])[0]
                 conn.commit()
+            if removed_attachment_name:
+                discard_paper_attachment(removed_attachment_name)
             invalidate_data_cache("principal_identities")
             invalidate_data_cache_prefixes("quantity_sheets::", "billing_workflows::", "dashboard_overview::")
             changed_sheets = [item for item in (previous_sheet, sheet, *affected_sheets) if item]
@@ -387,6 +396,8 @@ class HandlerSupportMixin:
             self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except sqlite3.IntegrityError:
             self.send_json({"error": "数量统计表 id 已存在"}, HTTPStatus.CONFLICT)
+        except LookupError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
         except PaperAttachmentUnavailable as exc:

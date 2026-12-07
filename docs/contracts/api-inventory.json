@@ -1671,15 +1671,17 @@
           "purpose": "新建或兼容保存统计表",
           "request": "{sheet,expectedUpdatedAt?} 或 multipart payload、file[]",
           "response": "{item,affectedItems,auditLogs,perf}",
-          "protection": "quantity_save"
+          "protection": "quantity_save",
+          "notes": "可多选 PDF、JPEG、PNG、HEIC、HEIF 或 WebP，按 file 顺序合成一份 PDF；最多 20 个，合计 30 MiB。"
         },
         {
           "method": "PUT",
           "path": "/api/quantity-sheets/{id}",
           "purpose": "编辑统计表",
-          "request": "{sheet,expectedUpdatedAt?} 或 multipart payload、file[]",
+          "request": "{sheet,expectedUpdatedAt?,removePaperAttachment?} 或 multipart payload、file[]",
           "response": "{item,affectedItems,auditLogs,perf}",
-          "protection": "quantity_save"
+          "protection": "quantity_save",
+          "notes": "removePaperAttachment=true 移除整份合并 PDF，要求准确的 expectedUpdatedAt。锁定、缺少版本或版本过期返回 409，同时上传文件返回 400。"
         },
         {
           "method": "DELETE",

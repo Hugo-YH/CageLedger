@@ -246,7 +246,10 @@ export function QuantitySheetEditorForm({
           files={editor.paperFiles}
           onFiles={editor.setPaperFiles}
           saved={editor.savedPaperAttachment}
-          disabled={Boolean(editor.confirmSave) || editor.save.isPending}
+          savedUpdatedAt={draft.updatedAt || undefined}
+          removeSaved={editor.removePaperAttachment}
+          onRemoveSaved={editor.setRemovePaperAttachment}
+          disabled={Boolean(draft.lockedForSettlement || editor.confirmSave) || editor.save.isPending}
         />
         <QuantityBillingOptions editor={editor} />
       </div>

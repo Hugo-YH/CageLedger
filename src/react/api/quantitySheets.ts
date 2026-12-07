@@ -8,6 +8,7 @@ import type {
   QuantitySheetListItem,
   QuantitySheetListParams,
   QuantitySheetOpeningBalance,
+  QuantitySheetWritePayload,
   QuantitySheetWriteResponse,
 } from "./contracts";
 import { requestDownload, requestJson, requestMultipart } from "./client";
@@ -142,14 +143,18 @@ export function useSaveQuantitySheet() {
       sheet,
       exists,
       paperFiles = [],
+      removePaperAttachment = false,
     }: {
       sheet: QuantitySheet;
       exists: boolean;
       paperFiles?: File[];
+      removePaperAttachment?: boolean;
     }) => {
       const url = exists ? `/api/quantity-sheets/${encodeURIComponent(sheet.id)}` : "/api/quantity-sheets";
       const method = exists ? "PUT" : "POST";
-      const payload = JSON.stringify({ sheet, expectedUpdatedAt: exists ? sheet.updatedAt : "" });
+      const body: QuantitySheetWritePayload = { sheet, expectedUpdatedAt: exists ? sheet.updatedAt : "" };
+      if (removePaperAttachment) body.removePaperAttachment = true;
+      const payload = JSON.stringify(body);
       if (!paperFiles.length) return requestJson<QuantitySheetWriteResponse>(url, { method, body: payload });
 
       const form = new FormData();

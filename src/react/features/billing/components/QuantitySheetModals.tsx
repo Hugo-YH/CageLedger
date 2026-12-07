@@ -8,6 +8,7 @@ export function ConfirmSave({
   sheet,
   room,
   paperFileCount = 0,
+  removePaperAttachment,
   pending,
   onCancel,
   onConfirm,
@@ -15,6 +16,7 @@ export function ConfirmSave({
   sheet: QuantitySheet;
   room?: CageRoom;
   paperFileCount?: number;
+  removePaperAttachment?: boolean;
   pending: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -88,10 +90,12 @@ export function ConfirmSave({
             <dt>梯度策略</dt>
             <dd>{sheet.tierCagePriority !== null ? "当前伦理优先承接" : "自动分配"}</dd>
           </div>
-          {paperFileCount ? (
+          {paperFileCount || removePaperAttachment ? (
             <div>
               <dt>纸质附件</dt>
-              <dd>{paperFileCount} 个文件，将合并为一份 PDF</dd>
+              <dd>
+                {removePaperAttachment ? "保存后移除已保存的合并 PDF" : `${paperFileCount} 个文件，将合并为一份 PDF`}
+              </dd>
             </div>
           ) : null}
         </dl>
