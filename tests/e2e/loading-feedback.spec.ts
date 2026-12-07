@@ -37,10 +37,14 @@ test(
     await expect(row).toBeVisible();
     await expect(search).toBeEnabled();
     release();
-    await expect(page.getByText("测试暂时不可用", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("测试暂时不可用，暂显示上次结果", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("button", { name: "查看", exact: true })).toBeDisabled();
+    await expect(row.getByRole("button", { name: "编辑", exact: true })).toBeDisabled();
     fail = false;
     await page.getByRole("button", { name: "重试", exact: true }).click();
     await expect(row).toBeVisible();
+    await expect(row.getByRole("button", { name: "查看", exact: true })).toBeEnabled();
     await row.getByRole("button", { name: "查看", exact: true }).click();
     await expect(page.getByRole("button", { name: "编辑检疫批次", exact: true })).toBeVisible();
     await openNavigationEntry(page, "检疫管理", "寄生虫检测");
@@ -56,6 +60,59 @@ test(
     await expect(page.getByRole("button", { name: "保存检测草稿", exact: true })).toBeVisible();
   },
 );
+
+test.describe("batch pagination on mobile", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("the displayed page and its actions follow the displayed data", async ({ page }) => {
+    await page.goto("/app");
+    await page.getByLabel("用户名", { exact: true }).fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill("admin123");
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    await openNavigationEntry(page, "检疫管理", "检疫批次");
+
+    let allowPageTwo = false;
+    let allowSearch = false;
+    await page.route("**/api/quarantine/batches?*", async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const offset = Number(query.get("offset"));
+      if (query.get("search") && !allowSearch) {
+        await route.fulfill({ status: 403, json: { error: "当前无法查看检疫批次" } });
+      } else if (offset && !allowPageTwo) {
+        await route.fulfill({ status: 503, json: { error: "第二页暂不可用" } });
+      } else {
+        const items = query.get("search")
+          ? []
+          : [{ id: `batch-${offset}`, name: `测试第 ${offset ? 2 : 1} 页`, sources: [] }];
+        await route.fulfill({ json: { items, page: { limit: 30, offset, total: query.get("search") ? 0 : 31 } } });
+      }
+    });
+
+    await page.getByRole("tab", { name: "检疫批次列表", exact: true }).click();
+    const first = page.getByRole("row", { name: /测试第 1 页/ });
+    const activePage = page.locator(".ant-pagination-item-active");
+    await expect(first).toBeVisible();
+    await page.getByTitle("2", { exact: true }).click();
+    await expect(page.getByText("第二页暂不可用，暂显示上次结果", { exact: true })).toBeVisible();
+    await expect(activePage).toHaveText("1");
+    await expect(first.getByRole("button", { name: "查看", exact: true })).toBeDisabled();
+
+    allowPageTwo = true;
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await expect(activePage).toHaveText("2");
+    await expect(page.getByRole("row", { name: /测试第 2 页/ })).toBeVisible();
+
+    const search = page.getByRole("searchbox", { name: "搜索检疫批次", exact: true });
+    await search.fill("无匹配");
+    await search.press("Enter");
+    await expect(page.getByText("当前无法查看检疫批次", { exact: true })).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+
+    allowSearch = true;
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await expect(page.getByRole("table").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("当前无法查看检疫批次", { exact: true })).toHaveCount(0);
+  });
+});
 
 for (const size of [
   { width: 1440, height: 900 },

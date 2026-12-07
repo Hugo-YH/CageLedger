@@ -32,6 +32,9 @@ export function useQuarantineQuery<T>(path: string, enabled = true, retainList =
     },
   });
 }
+export function quarantineBatchesPath(search: string, page: number, method?: QuarantineMethod | "elisa", state = "") {
+  return `batches?search=${encodeURIComponent(search)}&offset=${(page - 1) * 30}${method ? `&method=${method}` : ""}&state=${state}`;
+}
 export function useQuarantineBatches(
   search: string,
   page: number,
@@ -40,9 +43,8 @@ export function useQuarantineBatches(
   state = "",
 ) {
   return useQuarantineQuery<QuarantinePage<QuarantineBatch>>(
-    `batches?search=${encodeURIComponent(search)}&offset=${(page - 1) * 30}${method ? `&method=${method}` : ""}&state=${state}`,
+    quarantineBatchesPath(search, page, method, state),
     enabled,
-    true,
   );
 }
 export function useQuarantineDetail(id: string) {

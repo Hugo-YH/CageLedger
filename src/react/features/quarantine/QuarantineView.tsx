@@ -16,13 +16,17 @@ import type {
   QuarantineTest,
   QuarantineSource,
 } from "../../../contracts/quarantine";
+import { ApiError } from "../../api/client";
 import {
+  quarantineBatchesPath,
   useQuarantineBatches,
   useQuarantineCatalog,
   useQuarantineOverview,
   useQuarantineTestDetail,
   useQuarantineWrite,
 } from "../../api/quarantine";
+import { queryKeys } from "../../api/queryKeys";
+import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { QuarantinePool } from "./QuarantinePool";
 import { BatchCompletion } from "./BatchCompletion";
 import { BatchEditor } from "./BatchEditor";
@@ -62,12 +66,48 @@ export function QuarantineView({
     mode === "quarantine-parasite" ? "parasite" : mode === "quarantine-pcr" ? "pcr" : "elisa_mouse",
   );
   const listVisible = !editor && !batchId && tab !== "pool" && tab !== "suppliers";
+  const batchMethod =
+    batchPicker || isBatchManagement || isReports ? undefined : mode === "quarantine-elisa" ? "elisa" : method;
+  const batchFilter = batchPicker ? "" : batchState;
   const batches = useQuarantineBatches(
     search,
     page,
     (listVisible && isBatchManagement) || batchPicker,
-    batchPicker || isBatchManagement || isReports ? undefined : mode === "quarantine-elisa" ? "elisa" : method,
-    batchPicker ? "" : batchState,
+    batchMethod,
+    batchFilter,
+  );
+  const retainedBatches = useRetainedListData(
+    batches,
+    [...queryKeys.quarantine, quarantineBatchesPath(search, page, batchMethod, batchFilter)],
+    `quarantine-batches:${mode}:${batchPicker ? "picker" : "list"}:${batchMethod ?? ""}`,
+  );
+  const accessDenied = batches.error instanceof ApiError && [401, 403].includes(batches.error.status);
+  const batchPage = accessDenied ? undefined : retainedBatches.data;
+  const batchPagination = batchPage
+    ? {
+        current: Math.floor(batchPage.page.offset / batchPage.page.limit) + 1,
+        pageSize: batchPage.page.limit,
+        total: batchPage.page.total,
+        onChange: setPage,
+        showSizeChanger: false,
+      }
+    : false;
+  const batchListFeedback = (
+    <>
+      {batches.error && (
+        <Alert
+          type="error"
+          title={batchPage ? `${batches.error.message}，暂显示上次结果` : batches.error.message}
+          action={
+            <Button icon={<ActionIcon name="refresh" />} onClick={() => void batches.refetch()}>
+              重试
+            </Button>
+          }
+        />
+      )}
+      <ListRefreshStatus active={Boolean(batchPage && batches.isFetching)} />
+      {retainedBatches.loading && <PageSkeleton embedded label="检疫批次" variant="table" />}
+    </>
   );
   const detail = useQuarantineOverview(batchId);
   const catalog = useQuarantineCatalog(pendingNewRecord);
@@ -281,33 +321,15 @@ export function QuarantineView({
               }
             />
           )}
-          {listVisible && isBatchManagement && batches.error && (
-            <Alert
-              type="error"
-              title={batches.error.message}
-              action={
-                <Button icon={<ActionIcon name="refresh" />} onClick={() => void batches.refetch()}>
-                  重试
-                </Button>
-              }
-            />
-          )}
-          {listVisible && isBatchManagement && !batches.isPending && <ListRefreshStatus active={batches.isFetching} />}
-          {!editor && !batchId && isBatchManagement && batches.isLoading ? (
-            <PageSkeleton label="检疫批次" variant="table" />
-          ) : !editor && !batchId && isBatchManagement ? (
+          {listVisible && isBatchManagement && batchListFeedback}
+          {listVisible && isBatchManagement && batchPage ? (
             <Table
               rowKey="id"
               size="small"
-              dataSource={batches.data?.items ?? []}
+              aria-busy={batches.isFetching}
+              dataSource={batchPage.items}
               scroll={{ x: 1000 }}
-              pagination={{
-                current: page,
-                pageSize: 30,
-                total: batches.data?.page.total,
-                onChange: setPage,
-                showSizeChanger: false,
-              }}
+              pagination={batchPagination}
               columns={[
                 { title: "检疫批次", dataIndex: "name" },
                 { title: "覆盖来源", render: (_, b) => b.sources.length },
@@ -338,19 +360,22 @@ export function QuarantineView({
                                 key: `delete-${b.id}`,
                                 label: "删除",
                                 danger: true,
-                                disabled: deleteBatch.isPending,
+                                disabled: deleteBatch.isPending || retainedBatches.blocked,
                                 onClick: () => confirmDelete(b),
                               },
                             ]
                           : undefined
                       }
                     >
-                      <Button type={b.id === batchId ? "primary" : "default"} onClick={() => openBatch(b.id)}>
+                      <Button disabled={retainedBatches.blocked} onClick={() => openBatch(b.id)}>
                         {isBatchManagement ? "查看" : isReports ? "查看报告" : "查看检测记录"}
                       </Button>
                       {isBatchManagement && (
                         <>
-                          <Button disabled={Boolean(b.completedAt)} onClick={() => setBatchEditor(b)}>
+                          <Button
+                            disabled={retainedBatches.blocked || Boolean(b.completedAt)}
+                            onClick={() => setBatchEditor(b)}
+                          >
                             编辑
                           </Button>
                         </>
@@ -649,46 +674,35 @@ export function QuarantineView({
             }}
           />
         </Space>
-        {batches.error && (
-          <Alert
-            type="error"
-            title={batches.error.message}
-            action={
-              <Button icon={<ActionIcon name="refresh" />} onClick={() => void batches.refetch()}>
-                重试
-              </Button>
-            }
+        {batchListFeedback}
+        {batchPage && (
+          <Table<QuarantineBatch>
+            rowKey="id"
+            size="small"
+            aria-busy={batches.isFetching}
+            dataSource={batchPage.items}
+            scroll={{ x: 620 }}
+            pagination={batchPagination}
+            columns={[
+              { title: "检疫批次", dataIndex: "name" },
+              { title: "覆盖来源", render: (_, batch) => batch.sources.length },
+              { title: "状态", render: (_, batch) => (batch.completedAt ? "已检疫" : "检疫中") },
+              {
+                title: "操作",
+                width: 120,
+                render: (_, batch) => (
+                  <Button
+                    type="primary"
+                    disabled={retainedBatches.blocked || Boolean(batch.completedAt)}
+                    onClick={() => startRecord(batch.id)}
+                  >
+                    选择并填写
+                  </Button>
+                ),
+              },
+            ]}
           />
         )}
-        <ListRefreshStatus active={batches.isFetching && !batches.isPending} />
-        <Table<QuarantineBatch>
-          rowKey="id"
-          size="small"
-          loading={batches.isLoading}
-          dataSource={batches.data?.items ?? []}
-          scroll={{ x: 620 }}
-          pagination={{
-            current: page,
-            pageSize: 30,
-            total: batches.data?.page.total,
-            showSizeChanger: false,
-            onChange: setPage,
-          }}
-          columns={[
-            { title: "检疫批次", dataIndex: "name" },
-            { title: "覆盖来源", render: (_, batch) => batch.sources.length },
-            { title: "状态", render: (_, batch) => (batch.completedAt ? "已检疫" : "检疫中") },
-            {
-              title: "操作",
-              width: 120,
-              render: (_, batch) => (
-                <Button type="primary" disabled={Boolean(batch.completedAt)} onClick={() => startRecord(batch.id)}>
-                  选择并填写
-                </Button>
-              ),
-            },
-          ]}
-        />
         <Button
           icon={<ActionIcon name="create" />}
           onClick={() => {
