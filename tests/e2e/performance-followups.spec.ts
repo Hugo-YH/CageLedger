@@ -97,7 +97,7 @@ test("saved quantity selection preserves all paginated results with at most thre
   await expect(toolbar.getByText("已选 0 项", { exact: true })).toBeVisible();
 });
 
-test("a copied quantity PDF completes and downloads after leaving its page", async ({ page }) => {
+test("a copied quantity PDF recovers a status request and downloads after leaving its page", async ({ page }) => {
   test.setTimeout(60_000);
   await login(page);
   await ensureTestInfrastructure(page);
@@ -133,6 +133,28 @@ test("a copied quantity PDF completes and downloads after leaving its page", asy
     url.searchParams.set("columnFilters", JSON.stringify({ iacuc: [iacuc] }));
     await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
   });
+  let submissions = 0;
+  let statusChecks = 0;
+  await page.route("**/api/pdf-exports", async (route) => {
+    submissions += 1;
+    const response = await route.fetch();
+    const job = await response.json();
+    // A prewarmed job can already be ready. Keep the real task ID and exercise
+    // the same polling path in both cases.
+    if (job.status === "ready") {
+      await route.fulfill({ response, json: { ...job, status: "queued", downloadUrl: "" } });
+    } else {
+      await route.fulfill({ response });
+    }
+  });
+  await page.route(/\/api\/pdf-export-jobs\/[^/?]+$/, async (route) => {
+    statusChecks += 1;
+    if (statusChecks === 1) {
+      await route.fulfill({ status: 503, json: { error: "导出进度暂不可用" } });
+    } else {
+      await route.fallback();
+    }
+  });
   await openSavedQuantitySheets(page);
   await page.getByRole("checkbox", { name: `选择 ${iacuc}`, exact: true }).check();
   const download = page.waitForEvent("download", { timeout: 45_000 });
@@ -150,5 +172,7 @@ test("a copied quantity PDF completes and downloads after leaving its page", asy
   expect(content.subarray(0, 4).toString()).toBe("%PDF");
   expect(content.length).toBeGreaterThan(1000);
   expect(file.suggestedFilename()).toContain(iacuc);
+  expect(submissions).toBe(1);
+  expect(statusChecks).toBeGreaterThanOrEqual(2);
   expect((await page.request.delete(`/api/quantity-sheets/${id}`)).ok()).toBe(true);
 });

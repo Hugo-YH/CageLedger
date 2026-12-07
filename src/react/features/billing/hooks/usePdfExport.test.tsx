@@ -2,11 +2,12 @@ import { Profiler, StrictMode, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { downloadFromUrl, getPdfExportJob, startPdfExport, type PdfExportJob } from "../../../api/client";
+import { ApiError, downloadFromUrl, getPdfExportJob, startPdfExport, type PdfExportJob } from "../../../api/client";
 import { TaskFeedbackContext, type TaskFeedbackApi } from "../../../components/TaskFeedbackContext";
 import { usePdfExport } from "./usePdfExport";
 
-vi.mock("../../../api/client", () => ({
+vi.mock("../../../api/client", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   downloadFromUrl: vi.fn(),
   getPdfExportJob: vi.fn(),
   startPdfExport: vi.fn(),
@@ -169,17 +170,80 @@ describe("usePdfExport", () => {
     expect(downloadFromUrl).toHaveBeenCalledTimes(1);
   });
 
-  it("does not leave a failed poll in the loading state", async () => {
-    vi.mocked(startPdfExport).mockResolvedValue({ ...ready, status: "queued" });
-    vi.mocked(getPdfExportJob).mockRejectedValue(new Error("查询任务失败"));
+  it("recovers twice from isolated temporary poll failures without restarting the export", async () => {
+    const waiting = { ...ready, status: "queued" as const, completed: 0, total: 2, downloadUrl: "" };
+    const progressed = { ...waiting, status: "rendering" as const, completed: 1 };
+    const complete = { ...ready, total: 2, completed: 2 };
+    vi.mocked(startPdfExport).mockResolvedValue(waiting);
+    vi.mocked(getPdfExportJob)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(progressed)
+      .mockRejectedValueOnce(new ApiError("服务暂时不可用", 503, {}))
+      .mockResolvedValueOnce(complete);
+    const { result } = renderHook(usePdfExport, { wrapper });
+    let completion: Promise<PdfExportJob> | undefined;
+    await act(async () => {
+      completion = result.current.exportPdf(payload);
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(getPdfExportJob).toHaveBeenCalledTimes(1);
+    expect(result.current.isExporting).toBe(true);
+    expect(result.current.job).toEqual(waiting);
+    expect(feedback.fail).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(getPdfExportJob).toHaveBeenCalledTimes(2);
+    expect(result.current.job).toEqual(progressed);
+    expect(feedback.update).toHaveBeenLastCalledWith("task-1", { detail: "已完成 1/2 份。", progress: 50 });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+      await completion;
+    });
+    expect(startPdfExport).toHaveBeenCalledExactlyOnceWith(payload);
+    expect(getPdfExportJob).toHaveBeenCalledTimes(4);
+    expect(getPdfExportJob).toHaveBeenLastCalledWith(waiting.id);
+    expect(downloadFromUrl).toHaveBeenCalledExactlyOnceWith(ready.downloadUrl);
+    expect(feedback.fail).not.toHaveBeenCalled();
+  });
+
+  it("stops tracking immediately when permission is denied and preserves the last known job", async () => {
+    const waiting = { ...ready, status: "queued" as const, downloadUrl: "" };
+    const forbidden = new ApiError("没有权限查看此任务", 403, {});
+    vi.mocked(startPdfExport).mockResolvedValue(waiting);
+    vi.mocked(getPdfExportJob).mockRejectedValue(forbidden);
     const { result } = renderHook(usePdfExport, { wrapper });
     await act(async () => {
-      const completion = expect(result.current.exportPdf(payload)).rejects.toThrow("查询任务失败");
-      await vi.advanceTimersByTimeAsync(500);
+      const completion = expect(result.current.exportPdf(payload)).rejects.toBe(forbidden);
+      await vi.advanceTimersByTimeAsync(2500);
       await completion;
     });
     expect(result.current.isExporting).toBe(false);
-    expect(result.current.job).toMatchObject({ status: "failed", error: "查询任务失败" });
+    expect(result.current.job).toEqual(waiting);
+    expect(startPdfExport).toHaveBeenCalledTimes(1);
+    expect(getPdfExportJob).toHaveBeenCalledExactlyOnceWith(waiting.id);
+    expect(feedback.fail).toHaveBeenCalledExactlyOnceWith("task-1", "没有权限查看此任务", "无法读取导出进度");
+    expect(downloadFromUrl).not.toHaveBeenCalled();
+  });
+
+  it("stops tracking after a second consecutive temporary failure", async () => {
+    const waiting = { ...ready, status: "rendering" as const, downloadUrl: "" };
+    const unavailable = new ApiError("服务暂时不可用", 503, {});
+    vi.mocked(startPdfExport).mockResolvedValue(waiting);
+    vi.mocked(getPdfExportJob).mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValue(unavailable);
+    const { result } = renderHook(usePdfExport, { wrapper });
+    await act(async () => {
+      const completion = expect(result.current.exportPdf(payload)).rejects.toBe(unavailable);
+      await vi.advanceTimersByTimeAsync(3500);
+      await completion;
+    });
+    expect(result.current.isExporting).toBe(false);
+    expect(result.current.job).toEqual(waiting);
+    expect(startPdfExport).toHaveBeenCalledTimes(1);
+    expect(getPdfExportJob).toHaveBeenCalledTimes(2);
+    expect(feedback.fail).toHaveBeenCalledExactlyOnceWith("task-1", "服务暂时不可用", "无法读取导出进度");
     expect(downloadFromUrl).not.toHaveBeenCalled();
   });
 
@@ -373,6 +437,58 @@ describe("usePdfExport", () => {
     });
     expect(downloadFromUrl).not.toHaveBeenCalled();
     expect(feedback.complete).not.toHaveBeenCalled();
+    expect(feedback.fail).not.toHaveBeenCalled();
+  });
+
+  it("ignores a previous session's poll failure without unlocking the next session's active export", async () => {
+    const waiting = { ...ready, status: "queued" as const, downloadUrl: "" };
+    let previousSessionActive = true;
+    let owner = { ...feedback, isCurrent: () => previousSessionActive };
+    const sessionWrapper = ({ children }: { children: ReactNode }) => (
+      <TaskFeedbackContext.Provider value={owner}>{children}</TaskFeedbackContext.Provider>
+    );
+    let failPoll!: (error: Error) => void;
+    let finishNext!: (job: PdfExportJob) => void;
+    vi.mocked(getPdfExportJob).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        failPoll = reject;
+      }),
+    );
+    vi.mocked(startPdfExport)
+      .mockResolvedValueOnce(waiting)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishNext = resolve;
+        }),
+      );
+    const { result, rerender } = renderHook(usePdfExport, { wrapper: sessionWrapper });
+    let previousCompletion: Promise<unknown> | undefined;
+    await act(async () => {
+      previousCompletion = expect(result.current.exportPdf(payload)).rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    previousSessionActive = false;
+    owner = feedback;
+    rerender();
+    let nextCompletion: Promise<PdfExportJob> | undefined;
+    await act(async () => {
+      nextCompletion = result.current.exportPdf(payload);
+      failPoll(new ApiError("服务暂时不可用", 503, {}));
+      await previousCompletion;
+    });
+    expect(result.current.isExporting).toBe(true);
+    expect(result.current.job).toBeNull();
+    expect(feedback.fail).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishNext(ready);
+      await nextCompletion;
+    });
+    expect(startPdfExport).toHaveBeenCalledTimes(2);
+    expect(getPdfExportJob).toHaveBeenCalledTimes(1);
+    expect(downloadFromUrl).toHaveBeenCalledExactlyOnceWith(ready.downloadUrl);
+    expect(result.current.isExporting).toBe(false);
   });
 
   it("keeps the export callback stable during job updates", async () => {

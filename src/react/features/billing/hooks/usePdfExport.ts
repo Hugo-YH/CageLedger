@@ -7,6 +7,7 @@ import {
   type PdfExportJob,
   type PdfExportRequest,
 } from "../../../api/client";
+import { shouldRetryQuery } from "../../../api/queryClient";
 import { useTaskFeedback } from "../../../components/TaskFeedbackContext";
 
 const INITIAL_POLL_INTERVAL_MS = 500;
@@ -14,7 +15,7 @@ const MAX_POLL_INTERVAL_MS = 2000;
 
 export function usePdfExport() {
   const mounted = useRef(true);
-  const inFlight = useRef<Promise<PdfExportJob> | null>(null);
+  const inFlight = useRef<{ promise: Promise<PdfExportJob>; isCurrent: () => boolean } | null>(null);
   const currentJob = useRef<PdfExportJob | null>(null);
   const [job, setJob] = useState<PdfExportJob | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -30,7 +31,7 @@ export function usePdfExport() {
   const exportPdf = useCallback(
     (payload: PdfExportRequest) => {
       // Lock before React commits the loading state, including the initial POST.
-      if (inFlight.current) return inFlight.current;
+      if (inFlight.current?.isCurrent()) return inFlight.current.promise;
       if (mounted.current) {
         setIsExporting(true);
         currentJob.current = null;
@@ -44,7 +45,7 @@ export function usePdfExport() {
         const attachmentArchive =
           payload.kind === "quantity_paper_attachments" || payload.kind === "settlement_paper_attachments";
         const generated = attachmentArchive ? "附件压缩包已生成" : "PDF 已生成";
-        const failureTitle = attachmentArchive ? "附件压缩包生成失败" : "PDF 生成失败";
+        let failureTitle = attachmentArchive ? "附件压缩包生成失败" : "PDF 生成失败";
         const taskId = tasks.start({
           title: attachmentArchive ? "正在整理附件" : "正在生成 PDF",
           detail: exportLabel(payload),
@@ -66,14 +67,27 @@ export function usePdfExport() {
           let current = await startPdfExport(payload);
           assertCurrentSession();
           let pollInterval = INITIAL_POLL_INTERVAL_MS;
+          let pollFailures = 0;
           updateJob(current);
           while (current.status === "queued" || current.status === "rendering") {
             updateTaskProgress(current);
             await wait(pollInterval);
             assertCurrentSession();
             const previous = current;
-            current = await getPdfExportJob(previous.id);
+            try {
+              current = await getPdfExportJob(previous.id);
+            } catch (error) {
+              assertCurrentSession();
+              if (!shouldRetryQuery(pollFailures, error)) {
+                failureTitle = "无法读取导出进度";
+                throw error;
+              }
+              pollFailures += 1;
+              pollInterval = backoffPollInterval(pollInterval);
+              continue;
+            }
             assertCurrentSession();
+            pollFailures = 0;
             pollInterval = nextPollInterval(previous, current, pollInterval);
             updateJob(current);
           }
@@ -90,14 +104,8 @@ export function usePdfExport() {
           tasks.complete(taskId, `${generated}，下载已开始。`, generated);
           return current;
         } catch (error) {
+          assertCurrentSession();
           const message = error instanceof Error ? error.message : failureTitle;
-          if (mounted.current && currentJob.current) {
-            const failed = { ...currentJob.current, status: "failed" as const, error: message };
-            if (!samePdfExportJob(currentJob.current, failed)) {
-              currentJob.current = failed;
-              setJob(failed);
-            }
-          }
           tasks.fail(taskId, message, failureTitle);
           throw error;
         }
@@ -105,10 +113,11 @@ export function usePdfExport() {
       const pending = Promise.resolve()
         .then(run)
         .finally(() => {
+          if (inFlight.current?.promise !== pending) return;
           inFlight.current = null;
           if (mounted.current) setIsExporting(false);
         });
-      inFlight.current = pending;
+      inFlight.current = { promise: pending, isCurrent: tasks.isCurrent };
       return pending;
     },
     [tasks],
@@ -143,6 +152,10 @@ function sameTaskProgress(
 
 function nextPollInterval(previous: PdfExportJob, current: PdfExportJob, interval: number) {
   if (previous.status !== current.status || previous.completed !== current.completed) return INITIAL_POLL_INTERVAL_MS;
+  return backoffPollInterval(interval);
+}
+
+function backoffPollInterval(interval: number) {
   return Math.min(interval * 2, MAX_POLL_INTERVAL_MS);
 }
 
