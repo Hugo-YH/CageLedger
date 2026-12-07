@@ -1,7 +1,7 @@
 import type { DashboardOverviewResponse } from "../../src/react/api/dashboardOverview";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { installDashboardPlotProbe, readDashboardPlotCalls } from "./dashboardPlotProbe";
+import { installDashboardPlotProbe, readDashboardPlotCalls, readDashboardPlotMotion } from "./dashboardPlotProbe";
 import { contrastFromLayers } from "./uiAudit";
 
 type DashboardText = { color: string; opacity: string };
@@ -177,6 +177,24 @@ test("dashboard plots draw readable text after live theme changes", async ({ pag
       path: info.outputPath("dark-strain-distribution.png"),
       animations: "disabled",
     });
+});
+
+test("real dashboard plots respect reduced motion and update existing charts when the preference changes", async ({
+  page,
+}) => {
+  await installDashboardPlotProbe(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/dashboard/overview*", (route) => route.fulfill({ json: overview() }));
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await login(page);
+  await page.locator(".ant-dashboard-room-area").scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await readDashboardPlotMotion(page)).initial).toEqual([false, false, false]);
+  await expect(page.locator(".ant-dashboard-chart-frame canvas")).toHaveCount(3);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(async () => (await readDashboardPlotMotion(page)).updates.slice(-3)).toEqual([null, null, null]);
+  expect(await readDashboardPlotCalls(page)).toMatchObject({ creates: 3, destroys: 0 });
+  await expect(page.locator(".ant-dashboard-chart-frame canvas")).toHaveCount(3);
 });
 
 test("dashboard 304 refresh does not update or render stable real G2 plots", async ({ page }, info) => {

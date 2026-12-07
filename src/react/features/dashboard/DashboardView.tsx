@@ -12,6 +12,7 @@ import type { DashboardOverviewResponse } from "../../api/dashboardOverview";
 import { useDashboardOverview } from "../../api/dashboardOverview";
 import { formatMoney, PageState } from "../../components/WorkspaceUi";
 import { CommandBar, ListRefreshStatus } from "../../components/ui";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { WorkspaceView } from "../../state/ui";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
 import { APP_VERSION } from "../../version";
@@ -21,25 +22,27 @@ import { PiFeeSummary } from "./PiFeeSummary";
 // @ant-design/plots 体积较大，拆为独立懒加载块：仅图表卡实际渲染时下载。
 const LazyAreaChart = lazy(() => import("@ant-design/plots/es/components/area"));
 const LazyRoseChart = lazy(() => import("@ant-design/plots/es/components/rose"));
+
+function usePlotMotion<Config extends AreaConfig | RoseConfig>(config: Config) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  // The plots adaptor passes top-level mark options through to G2 marks.
+  return reducedMotion ? { ...config, animate: false } : config;
+}
+
 // Named wrappers keep React's dev JSX name inspection from resolving lazy plots.
 const AreaChart = memo(function AreaChart(config: AreaConfig) {
-  return <LazyAreaChart {...config} />;
+  return <LazyAreaChart {...usePlotMotion(config)} />;
 });
 const RoseChart = memo(function RoseChart(config: RoseConfig) {
-  return <LazyRoseChart {...config} />;
+  return <LazyRoseChart {...usePlotMotion(config)} />;
 });
 
-function ChartBoundary({ height, children }: { height: number; children: ReactNode }) {
+function ChartPlaceholder({ height }: { height: number }) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
-    <Suspense
-      fallback={
-        <div aria-busy="true" className="ant-dashboard-chart-loading" style={{ height }}>
-          <Skeleton active paragraph={{ rows: 3, width: "100%" }} title={false} />
-        </div>
-      }
-    >
-      {children}
-    </Suspense>
+    <div aria-busy="true" className="ant-dashboard-chart-loading" style={{ height }}>
+      <Skeleton active={!reducedMotion} paragraph={{ rows: 3, width: "100%" }} title={false} />
+    </div>
   );
 }
 
@@ -69,11 +72,9 @@ function DeferredChart({ height, children }: { height: number; children: ReactNo
   return (
     <div ref={targetRef}>
       {isVisible ? (
-        <ChartBoundary height={height}>{children}</ChartBoundary>
+        <Suspense fallback={<ChartPlaceholder height={height} />}>{children}</Suspense>
       ) : (
-        <div aria-busy="true" className="ant-dashboard-chart-loading" style={{ height }}>
-          <Skeleton active paragraph={{ rows: 3, width: "100%" }} title={false} />
-        </div>
+        <ChartPlaceholder height={height} />
       )}
     </div>
   );
