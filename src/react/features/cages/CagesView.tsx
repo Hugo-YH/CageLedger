@@ -65,7 +65,7 @@ function panRoomMap(map: HTMLElement, destination: MapDestination) {
 }
 
 function animateRoomMap(board: Element, before: DOMRect, timing: KeyframeAnimationOptions) {
-  if (typeof board.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  if (typeof board.animate !== "function") return null;
   const after = board.getBoundingClientRect();
   if (!before.width || !before.height || !after.width || !after.height) return null;
   const translate = `translate(${before.left - after.left}px, ${before.top - after.top}px)`;
@@ -89,6 +89,7 @@ export function CagesView({
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
   const mobile = useMediaQuery("(width < 768px)");
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const summary = useRooms();
   const rooms = summary.data?.items;
   const [facility, setFacility] = useState("");
@@ -217,19 +218,23 @@ export function CagesView({
   );
 
   useLayoutEffect(() => {
+    if (reducedMotion) {
+      mapAnimation.current?.cancel();
+      mapAnimation.current = null;
+    }
     const transition = mapTransition.current;
     mapTransition.current = null;
     const map = roomMap.current;
     if (!map || !transition) return;
     if (transition.destination) panRoomMap(map, transition.destination);
     const board = map.firstElementChild;
-    if (board && transition.previousBounds) {
+    if (!reducedMotion && board && transition.previousBounds) {
       mapAnimation.current = animateRoomMap(board, transition.previousBounds, {
         duration: Number.parseFloat(token.motionDurationMid) * 1000,
         easing: token.motionEaseOut,
       });
     }
-  }, [zoomLevel, token.motionDurationMid, token.motionEaseOut]);
+  }, [zoomLevel, reducedMotion, token.motionDurationMid, token.motionEaseOut]);
 
   useEffect(() => () => mapAnimation.current?.cancel(), []);
 

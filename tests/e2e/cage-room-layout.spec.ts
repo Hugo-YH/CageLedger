@@ -218,6 +218,34 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await page.setViewportSize({ width: 1139, height: 790 });
   await page.screenshot({ path: testInfo.outputPath("room-map-overview.png"), animations: "disabled" });
 
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await map.evaluate((element) => {
+    element.parentElement!.addEventListener(
+      "click",
+      () => {
+        requestAnimationFrame(() => {
+          const animation = element.firstElementChild?.getAnimations()[0];
+          if (animation) {
+            animation.pause();
+            animation.currentTime = 60;
+          }
+        });
+      },
+      { capture: true, once: true },
+    );
+  });
+  await zoomIn.click();
+  const board = map.locator(":scope > *").first();
+  await expect.poll(() => board.evaluate((element) => element.getAnimations()[0]?.playState)).toBe("paused");
+  await page.screenshot({ path: testInfo.outputPath("room-map-zoom-in-progress.png") });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(board).toHaveCSS("transform", "none");
+  expect(await board.evaluate((element) => element.getAnimations().length)).toBe(0);
+  await expect(zoom).toHaveText("200%");
+  await page.screenshot({ path: testInfo.outputPath("room-map-zoom-motion-reduced.png") });
+  await zoom.click();
+  await expect(zoom).toHaveText("100%");
+
   for (const [width, height] of [
     [1440, 900],
     [1180, 900],
