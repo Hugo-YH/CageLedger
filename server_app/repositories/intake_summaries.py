@@ -42,21 +42,22 @@ def decode_summary(value):
     return {**item, "batchNumberInfo": parse_intake_batch_number(item.get("batchNo"))}
 
 
-def page(conn, filters, where, params, order):
+def page(conn, filters, order, build_where):
     database = next((row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"), "")
     key = cache_key("intake_batches::summary", database=database, filters=filters)
     cached = cache_get(key, connection=conn) if database else None
     if cached is not None:
         return cached
     with cache_build_lock(key, conn):
-        return _page(conn, filters, where, params, order, database, key)
+        return _page(conn, filters, order, build_where, database, key)
 
 
-def _page(conn, filters, where, params, order, database, key):
+def _page(conn, filters, order, build_where, database, key):
     _cache_generation = cache_generation()
     cached = cache_get(key, connection=conn) if database else None
     if cached is not None:
         return cached
+    where, params = build_where()
     clause = f" WHERE {where}" if where else ""
     with log_stage("intake_list", "count", component="intake"):
         total = conn.execute(f"SELECT COUNT(*) FROM intake_batches{clause}", params).fetchone()[0]

@@ -1,6 +1,9 @@
 import json
 import sqlite3
 import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache_prefixes
@@ -121,6 +124,51 @@ class PersonFilterTests(unittest.TestCase):
                 self.assertEqual(result["page"]["total"], expected)
                 self.assertTrue(all(row["pi"] in NAMES for row in result["items"]))
         self.assertEqual(self.intake(self.params(["不存在"]))["page"]["total"], 0)
+
+    def test_intake_individual_filters_use_existing_person_indexes(self):
+        for column in ("pi", "owner"):
+            with self.subTest(column=column):
+                statements = []
+                self.conn.set_trace_callback(statements.append)
+                try:
+                    result = self.intake(self.params(["陈晓卿"], column=column, view="summary"))
+                finally:
+                    self.conn.set_trace_callback(None)
+                self.assertEqual(result["page"]["total"], 3)
+                count_query = next(sql for sql in statements if sql.startswith("SELECT COUNT(*)"))
+                plan = [row[3] for row in self.conn.execute("EXPLAIN QUERY PLAN " + count_query)]
+                self.assertTrue(
+                    any("SEARCH" in step and f"idx_intake_batches_{column}_date" in step for step in plan), plan
+                )
+
+    def test_intake_summary_reuses_names_only_for_a_current_cached_page(self):
+        with (
+            TemporaryDirectory() as directory,
+            closing(sqlite3.connect(Path(directory) / "intake.sqlite3")) as conn,
+        ):
+            self.conn.backup(conn)
+            conn.row_factory = sqlite3.Row
+            filters = self.params(["陈晓卿"], view="summary")
+
+            def load():
+                return list_intake_batches_page(conn, filters, filtered_where, ENTITY_ORDER_BY)
+
+            expected = load()
+            statements = []
+            conn.set_trace_callback(statements.append)
+            self.assertEqual(load(), expected)
+            self.assertFalse(any("SELECT DISTINCT" in sql for sql in statements))
+
+            conn.execute("UPDATE intake_batches SET pi=? WHERE id='0'", ("另一个负责人",))
+            self.assertEqual(load()["page"]["total"], 2)
+            self.assertTrue(any("SELECT DISTINCT" in sql for sql in statements))
+            conn.rollback()
+            self.assertEqual(load(), expected)
+
+            invalidate_data_cache_prefixes("intake_batches")
+            statements.clear()
+            self.assertEqual(load(), expected)
+            self.assertTrue(any("SELECT DISTINCT" in sql for sql in statements))
 
     def test_multiple_people_or_match_once_and_owner_composes_with_other_filters(self):
         result = self.intake(self.params(["陈晓卿", "李壮"], limit=2))

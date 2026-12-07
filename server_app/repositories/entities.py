@@ -105,16 +105,17 @@ def _trim_audit_snapshot(item):
 
 
 def list_intake_batches_page(conn, filters, filtered_where, entity_order_by):
-    where, params = intake_batch_where(filters, filtered_where, conn=conn)
+    order = intake_batch_order_by(filters, entity_order_by)
     if filters.get("view") == "summary":
         from .intake_summaries import page
 
-        return page(conn, filters, where, params, intake_batch_order_by(filters, entity_order_by))
+        return page(conn, filters, order, lambda: intake_batch_where(filters, filtered_where, conn=conn))
+    where, params = intake_batch_where(filters, filtered_where, conn=conn)
     return cached_paginated_payloads(
         conn,
         "intake_batches",
         "intake_batches",
-        intake_batch_order_by(filters, entity_order_by),
+        order,
         filters,
         where,
         params,
@@ -182,7 +183,9 @@ def intake_batch_where(filters, filtered_where, exclude_column="", conn=None):
             continue
         if key == "batchNo":
             cleaned = [intake_identifier_key(value, batch=True) for value in cleaned]
-        clause, values = column_predicate(filters, key, f"COALESCE({spec['expr']}, '')", cleaned)
+        # Individual selections resolve only to nonempty stored names, so use the indexed column directly.
+        expression = spec["expr"] if individual_mode(filters, key) else f"COALESCE({spec['expr']}, '')"
+        clause, values = column_predicate(filters, key, expression, cleaned)
         where_parts.append(clause)
         next_params.extend(values)
     return " AND ".join(where_parts), tuple(next_params)
