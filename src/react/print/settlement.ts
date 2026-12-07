@@ -1,3 +1,4 @@
+import { formatSettlementTotal } from "../../domain/settlementAmount";
 import type { BillingStatementResponse } from "../api/contracts";
 import { technicalServiceMarkup, technicalServiceHtml } from "./technicalServices";
 import { settlementNotesMarkup } from "./settlementNotes";
@@ -38,7 +39,9 @@ export function settlementStatementMarkup(result: BillingStatementResponse) {
   const pagedColumns = paginateColumns(columns);
   const documentNumber = statement.documentNumber || documentNumberFor(statement);
   const title = `${escapeHtml(statement.pi || "-")}课题组实验动物饲养费核算汇总表`;
-  const totalPayable = totals.reduce((sum, item) => sum + item.amount, 0);
+  const totalPayable = Number.isFinite(statement.totalAmount)
+    ? statement.totalAmount
+    : totals.reduce((sum, item) => sum + item.amount, 0);
   const allIacucs = [...new Set(columns.map((column) => column.iacuc))];
   const fullExemptionIacucs = [
     ...new Set(columns.filter((column) => column.fullExemption).map((column) => column.iacuc)),
@@ -147,20 +150,20 @@ export function settlementStatementMarkup(result: BillingStatementResponse) {
           ),
         )
         .join("");
-      const summaryLabel = pageIndex === 0 ? "本月待缴纳饲养费<br />总计（元）" : "本页汇总";
-      // The payable amount stays visible even when the summary has no free or tiered subcolumns.
       const leadingSummaryLabelSpan = 3;
-      const leadingSummaryAmountSpan = 1 + GROUP_GRID_UNITS - leadingSummaryLabelSpan;
+      const totalGroups = page.showLeadingTotals ? 1 : resolvedSlots.length;
+      const leadingSummaryAmountSpan = 1 + totalGroups * GROUP_GRID_UNITS - leadingSummaryLabelSpan;
+      const monthlyTotal = `<td colspan="${leadingSummaryLabelSpan}" class="row-label row-label-summary row-label-summary-wide">本月待缴纳饲养费<br />总计（元）</td><td colspan="${leadingSummaryAmountSpan}" class="money summary-total-money">${formatSettlementTotal(totalPayable)}</td>`;
       const summaryLeadingMarkup = page.showLeadingTotals
-        ? `<td colspan="${leadingSummaryLabelSpan}" class="row-label row-label-summary row-label-summary-wide">${summaryLabel}</td><td colspan="${leadingSummaryAmountSpan}" class="money summary-total-money">${money(totalPayable)}</td>`
-        : `<td class="row-label row-label-summary">${summaryLabel}</td>`;
+        ? monthlyTotal
+        : `<td class="row-label row-label-summary">本页汇总</td>`;
       const summaryRow = `<tr>${summaryLeadingMarkup}${resolvedSlots
         .map((slot) =>
           slot.column
             ? `<td colspan="${GROUP_GRID_UNITS}" class="meta-summary"><span>单位支持：${money(slot.summary.support)}</span><span>实际待缴纳：${money(slot.summary.amount)}</span></td>`
             : `<td colspan="${GROUP_GRID_UNITS}" class="meta-summary meta-summary-empty"></td>`,
         )
-        .join("")}</tr>`;
+        .join("")}</tr>${pageIndex === 0 && !page.showLeadingTotals ? `<tr>${monthlyTotal}</tr>` : ""}`;
       const footerBlock = `${statementNotes}<table class="sign-table"><tbody><tr><td>项目负责人</td><td>实验负责人/经办人</td><td>日期</td></tr></tbody></table>`;
       const pageFooter = `<div class="page-footer">第${pageIndex + 1}页 共${totalPages}页</div>`;
       const leadingColMarkup = page.showLeadingTotals

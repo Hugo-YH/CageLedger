@@ -30,6 +30,7 @@ from server_app.domains.workflow.facade import (
     get_billing_workflow_detail,
     list_billing_workflow_events,
     list_billing_workflow_versions,
+    list_billing_workflows_by_month,
 )
 from server_app.services.reimbursement import (
     REIMBURSEMENT_STATUS_COMPLETED,
@@ -89,6 +90,21 @@ def recalculate_all_reimbursement_accumulations(conn):
         recalculate_reimbursement_accumulations(conn, row["pi"])
 
 
+def _feeding_workflow_scopes(conn, months):
+    return {
+        (month, clean_text(workflow.get("pi")))
+        for month in months
+        for workflow in list_billing_workflows_by_month(conn, month)
+        if workflow.get("sourceType") != "pi_merged_technical_service"
+    }
+
+
+def _workflow_linked_record(record):
+    return bool(
+        record and (record.get("source") != "imported" or record.get("workflowId") or record.get("statementVersionId"))
+    )
+
+
 def import_monthly_reimbursement_workbook(conn, file_body, actor):
     ensure_excel_import_supported()
     workbook = openpyxl.load_workbook(io.BytesIO(file_body), data_only=True)
@@ -96,12 +112,20 @@ def import_monthly_reimbursement_workbook(conn, file_body, actor):
     if not groups:
         raise ValueError("未识别到可导入的月度汇总数据")
     begin_write(conn)
+    scopes = _feeding_workflow_scopes(conn, {entry["month"] for entry in groups.values()})
+    existing_records = {}
+    for key, entry in groups.items():
+        existing = get_reimbursement_record_by_key(conn, key) or {}
+        if _workflow_linked_record(existing) or (entry["month"], entry["pi"]) in scopes:
+            raise ValueError(f"{entry['month']} 的项目负责人 {entry['pi']} 已存在结算流程记录，历史台账导入已取消")
+        existing_records[key] = existing
+
     saved = []
     audits = []
     imported_months = set()
     imported_pis = set()
-    for entry in groups.values():
-        existing = get_reimbursement_record_by_key(conn, reimbursement_business_key(entry["month"], entry["pi"])) or {}
+    for key, entry in groups.items():
+        existing = existing_records[key]
         fund_book_no = "；".join(distinct_text_list(entry["fundBookNos"]))
         reimbursement_form_no = "；".join(distinct_text_list(entry["reimbursementFormNos"]))
         notes = "；".join(distinct_text_list(entry["notes"]))
@@ -193,6 +217,9 @@ def import_arrears_reimbursement_workbook(conn, file_body, actor):
         raise ValueError("未识别到欠缴月份列")
     rows = arrears_import_rows(sheet, month_columns)
     begin_write(conn)
+    scopes = _feeding_workflow_scopes(
+        conn, {month for _, _, _, amounts in rows for month, value in amounts if value > 0}
+    )
     saved = []
     imported_pis = set()
     for row_index, pi_name, total_amount, month_amounts in rows:
@@ -203,7 +230,7 @@ def import_arrears_reimbursement_workbook(conn, file_body, actor):
                 continue
             business_key = reimbursement_business_key(month, pi_name)
             existing = get_reimbursement_record_by_key(conn, business_key) or {}
-            if existing and existing.get("source") != "imported":
+            if _workflow_linked_record(existing) or (month, pi_name) in scopes:
                 continue
             details = existing.get("details") or [
                 {

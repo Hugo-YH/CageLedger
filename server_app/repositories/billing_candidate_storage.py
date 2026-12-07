@@ -168,6 +168,22 @@ def mark_billing_candidate_snapshots_stale(conn, source_type, keys, now):
     )
 
 
+def mark_quantity_candidates_for_rooms_stale(conn, room_ids, now):
+    if not room_ids:
+        return
+    conn.execute(
+        """
+        UPDATE billing_candidate_snapshots
+        SET total_amount = NULL, error_message = '', is_stale = 1, updated_at = ?
+        WHERE source_type = 'quantity_sheet' AND (month, pi) IN (
+            SELECT DISTINCT month, pi FROM quantity_sheets
+            WHERE room_id IN (SELECT value FROM json_each(?))
+        )
+        """,
+        (now, json.dumps(room_ids)),
+    )
+
+
 def mark_billing_candidate_snapshots_stale_by_pi(conn, source_type, pi_name, now):
     if not pi_name:
         return

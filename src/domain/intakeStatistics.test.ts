@@ -1,49 +1,44 @@
 import { describe, expect, it } from "vitest";
 
-import type { IntakeBatch } from "../contracts/intake";
-import { createIntakeDraft } from "./intake";
-import {
-  buildIntakeStatistics,
-  intakePlannedTransferDate,
-  intakeStatisticsText,
-  resolveStatisticsPrincipal,
-} from "./intakeStatistics";
+import type { IntakeStatisticsBatch } from "../contracts/intake";
+import { buildIntakeStatistics, intakePlannedTransferDate, intakeStatisticsText } from "./intakeStatistics";
 
-function batch(id: string, values: Partial<IntakeBatch> = {}): IntakeBatch {
+function batch(
+  id: string,
+  values: Omit<Partial<IntakeStatisticsBatch>, "reporting"> & {
+    reporting?: Partial<IntakeStatisticsBatch["reporting"]>;
+  } = {},
+): IntakeStatisticsBatch {
+  const { reporting, ...batchValues } = values;
   return {
-    ...createIntakeDraft("测试"),
     id,
     batchNo: id,
     intakeDate: "2026-10-10",
     roomName: "8014",
-    iacuc: "Z2026001",
-    pi: "旧笼卡负责人",
-    strainStandard: "C57BL/6J",
+    intakePurpose: "housing",
     quantity: 25,
     finalCardCount: 5,
-    ...values,
+    ...batchValues,
+    reporting: { iacuc: "Z2026001", pi: "负责人甲", strain: "C57BL/6J", ...reporting },
   };
 }
-const principals = { Z2026001: { pi: "负责人甲" }, Z2026002: { pi: "负责人甲" }, Z2026003: { pi: "负责人乙" } };
 
 describe("selected intake statistics", () => {
   it("deduplicates selection and totals final card counts by date, room and current summary PI", () => {
     const first = batch("first", {
-      confirmedCardCount: 3,
-      remainingCardCount: 2,
       quantity: 100,
-      suggestedCardCount: 20,
     });
-    const report = buildIntakeStatistics(
-      [
-        first,
-        batch("second", { iacuc: "Z2026002", finalCardCount: 7, status: "received" }),
-        batch("other-room", { roomName: "8015", finalCardCount: 2 }),
-        batch("other-date", { intakeDate: "2026-10-11", iacuc: "Z2026003", finalCardCount: 4 }),
-        first,
-      ],
-      principals,
-    );
+    const report = buildIntakeStatistics([
+      first,
+      batch("second", { reporting: { iacuc: "Z2026002" }, finalCardCount: 7 }),
+      batch("other-room", { roomName: "8015", finalCardCount: 2 }),
+      batch("other-date", {
+        intakeDate: "2026-10-11",
+        reporting: { iacuc: "Z2026003", pi: "负责人乙" },
+        finalCardCount: 4,
+      }),
+      first,
+    ]);
     expect(report.batches).toBe(4);
     expect(report.cages).toBe(18);
     expect(report.days.map((day) => [day.date, day.cages])).toEqual([
@@ -67,14 +62,11 @@ describe("selected intake statistics", () => {
   });
 
   it("counts direct sampling animals independently even if a historic card count remains", () => {
-    const report = buildIntakeStatistics(
-      [
-        batch("housing"),
-        batch("direct", { intakePurpose: "direct_sampling", finalCardCount: 50, quantity: 8, roomName: "" }),
-        batch("direct-unknown", { intakePurpose: "direct_sampling", quantity: null, roomName: "" }),
-      ],
-      principals,
-    );
+    const report = buildIntakeStatistics([
+      batch("housing"),
+      batch("direct", { intakePurpose: "direct_sampling", finalCardCount: 50, quantity: 8, roomName: "" }),
+      batch("direct-unknown", { intakePurpose: "direct_sampling", quantity: null, roomName: "" }),
+    ]);
     expect(report).toMatchObject({ cages: 5, samplingBatches: 2, animals: 8, unknownAnimals: 1, batches: 3 });
     expect(report.days[0].rooms).toHaveLength(1);
     expect(report.days[0].sampling).toMatchObject([{ pi: "负责人甲", batches: 2, animals: 8 }]);
@@ -87,20 +79,22 @@ describe("selected intake statistics", () => {
   });
 
   it("keeps unresolved dates, rooms, PIs and cage counts visible rather than inferring or discarding", () => {
-    const report = buildIntakeStatistics(
-      [
-        batch("invalid", {
-          intakeDate: "2026-02-30",
-          roomName: "",
-          iacuc: "",
-          finalCardCount: 0,
-          suggestedCardCount: 9,
-        }),
-        batch("missing-project", { iacuc: "UNKNOWN", finalCardCount: 3 }),
-        batch("conflict", { iacuc: "CONFLICT", finalCardCount: -2 }),
-      ],
-      { CONFLICT: { pi: "", issue: "项目负责人匹配不唯一" } },
-    );
+    const report = buildIntakeStatistics([
+      batch("invalid", {
+        intakeDate: "2026-02-30",
+        roomName: "",
+        reporting: { iacuc: "", pi: "", issue: "IACUC 未填写" },
+        finalCardCount: 0,
+      }),
+      batch("missing-project", {
+        reporting: { iacuc: "UNKNOWN", pi: "", issue: "项目汇总表未找到该 IACUC" },
+        finalCardCount: 3,
+      }),
+      batch("conflict", {
+        reporting: { iacuc: "CONFLICT", pi: "", issue: "项目负责人匹配不唯一" },
+        finalCardCount: -2,
+      }),
+    ]);
     expect(report).toMatchObject({ batches: 3, cages: 3, unknownCages: 2 });
     expect(report.days.at(-1)?.date).toBe("");
     expect(report.issues).toHaveLength(3);
@@ -115,17 +109,24 @@ describe("selected intake statistics", () => {
   });
 
   it("merges one planned Monday by room, PI, exact IACUC and strain without changing appointment groups", () => {
-    const report = buildIntakeStatistics(
-      [
-        batch("wed", { intakeDate: "2026-11-18", quantity: 15, finalCardCount: 3, strainRaw: "原始写法甲" }),
-        batch("thu", { intakeDate: "2026-11-19", quantity: 10, finalCardCount: 2, strainRaw: "原始写法乙" }),
-        batch("other-strain", { intakeDate: "2026-11-18", quantity: 10, finalCardCount: 2, strainStandard: "BALB/c" }),
-        batch("other-iacuc", { intakeDate: "2026-11-18", quantity: 8, finalCardCount: 2, iacuc: "Z2026002" }),
-        batch("other-room", { intakeDate: "2026-11-18", quantity: 6, finalCardCount: 1, roomName: "8015" }),
-        batch("next-week", { intakeDate: "2026-11-25", quantity: 4, finalCardCount: 1 }),
-      ],
-      principals,
-    );
+    const report = buildIntakeStatistics([
+      batch("wed", { intakeDate: "2026-11-18", quantity: 15, finalCardCount: 3 }),
+      batch("thu", { intakeDate: "2026-11-19", quantity: 10, finalCardCount: 2 }),
+      batch("other-strain", {
+        intakeDate: "2026-11-18",
+        quantity: 10,
+        finalCardCount: 2,
+        reporting: { strain: "BALB/c" },
+      }),
+      batch("other-iacuc", {
+        intakeDate: "2026-11-18",
+        quantity: 8,
+        finalCardCount: 2,
+        reporting: { iacuc: "Z2026002" },
+      }),
+      batch("other-room", { intakeDate: "2026-11-18", quantity: 6, finalCardCount: 1, roomName: "8015" }),
+      batch("next-week", { intakeDate: "2026-11-25", quantity: 4, finalCardCount: 1 }),
+    ]);
     const before = JSON.stringify(report);
     const text = intakeStatisticsText(report);
     expect(text).toContain("饲养合计：共 53 只，11 笼");
@@ -146,10 +147,9 @@ describe("selected intake statistics", () => {
   it.each([null, 0, -2, 1.5])(
     "keeps an undetermined housing animal quantity (%s) separate from known cages",
     (quantity) => {
-      const report = buildIntakeStatistics(
-        [batch("unknown-animals", { quantity, finalCardCount: 2, strainStandard: "-", strainRaw: "原始品系" })],
-        principals,
-      );
+      const report = buildIntakeStatistics([
+        batch("unknown-animals", { quantity, finalCardCount: 2, reporting: { strain: "原始品系" } }),
+      ]);
       expect(report).toMatchObject({ cages: 2, housingAnimals: 0, unknownHousingAnimals: 1, animals: 0 });
       const text = intakeStatisticsText(report);
       expect(text).toContain("伦理 Z2026001｜品系 原始品系　只数待确认，2 笼");
@@ -160,19 +160,15 @@ describe("selected intake statistics", () => {
   );
 
   it("preserves missing strain and quantities in a sampling-only briefing without inventing housing cages", () => {
-    const report = buildIntakeStatistics(
-      [
-        batch("direct-only", {
-          intakePurpose: "direct_sampling",
-          intakeDate: "2026-11-18",
-          quantity: null,
-          finalCardCount: 99,
-          strainStandard: "",
-          strainRaw: "",
-        }),
-      ],
-      principals,
-    );
+    const report = buildIntakeStatistics([
+      batch("direct-only", {
+        intakePurpose: "direct_sampling",
+        intakeDate: "2026-11-18",
+        quantity: null,
+        finalCardCount: 99,
+        reporting: { strain: "" },
+      }),
+    ]);
     const text = intakeStatisticsText(report);
     expect(text).toContain("本次未选择转入饲养间的动物。");
     expect(text).toContain("直接取材（不转入饲养间）");
@@ -193,17 +189,5 @@ describe("selected intake statistics", () => {
     ["", ""],
   ])("plans the following calendar week's Monday from %s without timezone shifts", (date, monday) => {
     expect(intakePlannedTransferDate(date)).toBe(monday);
-  });
-
-  it("allows identical PI duplicates, but rejects conflicting, incomplete, truncated or prefix-only matches", () => {
-    const project = { iacuc: "Z2026001", pi: "负责人甲", owner: "", project: "", funding: "" };
-    expect(resolveStatisticsPrincipal("Z2026001", { items: [project, project] })).toEqual({ pi: "负责人甲" });
-    for (const response of [
-      { items: [{ ...project, iacuc: "Z20260010" }] },
-      { items: [{ ...project, pi: "" }] },
-      { items: [project, { ...project, pi: "负责人乙" }] },
-      { items: [project], count: 81 },
-    ])
-      expect(resolveStatisticsPrincipal("Z2026001", response)).toMatchObject({ pi: "", issue: expect.any(String) });
   });
 });

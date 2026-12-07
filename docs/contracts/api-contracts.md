@@ -32,13 +32,15 @@ JSON、multipart上传及失败的下载请求共用前端 `ApiError`，保留�
 
 `GET /api/intake-batches?view=summary` 返回 `IntakeBatchListItem` 列表，保留列表、统计、批量操作和版本校验所需字段，不返回笼卡、预约原文或识别依据。省略 `view` 的列表保留完整旧响应。编辑时通过 `GET /api/intake-batches/{id}` 读取单个完整批次，读取范围与原有到货记录一致。`POST /api/intake-batches/print-data` 接收 1 至 200 个不重复的 `ids`，可选 `expectedVersions`；指定时须覆盖全部 ID，版本不匹配返回409，批次缺失返回404。响应按请求顺序返回只读打印投影 `{items}`，保留版本、版面字段和卡片的原ID、短码及建议数量，不返回预约原文、识别依据或接收历史，不产生审计；前端冻结所选版本并按每批不超过200条请求，全部成功后打印。普通详情与写入响应继续完整。
 
-`POST /api/iacuc-index/lookup` 与伦理目录读取使用相同登录权限，只读、不推进业务状态或产生审计。请求 `{codes}` 包含1至200个非空伦理号，按去首尾空白、转大写精确匹配，重复号去重。响应 `{items,counts,updatedAt}` 中 items 仅含伦理号与负责人，每号最多80项；counts 保留各号的完整匹配总数（未找到为0），以便前端维持缺失、空负责人及歧义提示。统计每批不超过200号、最多3路请求，关闭时取消只读查询；不将负责人结果长期缓存为业务快照。
+`POST /api/iacuc-index/lookup` 与伦理目录读取使用相同登录权限，只读且无业务写入。请求 `{codes}` 包含 1 至 200 个非空伦理号，按去首尾空白、转大写精确匹配，重复号去重。响应 `{items,counts,updatedAt}` 中 `items` 仅含伦理号与负责人，每号最多 80 项；`counts` 保留各号的完整匹配总数（未找到为 0）。
+
+`POST /api/intake-batches/statistics-data` 是已登录的只读统计接口，接收 `{ids,expectedVersions}`。所选批次 ID 不重复，`expectedVersions` 逐条提供当前所见 `updatedAt`。响应 `{items}` 按请求顺序返回批次、接收摘要及 `reporting` 中的 IACUC、项目负责人、品系和待确认原因。批次缺失返回 404，版本变化返回 409。网页统计按勾选批次，接收汇总 Word 按预约日期范围，两者在各自的单个读事务中共享项目与品系投影。项目主档缺失或歧义保留待确认，Word 的实验负责人采用已保存值。
 
 `GET /api/animal-inspections` 与 `GET /api/animal-inspection-findings` 可选 `view=summary`，分别返回巡检和异常列表所需状态、定位、操作字段及版本；前者保留异常计数，后者包含关联房间和创建人。摘要不返回巡检快照、答案、异常附件或事件，未指定 `view` 继续返回原完整列表。巡检计数批量读取，零异常巡检不再逐条回退；异常摘要以关联查询获取房间信息。
 
-`GET /api/animal-inspections/{id}?view=edit` 只返回 `{item,answers}`；`view=display` 另附目录项目名称与异常状态、处置、定位、复查日期及 `attachmentCount`，不读取事件、附件元数据或完整目录配置。省略 view 保留原完整详情；所有视图使用相同的房间可见性校验。目录仍使用当前已发布版本，不改变历史目录的既有读取口径。`GET /api/animal-inspection-catalog?view=summary` 返回 `{version,modules,reviewNotice,moduleItemCounts}`，异常动物模块计数沿用表单的身体部位分组规则，省略 view 保留原完整目录。
+`GET /api/animal-inspections/{id}?view=edit` 返回 `{item,answers}`。`view=display` 另附记录所绑定目录的项目名称、由答案归纳的 `conclusion`，以及异常状态、中文状态名称、处置、定位、复查日期和 `attachmentCount`。省略 `view` 返回完整详情。读取和 PDF 导出使用相同的房间可见性校验，详情与 PDF 共用结论投影。未录入答案的记录显示暂无结论。草稿只汇总已记录的答案，缺少处置项不会改变结论。
 
-巡检保存与提交可携带 `expectedUpdatedAt`：存在该键时精确核对版本，过期、空值或无效版本返回409；旧客户端省略时保持兼容。校验、写入、审计在同一写事务。仅自动提交前可跳过未改变的草稿保存，显式保存继续记录原审计。携带版本的提交在原写事务内重新固化当前房间及有效占用快照，同步更新投影列，不重插答案或增加草稿保存审计；省略版本的旧调用继续使用原草稿快照。提交及照片上传整链最终统一失效列表与详情；原图最多3路上传，失败项可单独重试，不重新保存或提交巡检。PDF 每次重新鉴权和读取当前报告输入，复用实际 HTML 内容哈希对应的受限缓存；处置、状态、复查或目录名称改变后自动使用新内容。
+巡检保存与提交支持可选的 `expectedUpdatedAt`，保存另支持 `expectedCatalogVersion`。携带版本时须精确匹配，过期、空值或无效版本返回 409。首存绑定当前生效目录，后续保存及提交沿用记录绑定的目录。校验、写入、审计在同一写事务。仅自动提交前可跳过未改变的草稿保存，显式保存继续记录审计。携带 `expectedUpdatedAt` 的提交重新固化当前房间及有效占用快照，同步更新投影列，已有答案和草稿审计保留。省略该字段的旧调用继续使用原草稿快照。提交及照片上传完成后统一失效列表与详情。原图最多 3 路上传，失败项可单独重试，无需重新提交巡检。PDF 每次重新鉴权和读取报告输入，按实际 HTML 的内容哈希复用缓存。
 
 检疫批次页对当前页检测记录只读取方法与状态计算记录数、已出具数及方法；检测与报告列表先确定当前页，再投影字段和计算异常数，不返回完整检测、批次或报告快照。分页、筛选、复检、更正、历史报告版本和默认响应结构保持原规则。
 
@@ -100,13 +102,13 @@ IACUC 状态在数据库有索引记录时只查询数量和最近导入时间�
 
 ## 共用结算调用与路由登记
 
-通知邮件准备可向原饲养费预览或技术服务预览显式传`view:"notice"`，响应仅含`statement:{pi,month,totalAmount}`与`sourceVersions`。仍按最新来源完成原计算、冻结账单及权限校验，不复用旧列表金额；原候选更新和缓存失效时机不变。饲养费只有`persist`和`initiate`均未启用时采用摘要；正式写入、默认预览及PDF/Excel继续完整。通知确认使用本次摘要的技术服务来源版本，409不补查或重试；取消邮件返回账单时重新读取完整预览，摘要不覆盖完整账单状态。
+饲养费与技术服务预览可传 `view:"notice"`，返回按最新来源计算的 `statement:{pi,month,totalAmount}` 与 `sourceVersions`。现代页面携带本次审阅的版本发起结算。409 时提示重新核对。成功后以服务端已提交的结算内容生成可复制通知，取消确认时重新读取完整预览。饲养费仅在 `persist` 和 `initiate` 均未启用时采用通知摘要。
 
 共用候选明确筛选为技术服务时不准备或重算无关饲养费候选；费用类型筛选项去掉自身条件，仍包括全部适用来源。混合费用的金额排序和金额过滤仍先刷新全部匹配过期候选，再计数与分页。技术服务保护集合投影必要来源ID，保留缺失/非活动版本及异常历史JSON的原校验路径，不跳过冻结账单完整核验。Excel只生成最终交付所需的单工作簿或ZIP内各工作簿，公式、格式与文件名不变。经费本目录仅在实际填写报销字段时启用，启用仍读取最新资料，手填与其他项目经费确认保留。
 
 `src/react/api/settlements.ts` 集中结算候选查询、筛选、预览、发起和导出；请求类型在 `src/contracts/settlements.ts`。页面使用 `usePreviewSettlement`、`useInitiateSettlement`，批量发起复用 `initiateSettlement`，沿用现有查询失效范围与零自动重试。`billing.ts`、`quantitySheets.ts` 和 `technicalServices.ts` 中原有结算导出函数继续兼容。
 
-饲养费仍调用 `/api/billing-statements/generate-by-pi`，保留 `status=draft`、`persist` 和 `initiate` 参数；技术服务仍使用 `/api/technical-services/settlements/preview` 与 `/api/technical-services/settlements`。共用发起动作优先提交已预览的 `sourceVersions`；仅调用方未提供版本时先获取预览，409后不重新预览、不自动重试。原技术服务mutation仍要求调用方提供版本，缺失时交由旧接口校验，不新增预览补齐。同月同负责人两种费用继续生成独立账单与业务键。Excel、PDF及异步导出任务的原URL、参数和账单快照读取规则不变。
+饲养费仍调用 `/api/billing-statements/generate-by-pi`，保留 `status=draft`、`persist` 和 `initiate`。技术服务使用 `/api/technical-services/settlements/preview` 与 `/api/technical-services/settlements`。共用发起动作优先提交审阅过的 `sourceVersions`。技术服务在历史调用方未传版本时由共用客户端先读取通知预览，直接发起接口始终要求版本。同月同负责人两种费用使用独立账单和业务键。PDF 预览导出使用可选 `documentVersion` 校验，具体见下方导出契约。
 
 后端入口统一由 `server_app/web/router_registry.py` 装配。`route_definitions/` 按领域登记方法、路径、动作及旧匹配器，`route_registration.py` 绑定原处理函数；`read_actions.py`、`write_actions.py` 保留原HTTP动作。`read_routes.py` 管理API与静态资源的分流，`write_routes.py` 在所有写请求分发前执行来源检查。命名空间代理保留原来的登录、未知路径响应和路径解析；已有匹配器继续控制ID解码和路径分隔符，不全局二次解码。
 
@@ -190,16 +192,16 @@ AI仅产生待核对草稿，不确认登记；逐证逐行保留证号、品系
 
 `/api/technical-services/*` 要求管理员或房间管理员登录，沿用数量统计表业务录入授权；写入保留来源校验、事务及审计。
 
-| 方法               | 路径                                                                     | 输入与响应                                                 |
-| ------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| GET                | `/api/technical-services/catalog`                                        | `{items}`，21项版本化收费标准                              |
-| GET / POST         | `/api/technical-services/sheets`                                         | 分页筛选 / `{sheet}` → `{item}`                            |
-| GET / PUT / DELETE | `/api/technical-services/sheets/{id}`                                    | 详情 / `{sheet,expectedUpdatedAt}` / `{expectedUpdatedAt}` |
-| GET                | `/api/technical-services/settlement-candidates`                          | 按月按负责人分页，含金额与流程状态                         |
-| GET                | `/api/technical-services/{sheets\|settlement-candidates}/filter-options` | 列头筛选选项 `{items:[{value,label,count}]}`               |
-| POST               | `/api/technical-services/settlements/preview`                            | `{month,pi}` → `{statement,lines,sourceVersions}`          |
-| POST               | `/api/technical-services/settlements`                                    | `{month,pi,sourceVersions}` → 有效账单与共用workflow       |
-| POST               | `/api/technical-services/settlements/pdf`                                | `{month,pi}` → 技术服务PDF，已发起时使用账单快照           |
+| 方法               | 路径                                                                     | 输入与响应                                                                     |
+| ------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| GET                | `/api/technical-services/catalog`                                        | `{items}`，21项版本化收费标准                                                  |
+| GET / POST         | `/api/technical-services/sheets`                                         | 分页筛选 / `{sheet}` → `{item}`                                                |
+| GET / PUT / DELETE | `/api/technical-services/sheets/{id}`                                    | 详情 / `{sheet,expectedUpdatedAt}` / `{expectedUpdatedAt}`                     |
+| GET                | `/api/technical-services/settlement-candidates`                          | 按月按负责人分页，含金额与流程状态                                             |
+| GET                | `/api/technical-services/{sheets\|settlement-candidates}/filter-options` | 列头筛选选项 `{items:[{value,label,count}]}`                                   |
+| POST               | `/api/technical-services/settlements/preview`                            | `{month,pi}` → `{statement,lines,sourceVersions,documentVersion}`              |
+| POST               | `/api/technical-services/settlements`                                    | `{month,pi,sourceVersions}` → 有效账单与共用workflow                           |
+| POST               | `/api/technical-services/settlements/pdf`                                | `{month,pi,documentVersion?}` → 技术服务 PDF，已发起采用账单快照，过期版本 409 |
 
 明细固定为月份、IACUC、设施、服务项目及院内／院外类别组合，相同组合返回409并提示编辑已有记录。IACUC必须匹配现有数据，项目负责人和项目来源由服务端校验。服务数量和金额不使用笼位减免算法。
 
@@ -416,12 +418,14 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 数量统计表保存会同步转入转出镜像，并使受影响的单表 PDF 与按 PI 汇总 PDF 失效后后台预热。按 PI 结算自动纳入同月同负责人的全部有效 IACUC 和统计表。
 PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只生成一次；磁盘缓存按容量与保留时长自动淘汰。管理员可从 `/api/system/environment` 的 `performance.pdf` 查看队列、渲染延迟、失败、超时、缓存命中率和容量。
 `fullExemption=true` 表示当前 IACUC 在项目有效期内按每日实际饲养量全额减免；该减免独立于 PI 普通减免额度，并保留在结算明细、PDF 和报销台账中。
-月度汇总导出允许系统管理员或具有 `billingLockAllowed` 授权的账号访问，菜单、页面与 API 使用同一授权口径。饲养费汇总覆盖数量统计表来源，实时复用按 PI 合表的计费、减免和梯度规则。工作簿按 `IACUC + 设施` 分行，IACUC 索引提供经费和实验日期，结算单列显示单据跟踪登记的结算单交回状态，报销单的经费本编号、报销单编号、报销金额和报销备注仅取单据跟踪交回登记或补录且未撤回的报销单，报销金额为登记报销单金额汇总，无登记时为空，单号列填入全部报销单号；每次导出写入审计日志。
+同一结算项的 PDF 导出和结算附件 ZIP 在请求内绑定同一来源与版本，已发起取冻结明细，草稿使用当次读快照。预热 PDF 必须与该文档版本或实际内容指纹匹配。结算预览响应提供 `documentVersion`，预览的导出请求随 `items` 提交此版本，变更后返回 409。数量统计表预览出口可传 `expectedVersions`（每个选中 ID 对应一个 `updatedAt`），过期返回 409。列表选择导出在同一读快照获取本次选择的记录。
+
+月度汇总导出允许管理员或具有 `billingLockAllowed` 授权的账号访问。工作簿按负责人、IACUC 与设施分行。已发起的饲养费采用活动结算快照的明细与元数据，未发起复用现行合表规则。技术服务费使用已发起快照及随后增加的草稿。冻结或历史元数据缺失时留空，未知设施标记为未设置。结算单交回与报销字段来源为当月有效的单据跟踪登记，报销金额按负责人每月汇总一次，仅写该负责人首行。饲养费尾差按各行的分币余数确定并记录在工作簿表头，明细金额相加与同一正式结算总额一致。导出在一个数据库读快照上计算，发送文件前提交审计。历史导入台账供历史查询和累计使用，历史月汇总导入与现役饲养费结算冲突时整批拒绝。
 
 ### 纸质数量统计表
 
 - `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 继续接受原 JSON。选传附件时使用 multipart，`payload` 为原 JSON 字符串，按顺序追加 `file`。同张表最多 20 个 PDF、JPEG 或 PNG，合计 30 MiB；合成 PDF 后随统计表保存。补传可以替换已有 PDF，不传文件保留此前附件。统计表保存失败时不替换原附件。
-- `GET /api/quantity-sheets/{id}/paper-attachment` 按单表下载合成的 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。`GET /api/settlement-candidates/paper-attachments?month=…&pi=…` 返回该月份及负责人已上传的全部单表 PDF 的 ZIP；重名文件依次追加序号。两处沿用统计表和结算的登录要求，无附件返回 404。
+- `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算行走 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement`，已发起结算仅返回快照对应源表的附件，未发起采用当次月份及负责人范围。省略 `scope` 沿用旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。
 - 两个列表工具栏的「下载附件」和「批量下载附件」均使用 `POST /api/pdf-exports`，只提交实际选中项。表头全选覆盖当前筛选结果中的所有可选记录，包含其他页。任务沿用 `GET /api/pdf-export-jobs/{id}` 查询进度，完成后由 `GET /api/pdf-export-jobs/{id}/download` 下载 ZIP。
   - `{ kind: "quantity_paper_attachments", ids }` 按统计表 ID 打包已经上传并合成的纸质附件 PDF。跳过没有附件的表，全部所选表都没有附件时返回 404。
   - `{ kind: "settlement_paper_attachments", items: [{ month, pi, sourceType: "quantity_sheet" }] }` 按所选饲养费项打包汇总表 PDF 和相应来源表纸质附件。冻结账单复用同版本的导出缓存，实时账单核对计费内容及来源表后可复用普通导出或预热的缓存，未命中时按本次账单生成。来源表均无附件时仍包含该汇总表。相同原始 `pi` 组合的不同月份共用一个目录。技术服务费不在此导出范围。
@@ -509,7 +513,7 @@ IACUC 汇总表导入仅更新可同步的业务记录：当前结算版本已�
 | `GET`            | `/api/iacuc-index`                                 | 完整 IACUC 索引                                            |
 | `GET`            | `/api/iacuc-index/expiry`                          | 精简 IACUC 到期日索引（编码 + 到期日），列表页批量标记用   |
 | `GET`            | `/api/iacuc-index/status`                          | 索引数量、时间和来源                                       |
-| `POST`           | `/api/iacuc-index/upload`                          | 上传 CSV，更新快照和派生字段                               |
+| `POST`           | `/api/iacuc-index/upload`                          | 上传含有效 IACUC 数据行的 CSV，更新快照及派生字段          |
 | `GET`            | `/api/principal-identities`                        | PI 身份和减免配置                                          |
 | `PUT`            | `/api/principal-identities/{name}`                 | 更新 PI 配置                                               |
 | `GET`            | `/api/audit-events`                                | 分页操作日志                                               |
@@ -533,7 +537,7 @@ IACUC 汇总表导入仅更新可同步的业务记录：当前结算版本已�
 
 | 方法   | 路径                                                        | 请求或参数                                               | 响应                                                                                                  | 权限     |
 | ------ | ----------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------- |
-| `GET`  | `/api/animal-inspection-catalog`                            | 空                                                       | `{ version, modules, nodes, reviewNotice }`                                                           | 登录可见 |
+| `GET`  | `/api/animal-inspection-catalog`                            | 可选 `version`、`view=summary`                           | `{ version, modules, nodes, reviewNotice }`                                                           | 登录可见 |
 | `GET`  | `/api/animal-inspection-catalog/draft`                      | 空                                                       | `{ version, modules, nodes, hasDraft, active }`；无草稿时克隆 active；`active` 为未转换的生效目录基线 | `admin`  |
 | `PUT`  | `/api/animal-inspection-catalog/draft`                      | `{ modules, nodes, expectedUpdatedAt }`                  | 保存后的 `{ version, modules, nodes, hasDraft }`；非法 400、过期 409                                  | `admin`  |
 | `POST` | `/api/animal-inspection-catalog/draft/publish`              | 空                                                       | 新 active 的 `{ version, modules, nodes }`；旧 active 转 history                                      | `admin`  |
@@ -542,7 +546,7 @@ IACUC 汇总表导入仅更新可同步的业务记录：当前结算版本已�
 | `GET`  | `/api/animal-inspection-catalog/versions`                   | 空                                                       | `{ items: [{ version, source, status, importedAt, nodeCount, isActive }] }`                           | `admin`  |
 | `POST` | `/api/animal-inspection-catalog/versions/{version}/restore` | 空                                                       | 新 active 的目录 payload；回滚源内容发布为新版本，旧 active 转 history                                | `admin`  |
 
-目录草稿契约与 `GET /api/animal-inspection-catalog` 的 `modules`/`nodes` 结构一致；草稿节点可引用现有分类/子分类的 `id` 或 `code` 作为 `parentId`。发布后版本号为 `manual-YYYYMMDD-HHMM`，历史版本保留在 `inspection_catalog_versions`，答案快照语义不受影响。
+`GET /api/animal-inspection-catalog` 默认返回当前生效目录。指定 `version` 可读取对应的生效或历史版本，未发布或不存在的版本返回 404。`view=summary` 返回 `{version,modules,reviewNotice,moduleItemCounts}`，异常动物模块计数沿用表单的身体部位分组规则。目录草稿的 `modules` 和 `nodes` 与完整目录结构一致。草稿节点可引用现有分类或子分类的 `id` 或 `code` 作为 `parentId`。发布后版本号为 `manual-YYYYMMDD-HHMM`，历史版本保留在 `inspection_catalog_versions`，先前创建的巡检继续读取所绑定的版本。
 
 ## Typed API 规则
 
@@ -599,7 +603,7 @@ npm run test:e2e
 
 编辑必须提供 `expectedUpdatedAt`，缺失或过期返回409；出具另传 `expectedBatchUpdatedAt`。出具重试返回已有报告，生成失败保留草稿。更正新建检测记录并关联原版本；既有 Word 报告保留原件并在下载时转换为 PDF。PDF 渲染不可用、超时或转换结果无效返回503，文件读写失败返回500。事务记录操作者与审计快照。`quarantine_batches/tests/attachments/reports` 与 `files/quarantine/` 共同组成检疫备份范围。
 
-`GET batches/{id}?view=overview` 返回 `{item,tests,reports,completionReasons}`：批次及完成条件保持完整，检测摘要省略 `samples/projects`，报告目录包含 `method`，省略冻结 `snapshot` 和存储文件名。单条 `GET tests/{id}` 返回 `{item,attachments,reports}`，只包含该检测；附件与报告目录均不暴露存储文件名。旧完整批次接口保留。页面按需加载单检测，确认整批完成仍携带全部检测的版本。
+`GET batches/{id}?view=overview` 返回 `{item,tests,reports,completionReasons}`：批次及完成条件保持完整，检测摘要省略 `samples/projects`，报告目录包含 `method`，省略冻结 `snapshot` 和存储文件名。单条 `GET tests/{id}` 返回 `{item,attachments,reports}`；传 `reportId` 时以对应报告的冻结快照返回详情和当前选中版本，跨检测或缺失版本返回 404。正式报告详情下载对应 `GET reports/{id}`。附件与报告目录均不暴露存储文件名。确认整批完成仍携带全部检测的版本。
 
 正式出具先读取一致快照，在数据库事务外完成转换和暂存文件，再在短写事务中复核检测、批次、附件及候选编号，原子提交报告、状态和审计。生成期间变化返回409，编号只在最终提交时消费；相同检测的并发重复出具返回已提交报告。失败仅清理本次且确定未被提交引用的文件，提交结果不明确时保留已引用原件。
 
@@ -607,7 +611,7 @@ npm run test:e2e
 
 检疫批次编号首次保存后冻结，流水号一经分配不再回收。正式报告按 `{批次编号}{M|E|P}{YYMMDD}{NN}` 编号；ELISA 大小鼠共用 `E` 序列，更正版本沿用报告编号并递增独立版本号。报告下载文件名为 `{检测类型}_{实验日期}_{批次号}_{报告编号}_v{版本}.pdf`，草稿以 `草稿` 替代报告编号和版本；ELISA 文件名区分小鼠和大鼠。
 
-检疫来源 `sources` 可选 `view=summary`，复用到货列表投影并保留生成来源快照所需的 `notes`；不指定时仍返回完整旧结构。检疫来源 `sources` 仅返回 `received` 到货记录，默认排除已归入检疫批次的动物；`state=all` 返回所有已接收记录及 `quarantineStatus`、`quarantineBatches`。接收列表也返回这两个只读衍生字段，不改变原接收状态或写入原到货 payload。
+检疫来源 `sources` 可选 `view=summary`，复用到货列表投影并保留 `notes`。仅返回 `received` 到货记录，默认排除已归入检疫批次的动物；`state=all` 返回所有已接收记录及 `quarantineStatus`、`quarantineBatches`。`receiptDate` 用于显示及日期段筛选，优先取最早有效实收日期；缺少实收日期的旧记录标明历史回退来源。供应商历史按各供应商参与的实际样本计算，各组零采样显示未完成。接收列表也返回检疫所需的只读衍生字段。
 
 `POST batches/{id}/complete` 接收 `{ expectedUpdatedAt, expectedTestVersions: { [testId]: updatedAt } }`，校验三类正式报告、适用动物种类、异常复检和批次结论，在单事务保存完成时间、确认人、报告关联及审计。重复确认返回已完成记录；并发变化返回409。更正或复检会重新打开该批次，历史完成快照保留。
 

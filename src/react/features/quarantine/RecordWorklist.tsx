@@ -25,7 +25,7 @@ export function RecordWorklist({
   description?: string;
   method?: string;
   reports?: boolean;
-  onOpen: (batchId: string, testId: string) => void;
+  onOpen: (batchId: string, testId: string, reportId?: string) => void;
   onNew: () => void;
 }) {
   const [filters, setFilters] = useState({ search: "", state: "", method: method ?? "", dateFrom: "", dateTo: "" });
@@ -235,7 +235,12 @@ export function RecordWorklist({
                 fixed: "right",
                 width: 120,
                 render: (_, row) => (
-                  <Button disabled={retained.blocked} onClick={() => onOpen(row.batchId, row.testId)}>
+                  <Button
+                    disabled={retained.blocked}
+                    onClick={() =>
+                      reports ? onOpen(row.batchId, row.testId, row.id) : onOpen(row.batchId, row.testId)
+                    }
+                  >
                     {reports ? "查看报告" : "查看检测记录"}
                   </Button>
                 ),

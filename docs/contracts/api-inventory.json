@@ -347,7 +347,7 @@
   },
   "routingSurface": {
     "server_app/web/router.py": "cb035f7413e85dc0519c0ac75ac53792d983508b7094acec2c7c907c0a31c3f6",
-    "server_app/web/router_registry.py": "9a4148e37fea3ccb499b32e0a270f57cc7875e41857f306456a6aff59b4abc42",
+    "server_app/web/router_registry.py": "699311014321c2e61c54e5e071c0e495a996f085e28951318b703918aee89ae1",
     "server_app/web/route_registration.py": "3c4e4510bc05d7e5149c6abf2ebde4775e931281a30ff73c53276b3a374b495d",
     "server_app/web/route_specs.py": "ba91da3843f8b74f953415e6c0e3ae1eafba9adda3cc30d70d1b9fd2b68fe355",
     "server_app/web/read_routes.py": "0f2737bacd52aa9bb111c46c177d9972019ceb6fa9e8152de59dc0f8bbc4f776",
@@ -365,7 +365,7 @@
     "server_app/web/settlement_candidates.py": "98e30330864a812c12ed8e5e0e6eecedb837a5efb6f620f7fdac74b56c9c3ae4",
     "server_app/web/intake_summary.py": "33eba7143c5f9be95dbf9c6fd0378ba4e1f8c8aa81dc204f47d632f1e2ed2eb8",
     "server_app/web/infrastructure.py": "d8ced05b2be243d0a877554431f6bcf25fb0983bec1383fc4eab05b4f7d8ab57",
-    "server_app/web/pdf_exports.py": "a7731788d5923e577c6c75c229001faee29b30ec1e46d8ebc412df37c1de54a9",
+    "server_app/web/pdf_exports.py": "cef7ccbbdfac74bf48d489139547b1dd50f4cbd6f91c62ae4ee7bd692b44d4ca",
     "server_app/domains/reception/certificate_routes.py": "e3bc9ee3e3e496fb72b26ccaae517d862d2b93ac0bcc4a0d846bb86499160607",
     "server_app/repositories/filter_options.py": "b5a05b279918d936dd7f9c99816a2f123da4fd0cb5e68199f137c2f270901774",
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -797,7 +797,8 @@
           "request": "{codes:[1至200个有效伦理号]}",
           "response": "{items:[{iacuc,pi}],counts,updatedAt}；每号最多80项，counts保留完整匹配数",
           "protection": "read",
-          "clients": ["src/react/api/intakeStatistics.ts"]
+          "clients": [],
+          "lifecycle": "compatibility"
         },
         {
           "method": "GET",
@@ -819,7 +820,7 @@
           "method": "POST",
           "path": "/api/iacuc-index/upload",
           "purpose": "导入IACUC",
-          "request": "multipart file",
+          "request": "multipart CSV 文件，至少一条有效 IACUC 数据行",
           "response": "导入结果",
           "protection": "import",
           "permission": "admin"
@@ -1379,7 +1380,7 @@
       "id": "intake",
       "title": "笼卡与接收",
       "permission": "entity",
-      "clients": ["src/react/api/intake.ts"],
+      "clients": ["src/react/api/intake.ts", "src/react/api/intakeStatistics.ts"],
       "lifecycle": "supported",
       "endpoints": [
         {
@@ -1436,7 +1437,7 @@
         {
           "method": "GET",
           "path": "/api/intake-batches/summary.docx",
-          "purpose": "接收汇总Word",
+          "purpose": "按预约日期范围导出接收汇总 Word，与勾选统计共用项目负责人和品系投影",
           "request": "startDate,endDate",
           "response": "DOCX下载",
           "protection": "download",
@@ -1481,6 +1482,15 @@
           "purpose": "按所见版本批量读取笼卡打印投影；不改变状态或审计",
           "request": "{ids:[1至200个唯一ID],expectedVersions?:{id:updatedAt}}",
           "response": "{items}，仅版面、版本与卡片ID/短码/建议数量，按请求顺序；版本过期409、缺失404",
+          "permission": "login",
+          "protection": "read"
+        },
+        {
+          "method": "POST",
+          "path": "/api/intake-batches/statistics-data",
+          "purpose": "在同一只读快照核验所选批次版本，读取预约统计数据，与接收汇总 Word 共用项目负责人和品系投影",
+          "request": "{ids:[不重复批次ID],expectedVersions:{id:updatedAt}}，覆盖每个ID",
+          "response": "{items:[{id,batchNo,intakeDate,roomName,intakePurpose,quantity,finalCardCount,reporting:{iacuc,pi,strain,issue?}}]}，按请求顺序；版本过期409、缺失404",
           "permission": "login",
           "protection": "read"
         }
@@ -1650,8 +1660,8 @@
           "method": "GET",
           "path": "/api/quantity-sheets/{id}/paper-attachment",
           "purpose": "下载单张统计表的纸质附件",
-          "request": "id",
-          "response": "合成 PDF；无附件返回 404",
+          "request": "id；可选 expectedUpdatedAt",
+          "response": "合成 PDF；无附件 404，所见版本过期 409",
           "protection": "download",
           "permission": "login"
         },
@@ -1758,8 +1768,8 @@
         {
           "method": "GET",
           "path": "/api/settlement-candidates/paper-attachments",
-          "purpose": "下载同月同负责人的纸质数量统计表 ZIP",
-          "request": "month,pi",
+          "purpose": "下载结算来源的纸质数量统计表 ZIP",
+          "request": "month,pi；scope=statement 使用结算快照，缺省兼容同月同负责人",
           "response": "单表 PDF 的 ZIP；无附件返回 404",
           "protection": "download",
           "permission": "settlement_view"
@@ -1811,16 +1821,16 @@
           "method": "POST",
           "path": "/api/billing-statements/generate-by-pi",
           "purpose": "负责人结算预览或发起",
-          "request": "month,pi,sourceType,persist,initiate等；只读预览可选view:notice",
-          "response": "{statement,lines,workflow,reimbursementItem,auditLogs}；view=notice且非写入时仅{statement:{pi,month,totalAmount},sourceVersions}，来源校验不变",
+          "request": "month,pi,sourceType,persist,initiate等；预览可选 view=notice；发起可带审阅 sourceVersions",
+          "response": "{statement,lines,documentVersion,workflow,reimbursementItem,auditLogs}；view=notice 时返回通知摘要及 sourceVersions；来源变化 409",
           "protection": "billing_generate"
         },
         {
           "method": "GET",
           "path": "/api/billing-settlements/pdf",
           "purpose": "结算PDF",
-          "request": "month,pi,sourceType",
-          "response": "PDF下载",
+          "request": "month,pi,sourceType；可选 documentVersion",
+          "response": "PDF 下载；所见版本过期 409",
           "protection": "download"
         },
         {
@@ -1852,10 +1862,10 @@
           "method": "POST",
           "path": "/api/pdf-exports",
           "purpose": "排队导出 PDF 或纸质附件 ZIP",
-          "request": "{kind,ids或items}",
+          "request": "{kind,ids或items}；数量表 PDF 可带 expectedVersions，结算 PDF 的 item 可带 documentVersion",
           "response": "导出任务",
           "protection": "download",
-          "notes": "批量纸质附件使用 `quantity_paper_attachments`（`ids`）或 `settlement_paper_attachments`（`items` 中的 `month`、`pi`、`sourceType: quantity_sheet`）。任务完成后下载 ZIP。空请求或无效参数返回 400，所选统计表均无纸质附件时返回 404。"
+          "notes": "批量纸质附件使用 `quantity_paper_attachments`（`ids`）或 `settlement_paper_attachments`（`items` 中的 `month`、`pi`、`sourceType: quantity_sheet`）。任务完成后下载 ZIP。空请求或无效参数返回 400，所选统计表均无纸质附件时返回 404，PDF 所见版本过期返回 409。"
         },
         {
           "method": "GET",
@@ -1965,7 +1975,7 @@
           "path": "/api/technical-services/settlements/preview",
           "purpose": "技术服务结算预览",
           "request": "{month,pi}；只读预览可选view:notice",
-          "response": "{statement,lines,sourceVersions}；view=notice且非写入时仅{statement:{pi,month,totalAmount},sourceVersions}，来源校验不变",
+          "response": "{statement,lines,sourceVersions,documentVersion}；view=notice 时返回通知摘要及 sourceVersions",
           "protection": "read"
         },
         {
@@ -1980,8 +1990,8 @@
           "method": "POST",
           "path": "/api/technical-services/settlements/pdf",
           "purpose": "技术服务PDF",
-          "request": "{month,pi}",
-          "response": "PDF下载",
+          "request": "{month,pi,documentVersion?}",
+          "response": "PDF 下载；所见版本过期 409",
           "protection": "download"
         }
       ]
@@ -2643,8 +2653,8 @@
           "method": "GET",
           "path": "/api/quarantine/tests/{id}",
           "purpose": "单检测详情",
-          "request": "id",
-          "response": "{item,attachments,reports}，附件和报告为元数据目录",
+          "request": "id；可选 reportId",
+          "response": "{item,attachments,reports}；传 reportId 时读取所选版本的报告快照，缺失或跨检测返回 404",
           "protection": "read"
         },
         {

@@ -5,12 +5,12 @@ import { Alert, Button, Card, Collapse, Flex, Skeleton, Space, Statistic, Tag, T
 import { useMemo, useRef, useState } from "react";
 
 import type { IntakeBatchListItem } from "../../../api/contracts";
-import { useIntakeStatisticsPrincipals } from "../../../api/intakeStatistics";
+import { ApiError } from "../../../api/client";
+import { useIntakeStatistics } from "../../../api/intakeStatistics";
 import {
   buildIntakeStatistics,
   intakeStatisticsAnimals,
   intakeStatisticsCages,
-  intakeStatisticsCode,
   intakeStatisticsDate,
   intakeStatisticsPersonName,
   intakeStatisticsText,
@@ -35,15 +35,11 @@ export function IntakeStatistics({
 }
 
 function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[]; onClose: () => void }) {
-  const codes = useMemo(
-    () => [...new Set(items.map((item) => intakeStatisticsCode(item.iacuc)).filter(Boolean))].sort(),
-    [items],
-  );
-  const projects = useIntakeStatisticsPrincipals(codes);
-  const report = useMemo(() => buildIntakeStatistics(items, projects.data || {}), [items, projects.data]);
-  const waiting = codes.length > 0 && projects.isPending;
-  const unavailable = waiting || projects.isFetching || projects.isError;
-  const unresolved = Object.values(projects.data || {}).some((item) => item.issue);
+  const query = useIntakeStatistics(items);
+  const report = useMemo(() => buildIntakeStatistics(query.data || []), [query.data]);
+  const unavailable = !query.isSuccess || query.fetchStatus !== "idle";
+  const selectionChanged = query.error instanceof ApiError && [404, 409].includes(query.error.status);
+  const unresolved = query.data?.some(({ reporting }) => reporting.issue);
   const { message } = useOperationFeedback();
   const latest = useLatestRequest();
   const copying = useRef(false);
@@ -79,7 +75,7 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
       onCancel={onClose}
       footer={
         <Flex className="intake-statistics-footer" align="center" justify="space-between" gap={12} wrap>
-          <Typography.Text type="secondary">仅统计本次勾选的 {report.batches} 批</Typography.Text>
+          <Typography.Text type="secondary">仅统计本次勾选的 {items.length} 批</Typography.Text>
           <Space>
             <Button onClick={onClose}>关闭</Button>
             <Button
@@ -99,17 +95,18 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
         <Typography.Paragraph type="secondary" className="intake-statistics-description">
           按预约接收日期、饲养间和项目负责人汇总。笼数以最终笼卡张数为准，直接取材单独统计。
         </Typography.Paragraph>
-        {waiting ? (
-          <div role="status" aria-label="正在查询项目汇总表负责人">
-            <Typography.Paragraph>正在查询项目汇总表负责人…</Typography.Paragraph>
+        {query.isPending ? (
+          <div role="status" aria-label="正在读取接收统计数据">
+            <Typography.Paragraph>正在读取接收统计数据…</Typography.Paragraph>
             <Skeleton active paragraph={{ rows: 5 }} />
           </div>
-        ) : projects.isError ? (
+        ) : query.isError ? (
           <Alert
             type="error"
             showIcon
-            title="无法查询项目负责人"
-            action={<Button onClick={() => void projects.refetch()}>重试</Button>}
+            title="无法读取接收统计数据"
+            description={query.error.message}
+            action={selectionChanged ? undefined : <Button onClick={() => void query.refetch()}>重试</Button>}
           />
         ) : (
           <>
@@ -146,8 +143,8 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
                     <Button
                       size="small"
                       icon={<ActionIcon name="refresh" />}
-                      loading={projects.isFetching}
-                      onClick={() => void projects.refetch()}
+                      loading={query.isFetching}
+                      onClick={() => void query.refetch()}
                     >
                       重新查询
                     </Button>
@@ -155,7 +152,7 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
                 }
               />
             ) : null}
-            {projects.isFetching ? <Typography.Text role="status">正在重新查询项目负责人…</Typography.Text> : null}
+            {query.isFetching ? <Typography.Text role="status">正在重新读取接收统计数据…</Typography.Text> : null}
             <IntakeRoomComparison days={report.days} />
             {report.days.map((day) => (
               <Card

@@ -265,10 +265,11 @@ export interface IntakeSummaryExportParams {
   endDate: string;
 }
 
-export interface IntakeStatisticsPrincipal {
-  pi: string;
-  issue?: string;
-}
+export type IntakeStatisticsBatch = Pick<IntakeBatch, "id" | "batchNo" | "intakeDate" | "roomName" | "quantity"> & {
+  intakePurpose: IntakePurpose;
+  finalCardCount: number | null;
+  reporting: { iacuc: string; pi: string; strain: string; issue?: string };
+};
 
 export interface IntakeWriteResponse {
   item: IntakeBatch;

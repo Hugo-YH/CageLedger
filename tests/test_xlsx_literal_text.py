@@ -103,7 +103,7 @@ class XlsxLiteralTextTests(unittest.TestCase):
         for column in "BCDEFJKL NOPQR".replace(" ", ""):
             cell = monthly[f"{column}3"]
             self.assertEqual((cell.value, cell.data_type), (MARKER, "s"))
-        self.assertEqual((monthly["I3"].value, monthly["I3"].data_type), ("=G3-H3", "f"))
+        self.assertEqual((monthly["I3"].value, monthly["I3"].data_type), ("=ROUND(G3-H3,2)", "f"))
         self.assertEqual((monthly["G3"].value, monthly["G3"].data_type), (10, "n"))
         technical = workbook(build_settlement_workbook([(technical_statement(MARKER), [])])).active
         for address in ("D2", "A5", "C5", "E5"):

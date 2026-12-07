@@ -22,8 +22,19 @@ def handle_get(handler, path):
         user = handler.require_user()
         if not user:
             return True
-        with connect_db() as conn:
-            handler.send_json(catalog_payload(conn, user, view=_filters(handler.path)["view"]))
+        query = parse_qs(urlparse(handler.path).query)
+        try:
+            with connect_db() as conn:
+                handler.send_json(
+                    catalog_payload(
+                        conn,
+                        user,
+                        view=clean_text(query.get("view", [""])[0]),
+                        version=clean_text(query.get("version", [""])[0]),
+                    )
+                )
+        except LookupError as exc:
+            handler.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         return True
     if path in {
         "/api/animal-inspection-catalog/draft",

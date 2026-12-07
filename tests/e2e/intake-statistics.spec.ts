@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 
-import type { IntakeBatch } from "../../src/contracts/intake";
+import type { IntakeBatch, IntakeStatisticsBatch } from "../../src/contracts/intake";
 import { expect, openNavigationEntry, test } from "./fixtures";
 
 function sampleRows(): IntakeBatch[] {
@@ -44,17 +44,29 @@ function sampleRows(): IntakeBatch[] {
 async function prepare(page: Page, rows = sampleRows()) {
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBeTruthy();
-  const csv = [
-    "动物伦理编号,动物实验名称,项目负责人,实验负责人,项目来源",
-    ...rows.map(
-      (row, index) =>
-        `${row.iacuc},统计验收项目,${[2, 5, 10].includes(index) ? "负责人乙" : [3, 11].includes(index) ? "负责人丙" : "负责人甲"},汇总实验负责人,验收经费`,
+  const snapshots = new Map(
+    rows.map(
+      (
+        { id, batchNo, intakeDate, roomName, intakePurpose, quantity, finalCardCount, iacuc, strainStandard },
+        index,
+      ) => {
+        const pi = [2, 5, 10].includes(index) ? "负责人乙" : [3, 11].includes(index) ? "负责人丙" : "负责人甲";
+        const snapshot: IntakeStatisticsBatch = {
+          id,
+          batchNo,
+          intakeDate,
+          roomName,
+          intakePurpose: intakePurpose || "housing",
+          quantity,
+          finalCardCount,
+          reporting: iacuc
+            ? { iacuc, pi, strain: strainStandard }
+            : { iacuc, pi: "", strain: strainStandard, issue: "IACUC 未填写" },
+        };
+        return [id, snapshot];
+      },
     ),
-  ].join("\n");
-  const uploaded = await page.request.post("/api/iacuc-index/upload", {
-    multipart: { file: { name: "statistics.csv", mimeType: "text/csv", buffer: Buffer.from(csv) } },
-  });
-  expect(uploaded.ok(), await uploaded.text()).toBeTruthy();
+  );
   await page.route("**/api/intake-batches?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     const offset = Number(params.get("offset") || 0);
@@ -65,6 +77,14 @@ async function prepare(page: Page, rows = sampleRows()) {
         page: { total: rows.length, offset, limit, hasMore: offset + limit < rows.length },
       },
     });
+  });
+  await page.route("**/api/intake-batches/statistics-data", (route) => {
+    const { ids, expectedVersions } = route.request().postDataJSON() as {
+      ids: string[];
+      expectedVersions: Record<string, string>;
+    };
+    for (const id of ids) expect(expectedVersions[id]).toEqual(rows.find((row) => row.id === id)?.updatedAt);
+    return route.fulfill({ json: { items: ids.map((id) => snapshots.get(id)) } });
   });
   await page.goto("/app");
   await openNavigationEntry(page, "笼卡管理", "待接收批次");
@@ -132,25 +152,28 @@ test("statistics includes cross-page selection and copies a next-week housing br
   await expect(page.getByText("已选 8 项", { exact: true })).toBeVisible();
 });
 
-test("statistics preserves unknown records and supports retry after a project lookup failure", async ({ page }) => {
+test("statistics prevents copying during a failed snapshot read and preserves unresolved records after retry", async ({
+  page,
+}) => {
   const rows = sampleRows().slice(0, 3);
   rows[0] = { ...rows[0], intakeDate: "", roomName: "", finalCardCount: 0, iacuc: "" };
   await prepare(page, rows);
   let fail = true;
-  await page.route("**/api/iacuc-index/lookup", async (route) => {
+  await page.route("**/api/intake-batches/statistics-data", async (route) => {
     if (fail) await route.fulfill({ status: 503, json: { error: "项目汇总表暂时不可用" } });
-    else await route.continue();
+    else await route.fallback();
   });
   for (const index of [0, 1, 2]) await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
   await page.getByRole("button", { name: "统计", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "接收批次统计", exact: true });
-  await expect(dialog.getByText("有 3 批信息待确认", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("无法读取接收统计数据");
+  await expect(dialog.getByRole("button", { name: "复制接收简报", exact: true })).toBeDisabled();
+  fail = false;
+  await dialog.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(dialog.getByText("有 1 批信息待确认", { exact: true })).toBeVisible();
   await expect(dialog).toContainText("接收日期待确认");
   await expect(dialog).toContainText("另有 1 批笼数待确认");
   await expect(dialog).not.toContainText("批次旧项目负责人");
-  fail = false;
-  await dialog.getByRole("button", { name: "重新查询", exact: true }).click();
-  await expect(dialog.getByText("有 1 批信息待确认", { exact: true })).toBeVisible();
   await dialog.getByText("查看待确认明细（1 批）", { exact: true }).click();
   await expect(dialog).toContainText("IACUC 未填写");
   await expect(dialog).toContainText("最终笼卡张数未确定，笼数待确认");

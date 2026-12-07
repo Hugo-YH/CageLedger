@@ -130,8 +130,9 @@ export function fetchQuantitySheetsForPrint(ids: string[]) {
   });
 }
 
-export function downloadQuantitySheetPaperAttachment(sheetId: string) {
-  return requestDownload(`/api/quantity-sheets/${encodeURIComponent(sheetId)}/paper-attachment`);
+export function downloadQuantitySheetPaperAttachment(sheetId: string, expectedUpdatedAt?: string) {
+  const query = expectedUpdatedAt === undefined ? "" : `?${new URLSearchParams({ expectedUpdatedAt })}`;
+  return requestDownload(`/api/quantity-sheets/${encodeURIComponent(sheetId)}/paper-attachment${query}`);
 }
 
 export function useSaveQuantitySheet() {

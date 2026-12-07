@@ -702,7 +702,7 @@ test("发起结算流程 generates the notification email template", async ({ pa
   await expect(noticeModal.locator(".ant-modal-title")).toContainText("实验动物饲养费结算的通知");
   // 无底部 footer（取消/确认），关闭仅右上角 X
   await expect(noticeModal.locator(".ant-modal-footer")).toHaveCount(0);
-  // "复制并确认"按钮不与右上角关闭 X 重叠
+  // "确认并复制"按钮不与右上角关闭 X 重叠
   const overlap = await page.evaluate(() => {
     const modal = document.querySelector<HTMLElement>(".settlement-notice-modal");
     const button = modal?.querySelector<HTMLElement>(".settlement-notice-head .ant-btn");
@@ -721,9 +721,9 @@ test("发起结算流程 generates the notification email template", async ({ pa
   expect(body).toContain("材料接收点：珠江新城办公室8009");
   expect(body).toContain("系统管理员");
 
-  // 复制并确认：一次点击完成复制、发起、关闭弹窗
+  // 确认并复制：一次点击完成发起、复制和关闭弹窗
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await noticeModal.getByRole("button", { name: "复制并确认" }).click();
+  await noticeModal.getByRole("button", { name: "确认并复制" }).click();
   await expect(noticeModal).toHaveCount(0, { timeout: 10_000 });
   await expect(noticeRow).toContainText("已发起", { timeout: 10_000 });
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());

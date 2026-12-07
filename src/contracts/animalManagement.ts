@@ -185,8 +185,20 @@ export interface AnimalInspectionDetail {
 export type AnimalInspectionEdit = Pick<AnimalInspectionDetail, "item" | "answers">;
 export interface AnimalInspectionDisplay extends AnimalInspectionEdit {
   catalog: { nodes: Array<Pick<InspectionCatalogNode, "moduleCode" | "code" | "name">> };
+  conclusion?: {
+    state: "unrecorded" | "abnormal" | "draft" | "normal";
+    text: string;
+    modules: Array<{
+      code: string;
+      name: string;
+      items: Array<{ nodeCode: string; name: string; outcome: InspectionOutcome; subOption: string; note: string }>;
+    }>;
+  };
   findings: Array<
-    Pick<InspectionFindingSummary, "id" | "nodeCode" | "status" | "actionNote"> & { attachmentCount: number }
+    Pick<InspectionFindingSummary, "id" | "nodeCode" | "status" | "actionNote" | "locationHint" | "recheckDueAt"> & {
+      statusLabel?: string;
+      attachmentCount: number;
+    }
   >;
 }
 export interface InspectionCatalogSummary extends Pick<

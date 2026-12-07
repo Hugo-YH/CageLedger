@@ -75,9 +75,12 @@ class PdfExportCache:
         }
         self._latency_samples: list[float] = []
 
-    def invalidate(self, keys: list[str]):
+    def invalidate(self, keys: list[str], *, document_prefixes: tuple[str, ...] = ()):
         with self._lock:
             affected = set(keys)
+            if document_prefixes:
+                variants = self._key_locks.keys() | {job.key for job in self._jobs.values()}
+                affected.update(key for key in variants if key.startswith(document_prefixes))
             for key in affected:
                 if self._has_inflight_locked(key):
                     self._versions[key] = self._versions.get(key, 0) + 1
@@ -183,6 +186,7 @@ class PdfExportCache:
         write: Callable[[BinaryIO, Callable[[int], None]], None],
         priority: int = PDF_PRIORITY_USER,
         failure_message: str = "附件打包失败，请重试；如持续失败请联系管理员",
+        cleanup: Callable[[], None] | None = None,
     ) -> PdfExportJob:
         with self._lock:
             self._cleanup_jobs_locked(reserve=1)
@@ -196,7 +200,7 @@ class PdfExportCache:
                 priority=priority,
             )
         try:
-            self._submit(priority, lambda: self._run_batch(job.id, write, failure_message))
+            self._submit(priority, lambda: self._run_batch(job.id, write, failure_message, cleanup))
         except Exception:
             self._fail(job.id, "PDF 后台任务暂时无法启动，请重试")
             raise
@@ -344,7 +348,7 @@ class PdfExportCache:
                     self._active_keys.pop(key, None)
                 self._prune_version_locked(key)
 
-    def _run_batch(self, job_id: str, write, failure_message):
+    def _run_batch(self, job_id: str, write, failure_message, cleanup):
         self._set_status(job_id, "rendering")
         started_at = time.perf_counter()
         try:
@@ -364,6 +368,9 @@ class PdfExportCache:
             emit_event("pdf_batch_export_failed", level=logging.WARNING, error=exc, rate_limit=True, jobId=job_id)
             self._fail(job_id, failure_message)
             self._record_render(time.perf_counter() - started_at, failed=True)
+        finally:
+            if cleanup is not None:
+                cleanup()
 
     def _admit_locked(self, priority):
         active = sum(job.status in {"queued", "rendering"} for job in self._jobs.values())

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from pypdf import PdfReader
 
 from server_app.domains.animal_management import service
+from server_app.domains.animal_management.catalog_draft import get_draft, publish_draft, save_draft
 from server_app.pdf.animal_inspection import animal_inspection_html
 from server_app.pdf.cache import PdfExportCache
 from server_app.shared.concurrency import StaleWriteError
@@ -52,13 +53,13 @@ class AnimalInspectionPerformanceTests(unittest.TestCase):
         )
         for small, original in zip(display["findings"], full["findings"], strict=True):
             self.assertEqual(small["attachmentCount"], len(original["attachments"]))
-            self.assertEqual(
-                {k: v for k, v in small.items() if k != "attachmentCount"},
-                {k: original[k] for k in small if k != "attachmentCount"},
-            )
+            self.assertEqual(small["statusLabel"], "待处理")
+            comparable = {k: v for k, v in small.items() if k not in {"attachmentCount", "statusLabel"}}
+            self.assertEqual(comparable, {k: original[k] for k in comparable})
         self.assertFalse(any("finding_events" in sql for sql in statements))
         self.assertLess(len(json.dumps(display)), len(json.dumps(full)) / 3)
-        self.assertEqual(animal_inspection_html(display), animal_inspection_html(full))
+        self.assertEqual(display["conclusion"]["state"], "abnormal")
+        self.assertIn(display["conclusion"]["text"], animal_inspection_html(display))
         for view in ("display", "edit"):
             with self.assertRaises(PermissionError):
                 service.get_inspection(
@@ -89,6 +90,61 @@ class AnimalInspectionPerformanceTests(unittest.TestCase):
         self.assertEqual(self.conn.total_changes, before)
         with self.assertRaises(PermissionError):
             service.catalog_payload(self.conn, None, view="summary")
+
+    def test_conclusion_is_projected_from_answers_even_without_findings(self):
+        item, body = self.draft()
+        cases = (
+            (body["answers"], "abnormal", "其中 1 项异常"),
+            ([{**body["answers"][0], "outcome": "normal"}], "draft", "巡检草稿尚未提交"),
+            ([], "unrecorded", "暂无已记录的巡检结论"),
+        )
+        for answers, state, text in cases:
+            with self.subTest(state=state):
+                service.create_or_update_inspection(self.conn, ACTOR, item["id"], {**body, "answers": answers})
+                detail = service.get_inspection(self.conn, ACTOR, item["id"], view="display")
+                self.assertEqual(detail["findings"], [])
+                self.assertEqual(detail["conclusion"]["state"], state)
+                self.assertIn(text, detail["conclusion"]["text"])
+                html = animal_inspection_html(detail)
+                self.assertIn(detail["conclusion"]["text"], html)
+                self.assertIn("巡检草稿尚未生成异常处置项", html)
+                self.assertNotIn("已确认正常", html)
+
+    def test_new_drafts_bind_the_published_catalog_and_old_drafts_keep_their_own_version(self):
+        old, body = self.draft()
+        version = old["catalogVersion"]
+        node_code = body["answers"][0]["nodeCode"]
+        catalog = get_draft(self.conn)
+        original_name = next(node["name"] for node in catalog["nodes"] if node["code"] == node_code)
+        catalog["nodes"] = [
+            {**node, "name": "发布后的新名称"} if node["code"] == node_code else node for node in catalog["nodes"]
+        ]
+        save_draft(self.conn, ACTOR, {**catalog, "expectedUpdatedAt": catalog["version"]["updatedAt"]})
+        active = publish_draft(self.conn, ACTOR)["version"]["version"]
+        self.assertNotEqual(active, version)
+        with self.conn, self.assertRaisesRegex(StaleWriteError, "巡检标准目录已变化"):
+            service.create_or_update_inspection(self.conn, ACTOR, None, {**body, "expectedCatalogVersion": version})
+        new = service.create_or_update_inspection(self.conn, ACTOR, None, {**body, "expectedCatalogVersion": active})[
+            "item"
+        ]
+        self.assertEqual(new["catalogVersion"], active)
+        saved = service.create_or_update_inspection(
+            self.conn,
+            ACTOR,
+            old["id"],
+            {**body, "expectedCatalogVersion": version, "expectedUpdatedAt": old["updatedAt"]},
+        )["item"]
+        self.assertEqual(saved["catalogVersion"], version)
+        submitted = service.submit_inspection(self.conn, ACTOR, old["id"], {"expectedUpdatedAt": saved["updatedAt"]})
+        self.assertEqual(submitted["item"]["catalogVersion"], version)
+        history = service.catalog_payload(self.conn, ACTOR, version=version)
+        self.assertEqual(history["version"]["status"], "history")
+        for item, expected_name in ((old, original_name), (new, "发布后的新名称")):
+            with self.subTest(version=item["catalogVersion"]):
+                detail = service.get_inspection(self.conn, ACTOR, item["id"], view="display")
+                self.assertEqual(detail["catalog"]["version"]["version"], item["catalogVersion"])
+                self.assertEqual(detail["conclusion"]["modules"][0]["items"][0]["name"], expected_name)
+                self.assertIn(expected_name, animal_inspection_html(detail))
 
     def test_optional_exact_versions_reject_stale_save_and_submit_without_writes(self):
         item, body = self.draft()
@@ -166,7 +222,7 @@ class AnimalInspectionPerformanceTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     service.export_inspection_pdf(self.conn, ACTOR, item["id"])
                 render.side_effect = lambda detail: animal_inspection_html(detail).encode()
-                self.assertIn(b"resolved", service.export_inspection_pdf(self.conn, ACTOR, item["id"])[0])
+                self.assertIn("已关闭".encode(), service.export_inspection_pdf(self.conn, ACTOR, item["id"])[0])
                 self.assertEqual(render.call_count, 5)
 
     def test_versioned_submission_refreshes_room_snapshot_without_saving_answers_again(self):
@@ -265,6 +321,12 @@ class AnimalInspectionPerformanceTests(unittest.TestCase):
             handler.path = "/api/animal-inspection-catalog?view=summary"
             animal_inspection.handle_get(handler, "/api/animal-inspection-catalog")
             self.assertIn("moduleItemCounts", handler.response)
+            handler.path = f"/api/animal-inspection-catalog?version={item['catalogVersion']}"
+            animal_inspection.handle_get(handler, "/api/animal-inspection-catalog")
+            self.assertEqual(handler.response["version"]["version"], item["catalogVersion"])
+            handler.path = "/api/animal-inspection-catalog?version=unpublished"
+            animal_inspection.handle_get(handler, "/api/animal-inspection-catalog")
+            self.assertEqual(handler.status, 404)
 
     def test_real_pdf_uses_display_projection_and_reuses_artifact(self):
         item, _ = self.draft()

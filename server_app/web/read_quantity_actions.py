@@ -6,6 +6,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlparse
 
 from server_app.db import connect_db
+from server_app.domains.billing.frozen import frozen_statement
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
 from server_app.domains.quantity.facade import (
     get_quantity_sheet,
@@ -19,6 +20,7 @@ from server_app.domains.quantity.paper_attachments import (
     open_paper_attachment,
     paper_metadata,
     paper_zip_filename,
+    statement_paper_attachment_rows,
     write_paper_zip,
 )
 from server_app.http import send_file_download
@@ -26,6 +28,7 @@ from server_app.repositories.billing import find_latest_quantity_sheet_pi as fin
 from server_app.repositories.payload import read_payloads
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, attachment_rows_for_sheets
 from server_app.shared import clean_text
+from server_app.shared.concurrency import StaleWriteError, require_exact_version
 from server_app.web.pdf_exports import download_quantity_sheet_pdf
 
 
@@ -104,9 +107,18 @@ class ReadQuantityActionsMixin:
         user = self.require_user()
         if not user:
             return
+        versions = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("expectedUpdatedAt")
         try:
             with connect_db() as conn:
-                validate_quantity_sheet_permission(user, get_quantity_sheet(conn, sheet_id))
+                conn.execute("BEGIN")
+                sheet = get_quantity_sheet(conn, sheet_id)
+                validate_quantity_sheet_permission(user, sheet)
+                if versions is not None:
+                    require_exact_version(
+                        sheet.get("updatedAt"),
+                        versions[0] if len(versions) == 1 else None,
+                        "数量统计表已更新，请重新读取预览后下载附件。",
+                    )
                 rows = attachment_rows_for_sheets(conn, [sheet_id])
             if not rows:
                 raise LookupError("这张数量统计表尚未上传纸质附件")
@@ -116,27 +128,45 @@ class ReadQuantityActionsMixin:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except PaperAttachmentUnavailable as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
 
     def get_settlement_quantity_paper_zip(self, path):
-        if not self.require_user():
+        user = self.require_user()
+        if not user:
             return
         query = parse_qs(urlparse(self.path).query)
         month = clean_text(query.get("month", [""])[0])
         pi = clean_text(query.get("pi", [""])[0])
+        scope = query.get("scope", [""])[0]
         if not pi or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
             self.send_json({"error": "请提供有效的统计月份和项目负责人"}, HTTPStatus.BAD_REQUEST)
             return
-        with connect_db() as conn:
-            rows = attachment_rows_for_scopes(conn, [(month, pi)])
-        if not rows:
-            self.send_json({"error": "该项目负责人在所选月份没有纸质附件"}, HTTPStatus.NOT_FOUND)
+        if scope not in ("", "statement"):
+            self.send_json({"error": "附件读取范围无效"}, HTTPStatus.BAD_REQUEST)
             return
         try:
+            with connect_db() as conn:
+                conn.execute("BEGIN")
+                frozen = frozen_statement(conn, month, pi, "pi_merged_quantity_sheet") if scope == "statement" else None
+                if frozen:
+                    validate_quantity_sheet_permission(user, frozen[0])
+                    rows = statement_paper_attachment_rows(conn, frozen[0], {"month": month, "pi": pi})
+                else:
+                    rows = attachment_rows_for_scopes(conn, [(month, pi)])
+            if not rows:
+                raise LookupError("所选结算范围没有纸质附件")
             with tempfile.TemporaryFile() as archive:
                 write_paper_zip(rows, archive)
                 send_file_download(self, archive, paper_zip_filename(month, pi), "application/zip")
+        except LookupError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except PermissionError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
         except PaperAttachmentUnavailable as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
 
@@ -146,6 +176,7 @@ class ReadQuantityActionsMixin:
             return
         try:
             with connect_db() as conn:
+                conn.execute("BEGIN")
                 sheet = get_quantity_sheet(conn, sheet_id)
                 validate_quantity_sheet_permission(user, sheet)
                 self.send_json({"item": quantity_sheet_presentation(conn, [sheet])[0]})

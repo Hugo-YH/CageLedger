@@ -7,6 +7,8 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 from server_app.cache import invalidate_data_cache, invalidate_data_cache_prefixes
+from server_app.composition import generate_billing_statement_by_pi
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.monthly_summary import build_monthly_summary_xlsx, build_pi_reimbursement_context
 from server_app.domains.reimbursement_ledger.service import (
     confirm_allocation,
@@ -23,6 +25,7 @@ from server_app.domains.workflow.permissions import require_workflow_withdrawal,
 from server_app.pdf.documents import billing_statement_html
 from server_app.persistence.bootstrap import initialize_schema
 from server_app.shared.concurrency import StaleWriteError
+from server_app.web.pdf_exports import _start_billing_export
 
 ADMIN = {"id": "admin", "displayName": "管理员", "role": "admin", "username": "admin"}
 STAFF = {"id": "staff", "displayName": "同名管理员", "role": "room_admin", "username": "staff"}
@@ -74,6 +77,37 @@ class TechnicalServiceTests(unittest.TestCase):
             return settlement.initiate(
                 self.conn, ADMIN, {"month": "2026-10", "pi": "纪老师", "sourceVersions": preview["sourceVersions"]}
             )
+
+    def test_single_async_pdf_respects_the_reviewed_technical_service_scope(self):
+        source = self.save()
+        scope = {"month": "2026-10", "pi": "纪老师", "sourceType": repo.SOURCE_TYPE}
+        result = settlement.preview(self.conn, ADMIN, scope)
+        item = {**scope, "documentVersion": settlement_document_revision(result["statement"], result["lines"])}
+
+        def queue(item):
+            return _start_billing_export(
+                [item], ADMIN, lambda: self.conn, None, None, generate_billing_statement_by_pi, str
+            )
+
+        with (
+            patch("server_app.web.pdf_exports.pdf_export_cache.enqueue_artifact") as enqueue,
+            patch("server_app.web.pdf_exports.render_billing_statement_pdf", return_value=b"%PDF example") as render,
+        ):
+            queue(item)
+            job = enqueue.call_args.kwargs
+            self.assertIn("技术服务费", job["filename"])
+            self.assertEqual(job["render"](), b"%PDF example")
+            self.assertEqual(render.call_args.args[0]["sourceType"], repo.SOURCE_TYPE)
+            self.assertEqual(render.call_args.args[0]["totalAmount"], result["statement"]["totalAmount"])
+
+            self.save(
+                self.sheet(rows=[{"date": "2026-10-01", "quantity": 3}]),
+                identity=source["id"],
+                expected=source["updatedAt"],
+            )
+            with self.assertRaisesRegex(StaleWriteError, "结算单已更新"):
+                queue(item)
+            enqueue.assert_called_once()
 
     def test_sheet_column_filters_facets_and_pagination(self):
         for index, item in enumerate(repo.catalog(self.conn)[:12]):
@@ -530,12 +564,19 @@ class TechnicalServiceTests(unittest.TestCase):
     def test_price_snapshot_and_summary_facility_only_service(self):
         first = self.save()
         self.save(self.sheet(id="island", facility="bioisland", customerType="external"))
+        with self.conn:
+            self.conn.execute(
+                "UPDATE experiment_applications SET payload=json_set(payload,'$.projectEndDate','2026-12-31') WHERE id='app'"
+            )
         result = self.start()
         self.assertEqual(result["statement"]["totalAmount"], 700)
-        summary = merge_service_rows([], settlement.export_sheets(self.conn, "2026-10"), {}, {})
+        summary = merge_service_rows(
+            [], settlement.export_sheets(self.conn, "2026-10"), {"Z2026001": {"projectEndDate": "2029-12-31"}}, {}
+        )
         self.assertEqual(
             {r["facility"]: r["technicalServiceAmount"] for r in summary}, {"珠江新城": 300, "生物岛": 400}
         )
+        self.assertEqual({r["projectEndDate"] for r in summary}, {"2026-12-31"})
         workbook = load_workbook(io.BytesIO(build_monthly_summary_xlsx("2026-10", summary)), data_only=False)
         self.assertEqual(workbook.active["S2"].value, "技术服务费（元）")
         self.assertEqual(sum(workbook.active.cell(i, 19).value for i in (3, 4)), 700)

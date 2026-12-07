@@ -8,6 +8,7 @@ import {
   useRefreshAnimalInspections,
 } from "../../api/animalManagement";
 import { useRooms } from "../../api/infrastructure";
+import { ApiError } from "../../api/client";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { uploadInspectionPhotos } from "./inspectionPhotoUploads";
@@ -17,6 +18,7 @@ import { inspectionAnswerKey, resumeInspectionId, setResumeInspectionId } from "
 export function useInspectionEntryEditor() {
   const feedback = useOperationFeedback();
   const [draftId, setDraftId] = useState(resumeInspectionId);
+  const [catalogVersion, setCatalogVersion] = useState("");
   const [facility, setFacility] = useState("");
   const [roomId, setRoomId] = useState("");
   const [modules, setModules] = useState<InspectionModuleCode[]>(["basicAssessment"]);
@@ -32,7 +34,7 @@ export function useInspectionEntryEditor() {
   const [initializedId, setInitializedId] = useState("");
   const lastSaved = useRef<{ id: string; updatedAt: string; fingerprint: string } | null>(null);
   const [savedFingerprint, setSavedFingerprint] = useState("");
-  const catalog = useAnimalInspectionCatalog();
+  const catalog = useAnimalInspectionCatalog(catalogVersion, !draftId || Boolean(catalogVersion));
   const bootstrap = useRooms();
   const detail = useAnimalInspectionEdit(draftId, !busy && initializedId !== draftId);
   const save = useSaveAnimalInspection();
@@ -69,6 +71,7 @@ export function useInspectionEntryEditor() {
     const item = detail.data?.item;
     if (!item || item.id !== draftId || initializedId === item.id || detail.isFetching || detail.isError) return;
     setInitializedId(item.id);
+    setCatalogVersion(item.catalogVersion);
     setFacility(item.facility || "");
     setRoomId(item.roomId);
     setModules(item.moduleCodes);
@@ -122,17 +125,24 @@ export function useInspectionEntryEditor() {
   }, []);
 
   async function persistSnapshot(frozen: typeof snapshot, deferInvalidate: boolean) {
-    const response = await save.mutateAsync({
-      id: draftId || undefined,
-      ...frozen,
-      expectedUpdatedAt: lastSaved.current?.id === draftId ? lastSaved.current.updatedAt : undefined,
-      deferInvalidate,
-    });
+    const response = await save
+      .mutateAsync({
+        id: draftId || undefined,
+        ...frozen,
+        expectedUpdatedAt: lastSaved.current?.id === draftId ? lastSaved.current.updatedAt : undefined,
+        expectedCatalogVersion: catalog.data?.version?.version,
+        deferInvalidate,
+      })
+      .catch(async (error: unknown) => {
+        if (!draftId && error instanceof ApiError && error.status === 409) await catalog.refetch();
+        throw error;
+      });
     const saved = { id: response.item.id, updatedAt: response.item.updatedAt, fingerprint: JSON.stringify(frozen) };
     lastSaved.current = saved;
     setInitializedId(saved.id);
     setSavedFingerprint(saved.fingerprint);
     setDraftId(saved.id);
+    setCatalogVersion(response.item.catalogVersion);
     setResumeInspectionId(saved.id);
     return saved;
   }
@@ -217,6 +227,7 @@ export function useInspectionEntryEditor() {
       const failed = await uploadPhotos(uploads);
       setResumeInspectionId("");
       setDraftId("");
+      setCatalogVersion("");
       setInitializedId("");
       lastSaved.current = null;
       setSavedFingerprint(saved.fingerprint);

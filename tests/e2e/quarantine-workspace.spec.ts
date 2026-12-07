@@ -248,13 +248,27 @@ test("quarantine worklists show persisted records, reports and scoped activity",
     await page.screenshot({ path, animations: "disabled" });
     await testInfo.attach(`report-ledger-${width}`, { path, contentType: "image/png" });
   }
-  await row.getByRole("button", { name: "查看报告" }).click();
-  await expect(page.getByText("已出具报告版本", { exact: true })).toBeVisible();
   const reports = await (
     await page.request.get(`/api/quarantine/reports?search=${encodeURIComponent(batch.name)}`)
   ).json();
   expect(reports.items[0].testId).toBe(record.id);
   expect(reports.items[0].snapshot).toBeUndefined();
+  const reportId = reports.items[0].id;
+  const archivedDetail = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/quarantine/tests/${record.id}` &&
+      new URL(response.url()).searchParams.get("reportId") === reportId,
+  );
+  await row.getByRole("button", { name: "查看报告" }).click();
+  expect((await archivedDetail).ok()).toBe(true);
+  await expect(page.getByText("正在查看所选报告出具时的归档快照", { exact: true })).toBeVisible();
+  const download = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/quarantine/reports/${reportId}`,
+  );
+  await page.getByRole("button", { name: "下载PDF报告", exact: true }).click();
+  expect((await download).headers()["content-type"]).toContain("application/pdf");
+  await page.getByRole("tab", { name: "报告版本（1）", exact: true }).click();
+  await expect(page.getByText("已出具报告版本", { exact: true })).toBeVisible();
   const response = await page.request.get(`/api/quarantine/reports/${reports.items[0].id}`);
   expect((await response.body()).subarray(0, 5).toString()).toBe("%PDF-");
 });

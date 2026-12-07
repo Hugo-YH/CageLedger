@@ -1,7 +1,11 @@
 import copy
+import json
 import sqlite3
 import unittest
+from contextlib import closing
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
@@ -9,10 +13,12 @@ from docx import Document
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
-from server_app.domains.intake import summary
+from server_app.domains.intake import reporting, summary
+from server_app.domains.intake.read_service import statistics_data
 from server_app.persistence.intake_identifiers import ensure_intake_identifier_schema
 from server_app.repositories.entities import upsert_intake_batch
-from server_app.web import intake_summary
+from server_app.shared.concurrency import StaleWriteError
+from server_app.web import intake_reads, intake_summary
 
 
 def reservation(index=1, **overrides):
@@ -50,6 +56,19 @@ def document_text(document):
 
 
 class IntakeSummaryTests(unittest.TestCase):
+    def word(self, entries, end_date="2026-10-12"):
+        return Document(
+            BytesIO(
+                summary.generate(
+                    {
+                        "startDate": "2026-10-12",
+                        "endDate": end_date,
+                        "batches": reporting.project_batches(self.conn, entries),
+                    }
+                )
+            )
+        )
+
     def test_supplier_priority_groups_each_company_within_date_and_room_without_mutating_entries(self):
         entries = [
             reservation(1, roomName="8101", supplier="广东药康", status="printed"),
@@ -64,9 +83,7 @@ class IntakeSummaryTests(unittest.TestCase):
             reservation(10, roomName="8101", supplier=""),
         ]
         original = copy.deepcopy(entries)
-        document = Document(
-            BytesIO(summary.generate({"startDate": "2026-10-12", "endDate": "2026-10-13", "batches": entries}))
-        )
+        document = self.word(entries, "2026-10-13")
         batch_numbers = [table.rows[0].cells[-1].text.removeprefix("批次号：") for table in document.tables]
         expected_indices = [8, 3, 7, 1, 5, 2, 6, 4, 10, 9]
         self.assertEqual(batch_numbers, [reservation(index)["batchNo"] for index in expected_indices])
@@ -108,7 +125,15 @@ class IntakeSummaryTests(unittest.TestCase):
             status TEXT, updated_at TEXT, payload TEXT)""")
         ensure_intake_identifier_schema(self.conn)
         self.conn.execute("CREATE INDEX idx_intake_date ON intake_batches(intake_date)")
+        self.conn.execute("CREATE TABLE experiment_applications (payload TEXT, imported_at TEXT)")
+        self.add_project("Z2026001", "索引项目负责人")
         self.addCleanup(self.conn.close)
+
+    def add_project(self, code, pi):
+        self.conn.execute(
+            "INSERT INTO experiment_applications (payload, imported_at) VALUES (?, ?)",
+            (json.dumps({"iacuc": code, "pi": pi}), "2026-10-10T10:00:00"),
+        )
 
     def test_interval_includes_both_days_and_all_statuses_without_page_limit_or_writes(self):
         for index in range(125):
@@ -152,20 +177,18 @@ class IntakeSummaryTests(unittest.TestCase):
             reservation(1, roomName="8103", quantity=0, husbandryDays=0),
         ]
         original = copy.deepcopy(entries)
-        document = Document(
-            BytesIO(summary.generate({"startDate": "2026-10-12", "endDate": "2026-10-13", "batches": entries}))
-        )
+        document = self.word(entries, "2026-10-13")
         content = document_text(document)
         for value in [
             "共 3 批",
-            "预约人（项目负责人）",
-            "C57 <原文> & ICR",
+            "项目负责人：索引项目负责人 · 实验负责人：预约人",
+            "标准化品系",
             "数量：0",
             "Z2026001",
             "｜已接收｜",
         ]:
             self.assertIn(value, content)
-        self.assertNotIn("标准化品系", content)
+        self.assertNotIn("C57 <原文> & ICR", content)
         self.assertIn("｜未打印｜", content)
         for removed in (
             "预约原文：",
@@ -208,10 +231,8 @@ class IntakeSummaryTests(unittest.TestCase):
         self.assertNotIn("饲养房间", content)
 
     def test_detail_rows_use_fixed_half_and_third_widths_without_borders_or_fixed_heights(self):
-        item = reservation(supplier="很长的供应商名称" * 8, strainRaw="长品系名称" * 8)
-        document = Document(
-            BytesIO(summary.generate({"startDate": "2026-10-12", "endDate": "2026-10-12", "batches": [item]}))
-        )
+        item = reservation(supplier="很长的供应商名称" * 8, strainRaw="长品系名称" * 8, strainStandard="-")
+        document = self.word([item])
         table = document.tables[0]
         self.assertFalse(table.autofit)
         indent = int(table._tbl.tblPr.find(qn("w:tblInd")).get(qn("w:w")))
@@ -234,6 +255,7 @@ class IntakeSummaryTests(unittest.TestCase):
         item = reservation(
             owner="",
             pi="",
+            iacuc="UNKNOWN",
             quantity=None,
             strainRaw="",
             strainStandard="备用品系",
@@ -241,11 +263,9 @@ class IntakeSummaryTests(unittest.TestCase):
             rawMessage="",
             finalCardCount=None,
         )
-        document = Document(
-            BytesIO(summary.generate({"startDate": "2026-10-12", "endDate": "2026-10-12", "batches": [item]}))
-        )
+        document = self.word([item])
         content = document_text(document)
-        for value in ["负责人未填写", "数量：未填写", "备用品系", "合法文本"]:
+        for value in ["项目负责人：待确认", "项目汇总表未找到该 IACUC", "数量：未填写", "备用品系", "合法文本"]:
             self.assertIn(value, content)
         self.assertNotIn("预约原文：", content)
 
@@ -253,15 +273,14 @@ class IntakeSummaryTests(unittest.TestCase):
         item = reservation(
             purchaseOrderNo="PO202610005",
             strainRaw="品系：A <B>",
+            strainStandard="",
             supplier="供应商：按预约原样记录\n第二行供应商",
             project="示例项目",
             receiverName="示例接收人",
             vetPhone="020-12345678",
             notes="供应商：按预约原样记录\n第二行备注",
         )
-        document = Document(
-            BytesIO(summary.generate({"startDate": "2026-10-12", "endDate": "2026-10-12", "batches": [item]}))
-        )
+        document = self.word([item])
         details = [p for p in paragraphs(document) if any(run.bold is False for run in p.runs)]
         labels = {run.text for p in details for run in p.runs if run.bold}
         self.assertEqual(
@@ -289,9 +308,7 @@ class IntakeSummaryTests(unittest.TestCase):
                 any("media/" in name or "custom.xml" in name or "comments" in name for name in archive.namelist())
             )
         entries = [reservation(i, status=status) for i, status in enumerate(summary.STATUS_LABELS)]
-        document = Document(
-            BytesIO(summary.generate({"startDate": "2026-10-12", "endDate": "2026-10-12", "batches": entries}))
-        )
+        document = self.word(entries)
         content = document_text(document)
         for label in summary.STATUS_LABELS.values():
             self.assertIn(f"｜{label}｜", content)
@@ -304,10 +321,10 @@ class IntakeSummaryTests(unittest.TestCase):
             connect.assert_not_called()
         handler.send_download.assert_not_called()
         upsert_intake_batch(self.conn, reservation())
+        self.conn.commit()
         for role in ("admin", "room_admin"):
             handler.require_user.return_value = {"role": role, "roomIds": []}
-            with patch.object(intake_summary, "connect_db") as connect:
-                connect.return_value.__enter__.return_value = self.conn
+            with patch.object(intake_summary, "connect_db", return_value=self.conn):
                 self.assertTrue(intake_summary.handle(handler, "/api/intake-batches/summary.docx"))
             data, name, mime = handler.send_download.call_args.args
             self.assertEqual(name, "接收汇总_2026-10-12_2026-10-12.docx")
@@ -317,6 +334,109 @@ class IntakeSummaryTests(unittest.TestCase):
         self.assertTrue(intake_summary.handle(handler, "/api/intake-batches/summary.docx"))
         self.assertEqual(handler.send_json.call_args.args[1], 400)
         self.assertFalse(intake_summary.handle(handler, "/api/intake-batches"))
+
+    def test_selection_requires_current_versions_and_shares_word_projection(self):
+        present = reservation(1, iacuc=" z2026001 ")
+        conflict = reservation(2, iacuc="Z2026002", strainStandard="-", strainRaw="历史品系")
+        unresolved = reservation(3, iacuc="", strainStandard="", strainRaw="-")
+        for item in (present, conflict, unresolved):
+            upsert_intake_batch(self.conn, item)
+        self.add_project("Z20260010", "前缀类似的项目")
+        for _ in range(80):
+            self.add_project("Z2026002", "负责人甲")
+        self.add_project("Z2026002", "负责人乙")
+        actor = {"id": "staff"}
+        body = {
+            "ids": [conflict["id"], present["id"], unresolved["id"]],
+            "expectedVersions": {item["id"]: item["updatedAt"] for item in (present, conflict, unresolved)},
+        }
+        before = self.conn.total_changes
+        statistics = statistics_data(self.conn, actor, body)["items"]
+        word = summary.snapshot(self.conn, "2026-10-12", "2026-10-12")["batches"]
+        self.assertEqual([item["id"] for item in statistics], body["ids"])
+        self.assertEqual(
+            {item["id"]: item["reporting"] for item in statistics}, {item["id"]: item["reporting"] for item in word}
+        )
+        self.assertEqual(statistics[0]["reporting"]["pi"], "")
+        self.assertIn("不唯一", statistics[0]["reporting"]["issue"])
+        self.assertEqual(statistics[0]["reporting"]["strain"], "历史品系")
+        self.assertEqual(
+            statistics[1]["reporting"], {"iacuc": "Z2026001", "pi": "索引项目负责人", "strain": "标准化品系"}
+        )
+        self.assertEqual(statistics[2]["reporting"], {"iacuc": "", "pi": "", "issue": "IACUC 未填写", "strain": ""})
+        self.assertNotIn("owner", statistics[0])
+        self.assertNotIn("rawMessage", statistics[0])
+        with self.assertRaises(ValueError):
+            statistics_data(self.conn, actor, {"ids": body["ids"]})
+        with self.assertRaises(LookupError):
+            statistics_data(self.conn, actor, {"ids": ["removed"], "expectedVersions": {"removed": "old"}})
+        with self.assertRaises(StaleWriteError):
+            statistics_data(self.conn, actor, {**body, "expectedVersions": dict.fromkeys(body["ids"], "old")})
+        self.assertEqual(self.conn.total_changes, before)
+
+    def test_word_uses_legacy_index_only_if_no_import_and_never_uses_batch_pi(self):
+        item = reservation(pi="预约旧姓名")
+        with TemporaryDirectory() as directory:
+            data_path = Path(directory) / "data.json"
+            legacy_path = Path(directory) / "legacy.json"
+            legacy_path.write_text(json.dumps([{"iacuc": item["iacuc"], "pi": "历史索引负责人"}]), encoding="utf-8")
+            with patch.multiple(reporting, IACUC_INDEX_PATH=data_path, LEGACY_IACUC_INDEX_PATH=legacy_path):
+                modern = document_text(self.word([item]))
+                self.assertIn("索引项目负责人", modern)
+                self.assertNotIn("历史索引负责人", modern)
+                self.conn.execute("DELETE FROM experiment_applications")
+                historical = document_text(self.word([item]))
+                self.assertIn("历史索引负责人", historical)
+                self.assertNotIn("预约旧姓名", historical)
+
+    def test_statistics_handler_requires_a_user_and_reports_stale_selection(self):
+        handler = Mock()
+        handler.current_user.return_value = None
+        with patch.object(intake_reads, "connect_db") as connect:
+            self.assertEqual(intake_reads.intake_statistics_data_handler(handler, {}).status, 401)
+            connect.assert_not_called()
+        item = reservation()
+        upsert_intake_batch(self.conn, item)
+        self.conn.commit()
+        handler.current_user.return_value = {"id": "staff", "role": "room_admin"}
+        handler.read_json_body.return_value = {"ids": [item["id"]], "expectedVersions": {item["id"]: "outdated"}}
+        with patch.object(intake_reads, "connect_db", return_value=self.conn):
+            self.assertEqual(intake_reads.intake_statistics_data_handler(handler, {}).status, 409)
+
+    def test_statistics_keeps_its_batch_and_project_reads_in_one_snapshot(self):
+        item = reservation()
+        upsert_intake_batch(self.conn, item)
+        self.conn.commit()
+        with (
+            TemporaryDirectory() as directory,
+            closing(sqlite3.connect(Path(directory) / "intake.sqlite3")) as reader,
+            closing(sqlite3.connect(Path(directory) / "intake.sqlite3")) as writer,
+        ):
+            self.conn.backup(writer)
+            writer.execute("PRAGMA journal_mode=WAL")
+            reader.row_factory = sqlite3.Row
+            lookup = reporting.read_iacuc_index
+
+            def commit_before_index_read(*args):
+                with writer:
+                    writer.execute(
+                        "UPDATE experiment_applications SET payload = ?",
+                        (json.dumps({"iacuc": item["iacuc"], "pi": "重新导入的负责人"}),),
+                    )
+                return lookup(*args)
+
+            handler = Mock()
+            handler.current_user.return_value = {"id": "staff"}
+            handler.read_json_body.return_value = {
+                "ids": [item["id"]],
+                "expectedVersions": {item["id"]: item["updatedAt"]},
+            }
+            with patch.object(intake_reads, "connect_db", return_value=reader):
+                with patch.object(reporting, "read_iacuc_index", side_effect=commit_before_index_read):
+                    original = intake_reads.intake_statistics_data_handler(handler, {}).payload
+                fresh = intake_reads.intake_statistics_data_handler(handler, {}).payload
+            self.assertEqual(original["items"][0]["reporting"]["pi"], "索引项目负责人")
+            self.assertEqual(fresh["items"][0]["reporting"]["pi"], "重新导入的负责人")
 
 
 if __name__ == "__main__":

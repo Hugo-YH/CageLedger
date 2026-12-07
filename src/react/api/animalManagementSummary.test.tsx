@@ -6,6 +6,7 @@ import {
   useAnimalFindings,
   useAnimalInspection,
   useAnimalInspections,
+  useAnimalInspectionCatalog,
   useAnimalInspectionCatalogSummary,
   usePublishInspectionCatalogDraft,
   useRestoreInspectionCatalogVersion,
@@ -71,6 +72,19 @@ function setupClient() {
 function jsonResponse(value: unknown) {
   return new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
 }
+
+it("loads a saved draft's historical catalog in a separate query from the active catalog", async () => {
+  const { client, wrapper } = setupClient();
+  client.setQueryData(queryKeys.animalInspectionCatalog, fullCatalog);
+  const historical = { ...fullCatalog, version: { ...fullCatalog.version, version: "v0", status: "history" } };
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(historical));
+  const hook = renderHook(() => useAnimalInspectionCatalog("v0"), { wrapper });
+  await waitFor(() => expect(hook.result.current.data).toEqual(historical));
+  expect(String(fetchSpy.mock.calls[0][0])).toBe("/api/animal-inspection-catalog?version=v0");
+  expect(client.getQueryData(queryKeys.animalInspectionCatalog)).toEqual(fullCatalog);
+  hook.unmount();
+  client.clear();
+});
 
 it("reuses a fresh full catalog for standards without extending its freshness", async () => {
   const { client, wrapper } = setupClient();

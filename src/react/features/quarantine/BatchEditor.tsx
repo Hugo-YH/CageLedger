@@ -4,14 +4,14 @@ import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { ListRefreshStatus } from "../../components/ui";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, AutoComplete, Button, Card, Collapse, DatePicker, Form, Space, Table, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";
 import type { QuarantineBatch, QuarantineSource } from "../../../contracts/quarantine";
 import { useQuarantineSources, useQuarantineWrite, useQuarantineQuery } from "../../api/quarantine";
-import { id, sourceLabel } from "./shared";
+import { id, intakeSource, quarantineReceiptDate, sourceLabel } from "./shared";
 
 export function BatchEditor({
   initial,
@@ -43,15 +43,16 @@ export function BatchEditor({
   const [numberTouched, setNumberTouched] = useState(false);
   const [page, setPage] = useState(1);
   const sources = useQuarantineSources("", "", page, true);
+  const datedSources = draft.sources.filter((source) => source.intakeDate);
+  const actualSources = datedSources.filter((source) => source.receiptDateSource === "actual");
   const businessDate =
-    draft.sources
-      .map((source) => source.intakeDate)
-      .filter(Boolean)
-      .sort()[0] ?? dayjs().format("YYYY-MM-DD");
+    (actualSources.length ? actualSources : datedSources).map((source) => source.intakeDate).sort()[0] ??
+    dayjs().format("YYYY-MM-DD");
   const nextNumber = useQuarantineQuery<{ batchNo: string }>(
     `batch-number?businessDate=${encodeURIComponent(businessDate)}`,
     !initial,
   );
+  const batchNo = initial || numberTouched ? draft.batchNo : nextNumber.data?.batchNo;
   const suppliers = useQuarantineQuery<{ items: string[] }>("supplier-options");
   const write = useQuarantineWrite();
   const saving = useRef(false);
@@ -69,21 +70,15 @@ export function BatchEditor({
     ...(initial?.sources ?? [])
       .filter((source) => !source.manual && source.intakeId)
       .map((source) => ({ ...source, id: source.intakeId })),
-    ...(sources.data?.items ?? []),
+    ...(sources.data?.items ?? []).map((source) => ({
+      ...source,
+      intakeDate: source.receiptDate ?? source.intakeDate,
+    })),
   ].filter((source) => {
     if (!source.id || seenIntakes.has(source.id)) return false;
     seenIntakes.add(source.id);
     return true;
   });
-  useEffect(() => {
-    if (!initial && !numberTouched && nextNumber.data?.batchNo) {
-      setDraft((current) =>
-        current.batchNo === nextNumber.data.batchNo
-          ? current
-          : { ...current, batchNo: nextNumber.data.batchNo, name: nextNumber.data.batchNo },
-      );
-    }
-  }, [initial, nextNumber.data?.batchNo, numberTouched]);
   const confirmLeave = useUnsavedChanges(dirty, write.isPending);
   function updateDraft(value: QuarantineBatch) {
     setDraft(value);
@@ -113,15 +108,19 @@ export function BatchEditor({
   }
   async function save() {
     if (saving.current) return;
+    if (!batchNo) {
+      setError("请填写检疫批次编号");
+      return;
+    }
     saving.current = true;
     setError("");
     try {
       await write.mutateAsync({
         path: initial ? `batches/${initial.id}` : "batches",
         method: initial ? "PUT" : "POST",
-        body: { item: draft, expectedUpdatedAt: initial?.updatedAt },
+        body: { item: { ...draft, batchNo, name: batchNo }, expectedUpdatedAt: initial?.updatedAt },
       });
-      feedback.success("检疫批次已保存", draft.batchNo || draft.name);
+      feedback.success("检疫批次已保存", batchNo);
       onSaved(draft.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
@@ -155,11 +154,15 @@ export function BatchEditor({
             <Form.Item
               label="检疫批次编号"
               required
-              extra={initial ? "批次编号首次保存后不可修改" : `默认按业务日期 ${businessDate} 生成，保存前可以修改`}
+              extra={
+                initial
+                  ? "批次编号首次保存后不可修改"
+                  : `默认按${actualSources.length ? "最早实收日期" : "参考日期"} ${businessDate} 生成，保存前可以修改`
+              }
             >
               <Input
                 aria-label="检疫批次编号"
-                value={draft.batchNo}
+                value={batchNo ?? ""}
                 disabled={Boolean(initial)}
                 placeholder="例如：B26090901"
                 maxLength={initial ? undefined : 9}
@@ -201,7 +204,10 @@ export function BatchEditor({
                 showSizeChanger: false,
               }}
               columns={[
-                { title: "到货日期", dataIndex: "intakeDate" },
+                {
+                  title: "到货日期",
+                  render: (_, source) => quarantineReceiptDate(source.intakeDate, source.receiptDateSource),
+                },
                 { title: "供应商", dataIndex: "supplier" },
                 { title: "课题组", dataIndex: "pi", render: (value: string) => formatPersonNames(value) },
                 { title: "种类", render: (_, row) => speciesLabel(row.species) || "—" },
@@ -234,7 +240,7 @@ export function BatchEditor({
                           const existing = initial?.sources.find((source) => source.intakeId === row.id);
                           updateDraft({
                             ...draft,
-                            sources: [...draft.sources, existing ?? { ...row, id: id(), intakeId: row.id }],
+                            sources: [...draft.sources, existing ?? intakeSource(row)],
                           });
                         }}
                       >

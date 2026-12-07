@@ -1,6 +1,8 @@
 import re
 
+from server_app.domains.iacuc.rules import normalize_iacuc_number
 from server_app.shared import as_float, as_int, clean_text, new_id
+from server_app.shared.quantity_balances import resolve_daily_balances
 
 from .charging import dates_in_month
 from .profiles import billing_profile_for_room
@@ -67,7 +69,7 @@ def custom_billing_quantity_for_day(sheet, line_date, available_count, *, segmen
     )
 
 
-def validate_custom_billing_segments(sheets, rooms):
+def validate_custom_billing_segments(sheets, rooms, *, balances=None):
     configured = []
     for sheet in sheets or []:
         segments = sheet.get("customBillingSegments")
@@ -80,7 +82,8 @@ def validate_custom_billing_segments(sheets, rooms):
 
     room_by_id = {room.get("id"): room for room in rooms or []}
     # Transfers from sheets without custom pricing still affect configured balances.
-    balances = resolve_quantity_sheet_daily_counts(sheets, room_by_id)
+    if balances is None:
+        balances = resolve_quantity_sheet_daily_counts(sheets, room_by_id)
     for sheet, segments in configured:
         month = clean_text(sheet.get("month", ""))
         for segment in segments:
@@ -129,67 +132,13 @@ def resolve_quantity_sheet_daily_counts(sheets, room_by_id):
     if not sheets:
         return {}
     month = clean_text(sheets[0].get("month", ""))
-    states = []
-    state_by_iacuc = {}
-    for sheet in sheets:
-        rows_by_date = {}
-        for row in sheet.get("rows", []):
-            rows_by_date.setdefault(row.get("date", ""), []).append(row)
-        state = {
-            "sheet": sheet,
-            "rowsByDate": rows_by_date,
-            "unit": billing_profile_for_room(room_by_id.get(sheet.get("roomId"), {}), sheet.get("billingUnit")).get(
-                "unit"
-            ),
-            "animalCount": max(as_int(sheet.get("initialAnimalCount")) or 0, 0),
-            "cageCount": max(as_int(sheet.get("initialCageCount")) or 0, 0),
-        }
-        states.append(state)
-        iacuc = clean_text(sheet.get("iacuc", "")).upper()
-        if iacuc and iacuc not in state_by_iacuc:
-            state_by_iacuc[iacuc] = state
-
-    balances = {sheet.get("id"): {} for sheet in sheets}
-    for line_date in dates_in_month(month):
-        transfer_deltas = {}
-        for state in states:
-            for row in state["rowsByDate"].get(line_date, []):
-                added = max(as_int(row.get("addedCount")) or 0, 0)
-                removed = max(as_int(row.get("removedCount")) or 0, 0)
-                if state["unit"] == "animal_day":
-                    state["animalCount"] = (
-                        max(as_int(row.get("animalCount")) or 0, 0)
-                        if row.get("animalCount") is not None
-                        else max(state["animalCount"] + added - removed, 0)
-                    )
-                    if row.get("cageCount") is not None:
-                        state["cageCount"] = max(as_int(row.get("cageCount")) or 0, 0)
-                else:
-                    state["cageCount"] = (
-                        max(as_int(row.get("cageCount")) or 0, 0)
-                        if row.get("cageCount") is not None
-                        else max(state["cageCount"] + added - removed, 0)
-                    )
-                    if row.get("animalCount") is not None:
-                        state["animalCount"] = max(as_int(row.get("animalCount")) or 0, 0)
-                target = clean_text(row.get("transferOutToIacuc", "")).upper()
-                if target and removed:
-                    transfer_deltas[target] = transfer_deltas.get(target, 0) + removed
-                source = clean_text(row.get("transferInFromIacuc", "")).upper()
-                if source and added:
-                    transfer_deltas[source] = transfer_deltas.get(source, 0) - added
-        for iacuc, delta in transfer_deltas.items():
-            target = state_by_iacuc.get(iacuc)
-            if not target:
-                continue
-            key = "animalCount" if target["unit"] == "animal_day" else "cageCount"
-            target[key] = max(target[key] + delta, 0)
-        for state in states:
-            balances[state["sheet"].get("id")][line_date] = {
-                "animalCount": state["animalCount"],
-                "cageCount": state["cageCount"],
-            }
-    return balances
+    units = {
+        sheet.get("id"): billing_profile_for_room(room_by_id.get(sheet.get("roomId"), {}), sheet.get("billingUnit"))[
+            "unit"
+        ]
+        for sheet in sheets
+    }
+    return resolve_daily_balances(sheets, units, dates_in_month(month), normalize_iacuc_number)
 
 
 def _segment_covers_date(segment, line_date):

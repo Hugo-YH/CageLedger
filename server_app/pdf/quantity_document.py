@@ -2,6 +2,7 @@
 
 from server_app.domains.billing.custom_billing import normalize_custom_billing_segments
 from server_app.pdf.formatting import day_index, days_in_month, format_date, month_label
+from server_app.shared.quantity_balances import apply_quantity_row, movement_field, row_count
 
 from .document_formatting import as_number, clean_filename, document_html, h, number_text, number_text_or_blank
 from .settlement_document_layout import PRINT_ROWS
@@ -32,9 +33,10 @@ def quantity_sheet_pages(sheet):
 def fill_quantity_calendar(sheet, rows):
     month = str(sheet.get("month") or "")
     total_days = days_in_month(month)
-    show_animals = sheet.get("billingUnit") == "animal_day" or bool(sheet.get("animalDetailEnabled"))
-    animals = as_number(sheet.get("initialAnimalCount"))
-    cages = as_number(sheet.get("initialCageCount"))
+    field = movement_field(sheet)
+    show_animals = field == "animalCount"
+    animals = row_count(sheet.get("initialAnimalCount")) or 0
+    cages = row_count(sheet.get("initialCageCount")) or 0
     cages_entered = cages > 0
     started = animals > 0 or cages > 0
     filled = []
@@ -45,16 +47,12 @@ def fill_quantity_calendar(sheet, rows):
         if not isinstance(day_rows, list):
             day_rows = [day_rows] if day_rows else []
         for row in day_rows:
-            added = as_number(row.get("addedCount"))
-            removed = as_number(row.get("removedCount"))
-            animal_balance = row.get("animalCount")
-            cage_balance = row.get("cageCount")
-            has_animal_balance = animal_balance not in (None, "")
-            has_cage_balance = cage_balance not in (None, "")
-            animals = as_number(animal_balance) if has_animal_balance else max(animals + added - removed, 0)
-            if has_cage_balance:
-                cages = as_number(cage_balance)
-                cages_entered = True
+            added = row_count(row.get("addedCount")) or 0
+            removed = row_count(row.get("removedCount")) or 0
+            has_animal_balance = row_count(row.get("animalCount")) is not None
+            has_cage_balance = row_count(row.get("cageCount")) is not None
+            animals, cages = apply_quantity_row(animals, cages, row, field, added=added, removed=removed)
+            cages_entered = cages_entered or has_cage_balance
             started = started or bool(added or removed or has_animal_balance or has_cage_balance)
         source = dict(day_rows[0]) if day_rows else {}
         if len(day_rows) > 1:

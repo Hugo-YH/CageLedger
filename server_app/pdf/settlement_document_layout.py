@@ -122,12 +122,14 @@ def settlement_page_markup(
         if page["leading"]
         else ""
     )
-    summary_label = "本月待缴纳饲养费<br>总计（元）" if page_index == 0 else "本页汇总"
-    leading_summary = (
-        f'<td colspan="3" class="row-label row-label-summary">{summary_label}</td><td colspan="10" class="money summary-total-money">{total_payable:.2f}</td>'
-        if page["leading"]
-        else f'<td class="row-label row-label-summary">{summary_label}</td>'
+    summary_label = "本月待缴纳饲养费<br>总计（元）"
+    monthly_total = (
+        f'<td colspan="3" class="row-label row-label-summary">{summary_label}</td>'
+        f'<td colspan="{10 if page["leading"] else len(slots) * GROUP_UNITS - 2}" '
+        f'class="money summary-total-money">{total_payable:.2f}</td>'
     )
+    leading_summary = monthly_total if page["leading"] else '<td class="row-label row-label-summary">本页汇总</td>'
+    monthly_row = f"<tr>{monthly_total}</tr>" if page_index == 0 and not page["leading"] else ""
     meta_summary = "".join(
         f'<td colspan="{GROUP_UNITS}" class="meta-summary"><span>单位支持：{summaries[slot["key"]]["support"]:.2f}</span><span>实际待缴纳：{summaries[slot["key"]]["amount"]:.2f}</span></td>'
         if slot
@@ -138,7 +140,7 @@ def settlement_page_markup(
     return f"""<main class="document {"document-page-break" if page_index < total_pages - 1 else ""}">
 <section class="header"><div class="header-grid"><div class="header-main"><h1>{title}</h1><div class="meta"><div>单据编号：{document_number}</div><div>结算月份：{h(statement.get("month"))}</div><div>项目负责人：{h(statement.get("pi"))}</div></div></div></div></section>
 <table class="meta-table"><tbody><tr><td>出具科室：实验动物中心</td><td>计费单位：{unit_display(unit)}</td><td colspan="2">实验负责人：{h(statement.get("owner") or "-")}</td></tr><tr><td colspan="4">IACUC 编号：{h(all_iacucs or "-")} {f"　全额减免：{h(full)}" if full else ""}</td></tr><tr><td colspan="4">支撑经费：{h(statement.get("funding") or "-")}</td></tr></tbody></table>
-<table class="summary-table"><colgroup><col class="col-date">{leading_cols}{columns_cols}</colgroup><thead><tr><th class="date-column" rowspan="3">日期</th>{species_headers}</tr><tr>{leading_header}{headers}</tr><tr>{leading_sub}{sub_headers}</tr></thead><tbody>{"".join(detail_rows)}</tbody><tfoot><tr><td class="row-label">单项合计</td>{leading_totals}{total_values}</tr><tr>{leading_summary}{meta_summary}</tr></tfoot></table>
+<table class="summary-table"><colgroup><col class="col-date">{leading_cols}{columns_cols}</colgroup><thead><tr><th class="date-column" rowspan="3">日期</th>{species_headers}</tr><tr>{leading_header}{headers}</tr><tr>{leading_sub}{sub_headers}</tr></thead><tbody>{"".join(detail_rows)}</tbody><tfoot><tr><td class="row-label">单项合计</td>{leading_totals}{total_values}</tr><tr>{leading_summary}{meta_summary}</tr>{monthly_row}</tfoot></table>
 {note_markup}<table class="sign-table"><tbody><tr><td>项目负责人</td><td>实验负责人/经办人</td><td>日期</td></tr></tbody></table><div class="page-footer">第{page_index + 1}页 共{total_pages}页</div></main>"""
 
 

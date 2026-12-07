@@ -49,7 +49,9 @@ def billing_statement_html(statement, lines):
     total_count = display_total_count(statement, unit, summaries.values())
     total_free = as_number(statement.get("totalFreeCageDays"))
     total_tier = as_number(statement.get("totalTier2CageDays"))
-    total_payable = sum(summary["amount"] for summary in summaries.values())
+    total_payable = statement.get("totalAmount")
+    if not isinstance(total_payable, int | float):
+        total_payable = sum(summary["amount"] for summary in summaries.values())
     note_markup = settlement_note_markup(statement, columns, lines)
     result = []
     for index, page in enumerate(pages):

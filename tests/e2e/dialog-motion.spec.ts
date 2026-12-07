@@ -192,7 +192,9 @@ test("early Escape and a reduced-motion change during entry or exit release the 
   await expect(page.locator(".quantity-react-preview [inert]")).toHaveCount(0);
 });
 
-test("preview and notice replace each other after exit and never initiate on cancel", async ({ page }, info) => {
+test("preview and notice replace each other and ignore a late clipboard result after closing", async ({
+  page,
+}, info) => {
   const candidate = {
     id: "motion-candidate",
     pi: "动效负责人",
@@ -242,39 +244,17 @@ test("preview and notice replace each other after exit and never initiate on can
       },
     });
   });
-  await notice.getByRole("button", { name: "复制并确认", exact: true }).click();
+  await notice.getByRole("button", { name: "确认并复制", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => (window as Window & { noticeClipboardPending?: boolean }).noticeClipboardPending))
     .toBe(true);
   await clearMotion(page);
   await notice.locator(".ant-modal-close").click();
-  await expect(preview.getByRole("button", { name: "发起结算流程", exact: true })).toBeVisible();
-  await finished(page, "antZoomIn");
-  const unexpectedInitiation = page
-    .waitForRequest(
-      (request) =>
-        request.url().endsWith("/api/billing-statements/generate-by-pi") &&
-        Boolean((request.postDataJSON() as { persist?: boolean }).persist),
-      { timeout: 750 },
-    )
-    .then(
-      () => true,
-      () => false,
-    );
-  await page.evaluate(() => (window as Window & { releaseNoticeClipboard?: () => void }).releaseNoticeClipboard?.());
-  expect(await unexpectedInitiation).toBe(false);
-  expect(writes).toEqual([false, false, false]);
-  await page.evaluate(() =>
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: () => Promise.resolve() },
-    }),
-  );
-  await preview.getByRole("button", { name: "发起结算流程", exact: true }).click();
-  await expect(notice.getByRole("button", { name: "复制并确认", exact: true })).toBeVisible();
-  await notice.getByRole("button", { name: "复制并确认", exact: true }).click();
   await expect(preview.getByRole("button", { name: "已发起结算流程", exact: true })).toBeDisabled();
-  expect(writes).toEqual([false, false, false, false, true]);
+  await finished(page, "antZoomIn");
+  await page.evaluate(() => (window as Window & { releaseNoticeClipboard?: () => void }).releaseNoticeClipboard?.());
+  await expect(preview.getByRole("button", { name: "已发起结算流程", exact: true })).toBeDisabled();
+  expect(writes).toEqual([false, false, true]);
   await closeWithMotion(page, preview.locator(".ant-modal-close"));
   const restoredTrigger = page.getByRole("button", { name: /预览结算单$/ });
   await expect(restoredTrigger).not.toHaveClass(/ant-btn-loading/);

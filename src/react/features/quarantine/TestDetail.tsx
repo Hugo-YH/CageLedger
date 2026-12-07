@@ -20,8 +20,12 @@ export function TestDetail({
   actionsContainer,
   primaryContainer,
   showReports = false,
+  reportId,
+  onReport,
 }: {
   showReports?: boolean;
+  reportId?: string;
+  onReport?: (id: string) => void;
   actionsContainer: HTMLDivElement | null;
   primaryContainer: HTMLDivElement | null;
   test: QuarantineTest;
@@ -40,6 +44,12 @@ export function TestDetail({
   const downloadLock = useRef(false);
 
   const reports = detail.reports.filter((report) => report.testId === test.id);
+  const activeReport = reportId
+    ? reports.find((report) => report.id === reportId)
+    : reports.reduce<(typeof reports)[number] | undefined>(
+        (latest, report) => (!latest || report.version > latest.version ? report : latest),
+        undefined,
+      );
   async function action(name: string) {
     setError("");
     setFailedDownload("");
@@ -88,6 +98,11 @@ export function TestDetail({
           <Tag color={quarantineTestStateColor(test.state)}>{test.state === "issued" ? "已出具" : "草稿"}</Tag>
           {test.retestOf && <Tag>复检</Tag>}
           {test.correctionOf && <Tag>更正版本</Tag>}
+          {reportId && activeReport && (
+            <Tag>
+              {activeReport.number} · 第{activeReport.version}版归档快照
+            </Tag>
+          )}
         </Space>
       }
     >
@@ -125,22 +140,22 @@ export function TestDetail({
                 下载PDF草稿
               </Button>
             </Space>
-          ) : reports.length > 0 ? (
-            <Button
-              icon={<ActionIcon name="download" />}
-              loading={Boolean(downloading)}
-              onClick={() =>
-                void download(
-                  `reports/${reports.reduce((latest, report) => (report.version > latest.version ? report : latest)).id}`,
-                )
-              }
-            >
-              下载PDF报告
-            </Button>
+          ) : activeReport ? (
+            <Space size={8} wrap>
+              {reportId && <Button onClick={() => onCreated(test.id)}>查看检测记录</Button>}
+              <Button
+                icon={<ActionIcon name="download" />}
+                loading={Boolean(downloading)}
+                onClick={() => void download(`reports/${activeReport.id}`)}
+              >
+                下载PDF报告
+              </Button>
+            </Space>
           ) : null,
           actionsContainer,
         )}
-      {primaryContainer &&
+      {!reportId &&
+        primaryContainer &&
         createPortal(
           test.state === "draft" ? (
             <Button icon={<ActionIcon name="send" />} type="primary" onClick={() => setIssuing(true)}>
@@ -159,7 +174,7 @@ export function TestDetail({
           primaryContainer,
         )}
       <Tabs
-        defaultActiveKey={showReports ? "reports" : "overview"}
+        defaultActiveKey={showReports && !reportId ? "reports" : "overview"}
         aria-label="检测记录内容"
         items={[
           {
@@ -181,9 +196,11 @@ export function TestDetail({
                   type={test.state === "issued" ? "success" : "info"}
                   showIcon
                   title={
-                    test.state === "issued"
-                      ? "已出具并冻结，可下载报告或创建更正草稿"
-                      : "草稿可编辑，出具后冻结当前数据和原始资料"
+                    reportId
+                      ? "正在查看所选报告出具时的归档快照"
+                      : test.state === "issued"
+                        ? "已出具并冻结，可下载报告或创建更正草稿"
+                        : "草稿可编辑，出具后冻结当前数据和原始资料"
                   }
                 />
                 <Collapse
@@ -203,32 +220,34 @@ export function TestDetail({
                               查看更正前记录
                             </Button>
                           )}
-                          <Form className="quarantine-retest-actions" layout="vertical" aria-label="复检操作">
-                            <Form.Item label="复检供应商">
-                              <Select
-                                aria-label="复检供应商"
-                                placeholder="选择复检供应商"
-                                value={supplier}
-                                options={[
-                                  ...new Set(
-                                    test.samples
-                                      .flatMap((s) => s.sourceIds)
-                                      .map((sid) => detail.item.sources.find((s) => s.id === sid)?.supplier)
-                                      .filter((s): s is string => Boolean(s)),
-                                  ),
-                                ].map((value) => ({ value, label: value }))}
-                                onChange={setSupplier}
-                              />
-                            </Form.Item>
-                            <Button
-                              icon={<ActionIcon name="create" />}
-                              disabled={!supplier}
-                              loading={write.isPending}
-                              onClick={() => void action("retest")}
-                            >
-                              按供应商新建复检
-                            </Button>
-                          </Form>
+                          {!reportId && (
+                            <Form className="quarantine-retest-actions" layout="vertical" aria-label="复检操作">
+                              <Form.Item label="复检供应商">
+                                <Select
+                                  aria-label="复检供应商"
+                                  placeholder="选择复检供应商"
+                                  value={supplier}
+                                  options={[
+                                    ...new Set(
+                                      test.samples
+                                        .flatMap((s) => s.sourceIds)
+                                        .map((sid) => detail.item.sources.find((s) => s.id === sid)?.supplier)
+                                        .filter((s): s is string => Boolean(s)),
+                                    ),
+                                  ].map((value) => ({ value, label: value }))}
+                                  onChange={setSupplier}
+                                />
+                              </Form.Item>
+                              <Button
+                                icon={<ActionIcon name="create" />}
+                                disabled={!supplier}
+                                loading={write.isPending}
+                                onClick={() => void action("retest")}
+                              >
+                                按供应商新建复检
+                              </Button>
+                            </Form>
+                          )}
                         </>
                       ),
                     },
@@ -277,6 +296,12 @@ export function TestDetail({
                       <Typography.Text type="secondary">
                         {report.issuedBy.name} · {report.updatedAt.replace("T", " ").slice(0, 19)}
                       </Typography.Text>
+                      {onReport &&
+                        (report.id === reportId ? (
+                          <Tag color="blue">正在查看</Tag>
+                        ) : (
+                          <Button onClick={() => onReport(report.id)}>查看此版快照</Button>
+                        ))}
                       <Button
                         icon={<ActionIcon name="download" />}
                         loading={downloading === `reports/${report.id}`}

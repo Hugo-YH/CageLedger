@@ -1,5 +1,12 @@
+import type { IntakeBatchListItem } from "./intake";
+
 export type QuarantineMethod = "parasite" | "elisa_mouse" | "elisa_rat" | "pcr";
 export type QuarantineResult = "negative" | "positive" | "suspect" | "not_tested" | "";
+export type QuarantineReceiptDateSource = "actual" | "original" | "missing";
+export type QuarantineIntakeSource = IntakeBatchListItem & {
+  receiptDate?: string;
+  receiptDateSource?: QuarantineReceiptDateSource;
+};
 export interface QuarantineSource {
   id: string;
   intakeId: string;
@@ -9,6 +16,7 @@ export interface QuarantineSource {
   iacuc: string;
   species: string;
   intakeDate: string;
+  receiptDateSource?: QuarantineReceiptDateSource;
   batchNo: string;
   notes: string;
   manual?: boolean;
@@ -111,6 +119,7 @@ export interface QuarantineOverview {
 }
 export interface QuarantineTestDetail {
   item: QuarantineTest;
+  batch?: QuarantineBatch;
   attachments: QuarantineAttachment[];
   reports: QuarantineReportSummary[];
 }
@@ -157,16 +166,16 @@ export interface QuarantineRecordRow {
   batchId: string;
   batchName: string;
   method: QuarantineMethod;
-  testDate: string;
-  samplingDate: string;
+  testDate: string | null;
+  samplingDate: string | null;
   state: "draft" | "issued";
   sampleCount: number;
   projectCount: number;
   abnormalCount: number;
   suppliers: string[];
   updatedAt: string;
-  retestOf: string;
-  correctionOf: string;
+  retestOf: string | null;
+  correctionOf: string | null;
   number?: string;
   version?: number;
   issuedBy?: { id: string; name: string };

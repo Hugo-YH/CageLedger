@@ -423,6 +423,7 @@ class HandlerSupportMixin:
         try:
             body = self.read_json_body()
             with connect_db() as conn:
+                conn.execute("BEGIN")
                 self.send_json({"items": app_ports().quantity_sheet_print_items(conn, body, user)})
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)

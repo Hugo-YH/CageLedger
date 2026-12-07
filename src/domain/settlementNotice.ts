@@ -1,3 +1,4 @@
+import { formatSettlementTotal } from "./settlementAmount";
 import { technicalServiceNotice } from "./technicalServiceNotice";
 export interface SettlementNoticeInput {
   feeType?: "feeding" | "technical_service";
@@ -28,7 +29,7 @@ function lastDayOfMonth(year: number, month: number) {
 }
 
 function formatAmount(value: number | null) {
-  const amount = Number(value || 0);
+  const amount = Number(formatSettlementTotal(value ?? 0));
   return `${amount.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}元`;
 }
 

@@ -2,7 +2,11 @@
 
 import json
 
-from server_app.domains.quantity.paper_attachments import paper_metadata_by_scope
+from server_app.domains.quantity.paper_attachments import (
+    paper_metadata,
+    paper_metadata_by_scope,
+    statement_paper_attachment_rows,
+)
 from server_app.domains.technical_services import listing as services_listing
 from server_app.domains.technical_services import repository as services_repo
 from server_app.domains.workflow.permissions import with_withdrawal_capabilities
@@ -17,6 +21,7 @@ from server_app.repositories.person_names import column_predicate, person_option
 from server_app.shared import now_iso
 
 from .candidates import prepare_settlement_candidate_registry, refresh_settlement_candidate_snapshots
+from .frozen import frozen_statement_headers
 
 COLUMNS = {key: key for key in ("month", "pi", "iacuc", "manager", "amount", "workflow", "feeType")}
 LABELS = {"feeding": "饲养费", "technical_service": "技术服务费"}
@@ -134,7 +139,13 @@ def list_candidates(conn, actor, filters, calculate, *, prepare_calculations=Non
         for row in rows
     ]
     feeding = [item for item in items if item["feeType"] == "feeding"]
-    attachments = paper_metadata_by_scope(conn, [(item["month"], item["pi"]) for item in feeding])
+    scopes = [(item["month"], item["pi"]) for item in feeding]
+    frozen = frozen_statement_headers(conn, scopes, "pi_merged_quantity_sheet")
+    attachments = paper_metadata_by_scope(conn, [scope for scope in scopes if scope not in frozen])
+    for (month, pi), statement in frozen.items():
+        if not isinstance(statement, ValueError):
+            rows = statement_paper_attachment_rows(conn, statement, {"month": month, "pi": pi})
+            attachments[(month, pi)] = [paper_metadata(row) for row in rows]
     for item in feeding:
         item["quantitySheetAttachments"] = attachments.get((item["month"], item["pi"]), [])
     return {

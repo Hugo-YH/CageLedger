@@ -123,6 +123,13 @@ def parse_iacuc_csv(raw):
     }
 
 
+def parse_iacuc_replacement(raw, source):
+    parsed = parse_iacuc_csv(raw)
+    if not parsed["items"]:
+        raise ValueError(f"{source}没有可导入的 IACUC 行")
+    return parsed
+
+
 def decode_csv_bytes(raw):
     for encoding in ("utf-8-sig", "utf-8", "gb18030"):
         try:

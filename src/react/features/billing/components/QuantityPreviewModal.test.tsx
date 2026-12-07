@@ -1,13 +1,18 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { QuantityPreviewModal } from "./QuantityPreviewModal";
+import { ApiError } from "../../../api/client";
+import type { QuantitySheet } from "../../../api/contracts";
 
+const { exportPdf, downloadPaper } = vi.hoisted(() => ({ exportPdf: vi.fn(), downloadPaper: vi.fn() }));
 vi.mock("../../../hooks/useOperationFeedback", () => ({
   useOperationFeedback: () => ({ info: vi.fn(), error: vi.fn() }),
 }));
-vi.mock("../hooks/usePdfExport", () => ({ usePdfExport: () => ({ isExporting: false, exportPdf: vi.fn() }) }));
+vi.mock("../hooks/usePdfExport", () => ({ usePdfExport: () => ({ isExporting: false, exportPdf }) }));
+vi.mock("../../../api/quantitySheets", () => ({ downloadQuantitySheetPaperAttachment: downloadPaper }));
+vi.mock("../../../print/quantitySheets", () => ({ quantitySheetPagesMarkup: () => "" }));
 vi.mock("../../../components/ui/Modal", () => ({
   Modal: ({ children, footer }: { children: ReactNode; footer: ReactNode }) => (
     <section role="dialog">
@@ -17,7 +22,11 @@ vi.mock("../../../components/ui/Modal", () => ({
   ),
 }));
 vi.mock("../../../components/WorkspaceUi", () => ({ PageSkeleton: () => <div aria-label="详情正在加载" /> }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  exportPdf.mockReset();
+  downloadPaper.mockReset();
+});
 
 it("shows a contextual read failure and retry instead of an endless skeleton", () => {
   const retry = vi.fn();
@@ -28,4 +37,36 @@ it("shows a contextual read failure and retry instead of an endless skeleton", (
   expect(retry).toHaveBeenCalledOnce();
   expect(screen.getByRole("button", { name: /打\s*印/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: "导出 PDF" })).toBeDisabled();
+});
+
+it("binds PDF and paper downloads to the reviewed version and requires a fresh preview after a conflict", async () => {
+  const sheet = {
+    id: "sheet-1",
+    updatedAt: "old",
+    paperAttachment: { sheetId: "sheet-1", fileName: "paper.pdf" },
+  } as QuantitySheet;
+  exportPdf.mockRejectedValue(new ApiError("数量统计表已更新", 409, {}));
+  downloadPaper.mockRejectedValue(new ApiError("数量统计表已更新", 409, {}));
+  const retry = vi.fn();
+  const view = (updatedAt: string) => (
+    <QuantityPreviewModal sheet={{ ...sheet, updatedAt }} loading={false} onRetry={retry} onClose={vi.fn()} />
+  );
+  const { rerender } = render(view(sheet.updatedAt));
+  fireEvent.click(screen.getByRole("button", { name: "导出 PDF" }));
+  expect(exportPdf).toHaveBeenCalledWith({
+    kind: "quantity_sheet",
+    ids: [sheet.id],
+    expectedVersions: { [sheet.id]: "old" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "重新读取" }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: /打\s*印/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "导出 PDF" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "下载纸质附件" })).toBeDisabled();
+
+  rerender(view("new"));
+  expect(screen.getByRole("button", { name: "导出 PDF" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "下载纸质附件" }));
+  expect(downloadPaper).toHaveBeenCalledWith(sheet.id, "new");
+  await waitFor(() => expect(screen.getByRole("button", { name: "导出 PDF" })).toBeDisabled());
 });

@@ -86,13 +86,18 @@ function fillCalendar(sheet: QuantitySheet): QuantityCalendarDay[] {
     const additions = [];
     const removals = [];
     for (const row of rowsByDate.get(date) ?? []) {
-      animalCount =
-        row.animalCount == null
-          ? Math.max(animalCount + Number(row.addedCount || 0) - Number(row.removedCount || 0), 0)
-          : Number(row.animalCount);
+      const added = Number(row.addedCount || 0);
+      const removed = Number(row.removedCount || 0);
+      if (row.animalCount != null) {
+        animalCount = Number(row.animalCount);
+      } else if (showAnimalBalances) {
+        animalCount = Math.max(animalCount + added - removed, 0);
+      }
       if (row.cageCount != null) {
         cageCount = Number(row.cageCount);
         cageCountEntered = true;
+      } else if (!showAnimalBalances) {
+        cageCount = Math.max(cageCount + added - removed, 0);
       }
       balanceStarted =
         balanceStarted ||

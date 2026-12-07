@@ -191,7 +191,13 @@ test("technical service UI saves 4 days / 10 eyes / 300 yuan and shares workflow
     .getByRole("button", { name: "发起结算流程", exact: true })
     .click();
   await expect(page.getByLabel("邮件正文")).toContainText("300.00元");
-  await page.getByRole("button", { name: "复制并确认", exact: true }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.resolve() },
+    });
+  });
+  await page.getByRole("button", { name: "确认并复制", exact: true }).click();
   await expect(page.getByRole("button", { name: "已发起结算流程", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(

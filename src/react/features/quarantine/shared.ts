@@ -3,6 +3,7 @@ import { speciesLabel } from "../../../domain/intake";
 import { tagColors } from "../../../theme/visual-system.mjs";
 import type {
   QuarantineMethod,
+  QuarantineReceiptDateSource,
   QuarantineResult,
   QuarantineSource,
   QuarantineTest,
@@ -38,6 +39,15 @@ export const resultOptions: { value: QuarantineResult; label: string }[] = [
 export function id() {
   return createClientId();
 }
+export function intakeSource(item: Omit<QuarantineSource, "intakeId"> & { receiptDate?: string }): QuarantineSource {
+  return { ...item, id: id(), intakeId: item.id, intakeDate: item.receiptDate ?? item.intakeDate };
+}
+export function quarantineReceiptDate(date: string, source?: QuarantineReceiptDateSource) {
+  if (!date) return "未记录接收日期";
+  if (source === "actual") return date;
+  if (source === "original") return `${date}（原记录，实收未记）`;
+  return `${date}（历史记录）`;
+}
 export function sourceLabel(s: QuarantineSource) {
   return [
     s.supplier,
@@ -45,7 +55,7 @@ export function sourceLabel(s: QuarantineSource) {
     s.owner,
     speciesLabel(s.species),
     s.strainStandard || s.strainRaw,
-    s.intakeDate,
+    s.manual ? s.intakeDate : quarantineReceiptDate(s.intakeDate, s.receiptDateSource),
     s.manual ? "手工来源" : "",
   ]
     .filter(Boolean)

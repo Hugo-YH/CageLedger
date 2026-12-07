@@ -301,6 +301,30 @@ class IacucAutoImportTests(unittest.TestCase):
         self.assertTrue(old.exists())
         self.assertEqual(self.conn.execute("SELECT iacuc FROM experiment_applications").fetchone()[0], "Z2026002")
 
+    def test_header_only_manual_upload_keeps_the_registry_and_audit(self):
+        path = self.summary_csv()
+        import_summary_file(path, conn=self.conn, now="before")
+        self.conn.commit()
+        handler = SimpleNamespace(
+            require_user=lambda: {"id": "admin", "role": "admin", "displayName": "管理员"},
+            read_raw_body=lambda: b"multipart",
+            headers={"Content-Type": "multipart/form-data"},
+            send_json=Mock(),
+        )
+        with (
+            patch(
+                "server_app.web.workflow_actions.parse_multipart_upload",
+                return_value=("summary.csv", path.read_bytes().splitlines()[0] + b"\n"),
+            ),
+            patch("server_app.web.workflow_actions.connect_db") as connect,
+        ):
+            WorkflowActionsMixin.handle_iacuc_upload(handler)
+        connect.assert_not_called()
+        self.assertEqual(handler.send_json.call_args.args[1], 400)
+        self.assertIn("没有可导入", handler.send_json.call_args.args[0]["error"])
+        self.assertEqual(self.conn.execute("SELECT iacuc FROM experiment_applications").fetchone()[0], "Z2026001")
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM audit_events").fetchone()[0], 1)
+
     def test_manual_upload_failure_does_not_publish_index(self):
         path = self.summary_csv()
         handler = SimpleNamespace(

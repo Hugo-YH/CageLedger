@@ -5,7 +5,9 @@ from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.frozen import frozen_statement
+from server_app.domains.quantity.paper_attachments import PaperAttachmentUnavailable
 from server_app.http import send_file_download
 from server_app.pdf import (
     billing_statement_filename,
@@ -18,6 +20,7 @@ from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfQueueFull, pdf_export_cac
 from server_app.pdf.cache_work import SourcedPdf
 from server_app.pdf.renderer import PDF_RENDER_PRIORITY_WARM
 from server_app.runtime_logging import emit_event
+from server_app.shared.concurrency import StaleWriteError
 from server_app.web.paper_attachment_exports import enqueue_quantity_paper_zip, enqueue_settlement_paper_zip
 
 PDF_CACHE_ACTOR = {"id": "system-pdf-cache", "role": "admin", "displayName": "系统 PDF 缓存"}
@@ -79,8 +82,13 @@ def billing_pdf_cache_key(month, pi, source_type="quantity_sheet"):
     return f"billing-statement:{PDF_RENDER_VERSION}:{PDF_RENDER_CODE_FINGERPRINT}:{source_type}:{month}:{pi}"
 
 
+def _draft_cache_prefix(scope_key):
+    return f"billing-draft:{hashlib.sha256(scope_key.encode()).hexdigest()}:"
+
+
 def invalidate_pdf_cache_for_sheets(sheets):
     keys = []
+    draft_prefixes = set()
     for sheet in sheets:
         if not sheet:
             continue
@@ -90,8 +98,10 @@ def invalidate_pdf_cache_for_sheets(sheets):
         month = str(sheet.get("month") or "")
         pi = str(sheet.get("pi") or "")
         if month and pi:
-            keys.append(billing_pdf_cache_key(month, pi))
-    pdf_export_cache.invalidate(keys)
+            scope_key = billing_pdf_cache_key(month, pi)
+            keys.append(scope_key)
+            draft_prefixes.add(_draft_cache_prefix(scope_key))
+    pdf_export_cache.invalidate(keys, document_prefixes=tuple(draft_prefixes))
 
 
 def invalidate_all_pdf_cache():
@@ -158,37 +168,34 @@ def download_billing_statement_pdf(
     user = handler.require_user()
     if not user:
         return
-    query = parse_qs(urlparse(handler.path).query)
-    payload = statement_payload(
-        {
-            "month": clean_text(query.get("month", [""])[0]),
-            "pi": clean_text(query.get("pi", [""])[0]),
-            "sourceType": clean_text(query.get("sourceType", ["quantity_sheet"])[0]) or "quantity_sheet",
-        }
-    )
+    query = parse_qs(urlparse(handler.path).query, keep_blank_values=True)
+    item = {key: values[0] for key, values in query.items() if key in ("month", "pi", "sourceType", "documentVersion")}
     try:
-        with connect_db() as conn:
-            frozen = frozen_statement(conn, payload["month"], payload["pi"], _workflow_source(payload))
-            if payload["sourceType"] == "pi_merged_technical_service":
-                from server_app.domains.technical_services.settlement import preview
-
-                preview(conn, user, payload)
-                sheets = []
-            else:
-                sheets = (
-                    [frozen[0]] if frozen else list_quantity_sheets_by_month_pi(conn, payload["month"], payload["pi"])
-                )
-            if not sheets and payload["sourceType"] != "pi_merged_technical_service":
-                raise ValueError("未找到该 PI 在结算月份内的数量统计表")
-            for sheet in sheets:
-                validate_permission(user, sheet)
+        ((scope, document, frozen),) = _read_billing_items(
+            [item],
+            user,
+            connect_db,
+            list_quantity_sheets_by_month_pi,
+            validate_permission,
+            clean_text,
+            generate_statement=generate_statement,
+            allow_legacy_cage_map=True,
+        )
+        handler.send_download(
+            _render_billing_summary_pdf(scope, document, frozen=frozen),
+            billing_statement_filename(document[0]),
+            "application/pdf",
+        )
+    except LookupError as exc:
+        handler.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+    except StaleWriteError as exc:
+        handler.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
     except PermissionError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
-        return
     except ValueError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-        return
-    _write_billing_statement_pdf(handler, payload, user, connect_db, generate_statement)
+    except RuntimeError:
+        handler.send_json({"error": "PDF 服务暂时不可用，请稍后重试"}, HTTPStatus.SERVICE_UNAVAILABLE)
 
 
 def start_pdf_export(
@@ -241,7 +248,13 @@ def _start_pdf_export_from_body(
         kind = clean_text(body.get("kind"))
         if kind == "quantity_sheet":
             job = _start_quantity_export(
-                body.get("ids"), user, connect_db, get_quantity_sheet, validate_permission, clean_text
+                body.get("ids"),
+                user,
+                connect_db,
+                get_quantity_sheet,
+                validate_permission,
+                clean_text,
+                expected_versions=body["expectedVersions"] if "expectedVersions" in body else _NO_EXPECTED_VERSIONS,
             )
         elif kind == "billing_statement":
             job = _start_billing_export(
@@ -276,12 +289,14 @@ def _start_pdf_export_from_body(
         handler.send_json(pdf_export_cache.job_payload(job), status)
     except LookupError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+    except StaleWriteError as exc:
+        handler.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
     except PermissionError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
     except ValueError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
-    except PdfQueueFull as exc:
+    except (PdfQueueFull, PaperAttachmentUnavailable) as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
 
 
@@ -358,18 +373,14 @@ def export_billing_statement_pdfs(handler, **kwargs):
             kwargs["list_quantity_sheets_by_month_pi"],
             kwargs["validate_permission"],
             kwargs["clean_text"],
+            generate_statement=kwargs["generate_statement"],
         )
         files = [
             (
-                billing_statement_filename(payload),
-                _render_billing_pdf(
-                    payload,
-                    connect_db=kwargs["connect_db"],
-                    generate_statement=kwargs["generate_statement"],
-                    actor=user,
-                ),
+                billing_statement_filename(document[0]),
+                _render_billing_summary_pdf(payload, document, frozen=frozen),
             )
-            for payload in items
+            for payload, document, frozen in items
         ]
         if len(files) == 1:
             handler.send_download(files[0][1], files[0][0], "application/pdf")
@@ -377,6 +388,8 @@ def export_billing_statement_pdfs(handler, **kwargs):
         handler.send_download(build_pdf_zip(files), "项目负责人结算汇总表 批量导出.zip", "application/zip")
     except LookupError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+    except StaleWriteError as exc:
+        handler.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
     except PermissionError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
     except ValueError as exc:
@@ -386,8 +399,28 @@ def export_billing_statement_pdfs(handler, **kwargs):
         handler.send_json({"error": "PDF 服务暂时不可用，请稍后重试"}, HTTPStatus.SERVICE_UNAVAILABLE)
 
 
-def _start_quantity_export(sheet_ids, user, connect_db, get_quantity_sheet, validate_permission, clean_text):
-    sheets = _read_quantity_sheets(sheet_ids, user, connect_db, get_quantity_sheet, validate_permission, clean_text)
+_NO_EXPECTED_VERSIONS = object()
+
+
+def _start_quantity_export(
+    sheet_ids,
+    user,
+    connect_db,
+    get_quantity_sheet,
+    validate_permission,
+    clean_text,
+    *,
+    expected_versions=_NO_EXPECTED_VERSIONS,
+):
+    sheets = _read_quantity_sheets(
+        sheet_ids,
+        user,
+        connect_db,
+        get_quantity_sheet,
+        validate_permission,
+        clean_text,
+        expected_versions=expected_versions,
+    )
     if len(sheets) == 1:
         return _enqueue_quantity_pdf(sheets[0], user["id"])
 
@@ -413,33 +446,36 @@ def _start_billing_export(
     clean_text,
 ):
     items = _read_billing_items(
-        requested, user, connect_db, list_quantity_sheets_by_month_pi, validate_permission, clean_text
+        requested,
+        user,
+        connect_db,
+        list_quantity_sheets_by_month_pi,
+        validate_permission,
+        clean_text,
+        generate_statement=generate_statement,
     )
     if len(items) == 1:
-        payload = items[0]
-        return _enqueue_billing_pdf(
-            payload["month"],
-            payload["pi"],
-            user["id"],
-            connect_db=connect_db,
-            generate_statement=generate_statement,
-            actor=user,
+        payload, document, frozen = items[0]
+        key = _billing_document_cache_key(payload, document, frozen)
+        if not pdf_export_cache.artifact_path(key).is_file():
+            warmed = _read_warmed_billing_pdf(payload, document, frozen)
+            if warmed is not None:
+                pdf_export_cache.render_cached(key, lambda: warmed)
+        return pdf_export_cache.enqueue_artifact(
+            owner_id=user["id"],
+            key=key,
+            filename=billing_statement_filename(document[0]),
+            content_type="application/pdf",
+            render=lambda: _render_or_reuse_warmed_billing_pdf(payload, document, frozen),
         )
-
-    with connect_db() as conn:
-        documents = [
-            frozen_statement(conn, payload["month"], payload["pi"], _workflow_source(payload)) for payload in items
-        ]
 
     def render(progress):
         files = []
-        for index, (payload, frozen) in enumerate(zip(items, documents, strict=True), start=1):
+        for index, (payload, document, frozen) in enumerate(items, start=1):
             files.append(
                 (
-                    billing_statement_filename(payload),
-                    _render_billing_pdf(
-                        payload, connect_db=connect_db, generate_statement=generate_statement, actor=user, frozen=frozen
-                    ),
+                    billing_statement_filename(document[0]),
+                    _render_billing_summary_pdf(payload, document, frozen=frozen),
                 )
             )
             progress(index)
@@ -450,27 +486,60 @@ def _start_billing_export(
     )
 
 
-def _read_quantity_sheets(sheet_ids, user, connect_db, get_quantity_sheet, validate_permission, clean_text):
+def _read_quantity_sheets(
+    sheet_ids,
+    user,
+    connect_db,
+    get_quantity_sheet,
+    validate_permission,
+    clean_text,
+    *,
+    expected_versions=_NO_EXPECTED_VERSIONS,
+):
     if not isinstance(sheet_ids, list) or not sheet_ids:
         raise ValueError("请选择至少一张数量统计表")
     if len(sheet_ids) > 100:
         raise ValueError("单次最多导出 100 张数量统计表")
+    if any(not isinstance(sheet_id, str) or not sheet_id.strip() for sheet_id in sheet_ids):
+        raise ValueError("数量统计表选择无效")
+    sheet_ids = [clean_text(sheet_id) for sheet_id in sheet_ids]
+    check_versions = expected_versions is not _NO_EXPECTED_VERSIONS
+    if check_versions and (
+        not isinstance(expected_versions, dict)
+        or set(expected_versions) != set(sheet_ids)
+        or any(not isinstance(version, str) or not version for version in expected_versions.values())
+    ):
+        raise ValueError("请提供完整的数量统计表版本")
     with connect_db() as conn:
+        conn.execute("BEGIN")
         sheets = []
         for sheet_id in sheet_ids:
-            sheet = get_quantity_sheet(conn, clean_text(sheet_id))
+            sheet = get_quantity_sheet(conn, sheet_id)
             validate_permission(user, sheet)
+            if check_versions and sheet.get("updatedAt") != expected_versions[sheet_id]:
+                raise StaleWriteError("数量统计表已更新，请重新打开预览后导出")
             sheets.append(sheet)
     return sheets
 
 
-def _read_billing_items(requested, user, connect_db, list_sheets, validate_permission, clean_text):
+def _read_billing_items(
+    requested,
+    user,
+    connect_db,
+    list_sheets,
+    validate_permission,
+    clean_text,
+    *,
+    generate_statement,
+    allow_legacy_cage_map=False,
+):
     if not isinstance(requested, list) or not requested:
         raise ValueError("请选择至少一个项目负责人结算项")
     if len(requested) > 100:
         raise ValueError("单次最多导出 100 份结算汇总表")
     items = []
     with connect_db() as conn:
+        conn.execute("BEGIN")
         for item in requested:
             if not isinstance(item, dict):
                 raise ValueError("结算导出参数无效")
@@ -481,21 +550,24 @@ def _read_billing_items(requested, user, connect_db, list_sheets, validate_permi
                     "sourceType": clean_text(item.get("sourceType", "quantity_sheet")) or "quantity_sheet",
                 }
             )
-            if payload["sourceType"] == "pi_merged_technical_service":
-                from server_app.domains.technical_services.settlement import preview
+            source = payload["sourceType"]
+            if source == "pi_merged_technical_service":
+                from server_app.domains.technical_services.service import authorize
 
-                preview(conn, user, payload)
-                items.append(payload)
-                continue
-            if payload["sourceType"] != "quantity_sheet":
-                raise ValueError("当前仅支持数量统计表来源的结算导出")
+                authorize(user)
+            elif source != "quantity_sheet" and not (allow_legacy_cage_map and source == "cage_map"):
+                raise ValueError("当前仅支持饲养费和技术服务费结算导出")
             frozen = frozen_statement(conn, payload["month"], payload["pi"], _workflow_source(payload))
-            sheets = [frozen[0]] if frozen else list_sheets(conn, payload["month"], payload["pi"])
-            if not sheets:
-                raise ValueError("未找到该 PI 在结算月份内的数量统计表")
-            for sheet in sheets:
-                validate_permission(user, sheet)
-            items.append(payload)
+            if source != "pi_merged_technical_service":
+                sheets = [frozen[0]] if frozen else list_sheets(conn, payload["month"], payload["pi"])
+                if not sheets:
+                    raise ValueError("未找到该 PI 在结算月份内的数量统计表")
+                for sheet in sheets:
+                    validate_permission(user, sheet)
+            document = frozen if frozen else generate_statement(conn, payload, user)[:2]
+            if "documentVersion" in item and item["documentVersion"] != settlement_document_revision(*document):
+                raise StaleWriteError("结算单已更新，请重新打开预览后导出")
+            items.append((payload, document, frozen is not None))
     return items
 
 
@@ -547,21 +619,6 @@ def _workflow_source(payload):
     return source if source == "pi_merged_technical_service" else f"pi_merged_{source}"
 
 
-def _render_billing_pdf(payload, *, connect_db, generate_statement, actor, frozen=None):
-    frozen = frozen if frozen is not None else _frozen_billing_pdf(payload, connect_db)
-    if frozen:
-        return _render_billing_summary_pdf(payload, frozen, frozen=True)
-    if payload["sourceType"] == "pi_merged_technical_service":
-        return _generate_billing_pdf(payload, connect_db=connect_db, generate_statement=generate_statement, actor=actor)
-    key = billing_pdf_cache_key(payload["month"], payload["pi"], payload["sourceType"])
-    return pdf_export_cache.render_cached(
-        key,
-        lambda: _generate_billing_pdf(
-            payload, connect_db=connect_db, generate_statement=generate_statement, actor=actor
-        ),
-    )
-
-
 def _frozen_billing_pdf(payload, connect_db):
     with connect_db() as conn:
         return frozen_statement(conn, payload["month"], payload["pi"], _workflow_source(payload))
@@ -575,25 +632,32 @@ def _frozen_pdf_cache_key(document):
     return f"billing-version:{PDF_RENDER_VERSION}:{PDF_RENDER_CODE_FINGERPRINT}:{statement['id']}:{digest}"
 
 
-def _draft_source_digest(document):
-    statement, lines = document
-    # Draft IDs and build time are assigned on each calculation. Keep the line
-    # data, source IDs and notes so a cache hit matches the ZIP's billing inputs.
-    header = {key: value for key, value in statement.items() if key not in ("id", "generatedAt")}
-    details = [{key: value for key, value in line.items() if key not in ("id", "statementId")} for line in lines]
-    return hashlib.sha256(json.dumps((header, details), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
-def _render_billing_summary_pdf(scope, document, *, frozen):
+def _billing_document_cache_key(scope, document, frozen):
     if frozen:
-        return pdf_export_cache.render_cached(
-            _frozen_pdf_cache_key(document), lambda: render_billing_statement_pdf(*document)
-        )
+        return _frozen_pdf_cache_key(document)
+    scope_key = billing_pdf_cache_key(scope["month"], scope["pi"], scope["sourceType"])
+    return _draft_cache_prefix(scope_key) + settlement_document_revision(*document)
+
+
+def _read_warmed_billing_pdf(scope, document, frozen):
+    if frozen or scope["sourceType"] != "quantity_sheet":
+        return None
     key = billing_pdf_cache_key(scope["month"], scope["pi"], scope["sourceType"])
-    cached = pdf_export_cache.read_matching_artifact(key, _draft_source_digest(document))
+    return pdf_export_cache.read_matching_artifact(key, settlement_document_revision(*document))
+
+
+def _render_or_reuse_warmed_billing_pdf(scope, document, frozen):
+    cached = _read_warmed_billing_pdf(scope, document, frozen)
     if cached is not None:
         return cached
     return render_billing_statement_pdf(*document)
+
+
+def _render_billing_summary_pdf(scope, document, *, frozen):
+    return pdf_export_cache.render_cached(
+        _billing_document_cache_key(scope, document, frozen),
+        lambda: _render_or_reuse_warmed_billing_pdf(scope, document, frozen),
+    )
 
 
 def _generate_billing_pdf(payload, *, connect_db, generate_statement, actor, render_priority=0):
@@ -602,25 +666,14 @@ def _generate_billing_pdf(payload, *, connect_db, generate_statement, actor, ren
         if source_is_quantity_sheet:
             conn.execute("BEGIN")
         statement, lines, _ = generate_statement(conn, payload, actor)
-    body = render_billing_statement_pdf(statement, lines, priority=render_priority)
     if source_is_quantity_sheet:
-        return SourcedPdf(body, _draft_source_digest((statement, lines)))
-    return body
-
-
-def _write_billing_statement_pdf(handler, payload, user, connect_db, generate_statement):
-    try:
-        handler.send_download(
-            _render_billing_pdf(payload, connect_db=connect_db, generate_statement=generate_statement, actor=user),
-            billing_statement_filename(payload),
-            "application/pdf",
+        document = (statement, lines)
+        key = _billing_document_cache_key(payload, document, bool(statement.get("workflowId")))
+        body = pdf_export_cache.render_cached(
+            key, lambda: render_billing_statement_pdf(statement, lines, priority=render_priority)
         )
-    except PermissionError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
-    except ValueError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-    except RuntimeError as exc:
-        handler.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
+        return SourcedPdf(body, settlement_document_revision(statement, lines))
+    return render_billing_statement_pdf(statement, lines, priority=render_priority)
 
 
 def statement_payload(payload):

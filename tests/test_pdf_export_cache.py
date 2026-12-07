@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfExportCache
 
@@ -84,6 +85,20 @@ class PdfExportCacheTests(unittest.TestCase):
             self.assertEqual(list((root / "jobs").iterdir()), [])
             with self.assertRaises(ValueError):
                 cache.open_job(failed)
+
+    def test_zip_snapshot_is_released_when_output_cannot_be_staged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = PdfExportCache(Path(directory))
+            user = {"id": "user-1", "role": "manager"}
+            writer = Mock()
+            released = threading.Event()
+            with patch.object(cache, "_stage_file", side_effect=OSError("no space")):
+                job = cache.enqueue_zip(
+                    owner_id=user["id"], filename="附件.zip", total=1, write=writer, cleanup=released.set
+                )
+                self.assertTrue(released.wait(2))
+            self.assertEqual(wait_for(cache, job.id, user).status, "failed")
+            writer.assert_not_called()
 
     def test_user_job_runs_before_queued_background_warmup(self):
         with tempfile.TemporaryDirectory() as directory:

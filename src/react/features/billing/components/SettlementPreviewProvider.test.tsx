@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BillingStatementResponse, SettlementCandidate, SessionUser } from "../../../api/contracts";
 import type { SettlementNoticePreview } from "../../../../contracts/settlements";
-import { requestJson } from "../../../api/client";
+import type * as ApiClient from "../../../api/client";
+import { ApiError, requestJson } from "../../../api/client";
 import { queryKeys } from "../../../api/queryKeys";
 import { SettlementCandidateActions } from "./SettlementCandidateActions";
 import { SettlementPreviewProvider } from "./SettlementPreviewProvider";
 
-vi.mock("../../../api/client", () => ({
+vi.mock("../../../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClient>()),
   requestDownload: vi.fn(),
   requestJson: vi.fn(),
   requestMultipart: vi.fn(),
@@ -89,17 +91,24 @@ vi.mock("./SettlementNoticeModal", () => ({
     pending,
     onCancel,
     onConfirm,
+    onRefresh,
   }: {
     pending: boolean;
     error?: string;
     onCancel: () => void;
     onConfirm: () => void;
+    onRefresh?: () => void;
   }) => (
     <section aria-label="结算通知">
       {error ? <div role="alert">{error}</div> : null}
-      <button type="button" disabled={pending} onClick={onConfirm}>
+      <button type="button" disabled={pending || Boolean(onRefresh)} onClick={onConfirm}>
         确认发起
       </button>
+      {onRefresh ? (
+        <button type="button" onClick={onRefresh}>
+          重新读取通知
+        </button>
+      ) : null}
       <button type="button" onClick={onCancel}>
         取消通知
       </button>
@@ -357,6 +366,40 @@ describe("SettlementPreviewProvider", () => {
     await screen.findByText("审阅版本 v3");
     expect(requestJson).toHaveBeenCalledTimes(4);
     expect(JSON.parse(String(vi.mocked(requestJson).mock.calls[3][1]?.body))).not.toHaveProperty("view");
+  });
+
+  it("requires an updated feeding notice after a source conflict and issues only the reviewed version", async () => {
+    const candidate = feedingCandidate("feeding");
+    const preview = (version: string): SettlementNoticePreview => ({
+      statement: { pi: candidate.pi, month: candidate.month, totalAmount: 250 },
+      sourceVersions: { feedingStatement: version },
+    });
+    vi.mocked(requestJson)
+      .mockResolvedValueOnce(statement())
+      .mockResolvedValueOnce(preview("reviewed"))
+      .mockRejectedValueOnce(new ApiError("结算内容已更新", 409, {}))
+      .mockResolvedValueOnce(preview("fresh"))
+      .mockResolvedValueOnce(statement());
+    renderProvider(<SettlementCandidateActions candidate={candidate} />);
+    fireEvent.click(screen.getByRole("button", { name: "预览结算单" }));
+    await screen.findByText("审阅版本 feeding");
+    fireEvent.click(screen.getByRole("button", { name: "生成通知邮件" }));
+    const confirm = await screen.findByRole("button", { name: "确认发起" });
+    fireEvent.click(confirm);
+    expect(await screen.findByRole("alert")).toHaveTextContent("结算内容已更新");
+    expect(confirm).toBeDisabled();
+    expect(JSON.parse(String(vi.mocked(requestJson).mock.calls[2][1]?.body))).toMatchObject({
+      sourceType: "quantity_sheet",
+      sourceVersions: { feedingStatement: "reviewed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "重新读取通知" }));
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(requestJson).toHaveBeenCalledTimes(5));
+    expect(JSON.parse(String(vi.mocked(requestJson).mock.calls[4][1]?.body))).toMatchObject({
+      sourceType: "quantity_sheet",
+      sourceVersions: { feedingStatement: "fresh" },
+    });
   });
 
   it("cancels an unfinished notice summary without accepting its late result", async () => {

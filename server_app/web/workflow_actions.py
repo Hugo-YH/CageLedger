@@ -45,10 +45,9 @@ from server_app.domains.animal_management.catalog_images import (
 from server_app.domains.billing.candidates import (
     update_settlement_candidate_snapshot_from_statement,
 )
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.notice_preview import notice_preview
-from server_app.domains.iacuc import (
-    parse_iacuc_csv,
-)
+from server_app.domains.iacuc.importer import parse_iacuc_replacement
 from server_app.domains.iacuc.sync import (
     application_payload,
     invalidate_all_quantity_sheet_candidate_snapshots,
@@ -87,7 +86,7 @@ from server_app.services.reimbursement import (
     reimbursement_has_manual_entry,
 )
 from server_app.shared import clean_text, now_iso
-from server_app.shared.concurrency import StaleWriteError
+from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.web.login_throttle import LOGIN_THROTTLE
 from server_app.web.multipart import parse_multipart_upload
 from server_app.web.pdf_exports import (
@@ -186,7 +185,7 @@ class WorkflowActionsMixin:
             filename, file_body = parse_multipart_upload(self.headers.get("Content-Type", ""), raw)
             if filename and not filename.lower().endswith(".csv"):
                 raise ValueError("目前只支持上传 CSV 文件")
-            parsed = parse_iacuc_csv(file_body)
+            parsed = parse_iacuc_replacement(file_body, "CSV 文件")
             now = now_iso()
             file_items = [application_payload(item, now) for item in parsed["items"]]
             event = audit_event(
@@ -201,6 +200,7 @@ class WorkflowActionsMixin:
                 {"filename": filename, **parsed["summary"]},
             )
             with connect_db() as conn:
+                begin_write(conn)
                 old_items = read_current_applications(conn)
                 write_experiment_applications(conn, parsed["items"], now)
                 sync_summary = sync_project_derived_fields_after_iacuc_upload(conn, old_items, file_items, user, now)
@@ -355,6 +355,10 @@ class WorkflowActionsMixin:
             refresh_candidate_cache = clean_text(body.get("sourceType", "cage_map")) == "quantity_sheet"
             notice_only = body.get("view") == "notice" and not body.get("persist") and not body.get("initiate")
             with connect_db() as conn:
+                if refresh_candidate_cache:
+                    begin_write(conn)
+                elif not body.get("persist"):
+                    conn.execute("BEGIN")
                 statement, lines, audit_logs = app_ports().generate_billing_statement_by_pi(conn, body, user)
                 if refresh_candidate_cache:
                     update_settlement_candidate_snapshot_from_statement(
@@ -386,12 +390,15 @@ class WorkflowActionsMixin:
                 else {
                     "statement": statement,
                     "lines": lines,
+                    "documentVersion": settlement_document_revision(statement, lines),
                     "workflow": workflow,
                     "reimbursementItem": reimbursement_record_list_item(reimbursement) if reimbursement else None,
                     "auditLogs": audit_logs,
                 },
                 HTTPStatus.CREATED,
             )
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except ValueError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 

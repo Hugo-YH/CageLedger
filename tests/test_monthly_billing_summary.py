@@ -1,5 +1,6 @@
 import io
 import unittest
+from decimal import Decimal
 
 import openpyxl
 
@@ -8,6 +9,8 @@ from server_app.domains.billing.monthly_summary import (
     build_monthly_summary_xlsx,
     build_pi_reimbursement_context,
 )
+from server_app.domains.billing.statements import quantity_sheet_statement_lines, quantity_sheet_summary_sources
+from server_app.domains.technical_services.summary import merge_service_rows
 
 
 class MonthlyBillingSummaryTests(unittest.TestCase):
@@ -73,6 +76,124 @@ class MonthlyBillingSummaryTests(unittest.TestCase):
         self.assertEqual(rows_by_iacuc["Z2026002"]["amount"], 0)
         self.assertEqual(rows_by_iacuc["Z2026002"]["payableAmount"], 0)
 
+    def test_issued_rows_use_snapshot_facility_amount_and_application_metadata(self):
+        month = "2026-06"
+        frozen_sheets = [
+            sheet("sheet-old", "Z2026001", "room-bwd", "B201", 11),
+            sheet("sheet-zero", "Z2026002", "room-zj", "8101", 0),
+        ]
+        lines = quantity_sheet_statement_lines(frozen_sheets, 10, self.rooms, self.applications)
+        statement = {
+            "totalAmount": lines[-1]["cumulative"],
+            "monthlySummarySources": quantity_sheet_summary_sources(frozen_sheets, self.rooms, self.applications),
+        }
+        changed_rooms = [{**room, "facility": "zhujiang", "defaultSpecies": "rat"} for room in self.rooms]
+        changed_application = {"Z2026001": {"funding": "新经费", "projectEndDate": "2029-12-31"}}
+        rows = build_monthly_summary_rows(
+            month,
+            [sheet("sheet-old", "Z2026001", "room-bwd", "新房间", 100)],
+            changed_rooms,
+            changed_application,
+            {},
+            {"张教授": {"reimbursementFormNo": "报销-实时", "reimbursementAmount": 100}},
+            frozen_statements_by_pi={"张教授": (statement, lines)},
+        )
+        by_iacuc = {row["iacuc"]: row for row in rows}
+        old_row = by_iacuc["Z2026001"]
+        self.assertEqual(
+            (old_row["facility"], old_row["species"], old_row["roomNames"], old_row["funding"]),
+            ("生物岛", "小鼠", "B201", "伦理经费-001"),
+        )
+        self.assertEqual(old_row["projectEndDate"], "2026-12-31")
+        self.assertEqual(old_row["payableAmount"], statement["totalAmount"])
+        self.assertGreater(old_row["supportAmount"], 0)
+        self.assertEqual(by_iacuc["Z2026002"]["payableAmount"], 0)
+        self.assertEqual(by_iacuc["Z2026002"]["facility"], "珠江新城")
+        self.assertEqual({row["reimbursementFormNo"] for row in rows}, {"报销-实时"})
+
+    def test_legacy_frozen_rows_preserve_amount_and_leave_missing_metadata_blank(self):
+        statement = {"iacucs": ["Z2026001", "Z2026002"], "funding": "合并经费", "totalAmount": 18}
+        lines = [
+            {
+                "date": "2026-06-01",
+                "iacucBreakdown": [
+                    {
+                        "iacuc": "Z2026001",
+                        "facility": "bioisland",
+                        "species": "rabbit",
+                        "roomName": "历史房间",
+                        "amount": 24,
+                        "supportAmount": 6,
+                        "payableAmount": 18,
+                    }
+                ],
+            }
+        ]
+        rows = build_monthly_summary_rows(
+            "2026-06", [], self.rooms, self.applications, {}, {}, frozen_statements_by_pi={"张教授": (statement, lines)}
+        )
+        self.assertEqual(
+            {(row["iacuc"], row["facility"], row["payableAmount"]) for row in rows},
+            {("Z2026001", "生物岛", 18), ("Z2026002", "未设置设施", 0)},
+        )
+        self.assertTrue(all(not row["funding"] and not row["projectStartDate"] for row in rows))
+        with self.assertRaisesRegex(ValueError, "结算明细和应缴总额不一致"):
+            build_monthly_summary_rows(
+                "2026-06", [], [], {}, {}, {}, frozen_statements_by_pi={"张教授": (statement, [])}
+            )
+
+    def test_fractional_cents_are_allocated_once_and_ties_use_stable_row_order(self):
+        statement = {"iacucs": ["Z2026001", "Z2026002"], "totalAmount": 0.01}
+        breakdown = [
+            {"iacuc": code, "facility": facility, "amount": 0.009, "supportAmount": 0.004, "payableAmount": 0.005}
+            for code, facility in (("Z2026002", "bioisland"), ("Z2026001", "zhujiang"))
+        ]
+        for items in (breakdown, list(reversed(breakdown))):
+            with self.subTest(items=items):
+                rows = build_monthly_summary_rows(
+                    "2026-06",
+                    [],
+                    [],
+                    {},
+                    {},
+                    {},
+                    frozen_statements_by_pi={"张教授": (statement, [{"iacucBreakdown": items}])},
+                )
+                self.assertEqual([row["payableAmount"] for row in rows], [0.01, 0])
+                self.assertEqual([row["supportAmount"] for row in rows], [0.01, 0])
+                worksheet = openpyxl.load_workbook(io.BytesIO(build_monthly_summary_xlsx("2026-06", rows))).active
+                payable = [
+                    Decimal(str(worksheet[f"G{i}"].value)) - Decimal(str(worksheet[f"H{i}"].value)) for i in (3, 4)
+                ]
+                self.assertEqual(sum(payable), Decimal(str(statement["totalAmount"])))
+                self.assertEqual(worksheet["I3"].value, "=ROUND(G3-H3,2)")
+                self.assertIn("尾差", worksheet["I2"].comment.text)
+
+    def test_invalid_frozen_amounts_cannot_be_exported_as_zero(self):
+        statement = {"iacucs": ["Z2026001"], "totalAmount": 0}
+        for invalid in (None, False, -1, float("nan"), float("inf")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "结算金额无效"):
+                build_monthly_summary_rows(
+                    "2026-06",
+                    [],
+                    [],
+                    {},
+                    {},
+                    {},
+                    frozen_statements_by_pi={
+                        "张教授": (
+                            statement,
+                            [
+                                {
+                                    "iacucBreakdown": [
+                                        {"iacuc": "Z2026001", "amount": 0, "supportAmount": 0, "payableAmount": invalid}
+                                    ]
+                                }
+                            ],
+                        )
+                    },
+                )
+
     def test_workbook_matches_monthly_summary_columns_and_formula(self):
         rows = build_monthly_summary_rows(
             "2026-06",
@@ -86,7 +207,7 @@ class MonthlyBillingSummaryTests(unittest.TestCase):
         worksheet = workbook.active
         self.assertEqual(worksheet["A1"].value, "2026年6月实验动物费用汇总")
         self.assertEqual(worksheet["D2"].value, "IACUC编号")
-        self.assertEqual(worksheet["I3"].value, "=G3-H3")
+        self.assertEqual(worksheet["I3"].value, "=ROUND(G3-H3,2)")
         self.assertEqual(worksheet["G3"].number_format, "0.00")
         self.assertEqual(worksheet.freeze_panes, "A3")
 
@@ -206,6 +327,42 @@ class MonthlyBillingSummaryTests(unittest.TestCase):
         self.assertEqual(worksheet["M3"].number_format, "0.00")
         self.assertEqual({str(item) for item in worksheet.merged_cells.ranges}, {"A1:S1"})
         self.assertEqual(worksheet.auto_filter.ref, "A2:S3")
+
+    def test_workbook_counts_pi_month_reimbursement_once_across_both_fee_types(self):
+        reimbursement = {
+            "张教授": build_pi_reimbursement_context(
+                [
+                    {"reimbursementForms": [{"formNo": "饲养-01", "amount": 80}]},
+                    {"reimbursementForms": [{"formNo": "服务-01", "amount": 20}]},
+                ]
+            )
+        }
+        rows = build_monthly_summary_rows(
+            "2026-06",
+            [sheet("sheet-bwd", "Z2026001", "room-bwd", "B201", 1)],
+            self.rooms,
+            self.applications,
+            {},
+            reimbursement,
+        )
+        rows = merge_service_rows(
+            rows,
+            [
+                {"pi": "张教授", "iacuc": "Z2026002", "facility": "bioisland", "funding": "经费", "totalAmount": 50},
+                {"pi": "张教授", "iacuc": "Z2026002", "facility": "zhujiang", "funding": "经费", "totalAmount": 50},
+                {"pi": "李教授", "iacuc": "Z2026003", "facility": "zhujiang", "funding": "经费", "totalAmount": 40},
+            ],
+            self.applications,
+            reimbursement,
+        )
+        worksheet = openpyxl.load_workbook(io.BytesIO(build_monthly_summary_xlsx("2026-06", rows))).active
+        paid = [
+            (worksheet.cell(index, 2).value, worksheet.cell(index, 3).value, worksheet.cell(index, 13).value)
+            for index in range(3, 7)
+            if worksheet.cell(index, 13).value is not None
+        ]
+        self.assertEqual(paid, [("张教授", "珠江新城", 100)])
+        self.assertIn("首行", worksheet["M2"].comment.text)
 
     def test_workbook_preserves_complete_cell_style_matrix(self):
         rows = [

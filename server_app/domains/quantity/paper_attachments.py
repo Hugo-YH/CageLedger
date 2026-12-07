@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import unicodedata
@@ -127,9 +128,36 @@ def prepare_paper_attachment(files):
         discard_paper_attachment(prepared.previous_name)
 
 
-def open_paper_attachment(row):
+def pin_paper_zip_attachments(rows):
+    """Retain the authorized file versions without copying data or keeping files open."""
+    names = {row["stored_name"] for row in rows}
+    if not names:
+        return None
+    staging = None
     try:
-        return _stored_path(row["stored_name"]).open("rb")
+        staging = tempfile.TemporaryDirectory(
+            prefix=".paper-export-", dir=PAPER_ATTACHMENT_ROOT, ignore_cleanup_errors=True
+        )
+        for name in names:
+            original = _stored_path(name)
+            pinned = Path(staging.name) / original.name
+            os.link(original, pinned, follow_symlinks=False)
+            if not stat.S_ISREG(pinned.lstat().st_mode):
+                raise PaperAttachmentUnavailable("纸质附件文件暂时不可读取")
+        return staging
+    except BaseException as exc:
+        if staging is not None:
+            staging.cleanup()
+        if isinstance(exc, OSError):
+            raise PaperAttachmentUnavailable("纸质附件已更新或暂时无法读取，请刷新后重新下载") from exc
+        raise
+
+
+def open_paper_attachment(row, *, attachment_directory=None):
+    try:
+        original = _stored_path(row["stored_name"])
+        path = original if attachment_directory is None else attachment_directory / original.name
+        return path.open("rb")
     except OSError as exc:
         raise PaperAttachmentUnavailable("纸质附件文件暂时不可读取") from exc
 
@@ -199,9 +227,10 @@ def _pi_folder_name(pi):
 
 
 class _PaperZip:
-    def __init__(self, archive, *, grouped):
+    def __init__(self, archive, *, grouped, attachment_directory):
         self.archive = archive
         self.grouped = grouped
+        self.attachment_directory = attachment_directory
         self.folders = {}
         self.used_folders = set()
         self.used_files = set()
@@ -217,7 +246,7 @@ class _PaperZip:
     def add_attachment(self, row, *, pi=None):
         pi = row["pi"] if pi is None else pi
         with (
-            open_paper_attachment(row) as source,
+            open_paper_attachment(row, attachment_directory=self.attachment_directory) as source,
             self.archive.open(self._member(pi, _paper_filename(row)), "w") as member,
         ):
             shutil.copyfileobj(source, member)
@@ -228,9 +257,9 @@ class _PaperZip:
 
 
 @contextmanager
-def open_paper_zip(output, *, grouped):
+def open_paper_zip(output, *, grouped, attachment_directory=None):
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
-        yield _PaperZip(archive, grouped=grouped)
+        yield _PaperZip(archive, grouped=grouped, attachment_directory=attachment_directory)
 
 
 def write_paper_zip(rows, output):

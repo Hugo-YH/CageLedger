@@ -6,6 +6,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.parse import urlencode
 
 from server_app.composition import (
     generate_billing_statement,
@@ -16,14 +17,16 @@ from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacu
 from server_app.legacy import initialize_schema
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfExportCache
 from server_app.repositories.quantity_paper_attachments import save_paper_attachment
+from server_app.shared.concurrency import StaleWriteError
 from server_app.web.paper_attachment_exports import enqueue_settlement_paper_zip
 from server_app.web.pdf_exports import (
     _enqueue_billing_pdf,
     _frozen_pdf_cache_key,
-    _render_billing_pdf,
     _render_billing_summary_pdf,
     _start_billing_export,
     billing_pdf_cache_key,
+    download_billing_statement_pdf,
+    export_billing_statement_pdfs,
 )
 
 ADMIN = {"id": "admin", "username": "admin", "displayName": "系统管理员", "role": "admin", "roomIds": []}
@@ -317,6 +320,42 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
         self.assertEqual(preview["totalAmount"], 88)
         self.assertEqual(lines, live_lines)
 
+    def test_feeding_notice_freezes_reviewed_content_before_writing_a_formal_workflow(self):
+        sheet = self.insert_sheet("reviewed-sheet", month="2026-11")
+        self.conn.commit()
+        scope = {"month": "2026-11", "pi": "王力", "sourceType": "quantity_sheet", "persist": False}
+        first, _, _ = generate_billing_statement_by_pi(self.conn, scope, ADMIN)
+        second, _, _ = generate_billing_statement_by_pi(self.conn, scope, ADMIN)
+        self.assertEqual(first["documentNumber"], "草稿／未发起")
+        self.assertEqual(first["sourceVersions"], second["sourceVersions"])
+
+        sheet["updatedAt"] = "2026-09-03T00:00:00+00:00"
+        sheet["initialCageCount"] = 12
+        self.conn.execute(
+            "UPDATE quantity_sheets SET updated_at = ?, payload = ? WHERE id = ?",
+            (sheet["updatedAt"], json.dumps(sheet), sheet["id"]),
+        )
+        self.conn.commit()
+        write = {**scope, "persist": True, "initiate": True, "sourceVersions": first["sourceVersions"]}
+        with self.assertRaisesRegex(StaleWriteError, "结算内容已更新"), self.conn:
+            generate_billing_statement_by_pi(self.conn, write, ADMIN)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM billing_workflows").fetchone()[0], 0)
+
+        refreshed, _, _ = generate_billing_statement_by_pi(self.conn, scope, ADMIN)
+        self.assertNotEqual(first["totalAmount"], refreshed["totalAmount"])
+        issued, _, _ = generate_billing_statement_by_pi(
+            self.conn, {**write, "sourceVersions": refreshed["sourceVersions"]}, ADMIN
+        )
+        self.conn.commit()
+        self.assertEqual(issued["totalAmount"], refreshed["totalAmount"])
+        self.assertTrue(issued["documentNumber"])
+        self.assertNotEqual(issued["documentNumber"], "草稿／未发起")
+        frozen, _, _ = generate_billing_statement_by_pi(self.conn, scope, ADMIN)
+        self.assertEqual(frozen["documentNumber"], issued["documentNumber"])
+        with self.assertRaisesRegex(StaleWriteError, "该结算已发起"), self.conn:
+            generate_billing_statement_by_pi(self.conn, {**write, "sourceVersions": refreshed["sourceVersions"]}, ADMIN)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM billing_statement_versions").fetchone()[0], 1)
+
     def test_issued_workflow_with_missing_active_version_fails_instead_of_recalculating(self):
         workflow = {
             "id": "workflow-missing-version",
@@ -426,6 +465,19 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
         self.assertEqual(without_pi[:2], (statement_a, lines_a))
         self.assertEqual(with_pi[:2], (statement_a, lines_a))
 
+    def download_statement(self, payload, generate=generate_billing_statement_by_pi):
+        handler = Mock(path=f"/api/billing-settlements/pdf?{urlencode(payload)}")
+        handler.require_user.return_value = ADMIN
+        download_billing_statement_pdf(
+            handler,
+            connect_db=lambda: self.conn,
+            list_quantity_sheets_by_month_pi=lambda *_: [{"id": "included"}],
+            validate_permission=Mock(),
+            generate_statement=generate,
+            clean_text=lambda value: value if value is not None else "",
+        )
+        return handler
+
     def test_issued_pdf_renders_frozen_version_without_live_generation_and_keys_by_version(self):
         statement, stored_lines = self.insert_workflow(
             "workflow-pdf", "statement_sent", month="2026-12", source_ids=["sheet-pdf"], amount=456.7
@@ -445,7 +497,8 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                 "server_app.web.pdf_exports.render_billing_statement_pdf", return_value=b"%PDF snapshot"
             ) as render_pdf,
         ):
-            body = _render_billing_pdf(payload, connect_db=lambda: self.conn, generate_statement=generated, actor=ADMIN)
+            response = self.download_statement(payload, generate=generated)
+            body = response.send_download.call_args.args[0]
 
         self.assertEqual(body, b"%PDF snapshot")
         self.assertEqual(cache_keys, [_frozen_pdf_cache_key((statement, stored_lines))])
@@ -576,8 +629,9 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
 
         requests = [{"month": month, "pi": "王力", "sourceType": "quantity_sheet"} for month in ("2027-03", "2027-04")]
         generate = Mock(wraps=generate_billing_statement_by_pi)
-        with patch("server_app.web.paper_attachment_exports.pdf_export_cache.enqueue_zip") as enqueue:
-            enqueue_settlement_paper_zip(
+
+        def queue_archive():
+            return enqueue_settlement_paper_zip(
                 [*requests, requests[0]],
                 ADMIN,
                 connect_db=lambda: self.conn,
@@ -585,21 +639,40 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                 validate_permission=Mock(),
                 render_summary=_render_billing_summary_pdf,
             )
-        queued = enqueue.call_args.kwargs
-        self.assertEqual(queued["total"], 2)
 
-        self.conn.execute("UPDATE billing_workflows SET workflow_status = 'statement_generated'")
-        self.conn.commit()
-        progress = Mock()
-        output = io.BytesIO()
         with (
             tempfile.TemporaryDirectory() as root,
             patch("server_app.domains.quantity.paper_attachments.PAPER_ATTACHMENT_ROOT", Path(root)),
             patch("server_app.web.pdf_exports.render_billing_statement_pdf") as render,
         ):
-            (Path(root) / stored_name).write_bytes(b"%PDF paper")
-            cache = PdfExportCache(Path(root) / "cache")
-            with patch("server_app.web.pdf_exports.pdf_export_cache", cache):
+            root = Path(root)
+            original = root / stored_name
+            original.write_bytes(b"%PDF paper")
+            cache = PdfExportCache(root / "cache")
+            with (
+                patch("server_app.web.pdf_exports.pdf_export_cache", cache),
+                patch("server_app.web.paper_attachment_exports.pdf_export_cache", cache),
+                patch.object(cache, "_submit") as submit,
+            ):
+                with (
+                    patch.object(cache, "_admit_locked", side_effect=RuntimeError("queue full")),
+                    self.assertRaisesRegex(RuntimeError, "queue full"),
+                ):
+                    queue_archive()
+                self.assertEqual(list(root.glob(".paper-export-*")), [])
+                generate.reset_mock()
+                job = queue_archive()
+                self.assertEqual(job.total, 2)
+                _, queued = submit.call_args.args
+                self.assertEqual(len(list(root.glob(".paper-export-*"))), 1)
+
+                self.conn.execute("UPDATE billing_workflows SET workflow_status = 'statement_generated'")
+                replacement = f"{'1' * 32}.pdf"
+                (root / replacement).write_bytes(b"%PDF updated paper")
+                save_paper_attachment(self.conn, "included", replacement, "2027-04-01", ADMIN["id"])
+                self.conn.commit()
+                original.unlink()
+
                 render.side_effect = [b"%PDF frozen cached", b"%PDF draft cached"]
                 cache.render_cached(_frozen_pdf_cache_key((frozen, lines)), lambda: render(frozen, lines))
                 with patch.object(cache, "enqueue_artifact") as warmup:
@@ -615,12 +688,14 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                 warm_task = warmup.call_args.kwargs
                 cache.render_cached(warm_task["key"], warm_task["render"])
                 render.reset_mock(side_effect=True)
-                queued["write"](output, progress)
+                queued()
                 render.assert_not_called()
+                self.assertEqual(list(root.glob(".paper-export-*")), [])
+                self.assertEqual(job.completed, 2)
+                output = io.BytesIO(cache.read_job(job))
 
         self.assertEqual(generate.call_count, 1)
         self.assertEqual(generate.call_args.args[1]["month"], "2027-04")
-        progress.assert_has_calls([unittest.mock.call(1), unittest.mock.call(2)])
         with zipfile.ZipFile(output) as archive:
             paper = f"王力/王力课题组 {IACUC}-数量统计表（2027年03月）测试房间.pdf"
             self.assertEqual(
@@ -643,20 +718,62 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
             cache = PdfExportCache(Path(root))
             with patch("server_app.web.pdf_exports.pdf_export_cache", cache):
                 render.side_effect = [b"%PDF ordinary export", b"%PDF package snapshot"]
-                self.assertEqual(
-                    _render_billing_pdf(
-                        scope,
+                with patch.object(cache, "enqueue_artifact") as enqueue:
+                    _enqueue_billing_pdf(
+                        scope["month"],
+                        scope["pi"],
+                        ADMIN["id"],
                         connect_db=lambda: self.conn,
                         generate_statement=generate_billing_statement_by_pi,
                         actor=ADMIN,
-                    ),
+                        priority=PDF_PRIORITY_WARM,
+                    )
+                warm = enqueue.call_args.kwargs
+                cache.render_cached(warm["key"], warm["render"])
+                with patch.object(cache, "_admit_locked", side_effect=AssertionError("warm hit must not queue")):
+                    job = _start_billing_export(
+                        [scope],
+                        ADMIN,
+                        lambda: self.conn,
+                        lambda *_: [{"id": "included"}],
+                        Mock(),
+                        generate_billing_statement_by_pi,
+                        str,
+                    )
+                self.assertEqual(job.status, "ready")
+                self.assertEqual(
+                    self.download_statement(scope).send_download.call_args.args[0],
                     b"%PDF ordinary export",
                 )
                 statement, lines, _ = generate_billing_statement_by_pi(self.conn, scope, ADMIN)
                 snapshot = ({**statement, "owner": "已更新的实验负责人"}, lines)
                 self.assertEqual(_render_billing_summary_pdf(scope, snapshot, frozen=False), b"%PDF package snapshot")
+                self.assertEqual(_render_billing_summary_pdf(scope, snapshot, frozen=False), b"%PDF package snapshot")
+                self.assertEqual(render.call_count, 2)
                 key = billing_pdf_cache_key(scope["month"], scope["pi"])
                 self.assertEqual(cache.artifact_path(key).read_bytes(), b"%PDF ordinary export")
+
+    def test_compatibility_pdf_routes_reject_supplied_stale_versions(self):
+        self.insert_sheet("included", month="2027-03")
+        self.conn.commit()
+        item = {"month": "2027-03", "pi": "王力", "sourceType": "quantity_sheet", "documentVersion": ""}
+        response = self.download_statement(item)
+        response.send_download.assert_not_called()
+        self.assertEqual(response.send_json.call_args.args[1], 409)
+
+        handler = Mock()
+        handler.require_user.return_value = ADMIN
+        handler.read_json_body.return_value = {"items": [{**item, "documentVersion": "old"}]}
+        export_billing_statement_pdfs(
+            handler,
+            connect_db=lambda: self.conn,
+            list_quantity_sheets_by_month_pi=lambda *_: [{"id": "included"}],
+            validate_permission=Mock(),
+            generate_statement=generate_billing_statement_by_pi,
+            clean_text=str,
+        )
+        handler.send_download.assert_not_called()
+        self.assertEqual(handler.send_json.call_args.args[1], 409)
 
 
 if __name__ == "__main__":

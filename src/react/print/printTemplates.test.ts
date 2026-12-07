@@ -6,6 +6,15 @@ import { settlementNotesMarkup } from "./settlementNotes";
 import { collectColumns } from "./settlementModel";
 
 describe("print templates", () => {
+  it("displays the official feeding total even on a page without mouse columns", () => {
+    const result = structuredClone(settlementParityFixture) as BillingStatementResponse;
+    result.statement.totalAmount = 0.125;
+    result.statement.iacucs = ["Z-PARITY-RABBIT"];
+    result.lines[0].iacucBreakdown = result.lines[0].iacucBreakdown!.filter((row) => row.iacuc === "Z-PARITY-RABBIT");
+    const output = new DOMParser().parseFromString(settlementStatementHtml(result, false), "text/html");
+    expect(output.querySelector(".summary-total-money")?.textContent).toBe("0.12");
+  });
+
   it("keeps the browser settlement template aligned with the server parity fixture", () => {
     const html = settlementStatementHtml(settlementParityFixture as BillingStatementResponse, false);
     [

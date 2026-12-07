@@ -30,4 +30,14 @@ describe("buildSettlementNoticeEmail", () => {
     expect(body).toContain("（ ）");
     expect(body).toContain("2026年12月01日至12月31日");
   });
+
+  it("uses the same half-cent display as the formal statement", () => {
+    const { body } = buildSettlementNoticeEmail({
+      month: "2026-12",
+      totalAmount: 0.125,
+      staffName: "",
+      staffPhone: "",
+    });
+    expect(body).toContain("当月应交总额为0.12元");
+  });
 });

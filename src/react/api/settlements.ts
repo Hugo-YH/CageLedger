@@ -62,7 +62,8 @@ export function usePreviewSettlementNotice() {
 export function initiateSettlement(target: ServiceTarget & InitiateSettlementPayload): Promise<TechnicalServicePreview>;
 export function initiateSettlement(target: InitiateSettlementPayload): Promise<BillingStatementResponse>;
 export async function initiateSettlement({ pi, month, sourceType, sourceVersions }: InitiateSettlementPayload) {
-  if (sourceType !== "pi_merged_technical_service") return feedingSettlement({ pi, month, sourceType }, true);
+  if (sourceType !== "pi_merged_technical_service")
+    return feedingSettlement({ pi, month, sourceType, sourceVersions }, true);
   // Obtain versions only when the caller has not already reviewed a preview.
   const versions = sourceVersions ?? (await previewSettlementNotice({ pi, month, sourceType })).sourceVersions;
   return initiateReviewedServiceSettlement({ pi, month, sourceVersions: versions });
@@ -76,10 +77,14 @@ export function initiateReviewedServiceSettlement({ pi, month, sourceVersions }:
   });
 }
 
-function feedingSettlement({ pi, month, sourceType }: SettlementTarget, persist: boolean, signal?: AbortSignal) {
+function feedingSettlement(
+  { pi, month, sourceType, sourceVersions }: InitiateSettlementPayload,
+  persist: boolean,
+  signal?: AbortSignal,
+) {
   return requestJson<BillingStatementResponse>("/api/billing-statements/generate-by-pi", {
     method: "POST",
-    body: JSON.stringify({ pi, month, sourceType, status: "draft", persist, initiate: persist }),
+    body: JSON.stringify({ pi, month, sourceType, status: "draft", persist, initiate: persist, sourceVersions }),
     ...(signal ? { signal } : {}),
   });
 }
@@ -153,7 +158,9 @@ export function fetchSettlementCandidates(params: SettlementCandidateListParams,
 }
 
 export function downloadSettlementPaperAttachments(month: string, pi: string) {
-  return requestDownload(`/api/settlement-candidates/paper-attachments?${new URLSearchParams({ month, pi })}`);
+  return requestDownload(
+    `/api/settlement-candidates/paper-attachments?${new URLSearchParams({ month, pi, scope: "statement" })}`,
+  );
 }
 
 export async function fetchAllSettlementCandidates(params: SettlementCandidateListParams, signal?: AbortSignal) {

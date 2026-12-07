@@ -48,6 +48,23 @@ describe("print templates", () => {
     expect(html).toContain('2026.11.7</td><td></td><td></td><td class="num">0</td><td class="num">0</td>');
   });
 
+  it("applies movements only to the recorded unit when printing cage-day sheets", () => {
+    const month = "2026-11";
+    const sheet: QuantitySheet = {
+      ...createQuantitySheet(month),
+      billingUnit: "cage_day",
+      animalDetailEnabled: false,
+      initialCageCount: 10,
+      rows: [normalizeQuantityRow({ date: "2026-11-02", addedCount: 2, addedType: "购入" }, month)],
+    };
+    const cageOnly = quantitySheetPagesMarkup([sheet]);
+    const withAnimals = quantitySheetPagesMarkup([{ ...sheet, animalDetailEnabled: true, initialAnimalCount: 20 }]);
+    expect(cageOnly).toContain('2026.11.2</td><td>2（购）</td><td></td><td class="num"></td><td class="num">12</td>');
+    expect(withAnimals).toContain(
+      '2026.11.2</td><td>2（购）</td><td></td><td class="num">22</td><td class="num">10</td>',
+    );
+  });
+
   it("uses the two-column official quantity sheet layout", () => {
     const sheet = {
       month: "2026-05",

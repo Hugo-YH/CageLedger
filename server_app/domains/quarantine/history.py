@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+from collections import defaultdict
 
 from server_app.cache import cache_generation, cache_get, cache_key, cache_set
 
@@ -58,10 +59,14 @@ def _history_rows(matching_batches, load_tests, filters, group, include_details)
             if filters.get("dateType") == "test" and not _date_matches(test, "testDate", filters):
                 continue
             abnormal = abnormal_samples(test)
-            results = [p["results"].get(sid, "") for p in test["projects"] for sid in p["sampleIds"]]
+            results_by_sample = defaultdict(list)
+            for project in test["projects"]:
+                for sample_id in project["sampleIds"]:
+                    results_by_sample[sample_id].append(project["results"].get(sample_id, ""))
             for supplier, matching in matching_by_supplier.items():
                 ids = {s["id"] for s in matching}
                 samples = [s for s in test["samples"] if ids.intersection(s["sourceIds"])]
+                results = [result for sample in samples for result in results_by_sample.get(sample["id"], [])]
                 pending = any(
                     s["id"] in abnormal and len({sources[sid]["supplier"] for sid in s["sourceIds"]}) > 1
                     for s in samples

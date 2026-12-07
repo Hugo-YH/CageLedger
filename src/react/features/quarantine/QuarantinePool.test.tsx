@@ -113,3 +113,30 @@ it("shows a retryable initial failure without an empty table", async () => {
   expect(screen.queryByRole("button", { name: "下一页" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /重\s*试/ })).toBeEnabled();
 });
+
+it("uses the selected animal's earliest actual receipt date when creating a quarantine batch", async () => {
+  api.load.mockResolvedValue({
+    items: [
+      {
+        id: "已接收动物",
+        quarantineStatus: "待检疫",
+        intakeDate: "2026-09-02",
+        receiptDate: "2026-09-04",
+        receiptDateSource: "actual",
+      },
+    ],
+    page: { offset: 0, limit: 30, total: 1 },
+  });
+  const create = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <QuarantinePool onCreate={create} onNew={vi.fn()} onOpen={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "已接收动物" }));
+  fireEvent.click(screen.getByRole("button", { name: /用所选动物新建检疫批次/ }));
+  expect(create).toHaveBeenCalledWith([
+    expect.objectContaining({ intakeId: "已接收动物", intakeDate: "2026-09-04", receiptDateSource: "actual" }),
+  ]);
+});

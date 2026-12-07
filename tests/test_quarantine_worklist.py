@@ -102,6 +102,17 @@ class WorklistTests(unittest.TestCase):
         self.assertEqual({item["version"] for item in reports}, {1, 2})
         self.assertTrue(all(item["abnormalCount"] == 3 and item["testId"] == "test-2" for item in reports))
 
+    def test_archived_null_sampling_date_is_kept_and_legacy_report_can_use_live_fields(self):
+        test = repo.get(self.conn, "tests", "test-2")
+        batch = repo.get(self.conn, "batches", "batch-2")
+        report = repo.get(self.conn, "reports", "report-2-1")
+        report["snapshot"] = {"test": {**test, "samplingDate": None}, "batch": batch}
+        repo.save(self.conn, "reports", report)
+        repo.save(self.conn, "tests", {**test, "samplingDate": "2026-09-15"})
+
+        reports = worklist.list_records(self.conn, {"method": "elisa_mouse"}, reports=True)["items"]
+        self.assertEqual({item["version"]: item["samplingDate"] for item in reports}, {1: None, 2: "2026-09-15"})
+
     def test_batch_counts_use_field_projection_and_keep_method_order(self):
         for index, (method, state) in enumerate((("pcr", "issued"), ("parasite", "draft"), ("pcr", "issued"))):
             repo.save(

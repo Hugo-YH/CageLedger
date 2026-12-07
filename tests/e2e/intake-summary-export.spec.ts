@@ -10,6 +10,7 @@ test("reception notes export Word by inclusive dates without selecting or changi
   expect((await request.get("/api/intake-batches/summary.docx?startDate=2026-10-12&endDate=2026-10-13")).status()).toBe(
     401,
   );
+  expect((await request.post("/api/intake-batches/statistics-data", { data: {} })).status()).toBe(401);
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
@@ -24,7 +25,7 @@ test("reception notes export Word by inclusive dates without selecting or changi
           item: {
             id,
             batchNo: id,
-            iacuc: "Z2026001",
+            iacuc: "Z2098998",
             purchaseOrderNo: `PO-${index}`,
             supplier: "导出测试供应单位",
             pi: "导出项目负责人",
@@ -35,7 +36,8 @@ test("reception notes export Word by inclusive dates without selecting or changi
             quantity: 6,
             finalCardCount: 2,
             species: "mouse",
-            strainRaw: "ICR",
+            strainRaw: "原文品系",
+            strainStandard: "ICR",
             status: "pending_print",
             rawMessage: "8周龄，20克，下午送达",
             receiverName: "系统管理员",
@@ -50,6 +52,12 @@ test("reception notes export Word by inclusive dates without selecting or changi
     const before = await Promise.all(
       ids.map(async (id) => (await page.request.get(`/api/intake-batches/${id}`)).json()),
     );
+    const stats = await page.request.post("/api/intake-batches/statistics-data", {
+      data: { ids: ids.slice(0, 1), expectedVersions: { [ids[0]]: before[0].item.updatedAt } },
+    });
+    expect(stats.ok(), await stats.text()).toBeTruthy();
+    const { items } = await stats.json();
+    expect(items).toMatchObject([{ reporting: { pi: "", strain: "ICR", issue: "项目汇总表未找到该 IACUC" } }]);
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
     const trigger = page.getByRole("button", { name: "导出汇总", exact: true });
     await expect(trigger).toBeEnabled();
@@ -92,11 +100,16 @@ test("reception notes export Word by inclusive dates without selecting or changi
     expect(content).toContain("summary-e2e-end");
     expect(content).not.toContain("summary-e2e-outside");
     expect(content).toContain("｜未打印｜");
+    expect(content).toContain("项目负责人：待确认 · 实验负责人：预约人员");
+    expect(content).toContain(items[0].reporting.issue);
+    expect(content).toContain(`：${items[0].reporting.strain}`);
+    expect(content).not.toContain("导出项目负责人");
+    expect(content).not.toContain("原文品系");
     expect(content).not.toContain("不应出现在接收汇总中的项目名称");
     expect(content).not.toContain("接收人");
     expect(content).not.toContain("兽医电话");
     expect(content).not.toContain("饲养房间");
-    for (const removed of ["IACUC", "笼数", "动物种类", "性别", "饲养天数", "预约备注"]) {
+    for (const removed of ["IACUC：", "笼数", "动物种类", "性别", "饲养天数", "预约备注"]) {
       expect(content).not.toContain(removed);
     }
     expect(content).not.toContain("预约原文：");

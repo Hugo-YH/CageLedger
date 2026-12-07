@@ -28,46 +28,63 @@ def list_records(conn, params, *, reports=False):
     source = "quarantine_tests t JOIN quarantine_batches b ON b.id=t.batch_id"
     if reports:
         source += " JOIN quarantine_reports r ON r.test_id=t.id"
+
+    def field(key, *, batch=False, empty_when_missing=False):
+        def extract(payload, path):
+            value = f"json_extract({payload}, '{path}')"
+            if empty_when_missing:
+                return f"CASE WHEN json_type({payload}, '{path}') IS NULL THEN '' ELSE {value} END"
+            return value
+
+        live = extract("b.payload" if batch else "t.payload", f"$.{key}")
+        if not reports:
+            return live
+        snapshot = "$.snapshot.batch" if batch else "$.snapshot.test"
+        archived = extract("r.payload", f"{snapshot}.{key}")
+        return f"CASE WHEN json_type(r.payload, '{snapshot}') = 'object' THEN {archived} ELSE {live} END"
+
+    record_state = "'issued'" if reports else field("state")
+    batch_name, sources = field("name", batch=True), field("sources", batch=True)
+    test_date = field("testDate")
     where, args = ["1=1"], []
     if method:
         methods = ["elisa_mouse", "elisa_rat"] if method == "elisa" else [method]
-        where.append("json_extract(t.payload, '$.method') IN (" + ",".join("?" for _ in methods) + ")")
+        where.append(f"{field('method')} IN (" + ",".join("?" for _ in methods) + ")")
         args.extend(methods)
     if state:
-        where.append("json_extract(t.payload, '$.state')=?")
+        where.append(f"{record_state}=?")
         args.append(state)
     for operator, value in ((">=", start), ("<=", end)):
         if value:
-            where.append(f"json_extract(t.payload, '$.testDate'){operator}?")
+            where.append(f"{test_date}{operator}?")
             args.append(value)
     search = str(params.get("search", "")).strip()
     if search:
-        haystack = "coalesce(json_extract(b.payload, '$.name'), '') || ' ' || coalesce(json_extract(b.payload, '$.sources'), '')"
+        haystack = f"coalesce({batch_name}, '') || ' ' || coalesce({sources}, '')"
         if reports:
             haystack += " || ' ' || coalesce(json_extract(r.payload, '$.number'), '')"
         where.append(f"instr(lower({haystack}),lower(?))>0")
         args.append(search)
     clause = " AND ".join(where)
     counts = conn.execute(
-        f"""SELECT COUNT(*), COALESCE(SUM(json_extract(t.payload, '$.state')='draft'),0),
-            COALESCE(SUM(json_extract(t.payload, '$.state')='issued'),0)
+        f"""SELECT COUNT(*), COALESCE(SUM({record_state}='draft'),0),
+            COALESCE(SUM({record_state}='issued'),0)
             FROM {source} WHERE {clause}""",
         args,
     ).fetchone()
     order = "r.updated_at DESC, r.id" if reports else "t.updated_at DESC, t.id"
     # Keep the page boundary in SQL, then extract only list fields. Large project,
     # report snapshot and batch payloads never cross the SQLite/Python boundary.
-    projection = """json_extract(t.payload, '$.id'), json_extract(b.payload, '$.id'),
-        json_extract(b.payload, '$.name'), json_extract(t.payload, '$.method'),
-        CASE WHEN json_type(t.payload, '$.testDate') IS NULL THEN '' ELSE json_extract(t.payload, '$.testDate') END,
-        CASE WHEN json_type(t.payload, '$.samplingDate') IS NULL THEN '' ELSE json_extract(t.payload, '$.samplingDate') END,
-        json_extract(t.payload, '$.state'), COALESCE(json_array_length(t.payload, '$.samples'), 0),
-        COALESCE(json_array_length(t.payload, '$.projects'), 0),
-        (SELECT COUNT(*) FROM json_each(t.payload, '$.projects') p, json_each(p.value, '$.results') v
+    projects = field("projects")
+    projection = f"""t.id, b.id,
+        {batch_name}, {field("method")}, {field("testDate", empty_when_missing=True)},
+        {field("samplingDate", empty_when_missing=True)},
+        {record_state}, coalesce(json_array_length({field("samples")}), 0),
+        coalesce(json_array_length({projects}), 0),
+        (SELECT COUNT(*) FROM json_each({projects}) p, json_each(p.value, '$.results') v
          WHERE v.value IN ('positive', 'suspect')),
-        json_extract(b.payload, '$.sources'), json_extract(t.payload, '$.updatedAt'),
-        CASE WHEN json_type(t.payload, '$.retestOf') IS NULL THEN '' ELSE json_extract(t.payload, '$.retestOf') END,
-        CASE WHEN json_type(t.payload, '$.correctionOf') IS NULL THEN '' ELSE json_extract(t.payload, '$.correctionOf') END"""
+        {sources}, {field("updatedAt")}, {field("retestOf", empty_when_missing=True)},
+        {field("correctionOf", empty_when_missing=True)}"""
     if reports:
         projection += ", " + ", ".join(
             f"json_extract(r.payload, '$.{key}')"

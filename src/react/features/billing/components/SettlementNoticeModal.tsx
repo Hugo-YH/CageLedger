@@ -1,5 +1,6 @@
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { Alert, Button, Typography } from "antd";
+import { useRef, useState } from "react";
 import { Modal } from "../../../components/ui/Modal";
 
 import type { SettlementNoticeEmail } from "../../../../domain/settlementNotice";
@@ -10,24 +11,44 @@ import { useLatestRequest } from "../../../hooks/useLatestRequest";
 export function SettlementNoticeModal({
   email,
   pending,
+  confirmed,
   error,
   onConfirm,
+  onCopied,
   onCancel,
+  onRefresh,
 }: {
   email: SettlementNoticeEmail;
   pending: boolean;
+  confirmed: boolean;
   error?: string;
-  onConfirm: () => void;
+  onConfirm: () => Promise<SettlementNoticeEmail | null>;
+  onCopied: () => void;
   onCancel: () => void;
+  onRefresh?: () => void;
 }) {
   const feedback = useOperationFeedback();
   const confirmation = useLatestRequest();
-  async function copyAndConfirm() {
+  const inFlight = useRef(false);
+  const [copying, setCopying] = useState(false);
+
+  async function confirmAndCopy() {
+    if (inFlight.current || pending || onRefresh) return;
     const isCurrent = confirmation.begin();
-    const copied = await copyTextToClipboard(`${email.subject}\n\n${email.body}`);
     if (!isCurrent()) return;
-    if (!copied) feedback.message.error("未能自动复制邮件，请手动选择正文复制");
-    onConfirm();
+    inFlight.current = true;
+    setCopying(true);
+    try {
+      const verified = confirmed ? email : await onConfirm();
+      if (!verified || !isCurrent()) return;
+      const copied = await copyTextToClipboard(`${verified.subject}\n\n${verified.body}`);
+      if (!isCurrent()) return;
+      if (copied) onCopied();
+      else feedback.message.error("结算已发起，请点击复制邮件，或手动选择正文复制。");
+    } finally {
+      inFlight.current = false;
+      if (isCurrent()) setCopying(false);
+    }
   }
 
   return (
@@ -43,18 +64,33 @@ export function SettlementNoticeModal({
           </Typography.Text>
           <Button
             icon={<ActionIcon name="copy" />}
-            loading={pending}
+            disabled={Boolean(onRefresh)}
+            loading={pending || copying}
             type="primary"
-            onClick={() => void copyAndConfirm()}
+            onClick={() => void confirmAndCopy()}
           >
-            复制并确认
+            {confirmed ? "复制邮件" : "确认并复制"}
           </Button>
         </div>
       }
       width={720}
       onCancel={onCancel}
     >
-      {error ? <Alert role="alert" type="error" showIcon title={error} /> : null}
+      {error ? (
+        <Alert
+          role="alert"
+          type="error"
+          showIcon
+          title={error}
+          action={
+            onRefresh ? (
+              <Button loading={pending} onClick={onRefresh}>
+                重新读取通知
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
       <pre aria-label="邮件正文" className="settlement-notice-body">
         {email.body}
       </pre>

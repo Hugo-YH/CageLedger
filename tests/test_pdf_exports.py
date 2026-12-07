@@ -51,6 +51,21 @@ class SettlementFooterParser(HTMLParser):
 
 
 class PdfExportTests(unittest.TestCase):
+    def test_monthly_total_uses_the_statement_even_without_a_mouse_summary_column(self):
+        fixture = json.loads(
+            (Path(__file__).parent.parent / "src/react/print/fixtures/settlement-parity.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        fixture["statement"].update(totalAmount=0.125, iacucs=["Z-PARITY-RABBIT"])
+        fixture["lines"][0]["iacucBreakdown"] = [
+            row for row in fixture["lines"][0]["iacucBreakdown"] if row["iacuc"] == "Z-PARITY-RABBIT"
+        ]
+        footer = SettlementFooterParser()
+        footer.feed(billing_statement_html(fixture["statement"], fixture["lines"]))
+        monthly = [cell for row in footer.rows for cell in row if "summary-total-money" in cell["classes"]]
+        self.assertEqual([cell["text"] for cell in monthly], ["0.12"])
+
     def test_server_settlement_template_matches_shared_parity_fixture(self):
         fixture = json.loads(
             (Path(__file__).parent.parent / "src/react/print/fixtures/settlement-parity.json").read_text(

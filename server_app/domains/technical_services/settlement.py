@@ -6,10 +6,12 @@ from collections import defaultdict
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.domains.administration import audit_event, write_audit_events
 from server_app.domains.billing.frozen import frozen_statement
+from server_app.domains.iacuc import normalize_application_date
 from server_app.domains.workflow.application import save_billing_statement_workflow, update_workflow_status
 from server_app.domains.workflow.constants import WORKFLOW_STATUS_SENT
 from server_app.domains.workflow.payloads import billing_workflow_business_key
 from server_app.domains.workflow.permissions import with_withdrawal_capabilities
+from server_app.repositories.application_context import applications_for_iacucs
 from server_app.repositories.billing_workflows import get_billing_workflow_by_key
 from server_app.shared import clean_text, new_id, now_iso
 from server_app.shared.concurrency import StaleWriteError
@@ -55,6 +57,7 @@ def preview(conn, actor, payload):
         "iacucs": sorted({s["iacuc"] for s in sheets}),
         "iacuc": "、".join(sorted({s["iacuc"] for s in sheets})),
         "sourceType": repo.SOURCE_TYPE,
+        "documentNumber": "草稿／未发起",
         "sourceIds": [s["id"] for s in sheets],
         "sourceVersions": {s["id"]: s["updatedAt"] for s in sheets},
         "technicalServiceSheets": sheets,
@@ -102,6 +105,11 @@ def initiate(conn, actor, payload):
         return result
     if payload.get("sourceVersions") != result["sourceVersions"]:
         raise StaleWriteError("技术服务明细已变化，请重新预览后发起结算")
+    applications = applications_for_iacucs(conn, statement["iacucs"])
+    for sheet in statement["technicalServiceSheets"]:
+        application = applications.get(sheet["iacuc"], {})
+        for key in ("projectStartDate", "projectEndDate"):
+            sheet[key] = normalize_application_date(application.get(key, ""))
     workflow, version, statement, lines, events = save_billing_statement_workflow(
         conn, statement, result["lines"], actor, f"生成 {statement['pi']} {statement['month']} 技术服务结算单"
     )
@@ -177,9 +185,12 @@ def export_sheets(conn, month):
     for pi, sheets in by_pi.items():
         frozen = frozen_statement(conn, month, pi, repo.SOURCE_TYPE)
         if frozen:
-            snapshot = frozen[0].get("technicalServiceSheets", [])
+            statement = frozen[0]
+            snapshot = statement.get("technicalServiceSheets", [])
+            if not snapshot or money_sum([{"amount": s["totalAmount"]} for s in snapshot]) != statement["totalAmount"]:
+                raise ValueError(f"项目负责人 {pi} 的技术服务结算明细和应缴总额不一致，请核查结算版本")
             used = {s["id"] for s in snapshot}
-            result.extend(snapshot)
+            result.extend({"projectStartDate": "", "projectEndDate": "", **sheet} for sheet in snapshot)
             result.extend(s for s in sheets if s["id"] not in used)
         else:
             result.extend(sheets)

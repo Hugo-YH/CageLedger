@@ -14,7 +14,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
+from server_app.repositories.person_names import split_person_names
+
 from . import repository
+from .reporting import known_text, project_batches
 from .strain_standard import abbreviate_supplier
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -50,7 +53,7 @@ def snapshot(conn, start_date, end_date):
     batches = repository.list_summary_batches(conn, start_date, end_date)
     if not batches:
         raise ValueError("所选日期区间没有预约接收批次，请调整日期后重试")
-    return {"startDate": start_date, "endDate": end_date, "batches": batches}
+    return {"startDate": start_date, "endDate": end_date, "batches": project_batches(conn, batches)}
 
 
 def text(value):
@@ -118,7 +121,7 @@ def detail_table(document, batch):
         [("采购单号", field(batch.get("purchaseOrderNo"))), ("批次号", field(batch.get("batchNo")))],
         [
             ("供应商", field(batch.get("supplier"))),
-            ("品系", field(batch.get("strainRaw") or batch.get("strainStandard"))),
+            ("品系", text(batch["reporting"]["strain"]) or "待确认"),
             ("数量", quantity),
         ],
     )
@@ -151,8 +154,11 @@ def shade_paragraph(p, fill):
 
 
 def batch_block(document, batch):
-    owner, pi = text(batch.get("owner")), text(batch.get("pi"))
-    person = f"{owner}（{pi}）" if owner and pi and owner != pi else owner or pi or "负责人未填写"
+    owner = "、".join(split_person_names(known_text(batch.get("owner"))))
+    pi = "、".join(split_person_names(batch["reporting"]["pi"]))
+    person = f"项目负责人：{pi or '待确认'}"
+    if owner and owner != pi:
+        person += f" · 实验负责人：{owner}"
     heading = paragraph(document, f"□ {person}", bold=True, keep_next=True)
     shade_paragraph(heading, BATCH_FILL)
     section = document.sections[0]
@@ -169,6 +175,8 @@ def batch_block(document, batch):
     tag.font.color.rgb = RGBColor.from_string(
         {"printed": "0958D9", "received": "237804", "draft": "595959", "pending_print": "595959"}.get(status, "595959")
     )
+    if issue := batch["reporting"].get("issue"):
+        paragraph(document, issue, size=10, keep_next=True)
     detail_table(document, batch)
 
 

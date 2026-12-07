@@ -50,6 +50,7 @@ export function QuarantineView({
   const [batchEditor, setBatchEditor] = useState<QuarantineBatch | "new" | null>(null);
   const [editor, setEditor] = useState<QuarantineTest | null>(null);
   const [testId, setTestId] = useState("");
+  const [reportId, setReportId] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
   const [recordActions, setRecordActions] = useState<HTMLDivElement | null>(null);
   const [recordPrimary, setRecordPrimary] = useState<HTMLDivElement | null>(null);
@@ -88,16 +89,21 @@ export function QuarantineView({
           ? (selected?.id ?? "")
           : testId
       : "";
-  const record = useQuarantineTestDetail(recordId);
+  const record = useQuarantineTestDetail(recordId, recordId === testId ? reportId : "");
+  const displayRecord = reportId ? record.data?.item : selected;
   function beginTest() {
     const nextMethod = isBatchManagement && selected ? selected.method : method;
     setPendingMethod(nextMethod);
     setPendingNewRecord(true);
   }
   const availableMethods = [...new Set(detail.data?.tests.map((test) => test.method) ?? [])];
-  function openBatch(value: string, recordId = "") {
+  function openTest(identity: string, report = "") {
+    setTestId(identity);
+    setReportId(report);
+  }
+  function openBatch(value: string, recordId = "", report = "") {
     setBatchId(value);
-    setTestId(recordId);
+    openTest(recordId, report);
     setExportOpen(false);
     setEditor(null);
     setPendingNewRecord(false);
@@ -397,8 +403,8 @@ export function QuarantineView({
                     ]}
                     context={
                       <Space orientation="vertical" size={0}>
-                        {(!isBatchManagement || Boolean(testId)) && selected && (
-                          <Typography.Text type="secondary">{`${methodLabels[selected.method]} · ${selected.testDate || "日期未填"} · ${selected.state === "issued" ? "已出具" : "草稿"}${selected.retestOf ? " · 复检" : ""}${selected.correctionOf ? " · 更正" : ""}`}</Typography.Text>
+                        {(!isBatchManagement || Boolean(testId)) && displayRecord && (
+                          <Typography.Text type="secondary">{`${methodLabels[displayRecord.method]} · ${displayRecord.testDate || "日期未填"} · ${displayRecord.state === "issued" ? "已出具" : "草稿"}${displayRecord.retestOf ? " · 复检" : ""}${displayRecord.correctionOf ? " · 更正" : ""}`}</Typography.Text>
                         )}
                       </Space>
                     }
@@ -469,7 +475,7 @@ export function QuarantineView({
                   <BatchOverview
                     detail={detail.data}
                     compact={!isBatchManagement || Boolean(testId)}
-                    onRecord={setTestId}
+                    onRecord={openTest}
                   />
                 </>
               )}
@@ -504,7 +510,7 @@ export function QuarantineView({
                       aria-label="检测记录"
                       activeKey={selected?.id}
                       onChange={(value) => {
-                        setTestId(value);
+                        openTest(value);
                         setEditor(null);
                       }}
                       items={tests.map((t) => ({
@@ -520,26 +526,26 @@ export function QuarantineView({
                       attachments={record.data?.item.id === editor.id ? record.data.attachments : []}
                       batch={detail.data.item}
                       onCancel={() => setEditor(null)}
-                      onSaved={(test) => setTestId(test.id)}
+                      onSaved={(test) => openTest(test.id)}
                     />
                   ) : selected && record.data?.item.id === selected.id ? (
                     <TestDetail
-                      key={selected.id}
+                      key={`${selected.id}:${reportId}`}
                       test={record.data.item}
                       showReports={isReports}
+                      reportId={reportId}
+                      onReport={(identity) => openTest(selected.id, identity)}
                       actionsContainer={recordActions}
                       primaryContainer={recordPrimary}
                       detail={{
-                        item: detail.data.item,
+                        item: record.data.batch ?? detail.data.item,
                         attachments: record.data.attachments,
                         reports: record.data.reports,
                       }}
                       onEdit={() => {
                         if (record.data) setEditor(record.data.item);
                       }}
-                      onCreated={(value) => {
-                        setTestId(value);
-                      }}
+                      onCreated={openTest}
                     />
                   ) : selected ? (
                     record.error ? (

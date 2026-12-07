@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   submit: vi.fn(),
   upload: vi.fn(),
   refresh: vi.fn().mockResolvedValue(undefined),
+  catalog: vi.fn((version = "") => ({ data: { version: { version }, nodes: [], modules: [] }, refetch: vi.fn() })),
   detail: {},
   resume: "",
 }));
@@ -23,7 +24,7 @@ vi.mock("../../api/infrastructure", () => ({ useRooms: () => ({ data: { items: [
 vi.mock("../../api/animalManagement", () => ({
   useAnimalInspectionEdit: () => api.detail,
   useRefreshAnimalInspections: () => api.refresh,
-  useAnimalInspectionCatalog: () => ({ data: { nodes: [], modules: [] }, refetch: vi.fn() }),
+  useAnimalInspectionCatalog: api.catalog,
   useSaveAnimalInspection: () => ({ mutateAsync: api.save, isPending: false }),
   useSubmitAnimalInspection: () => ({ mutateAsync: api.submit, isPending: false }),
   uploadAnimalInspectionPhoto: api.upload,
@@ -125,7 +126,14 @@ function resumeDraft() {
   api.resume = "inspection";
   api.detail = {
     data: {
-      item: { id: "inspection", roomId: "room", facility: "设施", moduleCodes: ["basicAssessment"], updatedAt: "v1" },
+      item: {
+        id: "inspection",
+        roomId: "room",
+        facility: "设施",
+        moduleCodes: ["basicAssessment"],
+        updatedAt: "v1",
+        catalogVersion: "history-v1",
+      },
       answers: [],
     },
   };
@@ -168,7 +176,7 @@ it("blocks pending resume actions, then submits an unchanged saved draft with it
 
 it("keeps edits made during explicit saving and sends the returned version without retrying a conflict", async () => {
   resumeDraft();
-  let finish!: (value: { item: { id: string; updatedAt: string } }) => void;
+  let finish!: (value: { item: { id: string; updatedAt: string; catalogVersion: string } }) => void;
   api.save.mockImplementationOnce(
     () =>
       new Promise((resolve) => {
@@ -177,6 +185,7 @@ it("keeps edits made during explicit saving and sends the returned version witho
   );
   const editor = renderHook(() => useInspectionEntryEditor());
   await waitFor(() => expect(editor.result.current.ready).toBe(true));
+  expect(api.catalog).toHaveBeenLastCalledWith("history-v1", true);
   let saving!: Promise<void>;
   act(() => {
     saving = editor.result.current.saveDraft();
@@ -190,7 +199,7 @@ it("keeps edits made during explicit saving and sends the returned version witho
   };
   editor.rerender();
   await act(async () => {
-    finish({ item: { id: "inspection", updatedAt: "v2" } });
+    finish({ item: { id: "inspection", updatedAt: "v2", catalogVersion: "history-v1" } });
     await saving;
   });
   expect(editor.result.current.roomId).toBe("changed-room");
@@ -200,6 +209,7 @@ it("keeps edits made during explicit saving and sends the returned version witho
   expect(api.save.mock.calls[1][0]).toMatchObject({
     roomId: "changed-room",
     expectedUpdatedAt: "v2",
+    expectedCatalogVersion: "history-v1",
     deferInvalidate: true,
   });
   expect(editor.result.current.operationError).toBe("草稿版本冲突");

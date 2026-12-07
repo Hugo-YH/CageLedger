@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildr
 
 import { settlementCandidateScope } from "../../../../domain/settlementCandidateScope";
 import { buildSettlementNoticeEmail, type SettlementNoticeEmail } from "../../../../domain/settlementNotice";
+import { ApiError } from "../../../api/client";
 import type { BillingStatementResponse, SessionUser, SettlementCandidate } from "../../../api/contracts";
 import { usePreviewSettlementNotice, useSettlementActions } from "../../../api/settlements";
 import { useAdvanceWorkflow } from "../../../api/workflows";
@@ -31,8 +32,10 @@ export function SettlementPreviewProvider({
     candidate: SettlementCandidate;
     email: SettlementNoticeEmail;
     sourceVersions: Record<string, string>;
+    confirmed?: boolean;
   } | null>(null);
   const [notice, setNotice] = useState("");
+  const [noticeStale, setNoticeStale] = useState(false);
   const feedback = useOperationFeedback();
   const [previewError, setPreviewError] = useState("");
   const [activeId, setActiveId] = useState("");
@@ -63,8 +66,8 @@ export function SettlementPreviewProvider({
       candidate: SettlementCandidate,
       persist: boolean,
       sourceVersions?: Record<string, string>,
-    ): Promise<boolean> => {
-      if (generating.current) return false;
+    ): Promise<BillingStatementResponse | null> => {
+      if (generating.current) return null;
       const operation = { controller: persist ? undefined : new AbortController() };
       generating.current = operation;
       setPreviewPending(!persist);
@@ -84,19 +87,22 @@ export function SettlementPreviewProvider({
               sourceVersions,
             })
           : await previewStatement({ ...target, signal: operation.controller?.signal });
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return null;
         setSelected(candidate);
         setResult(response);
         if (persist) feedback.success("结算流程已发起", `${candidate.pi} · ${candidate.month}，可到单据跟踪继续处理。`);
         setNotice("");
-        return true;
+        return response;
       } catch (error) {
         if (isCurrent()) {
           const message = error instanceof Error ? error.message : "生成结算单失败";
           if (!persist) setPreviewError(message);
-          if (persist) setNotice(message);
+          if (persist) {
+            setNotice(message);
+            setNoticeStale(error instanceof ApiError && error.status === 409);
+          }
         }
-        return false;
+        return null;
       } finally {
         if (generating.current === operation) {
           generating.current = null;
@@ -110,7 +116,16 @@ export function SettlementPreviewProvider({
     [initiateStatement, previewStatement, request, feedback, source],
   );
 
-  async function prepareNoticeEmail(candidate: SettlementCandidate) {
+  function noticeFor(candidate: SettlementCandidate, statement: { pi: string; month: string; totalAmount: number }) {
+    return buildSettlementNoticeEmail({
+      ...statement,
+      feeType: candidate.feeType,
+      staffName: user.displayName,
+      staffPhone: user.phone,
+    });
+  }
+
+  async function prepareNoticeEmail(candidate: SettlementCandidate, replacing = false) {
     if (generating.current) return;
     returnToPreview.current = null;
     const operation = { controller: new AbortController() };
@@ -127,18 +142,16 @@ export function SettlementPreviewProvider({
       setNoticeEmail({
         candidate,
         sourceVersions: { ...response.sourceVersions },
-        email: buildSettlementNoticeEmail({
-          feeType: candidate.feeType,
-          pi: response.statement.pi,
-          month: response.statement.month,
-          totalAmount: response.statement.totalAmount,
-          staffName: user.displayName,
-          staffPhone: user.phone,
-        }),
+        email: noticeFor(candidate, response.statement),
       });
       setNotice("");
+      setNoticeStale(false);
     } catch (error) {
-      if (isCurrent()) setPreviewError(error instanceof Error ? error.message : "生成结算单失败");
+      if (isCurrent()) {
+        const message = error instanceof Error ? error.message : "生成结算通知失败";
+        if (replacing) setNotice(message);
+        else setPreviewError(message);
+      }
     } finally {
       if (generating.current === operation) {
         generating.current = null;
@@ -151,21 +164,20 @@ export function SettlementPreviewProvider({
   }
 
   async function confirmNoticeEmail() {
-    if (!noticeEmail) return;
+    if (!noticeEmail || noticeEmail.confirmed || noticeStale) return null;
     const reviewed = noticeEmail;
-    const ok = await generateFor(reviewed.candidate, true, reviewed.sourceVersions);
+    const confirmed = await generateFor(reviewed.candidate, true, reviewed.sourceVersions);
     const returning = returnToPreview.current;
     if (returning) {
       returnToPreview.current = null;
       if (mounted.current) await generateFor(returning, false);
-      return;
+      return null;
     }
-    if (ok) {
-      setNoticeEmail(null);
-      setSelected((current) =>
-        current ? { ...current, hasWorkflow: true, workflowStatus: "statement_sent" } : current,
-      );
-    }
+    if (!confirmed) return null;
+    const email = noticeFor(reviewed.candidate, confirmed.statement);
+    setNoticeEmail({ ...reviewed, email, confirmed: true });
+    setSelected((current) => (current ? { ...current, hasWorkflow: true, workflowStatus: "statement_sent" } : current));
+    return email;
   }
 
   async function revertFor(candidate: SettlementCandidate, note: string) {
@@ -179,7 +191,8 @@ export function SettlementPreviewProvider({
   async function exportSelected(candidate: SettlementCandidate) {
     setNotice("");
     try {
-      await exportPdf({ kind: "billing_statement", items: [settlementCandidateScope(candidate, source)] });
+      const scope = settlementCandidateScope(candidate, source);
+      await exportPdf({ kind: "billing_statement", items: [{ ...scope, documentVersion: result?.documentVersion }] });
     } catch {
       // The shared PDF task owns the result.
     }
@@ -206,6 +219,7 @@ export function SettlementPreviewProvider({
     const candidate = noticeEmail.candidate;
     request.invalidate();
     setNoticeEmail(null);
+    if (noticeEmail.confirmed) return;
     if (generating.current) {
       // A submitted write keeps its ownership; refresh only when it has settled.
       returnToPreview.current = candidate;
@@ -245,8 +259,11 @@ export function SettlementPreviewProvider({
             email={noticeEmail.email}
             error={notice}
             pending={isPending}
+            confirmed={Boolean(noticeEmail.confirmed)}
             onCancel={cancelNoticeEmail}
-            onConfirm={() => void confirmNoticeEmail()}
+            onConfirm={confirmNoticeEmail}
+            onCopied={() => setNoticeEmail(null)}
+            onRefresh={noticeStale ? () => void prepareNoticeEmail(noticeEmail.candidate, true) : undefined}
           />
         ) : selected ? (
           <SettlementPreviewModal

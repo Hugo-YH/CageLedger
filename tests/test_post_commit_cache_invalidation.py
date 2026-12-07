@@ -329,6 +329,7 @@ class PostCommitCacheInvalidationTests(unittest.TestCase):
     def test_iacuc_upload_invalidation_after_commit_and_not_on_failure(self):
         keys = ["applications_by_iacuc", "dashboard_overview::test"]
         self.keys.extend(keys)
+        data = "动物伦理编号,动物实验名称,项目负责人,实验负责人\nZ2026001,项目,张三,李四\n".encode()
         for fail in (False, True):
             with self.subTest(fail=fail):
                 self.reader.execute("UPDATE sample SET amount=1")
@@ -342,8 +343,7 @@ class PostCommitCacheInvalidationTests(unittest.TestCase):
                 with (
                     patch.object(workflow_actions, "connect_db", self.controlled_connect(fail)),
                     patch.object(workflow_actions, "app_ports", return_value=ports),
-                    patch.object(workflow_actions, "parse_multipart_upload", return_value=("data.csv", b"x")),
-                    patch.object(workflow_actions, "parse_iacuc_csv", return_value={"items": [], "summary": {}}),
+                    patch.object(workflow_actions, "parse_multipart_upload", return_value=("data.csv", data)),
                     patch.object(workflow_actions, "read_current_applications", return_value=[]),
                     patch.object(workflow_actions, "write_experiment_applications", write),
                     patch.object(workflow_actions, "sync_project_derived_fields_after_iacuc_upload", return_value={}),

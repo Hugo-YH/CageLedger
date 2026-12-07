@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from PIL import Image as PillowImage
 
-from server_app.domains.quarantine import files, service
+from server_app.domains.quarantine import files, service, worklist
 from server_app.domains.quarantine import repository as repo
 from server_app.domains.quarantine.documents import generate
 from server_app.domains.quarantine.history import supplier_history
@@ -625,6 +625,50 @@ class QuarantineTests(unittest.TestCase):
         )
         self.issue(correction)
         self.assertEqual(sum(r["poolCount"] for r in supplier_history(self.conn, {"supplier": "供应商甲"})), 2)
+
+    def test_supplier_status_only_uses_its_own_applicable_samples(self):
+        self.batch["sources"].append({"id": "source-c", "supplier": "供应商丙", "species": "小鼠"})
+        self.batch = self.write(
+            service.save_batch, {"item": self.batch, "expectedUpdatedAt": self.batch["updatedAt"]}, "batch"
+        )
+        raw = sample_test()
+        raw["samples"].append({**raw["samples"][0], "id": "other-sample", "number": "2", "sourceIds": ["source-b"]})
+        raw["projects"][0]["sampleIds"].append("other-sample")
+        raw["projects"][0]["results"]["other-sample"] = "positive"
+        test = self.create_test(raw)
+        rows = {row["supplier"]: row for row in supplier_history(self.conn, {})}
+        self.assertEqual(rows["供应商甲"]["normal"], 1)
+        self.assertEqual(rows["供应商乙"]["confirmed"], 1)
+        test["projects"][0]["results"]["other-sample"] = "negative"
+        self.write(service.save_test, {"item": test, "expectedUpdatedAt": test["updatedAt"]}, test["id"])
+        rows = {row["supplier"]: row for row in supplier_history(self.conn, {})}
+        self.assertEqual(rows["供应商丙"]["poolCount"], 0)
+        self.assertEqual(rows["供应商丙"]["normal"], 0)
+        self.assertEqual(rows["供应商丙"]["incomplete"], 1)
+
+    def test_report_list_and_detail_use_the_selected_archived_version(self):
+        from server_app.web.quarantine import get
+
+        test = self.create_test()
+        original = self.issue(test)
+        latest = copy.deepcopy(original)
+        latest.update(id="second-version", version=2)
+        latest["snapshot"]["test"].update(testDate="2026-09-04", conclusion="第二版快照")
+        latest["snapshot"]["batch"]["sources"][0]["supplier"] = "其他供应商"
+        with self.conn:
+            repo.save(self.conn, "reports", latest, create=True)
+        by_version = {item["version"]: item for item in worklist.list_records(self.conn, {}, reports=True)["items"]}
+        self.assertEqual(by_version[1]["testDate"], "2026-09-03")
+        self.assertEqual(by_version[2]["testDate"], "2026-09-04")
+        self.assertIn("其他供应商", by_version[2]["suppliers"])
+        selected = get(None, self.conn, ["tests", test["id"]], {"reportId": original["id"]})
+        self.assertEqual(selected["item"]["conclusion"], original["snapshot"]["test"]["conclusion"])
+        self.assertEqual(selected["item"]["state"], "issued")
+        self.assertEqual(selected["batch"], original["snapshot"]["batch"])
+        self.assertEqual({r["version"] for r in selected["reports"]}, {1, 2})
+        other_test = self.create_test({**sample_test(), "id": "other-test"})
+        with self.assertRaisesRegex(LookupError, "不属于此检测"):
+            get(None, self.conn, ["tests", other_test["id"]], {"reportId": original["id"]})
 
     def test_split_retest_completion_and_manual_conclusion(self):
         raw = sample_test()

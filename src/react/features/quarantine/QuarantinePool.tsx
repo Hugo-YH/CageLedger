@@ -11,12 +11,11 @@ import { Alert, Button, DatePicker, Space, Table, Tag } from "antd";
 import { ExclamationCircleOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";
-import type { IntakeBatchListItem } from "../../../contracts/intake";
-import type { QuarantineSource } from "../../../contracts/quarantine";
+import type { QuarantineIntakeSource, QuarantineSource } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { quarantineSourcesPath, useQuarantineSources } from "../../api/quarantine";
-import { id, quarantineStatusColor } from "./shared";
+import { intakeSource, quarantineReceiptDate, quarantineStatusColor } from "./shared";
 
 export function QuarantinePool({
   onCreate,
@@ -32,7 +31,7 @@ export function QuarantinePool({
   const [to, setTo] = useState("");
   const [state, setState] = useState("pending");
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<IntakeBatchListItem[]>([]);
+  const [selected, setSelected] = useState<QuarantineIntakeSource[]>([]);
   const query = useQuarantineSources(from, to, page, true, state);
   const retained = useRetainedListData(
     query,
@@ -57,7 +56,7 @@ export function QuarantinePool({
             <Space size={4}>
               {!isMobile && <span>待检疫动物</span>}
               <HelpPopover label="待检疫动物说明">
-                接收后自动进入待检疫池。勾选本次覆盖的动物建立检疫批次，再从中登记实际抽样；确认完成后，未直接采样的覆盖动物也统一标记已检疫。
+                日期按最早实际接收记录筛选，无实收日期的旧记录会注明。勾选覆盖动物建立检疫批次，再登记实际抽样；确认完成后，未直接采样的覆盖动物也统一标记已检疫。
               </HelpPopover>
             </Space>
           </>
@@ -116,7 +115,7 @@ export function QuarantinePool({
               icon={<ActionIcon name="create" />}
               type="primary"
               disabled={retained.blocked}
-              onClick={() => onCreate(selected.map((s) => ({ ...s, id: id(), intakeId: s.id })))}
+              onClick={() => onCreate(selected.map(intakeSource))}
             >
               用所选动物新建检疫批次（{selected.length}）
             </Button>
@@ -142,7 +141,7 @@ export function QuarantinePool({
       {retained.loading ? (
         <PageSkeleton embedded label="待检疫列表" variant="table" />
       ) : retained.data ? (
-        <Table<IntakeBatchListItem>
+        <Table<QuarantineIntakeSource>
           rowKey="id"
           size="small"
           aria-busy={query.isFetching}
@@ -165,7 +164,10 @@ export function QuarantinePool({
             onChange: setPage,
           }}
           columns={[
-            { title: "接收日期", dataIndex: "intakeDate" },
+            {
+              title: "接收日期",
+              render: (_, item) => quarantineReceiptDate(item.receiptDate ?? item.intakeDate, item.receiptDateSource),
+            },
             { title: "到货批次", dataIndex: "batchNo" },
             { title: "供应商", dataIndex: "supplier" },
             { title: "品系", render: (_, s) => s.strainStandard || s.strainRaw || "—" },

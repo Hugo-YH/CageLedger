@@ -41,61 +41,62 @@ def export_monthly_billing_summary(
         if not MONTH_PATTERN.fullmatch(month):
             raise ValueError("结算月份格式应为 YYYY-MM")
         with connect_db() as conn:
+            conn.execute("BEGIN")
             sheets = list_quantity_sheets_by_month(conn, month)
             service_sheets = export_sheets(conn, month)
-            if not sheets and not service_sheets:
-                raise ValueError("该月份没有已保存的计费明细")
-            reimbursement_by_pi = {}
             workflows_by_pi = defaultdict(list)
             for workflow in list_billing_workflows_by_month(conn, month):
                 pi_name = clean_text(workflow.get("pi", ""))
                 if pi_name:
                     workflows_by_pi[pi_name].append(workflow)
-            for pi_name in {
-                clean_text(item.get("pi", "")) for item in [*sheets, *service_sheets] if clean_text(item.get("pi", ""))
-            }:
-                reimbursement_by_pi[pi_name] = build_pi_reimbursement_context(workflows_by_pi.get(pi_name, []))
-            snapshots = frozen_statements(
-                conn, [(month, pi) for pi in {s["pi"] for s in sheets}], "pi_merged_quantity_sheet"
-            )
-            frozen_lines = {}
+            pi_names = workflows_by_pi.keys() | {clean_text(sheet.get("pi")) for sheet in sheets}
+            snapshots = frozen_statements(conn, [(month, pi) for pi in pi_names if pi], "pi_merged_quantity_sheet")
+            frozen_by_pi = {}
             for (_, pi), snapshot in snapshots.items():
                 if isinstance(snapshot, ValueError):
                     raise snapshot
-                frozen_lines[pi] = snapshot[1]
+                frozen_by_pi[pi] = snapshot
+            if not sheets and not service_sheets and not frozen_by_pi:
+                raise ValueError("该月份没有已保存的计费明细")
             applications = read_applications_by_iacuc(conn)
-            rows = build_monthly_summary_rows(
-                month,
-                sheets,
-                read_rooms_for_quantity_sheets(conn, sheets),
-                applications,
-                read_principal_type_by_pi(conn),
-                reimbursement_by_pi,
-                frozen_lines_by_pi=frozen_lines,
-            )
-            rows = merge_service_rows(rows, service_sheets, applications, reimbursement_by_pi)
-            body = build_monthly_summary_xlsx(month, rows)
-            at = now_iso()
-            audit = audit_event(
-                user,
-                "billing.monthly_summary.exported",
-                "billing_monthly_summary",
-                month,
-                f"{user['displayName']} 导出 {month} 月度饲养费汇总",
-                [],
-                at,
-                None,
-                {
-                    "month": month,
-                    "rowCount": len(rows),
-                    "amount": round(sum(item["amount"] for item in rows), 2),
-                    "supportAmount": round(sum(item["supportAmount"] for item in rows), 2),
-                    "payableAmount": round(sum(item["payableAmount"] for item in rows), 2),
-                    "technicalServiceAmount": round(sum(item["technicalServiceAmount"] for item in rows), 2),
-                },
-            )
+            rooms = read_rooms_for_quantity_sheets(conn, sheets)
+            principal_types = read_principal_type_by_pi(conn)
+
+        reimbursement_by_pi = {
+            pi: build_pi_reimbursement_context(workflows) for pi, workflows in workflows_by_pi.items()
+        }
+        rows = build_monthly_summary_rows(
+            month,
+            sheets,
+            rooms,
+            applications,
+            principal_types,
+            reimbursement_by_pi,
+            frozen_statements_by_pi=frozen_by_pi,
+        )
+        rows = merge_service_rows(rows, service_sheets, applications, reimbursement_by_pi)
+        body = build_monthly_summary_xlsx(month, rows)
+        audit = audit_event(
+            user,
+            "billing.monthly_summary.exported",
+            "billing_monthly_summary",
+            month,
+            f"{user['displayName']} 导出 {month} 月度饲养费汇总",
+            [],
+            now_iso(),
+            None,
+            {
+                "month": month,
+                "rowCount": len(rows),
+                "amount": round(sum(item["amount"] for item in rows), 2),
+                "supportAmount": round(sum(item["supportAmount"] for item in rows), 2),
+                "payableAmount": round(sum(item["payableAmount"] for item in rows), 2),
+                "technicalServiceAmount": round(sum(item["technicalServiceAmount"] for item in rows), 2),
+                "reimbursementAmount": round(sum(item["reimbursementAmount"] or 0 for item in rows), 2),
+            },
+        )
+        with connect_db() as conn:
             write_audit_events(conn, [audit])
-            conn.commit()
         send_download(handler, body, monthly_summary_filename(month), EXCEL_CONTENT_TYPE)
     except ValueError as exc:
         handler.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)

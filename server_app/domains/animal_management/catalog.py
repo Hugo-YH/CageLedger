@@ -59,11 +59,25 @@ def ensure_catalog_rows(conn):
     return CATALOG_VERSION
 
 
-def catalog_payload(conn):
+def published_catalog_version(conn, version=""):
     ensure_catalog_rows(conn)
-    version = active_version(conn)
-    if not version:
+    if version:
+        row = conn.execute(
+            """SELECT version, source, status, imported_at FROM inspection_catalog_versions
+               WHERE version = ? AND status IN ('active', 'history')""",
+            (version,),
+        ).fetchone()
+        if not row:
+            raise LookupError("巡检标准版本不存在")
+        return row
+    active = active_version(conn)
+    if not active:
         raise RuntimeError("巡检标准目录未初始化")
+    return active
+
+
+def catalog_payload(conn, *, version=""):
+    version = published_catalog_version(conn, version)
     version_payload = conn.execute(
         "SELECT payload FROM inspection_catalog_versions WHERE version = ?", (version["version"],)
     ).fetchone()

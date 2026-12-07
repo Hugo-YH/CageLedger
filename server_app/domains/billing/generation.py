@@ -23,6 +23,7 @@ from server_app.domains.billing.charging import (
     occupancy_active_on_date,
     statement_billing_unit_from_lines,
 )
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.frozen import frozen_statement
 from server_app.domains.billing.profiles import billing_profile_for_occupancy, occupancy_animal_count
 from server_app.domains.billing.statements import (
@@ -30,12 +31,14 @@ from server_app.domains.billing.statements import (
     pi_for_iacuc,
     quantity_sheet_free_allowance_notes,
     quantity_sheet_statement_lines,
+    quantity_sheet_summary_sources,
     statement_application_snapshot,
     statement_pi_snapshot,
 )
 from server_app.domains.iacuc.rules import normalize_iacuc_number
 from server_app.domains.workflow.constants import WORKFLOW_STATUS_SENT
 from server_app.shared import clean_text, new_id, now_iso
+from server_app.shared.concurrency import StaleWriteError, begin_write, require_exact_version
 
 
 @dataclass(frozen=True)
@@ -325,12 +328,18 @@ def generate_billing_statement(conn, payload, actor, ports):
     return statement, lines, merge_audit_logs([], [event])
 
 
+def _feeding_statement_revision(statement, lines, source_revisions):
+    header = {key: value for key, value in statement.items() if key != "lockedAt"}
+    return settlement_document_revision({**header, "sourceRevisions": source_revisions}, lines)
+
+
 def generate_billing_statement_by_pi(conn, payload, actor, ports):
     month = clean_text(payload.get("month", ""))
     pi_name = clean_text(payload.get("pi", ""))
     status = clean_text(payload.get("status", "draft")) or "draft"
     source_type = clean_text(payload.get("sourceType", "cage_map")) or "cage_map"
     persist = bool(payload.get("persist"))
+    initiate = bool(payload.get("initiate"))
     if not re.fullmatch(r"\d{4}-\d{2}", month):
         raise ValueError("结算月份格式应为 YYYY-MM")
     if status not in ("draft", "locked"):
@@ -340,13 +349,23 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
     if not pi_name:
         raise ValueError("按 PI 合表需要提供项目负责人")
 
-    if not persist:
+    if persist:
+        begin_write(conn)
+    expected_versions = payload.get("sourceVersions")
+    reviewed = persist and initiate and "sourceVersions" in payload
+    if reviewed and (not isinstance(expected_versions, dict) or set(expected_versions) != {"feedingStatement"}):
+        raise StaleWriteError("结算通知来源版本无效，请重新生成并核对通知。")
+
+    if not persist or reviewed:
         if not actor:
             raise PermissionError("请先登录")
         frozen = frozen_statement(conn, month, pi_name, f"pi_merged_{source_type}")
         if frozen is not None:
+            if reviewed or payload.get("view") == "notice":
+                raise StaleWriteError("该结算已发起，请返回并刷新结算列表。")
             return *frozen, []
 
+    source_revisions = {}
     principal_type_by_pi = ports.read_principal_type_by_pi(conn)
     principal_type = principal_type_by_pi.get(pi_name, BILLING_PRINCIPAL_INDEPENDENT)
     free_cages = billing_free_cages_for_pi(principal_type_by_pi, pi_name)
@@ -476,6 +495,7 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
             raise ValueError("未找到该 PI 在结算月份内的数量统计表")
         for item in sheets:
             validate_quantity_sheet_permission(actor, item)
+        source_revisions = {item["id"]: item.get("updatedAt", "") for item in sheets}
         iacucs = sorted({normalize_iacuc_number(item.get("iacuc", "")) for item in sheets if item.get("iacuc")})
         rooms = ports.read_rooms_for_quantity_sheets(conn, sheets)
         applications_by_iacuc = ports.read_applications_by_iacuc(conn)
@@ -493,6 +513,7 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
             "sourceType": "pi_merged_quantity_sheet",
             "sourceIds": [item["id"] for item in sheets],
             "sourceLabel": "数量统计表（按 PI 合表）",
+            "monthlySummarySources": quantity_sheet_summary_sources(sheets, rooms, applications_by_iacuc),
             "roomName": "、".join(sorted({item.get("roomName", "") for item in sheets if item.get("roomName")})),
             "manager": "、".join(sorted({item.get("manager", "") for item in sheets if item.get("manager")})),
             "billingUnit": statement_billing_unit_from_lines(lines),
@@ -521,7 +542,17 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
 
     for line in lines:
         line["statementId"] = statement["id"]
+    if not persist or reviewed:
+        revision = _feeding_statement_revision(statement, lines, source_revisions)
+        if reviewed:
+            require_exact_version(
+                revision,
+                expected_versions["feedingStatement"],
+                "结算内容已更新，请重新生成并核对通知后发起。",
+            )
     if not persist:
+        statement["documentNumber"] = "草稿／未发起"
+        statement["sourceVersions"] = {"feedingStatement": revision}
         return statement, lines, []
     workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
         conn,
@@ -530,7 +561,6 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
         actor,
         f"按 PI 合表生成 {pi_name} {month} 饲养费结算单",
     )
-    initiate = bool(payload.get("initiate"))
     if initiate:
         workflow, version, sent_event = ports.update_workflow_status(
             conn, workflow["id"], WORKFLOW_STATUS_SENT, actor, f"按 PI 合表发起 {pi_name} {month} 结算流程"

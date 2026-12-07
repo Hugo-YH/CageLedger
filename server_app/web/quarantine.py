@@ -79,7 +79,7 @@ def get(handler, conn, parts, params):
     if len(parts) == 2 and parts[0] == "batches":
         return service.batch_detail(conn, parts[1], overview=params.get("view") == "overview")
     if len(parts) == 2 and parts[0] == "tests":
-        return service.test_detail(conn, parts[1])
+        return service.test_detail(conn, parts[1], report_id=params.get("reportId", ""))
     if parts == ["suppliers", "summary"]:
         return supplier_summary(conn, params)
     if parts == ["suppliers", "details"]:

@@ -17,6 +17,8 @@ def handle(handler, path):
     try:
         summary.validate_interval(start_date, end_date)
         with connect_db() as conn:
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("BEGIN")
             document = summary.snapshot(conn, start_date, end_date)
         handler.send_download(summary.generate(document), f"接收汇总_{start_date}_{end_date}.docx", summary.DOCX_MIME)
     except ValueError as exc:

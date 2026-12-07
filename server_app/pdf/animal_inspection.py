@@ -12,36 +12,31 @@ def render_animal_inspection_pdf(detail):
 
 def animal_inspection_html(detail):
     item = detail["item"]
+    conclusion = detail["conclusion"]
     nodes = {str(node.get("code")): node for node in detail["catalog"].get("nodes") or []}
-    answers_by_module = {}
-    for answer in detail.get("answers") or []:
-        answers_by_module.setdefault(answer["module_code"], []).append(answer)
     sections = []
-    for module in detail["catalog"].get("modules") or []:
-        code = str(module.get("code") or "")
-        answers = answers_by_module.get(code, [])
-        if not answers:
-            continue
+    for module in conclusion["modules"]:
         rows = "".join(
-            f"<tr><td>{h(nodes.get(answer['node_code'], {}).get('name') or answer['node_code'])}</td>"
-            f'<td class="center">{h(answer_outcome(answer))}</td><td>{h(answer.get("sub_option") or "")}</td>'
-            f"<td>{h(answer.get('note') or '')}</td></tr>"
-            for answer in answers
+            f"<tr><td>{h(answer['name'])}</td>"
+            f'<td class="center">{"异常" if answer["outcome"] == "abnormal" else "正常"}</td>'
+            f"<td>{h(answer['subOption'])}</td><td>{h(answer['note'])}</td></tr>"
+            for answer in module["items"]
         )
         sections.append(
             f'<section class="module"><h2>{h(module.get("name"))}</h2>'
             "<table><thead><tr><th>巡检项目</th><th>结论</th><th>异常类型</th><th>现场说明</th></tr></thead>"
             f"<tbody>{rows}</tbody></table></section>"
         )
+    empty_findings = "巡检草稿尚未生成异常处置项。" if item["status"] == "draft" else "本次巡检未生成异常处置项。"
     finding_rows = (
         "".join(
             f"<tr><td>{h(nodes.get(finding['nodeCode'], {}).get('name') or finding['nodeCode'])}</td>"
-            f"<td>{h(finding.get('status'))}</td>"
+            f"<td>{h(finding['statusLabel'])}</td>"
             f"<td>{h(finding.get('locationHint'))}</td><td>{h(finding.get('actionNote'))}</td>"
-            f"<td>{h(finding.get('recheckDueAt'))}</td></tr>"
+            f"<td>{h(finding.get('recheckDueAt'))}</td><td>{h(finding['attachmentCount'])}</td></tr>"
             for finding in detail.get("findings") or []
         )
-        or '<tr><td colspan="5" class="center">本次巡检已确认正常</td></tr>'
+        or f'<tr><td colspan="6" class="center">{empty_findings}</td></tr>'
     )
     snapshot = item.get("snapshot") or {}
     body = f"""
@@ -49,11 +44,14 @@ def animal_inspection_html(detail):
 <table class=\"meta\"><tbody>
 <tr><th>巡检编号</th><td>{h(item.get("id"))}</td><th>巡检状态</th><td>{"已提交" if item.get("status") == "submitted" else "草稿"}</td></tr>
 <tr><th>饲养间</th><td>{h(item.get("roomName"))}</td><th>设施</th><td>{h(item.get("facility"))}</td></tr>
-<tr><th>巡检人</th><td>{h(item.get("createdByName"))}</td><th>提交时间</th><td>{h(item.get("submittedAt") or item.get("updatedAt"))}</td></tr>
+<tr><th>巡检人</th><td>{h(item.get("createdByName"))}</td><th>{"提交时间" if item.get("submittedAt") else "更新时间"}</th><td>{h(item.get("submittedAt") or item.get("updatedAt"))}</td></tr>
 <tr><th>IACUC</th><td>{h("、".join(snapshot.get("iacucs") or []))}</td><th>项目负责人</th><td>{h("、".join(snapshot.get("pis") or []))}</td></tr>
+<tr><th>品系</th><td>{h("、".join(snapshot.get("species") or []))}</td><th>动物数量</th><td>{h(snapshot.get("animalCount"))}</td></tr>
+<tr><th>标准版本</th><td colspan="3">{h(item.get("catalogVersion"))}</td></tr>
 </tbody></table></section>
+<p><strong>巡检结论</strong>　{h(conclusion["text"])}</p>
 {"".join(sections)}
-<section class=\"module\"><h2>异常处置与复查</h2><table><thead><tr><th>异常项目</th><th>状态</th><th>定位</th><th>处置措施</th><th>复查日期</th></tr></thead><tbody>{finding_rows}</tbody></table></section>
+<section class=\"module\"><h2>异常处置与复查</h2><table><thead><tr><th>异常项目</th><th>状态</th><th>定位</th><th>处置措施</th><th>复查日期</th><th>照片张数</th></tr></thead><tbody>{finding_rows}</tbody></table></section>
 <p class=\"notice\">巡检标准、图例和建议处置为内部参考资料；医疗与安乐死措施经兽医和伦理流程确认后执行。</p>"""
     return document_html("实验动物巡检报告", styles(), body)
 
@@ -68,12 +66,4 @@ h1 { margin: 3mm 0 7mm; font-size: 22pt; text-align: center; } h2 { margin: 8mm 
 
 
 def h(value):
-    return escape(str(value or ""))
-
-
-def answer_outcome(answer):
-    payload = answer.get("payload") or {}
-    outcome = payload.get("outcome") if isinstance(payload, dict) else ""
-    if outcome in {"normal", "abnormal"}:
-        return "正常" if outcome == "normal" else "异常"
-    return "异常" if int(answer.get("score") or 3) < 3 else "正常"
+    return escape(str(value if value is not None else ""))

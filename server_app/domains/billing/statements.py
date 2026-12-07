@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 
 from server_app.domains.iacuc import normalize_application_date, normalize_iacuc_number
 from server_app.shared import as_int, clean_text, new_id
+from server_app.shared.quantity_balances import resolve_daily_balances
 
 from .allowance import (
     allocate_daily_free_cages_by_iacuc,
@@ -29,10 +30,8 @@ def quantity_sheet_statement_lines(sheets, free_cages, rooms=None, applications_
 
     applications_by_iacuc = applications_by_iacuc or {}
     room_by_id = {room.get("id"): room for room in rooms or []}
-    validate_custom_billing_segments(sheets, rooms or [])
     sheet_states = []
-    sheet_state_by_iacuc = {}
-    month = sheets[0]["month"]
+    days = dates_in_month(sheets[0]["month"])
     full_exemption_iacucs = {
         normalize_iacuc_number(sheet.get("iacuc", "")) for sheet in sheets if sheet.get("fullExemption")
     }
@@ -56,68 +55,30 @@ def quantity_sheet_statement_lines(sheets, free_cages, rooms=None, applications_
             "freeAllowanceStartDate": normalize_application_date(application.get("projectStartDate", "")),
             "freeAllowanceEndDate": normalize_application_date(application.get("projectEndDate", "")),
             "customBillingSegments": custom_segments,
-            "animalCount": sheet.get("initialAnimalCount") or 0,
-            "cageCount": sheet.get("initialCageCount") or 0,
         }
         sheet_states.append(state)
-        if iacuc and iacuc not in sheet_state_by_iacuc:
-            sheet_state_by_iacuc[iacuc] = state
+
+    units = {state["sheet"].get("id"): state["profile"]["unit"] for state in sheet_states}
+    balances = resolve_daily_balances(sheets, units, days, normalize_iacuc_number)
+    validate_custom_billing_segments(sheets, rooms or [], balances=balances)
 
     cumulative = 0
     lines = []
-    for line_date in dates_in_month(month):
-        transfer_deltas = {}
+    for line_date in days:
         breakdown = []
         animal_count = 0
         cage_count = 0
         quantity_row_ids = []
         for state in sheet_states:
-            day_rows = state["rowsByDate"].get(line_date, [])
-            for row in day_rows:
-                added_count = row.get("addedCount") or 0
-                removed_count = row.get("removedCount") or 0
-                profile = state["profile"]
-                if profile["unit"] == "animal_day":
-                    if row.get("animalCount") is not None:
-                        state["animalCount"] = row.get("animalCount") or 0
-                    else:
-                        state["animalCount"] = max(state["animalCount"] + added_count - removed_count, 0)
-                    if row.get("cageCount") is not None:
-                        state["cageCount"] = row.get("cageCount") or 0
-                else:
-                    if row.get("cageCount") is not None:
-                        state["cageCount"] = row.get("cageCount") or 0
-                    else:
-                        state["cageCount"] = max(state["cageCount"] + added_count - removed_count, 0)
-                    if row.get("animalCount") is not None:
-                        state["animalCount"] = row.get("animalCount") or 0
-                transfer_out_iacuc = normalize_iacuc_number(row.get("transferOutToIacuc", ""))
-                if transfer_out_iacuc and removed_count > 0:
-                    transfer_deltas[transfer_out_iacuc] = transfer_deltas.get(transfer_out_iacuc, 0) + removed_count
-                transfer_in_from_iacuc = normalize_iacuc_number(row.get("transferInFromIacuc", ""))
-                if transfer_in_from_iacuc and added_count > 0:
-                    transfer_deltas[transfer_in_from_iacuc] = (
-                        transfer_deltas.get(transfer_in_from_iacuc, 0) - added_count
-                    )
-            sheet = state["sheet"]
-            quantity_row_ids.extend(row["id"] for row in day_rows)
-
-        for iacuc, delta in transfer_deltas.items():
-            target = sheet_state_by_iacuc.get(iacuc)
-            if not target:
-                continue
-            if target["profile"]["unit"] == "animal_day":
-                target["animalCount"] = max((target.get("animalCount") or 0) + delta, 0)
-            else:
-                target["cageCount"] = max((target.get("cageCount") or 0) + delta, 0)
-
-        for state in sheet_states:
             sheet = state["sheet"]
             profile = state["profile"]
-            animal_count += state["animalCount"]
-            cage_count += state["cageCount"]
-            available_count = state["animalCount"] if profile["unit"] == "animal_day" else state["cageCount"]
-            has_record = bool(state["rowsByDate"].get(line_date))
+            balance = balances[sheet.get("id")][line_date]
+            animal_count += balance["animalCount"]
+            cage_count += balance["cageCount"]
+            available_count = balance["animalCount"] if profile["unit"] == "animal_day" else balance["cageCount"]
+            day_rows = state["rowsByDate"].get(line_date, ())
+            quantity_row_ids.extend(row["id"] for row in day_rows)
+            has_record = bool(day_rows)
             if available_count or has_record:
                 sheet_iacuc = state["iacuc"]
                 expiry_date = state["freeAllowanceEndDate"]
@@ -289,6 +250,29 @@ def quantity_sheet_billing_profile(profile, sheet):
         "overageUnitPrice": unit_price + overage_delta if profile.get("tiered") else 0,
         "customBilling": True,
     }
+
+
+def quantity_sheet_summary_sources(sheets, rooms, applications_by_iacuc):
+    """Record row metadata even when a saved sheet has no daily charges."""
+    room_by_id = {room.get("id"): room for room in rooms}
+    sources = []
+    for sheet in sheets:
+        iacuc = normalize_iacuc_number(sheet.get("iacuc", ""))
+        room = room_by_id.get(sheet.get("roomId"), {})
+        profile = billing_profile_for_room(room, sheet.get("billingUnit"))
+        application = applications_by_iacuc.get(iacuc, {})
+        sources.append(
+            {
+                "iacuc": iacuc,
+                "facility": profile["facility"],
+                "roomName": clean_text(sheet.get("roomName")),
+                "species": clean_text(room.get("defaultSpecies")) or profile["species"],
+                "funding": clean_text(application.get("funding")),
+                "projectStartDate": normalize_application_date(application.get("projectStartDate", "")),
+                "projectEndDate": normalize_application_date(application.get("projectEndDate", "")),
+            }
+        )
+    return sources
 
 
 def pi_for_iacuc(iacuc, applications_by_iacuc, occupancies):

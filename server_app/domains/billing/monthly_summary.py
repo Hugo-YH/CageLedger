@@ -2,24 +2,28 @@ import io
 import re
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal, InvalidOperation
+from math import isclose
 
 try:
     from openpyxl import Workbook
     from openpyxl.cell import Cell
+    from openpyxl.comments import Comment
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 except ImportError:  # pragma: no cover - deployment dependency validation
     Workbook = None
 
 from server_app.domains.iacuc import normalize_application_date, normalize_iacuc_number
 from server_app.shared import clean_text
+from server_app.shared.money_fields import MAX_EXACT_CENTS
 from server_app.shared.xlsx import set_literal_cell
 
 from .allowance import billing_free_cages_for_pi
-from .profiles import billing_profile_for_room
-from .statements import quantity_sheet_statement_lines
+from .statements import quantity_sheet_statement_lines, quantity_sheet_summary_sources
 
 MONTH_PATTERN = re.compile(r"\d{4}-\d{2}\Z")
 EXCEL_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MONEY_LIMIT = Decimal(MAX_EXACT_CENTS) / 100
 FACILITY_LABELS = {
     "zhujiang": "珠江新城",
     "bioisland": "生物岛",
@@ -90,18 +94,20 @@ def build_monthly_summary_rows(
     principal_type_by_pi,
     reimbursement_by_pi,
     *,
-    frozen_lines_by_pi=None,
+    frozen_statements_by_pi=None,
 ):
     """Build monthly export rows from the same daily breakdown used by PI settlement."""
     if not MONTH_PATTERN.fullmatch(str(month or "")):
         raise ValueError("结算月份格式应为 YYYY-MM")
 
-    room_by_id = {room.get("id"): room for room in rooms or []}
+    frozen_statements_by_pi = frozen_statements_by_pi or {}
     contexts = {}
     sheets_by_pi = defaultdict(list)
     errors = []
     for sheet in sheets or []:
         pi_name = clean_text(sheet.get("pi", ""))
+        if pi_name in frozen_statements_by_pi:
+            continue
         iacuc = normalize_iacuc_number(sheet.get("iacuc", ""))
         if not pi_name or not iacuc:
             errors.append(
@@ -109,81 +115,182 @@ def build_monthly_summary_rows(
                 f"缺少{'项目负责人' if not pi_name else 'IACUC 编号'}"
             )
             continue
-        room = room_by_id.get(sheet.get("roomId")) or next(
-            (item for item in rooms or [] if clean_text(item.get("name")) == clean_text(sheet.get("roomName"))), {}
-        )
-        profile = billing_profile_for_room(room or {}, sheet.get("billingUnit"))
-        key = (pi_name, iacuc, clean_text(profile.get("facility")) or "未设置设施")
-        current = contexts.setdefault(
-            key,
-            {
-                "pi": pi_name,
-                "iacuc": iacuc,
-                "facility": _facility_label(key[2]),
-                "species": set(),
-                "roomNames": set(),
-                "amount": 0.0,
-                "supportAmount": 0.0,
-                "payableAmount": 0.0,
-                "expiredAllowance": {},
-            },
-        )
-        species = _species_label(clean_text(room.get("defaultSpecies")) or clean_text(profile.get("species")))
-        if species:
-            current["species"].add(species)
-        if clean_text(sheet.get("roomName")):
-            current["roomNames"].add(clean_text(sheet.get("roomName")))
         sheets_by_pi[pi_name].append(sheet)
-
-    for pi_name, pi_sheets in sheets_by_pi.items():
-        free_cages = billing_free_cages_for_pi(principal_type_by_pi, pi_name)
-        lines = (frozen_lines_by_pi or {}).get(pi_name)
-        if lines is None:
-            lines = quantity_sheet_statement_lines(pi_sheets, free_cages, rooms, applications_by_iacuc)
-        for line in lines:
-            for item in line.get("iacucBreakdown", []):
-                iacuc = normalize_iacuc_number(item.get("iacuc", ""))
-                facility = clean_text(item.get("facility")) or "未设置设施"
-                key = (pi_name, iacuc, facility)
-                current = contexts.get(key)
-                if current is None:
-                    continue
-                current["amount"] += float(item.get("amount") or 0)
-                current["supportAmount"] += float(item.get("supportAmount") or 0)
-                current["payableAmount"] += float(item.get("payableAmount") or 0)
-                expiry = clean_text(item.get("freeAllowanceExpiryDate"))
-                if expiry:
-                    current["expiredAllowance"].setdefault(iacuc, (expiry, line.get("date", "")))
 
     if errors:
         raise ValueError("；".join(sorted(set(errors))))
 
+    for pi_name, pi_sheets in sheets_by_pi.items():
+        pi_contexts = {}
+        for source in quantity_sheet_summary_sources(pi_sheets, rooms or [], applications_by_iacuc):
+            _summary_context(pi_contexts, pi_name, source)
+        free_cages = billing_free_cages_for_pi(principal_type_by_pi, pi_name)
+        lines = quantity_sheet_statement_lines(pi_sheets, free_cages, rooms, applications_by_iacuc)
+        _accumulate_daily_breakdown(pi_contexts, pi_name, lines)
+        _balance_pi_amounts(pi_name, pi_contexts.values(), lines[-1].get("cumulative"))
+        contexts.update(pi_contexts)
+    for pi_name, (statement, lines) in frozen_statements_by_pi.items():
+        contexts.update(_frozen_summary_contexts(pi_name, statement, lines))
+
     rows = []
     for current in contexts.values():
-        application = applications_by_iacuc.get(current["iacuc"], {})
-        reimbursement = reimbursement_by_pi.get(current["pi"], {})
         rows.append(
             {
                 "pi": current["pi"],
                 "facility": current["facility"],
                 "iacuc": current["iacuc"],
-                "funding": clean_text(application.get("funding", "")),
+                "funding": current["funding"],
                 "species": "、".join(sorted(current["species"])),
-                "amount": round(current["amount"], 2),
-                "supportAmount": round(current["supportAmount"], 2),
-                "payableAmount": round(current["payableAmount"], 2),
-                "statementReturned": clean_text(reimbursement.get("statementReturned", "")),
-                "fundBookNo": clean_text(reimbursement.get("fundBookNo", "")),
-                "reimbursementFormNo": clean_text(reimbursement.get("reimbursementFormNo", "")),
-                "reimbursementAmount": round(float(reimbursement.get("reimbursementAmount") or 0), 2),
-                "reimbursementNotes": clean_text(reimbursement.get("notes", "")),
-                "projectStartDate": normalize_application_date(application.get("projectStartDate", "")),
-                "projectEndDate": normalize_application_date(application.get("projectEndDate", "")),
+                "amount": current["amount"],
+                "supportAmount": current["supportAmount"],
+                "payableAmount": current["payableAmount"],
+                "projectStartDate": current["projectStartDate"],
+                "projectEndDate": current["projectEndDate"],
                 "notes": _expired_allowance_note(current["expiredAllowance"], month),
                 "roomNames": "、".join(sorted(current["roomNames"])),
             }
         )
-    return sorted(rows, key=lambda item: (item["pi"], item["facility"], item["iacuc"]))
+    return apply_pi_reimbursement_fields(rows, reimbursement_by_pi)
+
+
+def _summary_context(contexts, pi_name, source):
+    if not isinstance(source, dict):
+        raise ValueError(f"项目负责人 {pi_name} 的结算明细格式无效，请核查结算版本")
+    iacuc = normalize_iacuc_number(source.get("iacuc", ""))
+    if not iacuc:
+        raise ValueError(f"项目负责人 {pi_name} 的结算明细缺少 IACUC 编号，请核查结算版本")
+    facility = _facility_label(source.get("facility")) or "未设置设施"
+    key = (pi_name, iacuc, facility)
+    if key not in contexts:
+        contexts[key] = {
+            "pi": pi_name,
+            "iacuc": iacuc,
+            "facility": facility,
+            "funding": "",
+            "projectStartDate": "",
+            "projectEndDate": "",
+            "species": set(),
+            "roomNames": set(),
+            "supportAmount": Decimal(0),
+            "payableAmount": Decimal(0),
+            "expiredAllowance": {},
+        }
+    current = contexts[key]
+    for field in ("funding", "projectStartDate", "projectEndDate"):
+        if field in source:
+            current[field] = source[field]
+    if species := _species_label(source.get("species")):
+        current["species"].add(species)
+    if room_name := clean_text(source.get("roomName")):
+        current["roomNames"].add(room_name)
+    return current
+
+
+def _accumulate_daily_breakdown(contexts, pi_name, lines):
+    for line in lines:
+        breakdown = line.get("iacucBreakdown") if isinstance(line, dict) else None
+        if not isinstance(breakdown, list):
+            raise ValueError(f"项目负责人 {pi_name} 的结算版本缺少 IACUC 收费明细")
+        for item in breakdown:
+            current = _summary_context(contexts, pi_name, item)
+            amount = _summary_money(item.get("amount"), pi_name)
+            support = _summary_money(item.get("supportAmount"), pi_name)
+            payable = _summary_money(item.get("payableAmount"), pi_name)
+            if not isclose(amount, support + payable, rel_tol=0, abs_tol=1e-9):
+                raise ValueError(f"项目负责人 {pi_name} 的结算明细金额不平衡，请核查结算版本")
+            current["supportAmount"] += support
+            current["payableAmount"] += payable
+            if expiry := clean_text(item.get("freeAllowanceExpiryDate")):
+                current["expiredAllowance"].setdefault(current["iacuc"], (expiry, line.get("date", "")))
+
+
+def _frozen_summary_contexts(pi_name, statement, lines):
+    contexts = {}
+    sources = statement.get("monthlySummarySources")
+    for source in sources or []:
+        _summary_context(contexts, pi_name, source)
+    _accumulate_daily_breakdown(contexts, pi_name, lines)
+    if sources is None:
+        # Legacy versions recorded daily facilities and allowance expiry but omitted zero-count source metadata.
+        iacucs = {code for value in statement.get("iacucs", []) if (code := normalize_iacuc_number(value))}
+        for iacuc in iacucs - {current["iacuc"] for current in contexts.values()}:
+            _summary_context(contexts, pi_name, {"iacuc": iacuc})
+        for current in contexts.values():
+            if iacucs == {current["iacuc"]}:
+                current["funding"] = clean_text(statement.get("funding"))
+            if expiry := current["expiredAllowance"].get(current["iacuc"]):
+                current["projectEndDate"] = normalize_application_date(expiry[0])
+    _balance_pi_amounts(pi_name, contexts.values(), statement.get("totalAmount"))
+    return contexts
+
+
+def _summary_money(value, pi_name):
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError(f"项目负责人 {pi_name} 的结算金额无效，请核查结算版本") from exc
+    if not amount.is_finite() or not 0 <= amount < MONEY_LIMIT:
+        raise ValueError(f"项目负责人 {pi_name} 的结算金额无效，请核查结算版本")
+    return amount
+
+
+def _displayed_cents(value):
+    # Match the existing two-decimal display of the formal settlement amount.
+    return int(Decimal(f"{float(value):.2f}") * 100)
+
+
+def _balance_pi_amounts(pi_name, contexts, statement_total):
+    rows = list(contexts)
+    statement_amount = _summary_money(statement_total, pi_name)
+    payable_amount = sum(row["payableAmount"] for row in rows)
+    payable_cents = _displayed_cents(statement_amount)
+    if (
+        not isclose(payable_amount, statement_amount, rel_tol=0, abs_tol=1e-9)
+        and _displayed_cents(payable_amount) != payable_cents
+    ):
+        raise ValueError(f"项目负责人 {pi_name} 的结算明细和应缴总额不一致，请核查结算版本")
+    support_cents = _displayed_cents(sum(row["supportAmount"] for row in rows))
+    payable = _distribute_cents(rows, "payableAmount", payable_cents, pi_name)
+    support = _distribute_cents(rows, "supportAmount", support_cents, pi_name)
+    for row, payable_cents, support_cents in zip(rows, payable, support, strict=True):
+        row["payableAmount"] = payable_cents / 100
+        row["supportAmount"] = support_cents / 100
+        row["amount"] = (payable_cents + support_cents) / 100
+
+
+def _distribute_cents(rows, field, total_cents, pi_name):
+    amounts = [row[field] * 100 for row in rows]
+    cents = [int(amount) for amount in amounts]
+    remainders = sorted(
+        (index for index, amount in enumerate(amounts) if amount != cents[index]),
+        key=lambda index: (cents[index] - amounts[index], rows[index]["facility"], rows[index]["iacuc"]),
+    )
+    remaining = total_cents - sum(cents)
+    if not 0 <= remaining <= len(remainders):
+        raise ValueError(f"项目负责人 {pi_name} 的结算明细无法对齐汇总金额，请核查结算版本")
+    for index in remainders[:remaining]:
+        cents[index] += 1
+    return cents
+
+
+def apply_pi_reimbursement_fields(rows, reimbursement_by_pi):
+    """Keep PI-month registration metadata searchable and count its amount once."""
+    ordered = sorted(rows, key=lambda row: (row["pi"], row["facility"], row["iacuc"]))
+    seen_pis = set()
+    for row in ordered:
+        pi_name = row["pi"]
+        reimbursement = reimbursement_by_pi.get(pi_name, {})
+        amount = round(float(reimbursement.get("reimbursementAmount") or 0), 2)
+        form_no = clean_text(reimbursement.get("reimbursementFormNo"))
+        row.update(
+            statementReturned=clean_text(reimbursement.get("statementReturned")),
+            fundBookNo=clean_text(reimbursement.get("fundBookNo")),
+            reimbursementFormNo=form_no,
+            reimbursementAmount=amount if pi_name not in seen_pis and (form_no or amount) else None,
+            reimbursementNotes=clean_text(reimbursement.get("notes")),
+        )
+        seen_pis.add(pi_name)
+    return ordered
 
 
 def build_monthly_summary_xlsx(month, rows):
@@ -232,6 +339,14 @@ def build_monthly_summary_xlsx(month, rows):
         cell.fill = header_fill
         cell.alignment = header_alignment
         cell.border = border
+    worksheet["M2"].comment = Comment(
+        "每位项目负责人的当月报销登记合计只显示一次，位于该负责人的首行。求和时可直接汇总本列。",
+        "CageLedger",
+    )
+    worksheet["I2"].comment = Comment(
+        "每位项目负责人按月分摊金额尾差。应缴各行之和对应结算应缴总额，发生额等于单位支持与应缴之和。",
+        "CageLedger",
+    )
     worksheet.row_dimensions[2].height = 36
 
     widths = [9, 13, 9, 13, 33.5, 16.25, 17, 17, 15, 10, 18.5, 19.25, 15, 20, 13.25, 16, 24, 14, 19]
@@ -271,7 +386,7 @@ def build_monthly_summary_xlsx(month, rows):
             row["species"],
             row["amount"],
             row["supportAmount"],
-            f"=G{excel_row}-H{excel_row}",
+            f"=ROUND(G{excel_row}-H{excel_row},2)",
             row["statementReturned"],
             row["fundBookNo"],
             row["reimbursementFormNo"],

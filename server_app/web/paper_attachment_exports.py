@@ -1,13 +1,40 @@
 """Queue grouped ZIP downloads for selections in the two billing lists."""
 
 import re
+from pathlib import Path
 
-from server_app.domains.billing.frozen import frozen_statement, frozen_statements
-from server_app.domains.quantity.paper_attachments import open_paper_zip, statement_paper_attachment_rows
+from server_app.domains.billing.frozen import frozen_statements
+from server_app.domains.quantity.paper_attachments import (
+    open_paper_zip,
+    pin_paper_zip_attachments,
+    statement_paper_attachment_rows,
+)
 from server_app.pdf import billing_statement_filename
 from server_app.pdf.cache import pdf_export_cache
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_sheets
 from server_app.shared import clean_text
+
+
+def _enqueue_paper_zip(rows, user, *, filename, total, write):
+    staging = pin_paper_zip_attachments(rows)
+    directory = Path(staging.name) if staging is not None else None
+
+    def write_zip(output, progress):
+        with open_paper_zip(output, grouped=True, attachment_directory=directory) as archive:
+            write(archive, progress)
+
+    try:
+        return pdf_export_cache.enqueue_zip(
+            owner_id=user["id"],
+            filename=filename,
+            total=total,
+            write=write_zip,
+            cleanup=staging.cleanup if staging is not None else None,
+        )
+    except BaseException:
+        if staging is not None:
+            staging.cleanup()
+        raise
 
 
 def enqueue_quantity_paper_zip(ids, user, *, connect_db, get_quantity_sheet, validate_permission):
@@ -24,15 +51,12 @@ def enqueue_quantity_paper_zip(ids, user, *, connect_db, get_quantity_sheet, val
     if not rows:
         raise LookupError("所选数量统计表均未上传纸质附件")
 
-    def write(output, progress):
-        with open_paper_zip(output, grouped=True) as archive:
-            for index, row in enumerate(rows, start=1):
-                archive.add_attachment(row)
-                progress(index)
+    def write(archive, progress):
+        for index, row in enumerate(rows, start=1):
+            archive.add_attachment(row)
+            progress(index)
 
-    return pdf_export_cache.enqueue_zip(
-        owner_id=user["id"], filename="数量统计表纸质附件 批量下载.zip", total=len(rows), write=write
-    )
+    return _enqueue_paper_zip(rows, user, filename="数量统计表纸质附件 批量下载.zip", total=len(rows), write=write)
 
 
 def _settlement_scopes(items):
@@ -54,41 +78,35 @@ def _settlement_scopes(items):
 
 def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement, validate_permission, render_summary):
     scopes = _settlement_scopes(items)
-    frozen_packages = {}
+    packages = []
     with connect_db() as conn:
         conn.execute("BEGIN")
-        for (month, pi), document in frozen_statements(conn, scopes, "pi_merged_quantity_sheet").items():
+        frozen_by_scope = frozen_statements(conn, scopes, "pi_merged_quantity_sheet")
+        for month, pi in scopes:
+            scope = {"month": month, "pi": pi, "sourceType": "quantity_sheet", "persist": False}
+            document = frozen_by_scope.get((month, pi))
             if isinstance(document, ValueError):
                 raise document
-            statement, _ = document
-            validate_permission(user, statement)
-            rows = statement_paper_attachment_rows(conn, statement, {"month": month, "pi": pi})
-            frozen_packages[(month, pi)] = (document, rows)
+            frozen = document is not None
+            if document is None:
+                document = generate_statement(conn, scope, user)[:2]
+            validate_permission(user, document[0])
+            rows = statement_paper_attachment_rows(conn, document[0], scope)
+            packages.append((scope, document, rows, frozen))
 
-    def write(output, progress):
-        with open_paper_zip(output, grouped=True) as archive:
-            for index, (month, pi) in enumerate(scopes, start=1):
-                scope = {"month": month, "pi": pi, "sourceType": "quantity_sheet", "persist": False}
-                package = frozen_packages.get((month, pi))
-                if package:
-                    document, rows = package
-                    frozen = True
-                else:
-                    with connect_db() as conn:
-                        conn.execute("BEGIN")
-                        document = frozen_statement(conn, month, pi, "pi_merged_quantity_sheet")
-                        frozen = document is not None
-                        if document is None:
-                            statement, lines, _ = generate_statement(conn, scope, user)
-                            document = (statement, lines)
-                        validate_permission(user, document[0])
-                        rows = statement_paper_attachment_rows(conn, document[0], scope)
-                for row in rows:
-                    archive.add_attachment(row, pi=pi)
-                content = render_summary(scope, document, frozen=frozen)
-                archive.add_summary(pi, billing_statement_filename(document[0]), content)
-                progress(index)
+    def write(archive, progress):
+        for index, (scope, document, rows, frozen) in enumerate(packages, start=1):
+            pi = scope["pi"]
+            for row in rows:
+                archive.add_attachment(row, pi=pi)
+            content = render_summary(scope, document, frozen=frozen)
+            archive.add_summary(pi, billing_statement_filename(document[0]), content)
+            progress(index)
 
-    return pdf_export_cache.enqueue_zip(
-        owner_id=user["id"], filename="饲养费结算资料 批量下载.zip", total=len(scopes), write=write
+    return _enqueue_paper_zip(
+        (row for _, _, rows, _ in packages for row in rows),
+        user,
+        filename="饲养费结算资料 批量下载.zip",
+        total=len(packages),
+        write=write,
     )

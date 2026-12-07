@@ -21,7 +21,7 @@ from server_app.composition import save_iacuc_index_file
 from server_app.config import DATA_ROOT
 from server_app.db import connect_db
 from server_app.domains.administration import audit_event, write_audit_events
-from server_app.domains.iacuc.importer import parse_iacuc_csv
+from server_app.domains.iacuc.importer import parse_iacuc_replacement
 from server_app.domains.iacuc.sync import (
     application_payload,
     invalidate_all_quantity_sheet_candidate_snapshots,
@@ -32,6 +32,7 @@ from server_app.domains.iacuc.sync import (
 )
 from server_app.runtime_logging import emit_event
 from server_app.shared import now_iso
+from server_app.shared.concurrency import begin_write
 
 try:
     from openpyxl import load_workbook
@@ -101,10 +102,9 @@ def import_summary_file(path, *, conn, now, actor=SYSTEM_ACTOR):
         raw = Path(path).read_bytes()
     else:
         raw = xlsx_to_csv_bytes(path)
-    parsed = parse_iacuc_csv(raw)
-    if not parsed["items"]:
-        raise ValueError(f"汇总表 {Path(path).name} 没有可导入的 IACUC 行")
+    parsed = parse_iacuc_replacement(raw, f"汇总表 {Path(path).name} ")
     file_items = [application_payload(item, now) for item in parsed["items"]]
+    begin_write(conn)
     old_items = read_current_applications(conn)
     write_experiment_applications(conn, parsed["items"], now)
     sync_summary = sync_project_derived_fields_after_iacuc_upload(conn, old_items, file_items, actor, now)

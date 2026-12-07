@@ -15,6 +15,7 @@ from server_app.domains.reimbursement.application import (
 )
 from server_app.domains.reimbursement.facade import get_reimbursement_record, upsert_reimbursement_record
 from server_app.domains.reimbursement.importer import build_monthly_import_groups, month_key
+from server_app.domains.workflow.application import save_billing_statement_workflow
 from server_app.legacy import initialize_schema
 from server_app.web import reimbursement_actions
 
@@ -86,6 +87,49 @@ class ReimbursementImportValidationTests(unittest.TestCase):
         repeated = import_monthly_reimbursement_workbook(self.conn, workbook_bytes(book), ACTOR)
         self.assertEqual(result["items"][0]["id"], repeated["items"][0]["id"])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM reimbursement_records").fetchone()[0], 1)
+
+    def test_monthly_import_rejects_entire_batch_if_it_conflicts_with_workflow_record(self):
+        original = import_monthly_reimbursement_workbook(self.conn, workbook_bytes(monthly_book()), ACTOR)["items"][0]
+        book = monthly_book(title="2026-09", amount=99)
+        other = book.create_sheet("2026-10")
+        other.append(HEADERS)
+        other.append(["合成负责人", "Z2026001", 150, 0, 150])
+        body = workbook_bytes(book)
+        for source in ("workflow", "imported"):
+            with self.subTest(source=source):
+                protected = {**original, "source": source, "workflowId": "workflow-synthetic"}
+                with self.conn:
+                    upsert_reimbursement_record(self.conn, protected)
+                before = self.conn.total_changes
+                with self.conn, self.assertRaisesRegex(ValueError, "2026-10.*合成负责人.*结算流程记录"):
+                    import_monthly_reimbursement_workbook(self.conn, body, ACTOR)
+                self.assertEqual(self.conn.total_changes, before)
+                self.assertEqual(get_reimbursement_record(self.conn, original["id"]), protected)
+                self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM reimbursement_records").fetchone()[0], 1)
+
+    def test_import_protects_active_feeding_workflow_without_a_compatibility_record(self):
+        with self.conn:
+            save_billing_statement_workflow(
+                self.conn,
+                {
+                    "pi": "合成负责人",
+                    "month": "2026-10",
+                    "iacuc": "pi::合成负责人",
+                    "sourceType": "pi_merged_quantity_sheet",
+                    "totalAmount": 12.34,
+                },
+                [],
+                ACTOR,
+            )
+        with self.conn, self.assertRaisesRegex(ValueError, "结算流程记录"):
+            import_monthly_reimbursement_workbook(self.conn, workbook_bytes(monthly_book()), ACTOR)
+        other = openpyxl.Workbook()
+        other.active.append(["序号", "项目负责人", "动物品系", "经费", "累计欠缴", "2026-10"])
+        other.active.append([1, "合成负责人", "小鼠", "经费", 90, 90])
+        other.active.append([2, "其它负责人", "小鼠", "经费", 50, 50])
+        with self.conn:
+            arrears = import_arrears_reimbursement_workbook(self.conn, workbook_bytes(other), ACTOR)
+        self.assertEqual([item["pi"] for item in arrears["items"]], ["其它负责人"])
 
     def test_empty_markers_and_existing_rounding_are_preserved(self):
         for marker in (None, "", "-", "—"):

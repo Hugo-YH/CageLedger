@@ -16,7 +16,7 @@ class QuarantineWorkflowTests(unittest.TestCase):
     create_test = fixtures.QuarantineTests.create_test
     issue = fixtures.QuarantineTests.issue
 
-    def add_intake(self, entity_id, status="received"):
+    def add_intake(self, entity_id, status="received", **details):
         item = {
             "id": entity_id,
             "status": status,
@@ -24,6 +24,7 @@ class QuarantineWorkflowTests(unittest.TestCase):
             "supplier": "供应商甲",
             "strainStandard": "C57BL/6J",
             "intakeDate": "2026-09-02",
+            **details,
         }
         with self.conn:
             self.conn.execute(
@@ -88,6 +89,34 @@ class QuarantineWorkflowTests(unittest.TestCase):
         self.assertIn(page["items"][0]["id"], ("available-a", "available-b"))
         self.assertEqual(repo.list_page(self.conn, "sources", {"dateFrom": "2026-09-03"})["page"]["total"], 0)
         self.assertEqual(repo.list_page(self.conn, "sources", {"state": "all"})["page"]["total"], 3)
+
+    def test_pending_pool_uses_earliest_actual_receipt_and_marks_fallback(self):
+        self.add_intake("original-only")
+        self.add_intake("missing", intakeDate="")
+        self.add_intake(
+            "received-later",
+            receipts=[
+                {"actualReceiptDate": "2026-09-05"},
+                {"actualReceiptDate": "2026-09-03"},
+                {"actualReceiptDate": "2026-08-32"},
+                "legacy invalid entry",
+            ],
+        )
+        items = repo.list_page(self.conn, "sources", {"view": "summary"})["items"]
+        self.assertEqual(
+            [(item["id"], item["receiptDate"], item["receiptDateSource"]) for item in items],
+            [
+                ("received-later", "2026-09-03", "actual"),
+                ("original-only", "2026-09-02", "original"),
+                ("missing", "", "missing"),
+            ],
+        )
+        (actual,) = repo.list_page(self.conn, "sources", {"dateFrom": "2026-09-03", "dateTo": "2026-09-03"})["items"]
+        self.assertEqual(actual["id"], "received-later")
+        (original,) = repo.list_page(self.conn, "sources", {"dateTo": "2026-09-02"})["items"]
+        self.assertEqual(original["id"], "original-only")
+        frozen = service.source_snapshot(self.conn, {"id": "source", "intakeId": actual["id"]}, [])
+        self.assertEqual((frozen["intakeDate"], frozen["receiptDateSource"]), ("2026-09-03", "actual"))
 
     def test_completion_covers_unsampled_intake_and_keeps_receipt_state(self):
         animal = self.add_intake("not-sampled")

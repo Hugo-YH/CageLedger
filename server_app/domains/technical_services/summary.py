@@ -1,6 +1,7 @@
 """Merge service costs into the existing PI / IACUC / facility export rows."""
 
-from server_app.domains.billing.monthly_summary import FACILITY_LABELS
+from server_app.domains.billing.monthly_summary import FACILITY_LABELS, apply_pi_reimbursement_fields
+from server_app.domains.iacuc import normalize_application_date
 
 
 def merge_service_rows(rows, sheets, applications, reimbursement_by_pi):
@@ -10,7 +11,6 @@ def merge_service_rows(rows, sheets, applications, reimbursement_by_pi):
         key = (sheet["pi"], sheet["iacuc"], facility)
         if key not in by_key:
             application = applications.get(sheet["iacuc"], {})
-            reimbursement = reimbursement_by_pi.get(sheet["pi"], {})
             by_key[key] = {
                 "pi": sheet["pi"],
                 "iacuc": sheet["iacuc"],
@@ -21,15 +21,14 @@ def merge_service_rows(rows, sheets, applications, reimbursement_by_pi):
                 "supportAmount": 0.0,
                 "payableAmount": 0.0,
                 "technicalServiceAmount": 0.0,
-                "statementReturned": reimbursement.get("statementReturned", ""),
-                "fundBookNo": reimbursement.get("fundBookNo", ""),
-                "reimbursementFormNo": reimbursement.get("reimbursementFormNo", ""),
-                "reimbursementAmount": reimbursement.get("reimbursementAmount", 0),
-                "reimbursementNotes": reimbursement.get("notes", ""),
-                "projectStartDate": application.get("projectStartDate", ""),
-                "projectEndDate": application.get("projectEndDate", ""),
+                "projectStartDate": normalize_application_date(
+                    sheet.get("projectStartDate", application.get("projectStartDate", ""))
+                ),
+                "projectEndDate": normalize_application_date(
+                    sheet.get("projectEndDate", application.get("projectEndDate", ""))
+                ),
                 "notes": "",
                 "roomNames": "",
             }
         by_key[key]["technicalServiceAmount"] = round(by_key[key]["technicalServiceAmount"] + sheet["totalAmount"], 2)
-    return sorted(by_key.values(), key=lambda r: (r["pi"], r["facility"], r["iacuc"]))
+    return apply_pi_reimbursement_fields(by_key.values(), reimbursement_by_pi)

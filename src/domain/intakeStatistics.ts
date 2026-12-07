@@ -1,5 +1,4 @@
-import type { IacucIndexItem } from "../contracts/administration";
-import type { IntakeBatch, IntakeStatisticsPrincipal } from "../contracts/intake";
+import type { IntakeStatisticsBatch } from "../contracts/intake";
 import { isDirectSampling } from "./intake";
 import { formatPersonNames } from "./personNames";
 
@@ -46,8 +45,6 @@ export interface IntakeStatistics extends IntakeStatisticsTotals {
   issues: { id: string; batchNo: string; iacuc: string; reasons: string[] }[];
 }
 
-export const intakeStatisticsCode = (value: string) => value.trim().toUpperCase();
-const cleanName = (value: string) => (value || "").replace(/[\t\r\n]+/g, "").trim();
 const compare = (left: string, right: string) => left.localeCompare(right, "zh-CN", { numeric: true });
 const totals = (): IntakeStatisticsTotals => ({
   batches: 0,
@@ -59,20 +56,6 @@ const totals = (): IntakeStatisticsTotals => ({
   housingAnimals: 0,
   unknownHousingAnimals: 0,
 });
-
-export function resolveStatisticsPrincipal(
-  code: string,
-  response: { items: Pick<IacucIndexItem, "iacuc" | "pi">[]; count?: number },
-): IntakeStatisticsPrincipal {
-  const matches = response.items.filter((item) => intakeStatisticsCode(item.iacuc) === code);
-  if (!matches.length) return { pi: "", issue: "项目汇总表未找到该 IACUC" };
-  const names = matches.map((item) => cleanName(item.pi));
-  if (names.some((name) => !name || name === "-")) return { pi: "", issue: "项目汇总表未填写项目负责人" };
-  if (new Set(names).size !== 1 || (response.count ?? response.items.length) > response.items.length) {
-    return { pi: "", issue: "项目汇总表的项目负责人匹配不唯一" };
-  }
-  return { pi: names[0] };
-}
 
 function validDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -131,43 +114,27 @@ function knownCount(value: number | null): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export function buildIntakeStatistics(
-  items: Pick<
-    IntakeBatch,
-    | "id"
-    | "batchNo"
-    | "iacuc"
-    | "intakeDate"
-    | "roomName"
-    | "intakePurpose"
-    | "quantity"
-    | "finalCardCount"
-    | "strainStandard"
-    | "strainRaw"
-  >[],
-  principals: Record<string, IntakeStatisticsPrincipal>,
-): IntakeStatistics {
+export function buildIntakeStatistics(items: IntakeStatisticsBatch[]): IntakeStatistics {
   const result: IntakeStatistics = { ...totals(), days: [], issues: [] };
   for (const item of new Map(items.map((item) => [item.id, item])).values()) {
     const direct = isDirectSampling(item);
-    const iacuc = intakeStatisticsCode(item.iacuc);
-    const principal = principals[iacuc];
-    const pi = principal?.pi || "";
+    const { iacuc, pi, issue, strain } = item.reporting;
     const date = validDate(item.intakeDate) ? item.intakeDate : "";
     const roomName = item.roomName.trim();
     const reasons: string[] = [];
     if (!date) reasons.push("接收日期未填写或无效");
-    if (!pi) reasons.push(!iacuc ? "IACUC 未填写" : principal?.issue || "项目负责人尚未匹配");
+    if (issue) reasons.push(issue);
     if (!direct && !roomName) reasons.push("饲养间未填写");
     const animalCount = knownCount(item.quantity) ? item.quantity : 0;
     const animalsDetermined = animalCount > 0;
-    const cagesDetermined = knownCount(item.finalCardCount);
+    const cageCount = knownCount(item.finalCardCount) ? item.finalCardCount : 0;
+    const cagesDetermined = cageCount > 0;
     if (!animalsDetermined) reasons.push("动物数量待确认");
     if (!direct && !cagesDetermined) reasons.push("最终笼卡张数未确定，笼数待确认");
     const amount: IntakeStatisticsTotals = {
       ...totals(),
       batches: 1,
-      cages: !direct && cagesDetermined ? item.finalCardCount : 0,
+      cages: direct ? 0 : cageCount,
       unknownCages: !direct && !cagesDetermined ? 1 : 0,
       samplingBatches: direct ? 1 : 0,
       animals: direct ? animalCount : 0,
@@ -175,7 +142,6 @@ export function buildIntakeStatistics(
       housingAnimals: !direct ? animalCount : 0,
       unknownHousingAnimals: !direct && !animalsDetermined ? 1 : 0,
     };
-    const strain = [item.strainStandard, item.strainRaw].map(cleanName).find((name) => name && name !== "-") || "";
     addToDay(result.days, { date, roomName, pi, iacuc, strain, direct }, amount);
     add(result, amount);
     if (reasons.length) result.issues.push({ id: item.id, batchNo: item.batchNo || item.id, iacuc, reasons });

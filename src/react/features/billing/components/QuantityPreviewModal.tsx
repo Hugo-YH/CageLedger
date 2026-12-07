@@ -1,7 +1,8 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { Alert, Button, Space } from "antd";
 import { Modal } from "../../../components/ui/Modal";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ApiError } from "../../../api/client";
 import type { QuantitySheet } from "../../../api/contracts";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
 import { ActionButton } from "../../../components/ui";
@@ -25,13 +26,21 @@ export function QuantityPreviewModal({
 }) {
   const feedback = useOperationFeedback();
   const pdfExport = usePdfExport();
+  const [rejectedVersion, setRejectedVersion] = useState<{ id: string; updatedAt: string }>();
+  const stale = sheet && rejectedVersion?.id === sheet.id && rejectedVersion.updatedAt === sheet.updatedAt;
+  const unavailable = loading || Boolean(error) || Boolean(stale);
 
   async function exportSheet() {
-    if (!sheet) return;
+    if (!sheet || unavailable) return;
     try {
-      await pdfExport.exportPdf({ kind: "quantity_sheet", ids: [sheet.id] });
-    } catch {
-      // The shared task notification owns the export failure and retry result.
+      await pdfExport.exportPdf({
+        kind: "quantity_sheet",
+        ids: [sheet.id],
+        expectedVersions: { [sheet.id]: sheet.updatedAt },
+      });
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 409)
+        setRejectedVersion({ id: sheet.id, updatedAt: sheet.updatedAt });
     }
   }
 
@@ -41,13 +50,24 @@ export function QuantityPreviewModal({
       footer={
         <Space wrap>
           {sheet?.paperAttachment && !error ? (
-            <PaperAttachmentDownloadButton download={() => downloadQuantitySheetPaperAttachment(sheet.id)} />
+            <PaperAttachmentDownloadButton
+              disabled={unavailable}
+              download={async () => {
+                try {
+                  return await downloadQuantitySheetPaperAttachment(sheet.id, sheet.updatedAt);
+                } catch (failure) {
+                  if (failure instanceof ApiError && failure.status === 409)
+                    setRejectedVersion({ id: sheet.id, updatedAt: sheet.updatedAt });
+                  throw failure;
+                }
+              }}
+            />
           ) : null}
           <ActionButton
             className="info-button"
-            disabled={!sheet || Boolean(error)}
+            disabled={!sheet || unavailable}
             onClick={() => {
-              if (!sheet) return;
+              if (!sheet || unavailable) return;
               if (openQuantitySheetsPrint([sheet])) feedback.info("已打开打印窗口", "请在打印窗口中完成打印。");
               else feedback.error("未能打开打印窗口", "请允许浏览器弹出窗口后重试。");
             }}
@@ -56,7 +76,7 @@ export function QuantityPreviewModal({
           </ActionButton>
           <ActionButton
             className="info-button"
-            disabled={!sheet || Boolean(error) || pdfExport.isExporting}
+            disabled={!sheet || unavailable || pdfExport.isExporting}
             loading={pdfExport.isExporting}
             onClick={() => void exportSheet()}
           >
@@ -78,6 +98,15 @@ export function QuantityPreviewModal({
           title="数量统计表详情读取失败"
           description={error}
           action={<Button onClick={onRetry}>重试读取</Button>}
+        />
+      ) : null}
+      {stale && !error ? (
+        <Alert
+          showIcon
+          type="warning"
+          title="数量统计表已更新"
+          description="请重新读取并核对预览，再打印或下载。"
+          action={<Button onClick={onRetry}>重新读取</Button>}
         />
       ) : null}
       {sheet?.lockedForSettlement && !error ? (

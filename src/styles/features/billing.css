@@ -1222,7 +1222,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   gap: 12px;
   min-width: 0;
 
-  /* 给右上角关闭 X 让位，避免"复制并确认"与其重叠 */
+  /* 给右上角关闭 X 让位，避免"确认并复制"与其重叠 */
   padding-right: 48px;
 }
 

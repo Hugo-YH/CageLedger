@@ -3,6 +3,7 @@ import re
 from contextlib import contextmanager
 
 from server_app.domains.intake import SPECIES_CODES
+from server_app.domains.reception.dates import sql_valid_date
 from server_app.repositories.payload import dump_json
 from server_app.shared import clean_text
 
@@ -255,6 +256,7 @@ def batch_number_exists(conn, batch_no, exclude_id=""):
 def list_page(conn, table, params):
     limit = min(200, max(1, int(params.get("limit", 30))))
     offset = max(0, int(params.get("offset", 0)))
+    base, date_projection = "", ""
     if table == "batches":
         source, order = "quarantine_batches", "updated_at DESC, id"
         where = "instr(lower(json_extract(payload, '$.name')), lower(?)) > 0"
@@ -280,10 +282,29 @@ def list_page(conn, table, params):
             )"""
             args.extend(methods)
     else:
-        source, order = "intake_batches", "intake_date DESC, id"
-        where = "json_extract(payload, '$.status') = 'received' AND (? = '' OR intake_date >= ?) AND (? = '' OR intake_date <= ?)"
+        actual = "trim(json_extract(r.value,'$.actualReceiptDate'))"
+        original = "trim(json_extract(payload,'$.intakeDate'))"
+        base = f"""WITH received_dates AS MATERIALIZED (
+            SELECT id, payload, CASE WHEN {sql_valid_date(original)} THEN {original} END original_date,
+                (SELECT min({actual}) FROM json_each(payload, '$.receipts') r
+                 WHERE r.type='object' AND {sql_valid_date(actual)}) actual_date
+             FROM intake_batches WHERE json_extract(payload, '$.status')='received'
+        ), received AS (
+            SELECT *, COALESCE(actual_date, original_date, '') receipt_date FROM received_dates
+        ) """
+        source, order = "received", "receipt_date DESC, id"
+        date_projection = """, receipt_date,
+            CASE WHEN actual_date IS NOT NULL THEN 'actual'
+                 WHEN original_date IS NOT NULL THEN 'original' ELSE 'missing' END"""
         start, end = params.get("dateFrom", ""), params.get("dateTo", "")
-        args = [start, start, end, end]
+        where = "1=1"
+        args = []
+        if start or end:
+            where += " AND receipt_date != ''"
+        for operator, value in ((">=", start), ("<=", end)):
+            if value:
+                where += f" AND receipt_date {operator} ?"
+                args.append(value)
         state = params.get("state", "pending")
         if state == "pending":
             # Build the covered ID set once instead of scanning every source for each intake.
@@ -293,7 +314,7 @@ def list_page(conn, table, params):
                 FROM quarantine_batches q, json_each(q.payload, '$.sources') s
                 WHERE json_extract(s.value, '$.intakeId') IS NOT NULL
             )"""
-    total = conn.execute(f"SELECT COUNT(*) FROM {source} WHERE {where}", args).fetchone()[0]
+    total = conn.execute(f"{base}SELECT COUNT(*) FROM {source} WHERE {where}", args).fetchone()[0]
     projection = "payload"
     decode = json.loads
     if table != "batches" and params.get("view") == "summary":
@@ -302,12 +323,15 @@ def list_page(conn, table, params):
 
         projection = intake_projection()
         decode = decode_summary
-    items = [
-        decode(row[0])
-        for row in conn.execute(
-            f"SELECT {projection} FROM {source} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", [*args, limit, offset]
-        )
-    ]
+    items = []
+    for row in conn.execute(
+        f"{base}SELECT {projection}{date_projection} FROM {source} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+        [*args, limit, offset],
+    ):
+        item = decode(row[0])
+        if date_projection:
+            item.update(receiptDate=row[1], receiptDateSource=row[2])
+        items.append(item)
     if table == "batches" and items:
         by_id = {item["id"]: item for item in items}
         for item in items:

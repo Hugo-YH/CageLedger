@@ -8,6 +8,7 @@ from uuid import uuid4
 from server_app.domains.administration.audit import audit_event, write_audit_events
 from server_app.domains.intake import SPECIES_CODES, infer_species
 from server_app.domains.intake.strain_standard import abbreviate_supplier
+from server_app.domains.reception.dates import receipt_dates
 from server_app.shared import clean_text
 from server_app.shared.concurrency import StaleWriteError as StaleWriteError
 from server_app.shared.concurrency import require_exact_version
@@ -95,6 +96,9 @@ def source_snapshot(conn, source, existing):
         )
     }
     result.update(id=sid, intakeId=intake_id or "", manual=not bool(intake_id))
+    if intake_id:
+        dates, origin = receipt_dates(raw)
+        result.update(intakeDate=dates[0] if dates else "", receiptDateSource=origin)
     result["supplier"] = abbreviate_supplier(result["supplier"])
     if not result["supplier"] or not result["species"]:
         raise ValueError("来源需填写供应商和动物种类")
@@ -402,9 +406,24 @@ def _batch_detail(conn, entity_id, *, overview):
     return result
 
 
-def test_detail(conn, entity_id):
+def test_detail(conn, entity_id, *, report_id=""):
     with repo.read_snapshot(conn):
-        return _test_detail(conn, entity_id)
+        detail = _test_detail(conn, entity_id)
+        if not report_id:
+            return detail
+        report = repo.get(conn, "reports", report_id)
+        if report["testId"] != entity_id:
+            raise LookupError("检疫报告不属于此检测记录")
+        document = report["snapshot"]
+        return {
+            **detail,
+            "item": {**document["test"], "state": "issued"},
+            "batch": document["batch"],
+            "attachments": [
+                {key: value for key, value in attachment.items() if key not in {"storageName", "previewStorageName"}}
+                for attachment in document.get("attachments", [])
+            ],
+        }
 
 
 def _test_detail(conn, entity_id):

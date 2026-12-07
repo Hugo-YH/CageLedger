@@ -19,6 +19,7 @@ from server_app.domains.state.entity_rules import (
     validate_infrastructure_slot_deletes,
 )
 from server_app.persistence.backfills import backfill_quantity_sheet_staff
+from server_app.repositories.billing_candidate_storage import mark_quantity_candidates_for_rooms_stale
 from server_app.repositories.infrastructure import (
     delete_rack_record,
     delete_room_record,
@@ -134,6 +135,8 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
             ("slots", "DELETE"): delete_slot_record,
         }
         operations[(collection, method)](conn, item_id if method == "DELETE" else item)
+        if collection == "rooms":
+            mark_quantity_candidates_for_rooms_stale(conn, [item["id"]], updated_at)
         write_audit_events(conn, events)
         conn.commit()
     _invalidate()
@@ -182,7 +185,9 @@ def write_infrastructure(payload, actor):
             insert_room_record(conn, item)
         for item in batches["roomUpdates"]:
             update_room_record(conn, item)
-        backfill_quantity_sheet_staff(conn, [item["id"] for item in batches["rooms"] + batches["roomUpdates"]])
+        room_ids = [item["id"] for item in batches["rooms"] + batches["roomUpdates"]]
+        backfill_quantity_sheet_staff(conn, room_ids)
+        mark_quantity_candidates_for_rooms_stale(conn, room_ids, updated_at)
         for item in batches["racks"]:
             insert_rack_record(conn, item)
         for item in batches["rackUpdates"]:

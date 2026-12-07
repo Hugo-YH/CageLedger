@@ -30,11 +30,20 @@ function url(path: string, params: object) {
   return `${path}${search.size ? `?${search.toString()}` : ""}`;
 }
 
-export function useAnimalInspectionCatalog() {
+export function useAnimalInspectionCatalog(version = "", enabled = true) {
+  const client = useQueryClient();
   return useQuery({
-    queryKey: queryKeys.animalInspectionCatalog,
-    queryFn: ({ signal }) => requestJson<InspectionCatalogResponse>("/api/animal-inspection-catalog", { signal }),
+    queryKey: version ? [...queryKeys.animalInspectionCatalog, "version", version] : queryKeys.animalInspectionCatalog,
+    queryFn: ({ signal }) =>
+      requestJson<InspectionCatalogResponse>(url("/api/animal-inspection-catalog", { version }), { signal }),
+    initialData: () => {
+      if (!version) return undefined;
+      const active = client.getQueryData<InspectionCatalogResponse>(queryKeys.animalInspectionCatalog);
+      return active?.version.version === version ? active : undefined;
+    },
+    initialDataUpdatedAt: () => client.getQueryState(queryKeys.animalInspectionCatalog)?.dataUpdatedAt,
     staleTime: 5 * 60 * 1000,
+    enabled,
   });
 }
 
@@ -227,19 +236,21 @@ export function useSaveAnimalInspection() {
       moduleCodes,
       answers,
       expectedUpdatedAt,
+      expectedCatalogVersion,
     }: {
       id?: string;
       roomId: string;
       moduleCodes: string[];
       answers: InspectionAnswer[];
       expectedUpdatedAt?: string;
+      expectedCatalogVersion?: string;
       deferInvalidate?: boolean;
     }) =>
       requestJson<{ item: AnimalInspection }>(
         id ? `/api/animal-inspections/${encodeURIComponent(id)}` : "/api/animal-inspections",
         {
           method: id ? "PUT" : "POST",
-          body: JSON.stringify({ roomId, moduleCodes, answers, expectedUpdatedAt }),
+          body: JSON.stringify({ roomId, moduleCodes, answers, expectedUpdatedAt, expectedCatalogVersion }),
         },
       ),
     onSuccess: (_result, variables) => (variables.deferInvalidate ? undefined : invalidate()),

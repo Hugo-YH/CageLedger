@@ -56,4 +56,4 @@ def quantity_settlement_group_from_rows(month, pi, rows):
     }
 
 
-QUANTITY_SETTLEMENT_CALCULATION_VERSION = "2026-08-06-preferred-free-cage-fix"
+QUANTITY_SETTLEMENT_CALCULATION_VERSION = "2026-12-06-quantity-transfer-balance"

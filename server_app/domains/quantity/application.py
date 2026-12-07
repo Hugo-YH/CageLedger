@@ -56,6 +56,7 @@ def quantity_service_deps():
         "as_int": as_int,
         "audit_event": audit_event,
         "clean_text": clean_text,
+        "get_quantity_sheet": get_quantity_sheet_repository,
         "insert_quantity_sheet": insert_quantity_sheet_repository,
         "new_id": new_id,
         "normalize_iacuc_number": normalize_iacuc_number,
@@ -141,7 +142,9 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
         message = f"{actor['displayName']} 创建 {sheet['iacuc']} {sheet['month']} 数量统计表"
         status = HTTPStatus.CREATED
 
-    transfer_events, affected_sheets = sync_quantity_sheet_transfer_rows(conn, sheet, actor, now)
+    transfer_events, affected_sheets = sync_quantity_sheet_transfer_rows(
+        conn, sheet, actor, now, previous_sheet=previous_sheet
+    )
     changed_sheets = [sheet, *affected_sheets]
     validate_custom_billing_segments(changed_sheets, read_rooms_for_quantity_sheets(conn, changed_sheets))
     event = audit_event(actor, action, "quantity_sheet", sheet["id"], message, [], now, None, sheet)
@@ -218,8 +221,10 @@ def quantity_sheet_db_values(sheet):
     )
 
 
-def sync_quantity_sheet_transfer_rows(conn, source_sheet, actor, now):
-    return sync_quantity_sheet_transfer_rows_service(conn, source_sheet, actor, now, quantity_service_deps())
+def sync_quantity_sheet_transfer_rows(conn, source_sheet, actor, now, *, previous_sheet=None):
+    return sync_quantity_sheet_transfer_rows_service(
+        conn, source_sheet, actor, now, quantity_service_deps(), previous_sheet=previous_sheet
+    )
 
 
 def normalize_quantity_sheet(payload, sheet_id, updated_at):

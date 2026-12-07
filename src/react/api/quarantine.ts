@@ -7,12 +7,12 @@ import type {
   QuarantineOverview,
   QuarantineTestDetail,
   QuarantineMethod,
+  QuarantineIntakeSource,
   QuarantinePage,
   SupplierHistory,
   SupplierHistorySummary,
   SupplierHistoryDetail,
 } from "../../contracts/quarantine";
-import type { IntakeBatchListItem } from "../../contracts/intake";
 import { requestDownload, requestJson } from "./client";
 import { uploadFile } from "./administration";
 import { queryKeys } from "./queryKeys";
@@ -51,8 +51,11 @@ export function useQuarantineDetail(id: string) {
 export function useQuarantineOverview(id: string) {
   return useQuarantineQuery<QuarantineOverview>(`batches/${id}?view=overview`, Boolean(id));
 }
-export function useQuarantineTestDetail(id: string) {
-  return useQuarantineQuery<QuarantineTestDetail>(`tests/${id}`, Boolean(id));
+export function useQuarantineTestDetail(id: string, reportId = "") {
+  return useQuarantineQuery<QuarantineTestDetail>(
+    `tests/${id}${reportId ? `?reportId=${encodeURIComponent(reportId)}` : ""}`,
+    Boolean(id),
+  );
 }
 
 function invalidateQuarantine(
@@ -90,7 +93,7 @@ export function quarantineSourcesPath(from: string, to: string, page: number, st
   return `sources?view=summary&dateFrom=${from}&dateTo=${to}&offset=${(page - 1) * 30}&state=${state}`;
 }
 export function useQuarantineSources(from: string, to: string, page: number, enabled: boolean, state = "pending") {
-  return useQuarantineQuery<QuarantinePage<IntakeBatchListItem>>(
+  return useQuarantineQuery<QuarantinePage<QuarantineIntakeSource>>(
     quarantineSourcesPath(from, to, page, state),
     enabled,
     true,

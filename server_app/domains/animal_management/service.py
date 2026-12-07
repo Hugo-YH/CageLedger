@@ -11,10 +11,17 @@ from server_app.pdf.cache import pdf_export_cache
 from server_app.shared import clean_text, new_id, now_iso
 from server_app.shared.concurrency import begin_write, require_exact_version
 
-from .catalog import CATALOG_VERSION, ensure_catalog_rows
 from .catalog import catalog_payload as read_catalog_payload
+from .catalog import ensure_catalog_rows, published_catalog_version
 from .catalog_payload import prepare_catalog_payload
-from .inspection_read_model import REVIEW_NOTICE, catalog_summary, display_catalog, display_findings, inspection_answers
+from .inspection_read_model import (
+    REVIEW_NOTICE,
+    catalog_summary,
+    display_catalog,
+    display_findings,
+    inspection_answers,
+    inspection_conclusion,
+)
 from .inspection_repository import _attachment_payload as _attachment_payload
 from .inspection_repository import _attachment_values as _attachment_values
 from .inspection_repository import _distinct as _distinct
@@ -45,11 +52,11 @@ def ensure_catalog(conn):
     return ensure_catalog_rows(conn)
 
 
-def catalog_payload(conn, actor, *, view=""):
+def catalog_payload(conn, actor, *, view="", version=""):
     _require_actor(actor)
     if view == "summary":
-        return catalog_summary(conn)
-    payload = prepare_catalog_payload(read_catalog_payload(conn))
+        return catalog_summary(conn, version=version)
+    payload = prepare_catalog_payload(read_catalog_payload(conn, version=version))
     payload["reviewNotice"] = REVIEW_NOTICE
     return payload
 
@@ -136,11 +143,13 @@ def get_inspection(conn, actor, inspection_id, *, view=""):
     if view == "edit":
         return {"item": item, "answers": answers}
     if view == "display":
+        catalog = display_catalog(conn, item["catalogVersion"])
         return {
             "item": item,
             "answers": answers,
             "findings": display_findings(conn, inspection_id),
-            "catalog": display_catalog(conn),
+            "catalog": catalog,
+            "conclusion": inspection_conclusion(item, answers, catalog),
         }
     findings = _finding_payloads(
         conn,
@@ -149,7 +158,12 @@ def get_inspection(conn, actor, inspection_id, *, view=""):
             (inspection_id,),
         ),
     )
-    return {"item": item, "answers": answers, "findings": findings, "catalog": catalog_payload(conn, actor)}
+    return {
+        "item": item,
+        "answers": answers,
+        "findings": findings,
+        "catalog": catalog_payload(conn, actor, version=item["catalogVersion"]),
+    }
 
 
 def create_or_update_inspection(conn, actor, inspection_id, body):
@@ -175,6 +189,11 @@ def create_or_update_inspection(conn, actor, inspection_id, body):
         raise ValueError("请选择饲养间")
     if not modules:
         raise ValueError("至少选择一个评估模块")
+    catalog_version = current["catalogVersion"] if current else published_catalog_version(conn)["version"]
+    if "expectedCatalogVersion" in body:
+        require_exact_version(
+            catalog_version, body["expectedCatalogVersion"], "巡检标准目录已变化，请核对最新标准后重新保存。"
+        )
     room, snapshot = _room_snapshot(conn, room_id)
     inspection_id = inspection_id or new_id("inspect")
     updated_at = now_iso()
@@ -185,7 +204,7 @@ def create_or_update_inspection(conn, actor, inspection_id, body):
         "facility": room.get("facility") or room.get("area") or "",
         "moduleCodes": modules,
         "status": "draft",
-        "catalogVersion": CATALOG_VERSION,
+        "catalogVersion": catalog_version,
         "createdBy": actor["id"],
         "createdByName": actor["displayName"],
         "createdAt": created_at,

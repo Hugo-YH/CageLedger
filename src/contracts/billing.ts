@@ -56,6 +56,7 @@ export interface BillingStatement {
 export interface BillingStatementResponse {
   statement: BillingStatement;
   lines: BillingStatementLine[];
+  documentVersion?: string;
   workflow?: Record<string, unknown>;
   sourceVersions?: Record<string, string>;
 }
