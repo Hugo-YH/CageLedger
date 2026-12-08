@@ -48,16 +48,6 @@ export function QuantityBillingOptions({ editor }: { editor: QuantitySheetEditor
             key: "options",
             id: "quantity-options",
             showArrow: false,
-            onKeyDown: (event) => {
-              if (
-                event.key === " " &&
-                event.target instanceof Element &&
-                event.target.closest(".quantity-options-toggle")
-              ) {
-                event.preventDefault();
-                if (!event.repeat) setOptionsExpanded((current) => !current);
-              }
-            },
             label: (
               <span className="quantity-options-toggle-content">
                 <span className="quantity-options-toggle-copy">

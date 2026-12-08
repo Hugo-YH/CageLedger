@@ -123,7 +123,7 @@ test("service date cards retain drafts and focus, add-row motion and saved-row f
     await page.locator("#service-item").click();
     await page.locator("#service-item").fill("大动物滴眼");
     await page.locator("#service-item").press("Enter");
-    await expect(page.getByText("30.00 元／眼", { exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "收费标准", exact: true })).toHaveValue("30.00 元／眼");
     for (const [index, [day, quantity]] of [
       [1, 2],
       [2, 2],
