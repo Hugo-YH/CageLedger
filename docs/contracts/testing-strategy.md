@@ -145,6 +145,7 @@ npm run check
 - 检查浏览器 computed style 与容器溢出，重点覆盖 `display`、网格列、最小宽度、间距、定位和层级。
 - 关键流程有变化时补充或更新对应 Playwright 断言，版式变化保留截图；修改完成后运行 `git diff --check`，完整检查留到发布前在 Codex 云端执行。
 - 按 [`ui-change-evidence.md`](../templates/ui-change-evidence.md) 保存组件归属、四档视口、溢出与 computed style 证据。
+- 动效变化记录触发动作、活动帧和结束状态。关键场景用同一数据与视口采集修改前后的录屏或帧记录，附浏览器、源码版本与系统动效偏好。交互中途切换减少动态效果时，检查遮罩、滚动锁、焦点和草稿。慢请求用浏览器门控重现，时序门控留在测试侧。
 
 涉及表单尺寸或样式冲突时，读取受影响的 DatePicker、Select、Input 的 computed style：桌面默认 32px、紧凑 24px；手机输入控件 40px/16px 字号、按钮触控目标至少 44px。同一行保持对齐，只读信息优先呈现为文本。主题和动效由 `src/theme/visual-system.mjs` 派生；`node scripts/generate_theme.mjs --check` 校验应用及文档变量没有漂移。跨断点、主题或减少动画切换时同时检查草稿、焦点与浮层。涉及 Portal 定位或样式时检查 `.app-modal-root` 的实际作用域；保持单一纵向滚动所有者。修改交互、权限、打印、导出、缓存或加载链路时，浏览器检查实际用户入口中的受影响路径。
 

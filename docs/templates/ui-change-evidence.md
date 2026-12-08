@@ -9,6 +9,7 @@
 | 修改的状态                          | default / hover / focus-visible / disabled / loading |
 | 响应式断点                          | 桌面 / 1180px / 760px / 手机横屏                     |
 | 截图或 Playwright 证据              |                                                      |
+| 动效触发、活动帧和减少动态效果      |                                                      |
 | computed style 与溢出检查           |                                                      |
 | 删除的遗留规则                      |                                                      |
 | 可访问性与键盘验证                  |                                                      |
