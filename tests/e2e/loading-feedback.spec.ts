@@ -178,8 +178,15 @@ for (const size of [
       release();
       await expect(skeleton).toBeHidden();
       responseGate = new Promise<void>((resolve) => (release = resolve));
-      await page.getByRole("combobox", { name: "检疫池范围" }).click();
-      await page.getByTitle("全部已接收动物", { exact: true }).click();
+      if (size.width < 768) {
+        await page.getByRole("button", { name: "检疫池范围", exact: true }).click();
+        const scopePicker = page.getByRole("dialog", { name: "检疫池范围", exact: true });
+        await scopePicker.getByRole("button", { name: "选择下一项：全部已接收动物", exact: true }).press("Enter");
+        await scopePicker.getByRole("button", { name: "确定", exact: true }).press("Enter");
+      } else {
+        await page.getByRole("combobox", { name: "检疫池范围" }).click();
+        await page.getByTitle("全部已接收动物", { exact: true }).click();
+      }
       await expect(page.getByText("正在更新，暂显示上次结果", { exact: true })).toBeVisible();
       await expect(skeleton).toBeHidden();
       await expect(page.locator(".ant-table")).toBeVisible();

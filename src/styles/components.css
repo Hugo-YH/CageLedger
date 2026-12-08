@@ -1138,7 +1138,21 @@
 
 [data-ui="list-refresh"][data-active="true"] {
   opacity: 1;
-  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-ui="list-refresh"][data-active="true"] {
+    animation: listRefreshIn var(--motion-fast) var(--ease-out);
+  }
+}
+
+@keyframes listRefreshIn {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (width < 768px) {
