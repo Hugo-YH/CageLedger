@@ -16,6 +16,7 @@
   "@compat-filter-motion-reduce-1440",
   "@compat-filter-motion-reduce-1180",
   "@compat-inspection-catalog",
+  "@compat-drawer-motion",
   "@compat-batch-loading-retry",
   "@compat-room-permissions",
   "@compat-quantity-refresh",

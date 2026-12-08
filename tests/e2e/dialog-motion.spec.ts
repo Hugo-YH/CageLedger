@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import settlementFixture from "../../src/react/print/fixtures/settlement-parity.json" with { type: "json" };
+import { compatibilityCase } from "./compatibilityCases";
 import {
   ensureTestInfrastructure,
   expect,
@@ -390,43 +391,55 @@ test("unsaved batch confirmation preserves the draft on cancel and releases its 
   await expect(confirmation).toHaveCount(0);
 });
 
-test("inspection side editor keeps its native slide exit and reopens with a fresh draft", async ({ page }, info) => {
-  await openNavigationEntry(page, "动物管理", "巡检标准");
-  await page.getByRole("button", { name: "编辑目录", exact: true }).click();
-  const item = page
-    .locator(".inspection-editor-tree .ant-tree-treenode:visible")
-    .getByText(/^呼吸急促/)
-    .first();
-  await item.click();
-  const drawer = page.locator(".inspection-node-drawer");
-  const input = drawer.locator("#name");
-  const initialName = await input.inputValue();
-  await input.fill(initialName + "（未保存）");
-  await page.evaluate(() => {
-    document.addEventListener("transitionstart", (event) => {
-      if (!(event.target instanceof HTMLElement) || !event.target.matches(".ant-drawer-content-wrapper")) return;
-      const root = event.target.closest(".ant-drawer");
-      if (root?.classList.contains("ant-drawer-open")) return;
-      (window as AuditWindow).dialogMotion?.push({
-        type: event.type,
-        name: event.propertyName,
-        duration: getComputedStyle(event.target).transitionDuration,
-        at: performance.now(),
-        bodyLength: root?.querySelector(".ant-drawer-body")?.textContent?.length || 0,
-        inert: Boolean(root?.querySelector("[inert]")),
+test(
+  "inspection side editor keeps its native slide exit and reopens with a fresh draft",
+  compatibilityCase("drawer-motion"),
+  async ({ page }, info) => {
+    await openNavigationEntry(page, "动物管理", "巡检标准");
+    await page.getByRole("button", { name: "编辑目录", exact: true }).click();
+    const item = page
+      .locator(".inspection-editor-tree .ant-tree-treenode:visible")
+      .getByText(/^呼吸急促/)
+      .first();
+    await item.click();
+    const drawer = page.locator(".inspection-node-drawer");
+    const input = drawer.locator("#name");
+    const initialName = await input.inputValue();
+    await input.fill(initialName + "（未保存）");
+    await page.evaluate(() => {
+      document.addEventListener("transitionstart", (event) => {
+        if (!(event.target instanceof HTMLElement) || !event.target.matches(".ant-drawer-content-wrapper")) return;
+        const root = event.target.closest(".ant-drawer");
+        if (root?.classList.contains("ant-drawer-open")) return;
+        (window as AuditWindow).dialogMotion?.push({
+          type: event.type,
+          name: event.propertyName,
+          duration: getComputedStyle(event.target).transitionDuration,
+          at: performance.now(),
+          bodyLength: root?.querySelector(".ant-drawer-body")?.textContent?.length || 0,
+          inert: Boolean(root?.querySelector("[inert]")),
+        });
       });
     });
-  });
-  await clearMotion(page);
-  await drawer.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(drawer).toHaveCount(0);
-  const exit = await events(page);
-  const slide = exit.find((event) => event.name === "transform");
-  expect(slide?.bodyLength).toBeGreaterThan(0);
-  expect(slide?.inert).toBe(true);
-  await item.click();
-  await expect(input).toHaveValue(initialName);
-  await drawer.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(drawer).toHaveCount(0);
-  await info.attach("inspection-drawer-slide", { body: JSON.stringify(exit), contentType: "application/json" });
-});
+    await clearMotion(page);
+    await drawer.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    const exit = await events(page);
+    const slide = exit.find((event) => event.name === "transform");
+    expect(slide?.bodyLength).toBeGreaterThan(0);
+    expect(slide?.inert).toBe(true);
+    await item.click();
+    await expect(input).toHaveValue(initialName);
+    await expect(page.locator(".ant-drawer-content-wrapper").filter({ has: drawer })).toHaveCSS("transform", "none");
+    await clearMotion(page);
+    await drawer.getByRole("button", { name: "取消", exact: true }).click();
+    await expect.poll(async () => (await events(page)).some((event) => event.name === "transform")).toBe(true);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(drawer).toHaveCount(0, { timeout: 350 });
+    await item.click();
+    await expect(input).toHaveValue(initialName);
+    await drawer.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    await info.attach("inspection-drawer-slide", { body: JSON.stringify(exit), contentType: "application/json" });
+  },
+);

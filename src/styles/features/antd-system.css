@@ -1178,6 +1178,13 @@
     transform: none !important;
   }
 
+  /* A running Drawer slide needs an end event even after transitions are disabled. */
+  .ant-drawer-content-wrapper[class*="-panel-motion-"][class*="-active"],
+  .ant-drawer-mask[class*="-mask-motion-"][class*="-active"] {
+    transform: none !important;
+    animation: drawerMotionSettled 1ms linear !important;
+  }
+
   .ant-btn,
   .ant-motion-collapse,
   .ant-motion-collapse-legacy,
@@ -1186,6 +1193,15 @@
   .react-inline-notice .notice-icon {
     animation: none !important;
     transition-duration: 1ms !important;
+  }
+}
+
+@keyframes drawerMotionSettled {
+  from {
+    --drawer-motion-completion: 0;
+  }
+  to {
+    --drawer-motion-completion: 1;
   }
 }
 
