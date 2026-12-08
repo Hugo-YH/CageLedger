@@ -2,13 +2,23 @@ import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert, Button, Form, Space } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type { QuarantineOverview } from "../../../contracts/quarantine";
 import { useQuarantineWrite } from "../../api/quarantine";
 
-export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
+export function BatchCompletion({
+  detail,
+  readBlocked = false,
+  accessDenied = false,
+  readFeedback,
+}: {
+  detail: QuarantineOverview;
+  readBlocked?: boolean;
+  accessDenied?: boolean;
+  readFeedback?: ReactNode;
+}) {
   const feedback = useOperationFeedback();
   const [open, setOpen] = useState(false);
   const [conclusionOpen, setConclusionOpen] = useState(false);
@@ -22,6 +32,7 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
     write.isPending,
   );
   async function complete() {
+    if (readBlocked) return;
     try {
       await write.mutateAsync({
         path: `batches/${detail.item.id}/complete`,
@@ -38,6 +49,7 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
     }
   }
   async function saveConclusion() {
+    if (readBlocked) return;
     try {
       await write.mutateAsync({
         path: `batches/${detail.item.id}`,
@@ -54,6 +66,7 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
       setError(e instanceof Error ? e.message : "保存失败");
     }
   }
+  if (accessDenied) return null;
   if (detail.item.completedAt)
     return (
       <Alert
@@ -67,6 +80,7 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
       <Alert type="info" title={reasons.length ? reasons.join("；") : "三类检测已完成，可以确认整批检疫完成"} />
       <Button
         icon={<ActionIcon name="edit" />}
+        disabled={readBlocked}
         onClick={() => {
           setConclusion(detail.item.conclusion);
           setHandling(detail.item.handling);
@@ -78,7 +92,7 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
       <Button
         icon={<ActionIcon name="reserve" />}
         type="primary"
-        disabled={Boolean(reasons.length)}
+        disabled={readBlocked || Boolean(reasons.length)}
         onClick={() => setOpen(true)}
       >
         确认检疫完成
@@ -95,9 +109,11 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
         cancelButtonProps={{ disabled: write.isPending }}
         closable={!write.isPending}
         onOk={() => void saveConclusion()}
+        okButtonProps={{ disabled: readBlocked }}
         confirmLoading={write.isPending}
         okText="保存检疫结论"
       >
+        {readFeedback}
         <Form layout="vertical" disabled={write.isPending}>
           <Form.Item label="最终结论" required>
             <Input.TextArea
@@ -125,9 +141,11 @@ export function BatchCompletion({ detail }: { detail: QuarantineOverview }) {
         cancelButtonProps={{ disabled: write.isPending }}
         closable={!write.isPending}
         onOk={() => void complete()}
+        okButtonProps={{ disabled: readBlocked }}
         confirmLoading={write.isPending}
         okText="确认整批已检疫"
       >
+        {readFeedback}
         <p>
           将本批次覆盖的 {detail.item.sources.length}{" "}
           个来源统一标记为已检疫，并关联已出具的报告。未直接采样的动物同样属于本次检疫覆盖范围。

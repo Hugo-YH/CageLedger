@@ -4,7 +4,7 @@ import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { ListRefreshStatus } from "../../components/ui";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, AutoComplete, Button, Card, Collapse, DatePicker, Form, Space, Table, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import dayjs from "dayjs";
@@ -18,11 +18,13 @@ export function BatchEditor({
   initialSources = [],
   onClose,
   onSaved,
+  readFeedback,
 }: {
   initial?: QuarantineBatch;
   initialSources?: QuarantineSource[];
   onClose: () => void;
   onSaved: (id: string) => void;
+  readFeedback?: { accessDenied: boolean; content: ReactNode };
 }) {
   const feedback = useOperationFeedback();
   const [draft, setDraft] = useState<QuarantineBatch>(() =>
@@ -107,7 +109,7 @@ export function BatchEditor({
     setError("");
   }
   async function save() {
-    if (saving.current) return;
+    if (saving.current || readFeedback) return;
     if (!batchNo) {
       setError("请填写检疫批次编号");
       return;
@@ -128,25 +130,33 @@ export function BatchEditor({
       saving.current = false;
     }
   }
+  function close() {
+    if (!saving.current)
+      void confirmLeave().then((leave) => {
+        if (leave) onClose();
+      });
+  }
+  if (readFeedback?.accessDenied)
+    return (
+      <Modal open title="编辑检疫批次" onCancel={close} footer={null} closable={!write.isPending}>
+        {readFeedback.content}
+      </Modal>
+    );
   return (
     <Modal
       open
       title={initial ? "编辑检疫批次" : "新建检疫批次"}
       width={980}
-      onCancel={() => {
-        if (!saving.current)
-          void confirmLeave().then((leave) => {
-            if (leave) onClose();
-          });
-      }}
+      onCancel={close}
       onOk={() => void save()}
       confirmLoading={write.isPending}
       closable={!write.isPending}
       cancelButtonProps={{ disabled: write.isPending }}
-      okButtonProps={{ "aria-label": "保存检疫批次" }}
+      okButtonProps={{ "aria-label": "保存检疫批次", disabled: Boolean(readFeedback) }}
       okText="保存检疫批次"
       className="quarantine-modal"
     >
+      {readFeedback?.content}
       <div data-feature="quarantine">
         {error && <Alert type="error" title={error} showIcon />}
         <Form className="quarantine-batch-form" layout="vertical" disabled={write.isPending}>

@@ -5,7 +5,17 @@ import { Modal } from "../../components/ui/Modal";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { downloadQuarantine } from "../../api/quarantine";
 
-export function BatchReportExport({ batchId, open, onClose }: { batchId: string; open: boolean; onClose: () => void }) {
+export function BatchReportExport({
+  batchId,
+  open,
+  onClose,
+  readBlocked = false,
+}: {
+  batchId: string;
+  open: boolean;
+  onClose: () => void;
+  readBlocked?: boolean;
+}) {
   const feedback = useOperationFeedback();
   const [kind, setKind] = useState("quarantine");
   const [loading, setLoading] = useState(false);
@@ -13,7 +23,7 @@ export function BatchReportExport({ batchId, open, onClose }: { batchId: string;
   const [status, setStatus] = useState("");
   const lock = useRef(false);
   async function download() {
-    if (lock.current) return;
+    if (lock.current || readBlocked) return;
     lock.current = true;
     setLoading(true);
     setError("");
@@ -44,6 +54,7 @@ export function BatchReportExport({ batchId, open, onClose }: { batchId: string;
           key="download"
           type="primary"
           icon={<ActionIcon name="download" />}
+          disabled={readBlocked}
           loading={loading}
           onClick={() => void download()}
         >
@@ -76,6 +87,7 @@ export function BatchReportExport({ batchId, open, onClose }: { batchId: string;
       <Typography.Paragraph type="secondary">
         含未出具记录时标为汇总草稿；已出具记录读取冻结快照。签名栏留空，已有报告原件保留。
       </Typography.Paragraph>
+      {readBlocked && <Alert type="warning" title="重新读取批次详情后才能导出。请关闭弹窗并重试读取。" />}
       {error && <Alert type="error" title={error} />}
       <Typography.Paragraph role="status" aria-live="polite">
         {status}

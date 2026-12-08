@@ -27,12 +27,16 @@ export function TestEditor({
   initial,
   batch,
   attachments,
+  readBlocked = false,
+  accessDenied = false,
   onCancel,
   onSaved,
 }: {
   initial: QuarantineTest;
   batch: QuarantineBatch;
   attachments: QuarantineAttachment[];
+  readBlocked?: boolean;
+  accessDenied?: boolean;
   onCancel: () => void;
   onSaved: (test: QuarantineTest) => void;
 }) {
@@ -122,6 +126,7 @@ export function TestEditor({
   }
 
   async function persist(deferRefresh = false) {
+    if (readBlocked) throw new Error("请重新读取检疫详情后再保存。");
     if (saving.current) return saving.current;
     if (version.current && !dirty) return draft;
     const pending = save.mutateAsync({ item: draft, version: version.current, deferRefresh }).then(({ item }) => {
@@ -231,97 +236,113 @@ export function TestEditor({
           </Button>
         }
         primaryAction={
-          <Button
-            icon={<ActionIcon name="save" />}
-            aria-label="保存检测草稿"
-            type="primary"
-            disabled={fileBusy}
-            loading={save.isPending}
-            onClick={() => void finish()}
-          >
-            保存检测草稿
-          </Button>
+          !accessDenied && (
+            <Button
+              icon={<ActionIcon name="save" />}
+              aria-label="保存检测草稿"
+              type="primary"
+              disabled={fileBusy || readBlocked}
+              loading={save.isPending}
+              onClick={() => void finish()}
+            >
+              保存检测草稿
+            </Button>
+          )
         }
       />
-      <Form layout="vertical" disabled={save.isPending || fileBusy}>
-        {error && <Alert type="error" title={error} showIcon />}
+      <Form
+        layout="vertical"
+        disabled={save.isPending || fileBusy}
+        style={accessDenied ? { display: "none" } : undefined}
+      >
+        {!accessDenied && error && <Alert type="error" title={error} showIcon />}
         <div className="quarantine-record-workspace">
-          <aside className="quarantine-record-anchor" aria-label="检测记录章节">
-            <Typography.Text type="secondary">所属检疫批次</Typography.Text>
-            <Typography.Title level={4}>{batch.name}</Typography.Title>
-            <Anchor
-              items={outline}
-              affix={false}
-              getContainer={getScrollContainer}
-              targetOffset={anchorOffset}
-              onClick={(event) => event.preventDefault()}
-            />
-            <div className="quarantine-record-progress" aria-live="polite">
-              <strong>
-                {resultCompleted} / {resultTotal}
-              </strong>
-              <span>项判定已填写</span>
-            </div>
-          </aside>
+          {!accessDenied && (
+            <aside className="quarantine-record-anchor" aria-label="检测记录章节">
+              <Typography.Text type="secondary">所属检疫批次</Typography.Text>
+              <Typography.Title level={4}>{batch.name}</Typography.Title>
+              <Anchor
+                items={outline}
+                affix={false}
+                getContainer={getScrollContainer}
+                targetOffset={anchorOffset}
+                onClick={(event) => event.preventDefault()}
+              />
+              <div className="quarantine-record-progress" aria-live="polite">
+                <strong>
+                  {resultCompleted} / {resultTotal}
+                </strong>
+                <span>项判定已填写</span>
+              </div>
+            </aside>
+          )}
           <div className="quarantine-record-content">
-            <section className="quarantine-record-section" aria-label="基础信息">
-              <Card title="基础信息" size="small">
-                <Descriptions size="small" column={2} className="quarantine-record-summary">
-                  <Descriptions.Item label="检测方法">{methodLabels[draft.method]}</Descriptions.Item>
-                  <Descriptions.Item label="覆盖来源">{batch.sources.length} 个</Descriptions.Item>
-                </Descriptions>
-                <ReportInformation test={draft} onChange={changeDraft} hideTitle />
-              </Card>
-            </section>
-            <section id="quarantine-part-projects" className="quarantine-record-section" aria-label="项目与试剂">
-              <Card
-                title="项目与试剂"
-                size="small"
-                extra={
-                  <Button icon={<ActionIcon name="create" />} size="small" onClick={addProject}>
-                    添加检测项目
-                  </Button>
-                }
-              >
-                <ReportProjects
-                  test={draft}
-                  batch={batch}
-                  onChange={changeDraft}
-                  onRemoveProject={(projectId) => setRemoval({ kind: "project", id: projectId })}
-                />
-                <Typography.Paragraph type="secondary" className="quarantine-record-hint">
-                  项目名称、试剂盒和批号的修改不会清空已填写的结果。
-                </Typography.Paragraph>
-              </Card>
-            </section>
-            <section id={`quarantine-part-${sections.sample}`} className="quarantine-record-section" aria-label="样本">
-              <Card
-                title="样本"
-                size="small"
-                extra={
-                  <Button icon={<ActionIcon name="create" />} size="small" onClick={addSample}>
-                    添加样本
-                  </Button>
-                }
-              >
-                <ReportSamples
-                  test={draft}
-                  batch={batch}
-                  onChange={changeDraft}
-                  onRemoveSample={(sampleId) => setRemoval({ kind: "sample", id: sampleId })}
-                />
-              </Card>
-            </section>
-            <section className="quarantine-record-section" aria-label="检测结果">
-              <Card title="检测结果" size="small">
-                <ReportResults
-                  test={draft}
-                  onProjectChange={changeResultProject}
-                  sectionNumber={sections.results}
-                  hideTitle
-                />
-              </Card>
-            </section>
+            {!accessDenied && (
+              <>
+                <section className="quarantine-record-section" aria-label="基础信息">
+                  <Card title="基础信息" size="small">
+                    <Descriptions size="small" column={2} className="quarantine-record-summary">
+                      <Descriptions.Item label="检测方法">{methodLabels[draft.method]}</Descriptions.Item>
+                      <Descriptions.Item label="覆盖来源">{batch.sources.length} 个</Descriptions.Item>
+                    </Descriptions>
+                    <ReportInformation test={draft} onChange={changeDraft} hideTitle />
+                  </Card>
+                </section>
+                <section id="quarantine-part-projects" className="quarantine-record-section" aria-label="项目与试剂">
+                  <Card
+                    title="项目与试剂"
+                    size="small"
+                    extra={
+                      <Button icon={<ActionIcon name="create" />} size="small" onClick={addProject}>
+                        添加检测项目
+                      </Button>
+                    }
+                  >
+                    <ReportProjects
+                      test={draft}
+                      batch={batch}
+                      onChange={changeDraft}
+                      onRemoveProject={(projectId) => setRemoval({ kind: "project", id: projectId })}
+                    />
+                    <Typography.Paragraph type="secondary" className="quarantine-record-hint">
+                      项目名称、试剂盒和批号的修改不会清空已填写的结果。
+                    </Typography.Paragraph>
+                  </Card>
+                </section>
+                <section
+                  id={`quarantine-part-${sections.sample}`}
+                  className="quarantine-record-section"
+                  aria-label="样本"
+                >
+                  <Card
+                    title="样本"
+                    size="small"
+                    extra={
+                      <Button icon={<ActionIcon name="create" />} size="small" onClick={addSample}>
+                        添加样本
+                      </Button>
+                    }
+                  >
+                    <ReportSamples
+                      test={draft}
+                      batch={batch}
+                      onChange={changeDraft}
+                      onRemoveSample={(sampleId) => setRemoval({ kind: "sample", id: sampleId })}
+                    />
+                  </Card>
+                </section>
+                <section className="quarantine-record-section" aria-label="检测结果">
+                  <Card title="检测结果" size="small">
+                    <ReportResults
+                      test={draft}
+                      onProjectChange={changeResultProject}
+                      sectionNumber={sections.results}
+                      hideTitle
+                    />
+                  </Card>
+                </section>
+              </>
+            )}
             <section
               id={`quarantine-part-${sections.pictures}`}
               className="quarantine-record-section"
@@ -331,9 +352,10 @@ export function TestEditor({
                 <RecordAttachments
                   test={draft}
                   attachments={attachments}
+                  accessDenied={accessDenied}
                   persist={persist}
                   onVersion={received}
-                  busy={save.isPending || fileBusy}
+                  busy={save.isPending || fileBusy || readBlocked}
                   onBusy={setFileBusy}
                   onDirty={markAttachmentDirty}
                 />
@@ -342,15 +364,17 @@ export function TestEditor({
           </div>
         </div>
       </Form>
-      <Modal
-        open={Boolean(removal)}
-        title={removal?.kind === "sample" ? "删除此实验组？" : "删除此检测项目？"}
-        onCancel={() => setRemoval(null)}
-        onOk={remove}
-        okText="确认删除"
-      >
-        <p>对应结果也会移除，其他实验组和项目的结果不变。如果已有图片关联，请先在原始资料中解除关联。</p>
-      </Modal>
+      {!accessDenied && (
+        <Modal
+          open={Boolean(removal)}
+          title={removal?.kind === "sample" ? "删除此实验组？" : "删除此检测项目？"}
+          onCancel={() => setRemoval(null)}
+          onOk={remove}
+          okText="确认删除"
+        >
+          <p>对应结果也会移除，其他实验组和项目的结果不变。如果已有图片关联，请先在原始资料中解除关联。</p>
+        </Modal>
+      )}
     </div>
   );
 }

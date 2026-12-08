@@ -37,6 +37,38 @@ import { emptyTest, methodLabels } from "./shared";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { CommandBar, HelpPopover, ListRefreshStatus, ModalPresence, RowActions } from "../../components/ui";
 
+function isAccessDenied(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+function DetailReadError({
+  label,
+  error,
+  retained,
+  retrying,
+  retry,
+}: {
+  label: string;
+  error: Error;
+  retained: boolean;
+  retrying: boolean;
+  retry: () => void;
+}) {
+  return (
+    <Alert
+      role="alert"
+      type={retained ? "warning" : "error"}
+      title={retained ? `${label}更新失败，暂显示上次结果` : `无法读取${label}`}
+      description={error.message}
+      action={
+        <Button icon={<ActionIcon name="refresh" />} loading={retrying} onClick={retry}>
+          重试读取{label}
+        </Button>
+      }
+    />
+  );
+}
+
 export function QuarantineView({
   mode,
 }: {
@@ -81,8 +113,7 @@ export function QuarantineView({
     [...queryKeys.quarantine, quarantineBatchesPath(search, page, batchMethod, batchFilter)],
     `quarantine-batches:${mode}:${batchPicker ? "picker" : "list"}:${batchMethod ?? ""}`,
   );
-  const accessDenied = batches.error instanceof ApiError && [401, 403].includes(batches.error.status);
-  const batchPage = accessDenied ? undefined : retainedBatches.data;
+  const batchPage = isAccessDenied(batches.error) ? undefined : retainedBatches.data;
   const batchPagination = batchPage
     ? {
         current: Math.floor(batchPage.page.offset / batchPage.page.limit) + 1,
@@ -110,6 +141,18 @@ export function QuarantineView({
     </>
   );
   const detail = useQuarantineOverview(batchId);
+  const batchAccessDenied = isAccessDenied(detail.error);
+  const batchReadBlocked = Boolean(detail.error);
+  const batchReadFeedback = detail.error && (
+    <DetailReadError
+      label="检疫批次详情"
+      error={detail.error}
+      retained={Boolean(detail.data) && !batchAccessDenied}
+      retrying={detail.isFetching}
+      retry={() => void detail.refetch()}
+    />
+  );
+  const editingCurrentBatch = batchEditor && batchEditor !== "new" && batchEditor.id === batchId;
   const catalog = useQuarantineCatalog(pendingNewRecord);
   const tests =
     detail.data?.tests.filter(
@@ -130,7 +173,10 @@ export function QuarantineView({
           : testId
       : "";
   const record = useQuarantineTestDetail(recordId, recordId === testId ? reportId : "");
-  const displayRecord = reportId ? record.data?.item : selected;
+  const recordAccessDenied = isAccessDenied(record.error);
+  const recordDetail = !recordAccessDenied && record.data?.item.id === selected?.id ? record.data : undefined;
+  const displayRecord = recordAccessDenied ? undefined : reportId ? recordDetail?.item : selected;
+  const recordReadBlocked = batchReadBlocked || Boolean(record.error);
   function beginTest() {
     const nextMethod = isBatchManagement && selected ? selected.method : method;
     setPendingMethod(nextMethod);
@@ -386,7 +432,7 @@ export function QuarantineView({
               ]}
             />
           ) : null}
-          {batchId && !editor && !detail.data && (
+          {batchId && !editor && (!detail.data || batchAccessDenied) && (
             <CommandBar
               title={`${title}详情`}
               ariaLabel="检疫批次详情操作"
@@ -397,22 +443,12 @@ export function QuarantineView({
               }
             />
           )}
-          {batchId && detail.error && (
-            <Alert
-              type="error"
-              title={detail.error.message}
-              action={
-                <Button icon={<ActionIcon name="refresh" />} onClick={() => void detail.refetch()}>
-                  重试
-                </Button>
-              }
-            />
-          )}
-          {batchId && !editor && detail.data && <ListRefreshStatus active={detail.isFetching} />}
+          {batchId && !editingCurrentBatch && batchReadFeedback}
+          {batchId && !editor && detail.data && !batchAccessDenied && <ListRefreshStatus active={detail.isFetching} />}
           {batchId && detail.isLoading && <PageSkeleton label="检疫批次详情" variant="detail" />}
           {detail.data && (
             <>
-              {!editor && (
+              {!editor && !batchAccessDenied && (
                 <>
                   <CommandBar
                     title={`${isBatchManagement || isReports ? title : currentTypeTitle} · ${detail.data.item.name}`}
@@ -422,7 +458,7 @@ export function QuarantineView({
                         key: "download-summary",
                         label: "下载汇总PDF",
                         icon: <ActionIcon name="download" />,
-                        disabled: !detail.data.tests.length,
+                        disabled: batchReadBlocked || !detail.data.tests.length,
                         onClick: () => setExportOpen(true),
                       },
                     ]}
@@ -460,7 +496,7 @@ export function QuarantineView({
                               <Button
                                 icon={<ActionIcon name="create" />}
                                 loading={pendingNewRecord && !catalog.isError}
-                                disabled={pendingNewRecord}
+                                disabled={batchReadBlocked || pendingNewRecord}
                                 onClick={() => beginTest()}
                               >
                                 新建检测记录
@@ -476,7 +512,7 @@ export function QuarantineView({
                         <Button
                           icon={<ActionIcon name="edit" />}
                           type="primary"
-                          disabled={Boolean(detail.data.item.completedAt)}
+                          disabled={batchReadBlocked || Boolean(detail.data.item.completedAt)}
                           onClick={() => setBatchEditor(detail.data.item)}
                         >
                           编辑检疫批次
@@ -488,7 +524,7 @@ export function QuarantineView({
                           icon={<ActionIcon name="create" />}
                           type="primary"
                           loading={pendingNewRecord && !catalog.isError}
-                          disabled={pendingNewRecord}
+                          disabled={batchReadBlocked || pendingNewRecord}
                           onClick={() => beginTest()}
                         >
                           新建检测记录
@@ -496,7 +532,12 @@ export function QuarantineView({
                       ) : undefined
                     }
                   />
-                  <BatchReportExport batchId={batchId} open={exportOpen} onClose={() => setExportOpen(false)} />
+                  <BatchReportExport
+                    batchId={batchId}
+                    open={exportOpen}
+                    readBlocked={batchReadBlocked}
+                    onClose={() => setExportOpen(false)}
+                  />
                   <BatchOverview
                     detail={detail.data}
                     compact={!isBatchManagement || Boolean(testId)}
@@ -505,9 +546,15 @@ export function QuarantineView({
                 </>
               )}
               {isBatchManagement && !testId && !editor && (
-                <BatchCompletion key={detail.data.item.id} detail={detail.data} />
+                <BatchCompletion
+                  key={detail.data.item.id}
+                  detail={detail.data}
+                  readBlocked={batchReadBlocked}
+                  accessDenied={batchAccessDenied}
+                  readFeedback={batchReadFeedback}
+                />
               )}
-              {(!isBatchManagement || Boolean(testId) || Boolean(editor)) && (
+              {(editor || (!batchAccessDenied && (!isBatchManagement || Boolean(testId)))) && (
                 <>
                   {pendingNewRecord && catalog.error && (
                     <Alert
@@ -530,7 +577,16 @@ export function QuarantineView({
                       }
                     />
                   )}
-                  {!editor && (
+                  {!batchAccessDenied && record.error && (
+                    <DetailReadError
+                      label="检测记录详情"
+                      error={record.error}
+                      retained={Boolean(recordDetail) && !recordAccessDenied}
+                      retrying={record.isFetching}
+                      retry={() => void record.refetch()}
+                    />
+                  )}
+                  {!editor && !batchAccessDenied && (
                     <Tabs
                       aria-label="检测记录"
                       activeKey={selected?.id}
@@ -550,38 +606,34 @@ export function QuarantineView({
                       initial={editor}
                       attachments={record.data?.item.id === editor.id ? record.data.attachments : []}
                       batch={detail.data.item}
+                      readBlocked={recordReadBlocked}
+                      accessDenied={batchAccessDenied || recordAccessDenied}
                       onCancel={() => setEditor(null)}
                       onSaved={(test) => openTest(test.id)}
                     />
-                  ) : selected && record.data?.item.id === selected.id ? (
-                    <TestDetail
-                      key={`${selected.id}:${reportId}`}
-                      test={record.data.item}
-                      showReports={isReports}
-                      reportId={reportId}
-                      onReport={(identity) => openTest(selected.id, identity)}
-                      actionsContainer={recordActions}
-                      primaryContainer={recordPrimary}
-                      detail={{
-                        item: record.data.batch ?? detail.data.item,
-                        attachments: record.data.attachments,
-                        reports: record.data.reports,
-                      }}
-                      onEdit={() => {
-                        if (record.data) setEditor(record.data.item);
-                      }}
-                      onCreated={openTest}
-                    />
-                  ) : selected ? (
-                    record.error ? (
-                      <Alert
-                        type="error"
-                        title={record.error.message}
-                        action={<Button onClick={() => void record.refetch()}>重试</Button>}
+                  ) : selected && recordDetail ? (
+                    <>
+                      <ListRefreshStatus active={record.isFetching && !detail.isFetching} />
+                      <TestDetail
+                        key={`${selected.id}:${reportId}`}
+                        test={recordDetail.item}
+                        readBlocked={recordReadBlocked}
+                        showReports={isReports}
+                        reportId={reportId}
+                        onReport={(identity) => openTest(selected.id, identity)}
+                        actionsContainer={recordActions}
+                        primaryContainer={recordPrimary}
+                        detail={{
+                          item: recordDetail.batch ?? detail.data.item,
+                          attachments: recordDetail.attachments,
+                          reports: recordDetail.reports,
+                        }}
+                        onEdit={() => setEditor(recordDetail.item)}
+                        onCreated={openTest}
                       />
-                    ) : (
-                      <PageSkeleton label="检测记录详情" variant="detail" />
-                    )
+                    </>
+                  ) : selected ? (
+                    !record.error && <PageSkeleton label="检测记录详情" variant="detail" />
                   ) : (
                     <Empty
                       description={
@@ -609,7 +661,7 @@ export function QuarantineView({
                           icon={<ActionIcon name="create" />}
                           type="primary"
                           loading={pendingNewRecord && !catalog.isError}
-                          disabled={pendingNewRecord}
+                          disabled={batchReadBlocked || pendingNewRecord}
                           onClick={() => beginTest()}
                         >
                           新建{methodLabels[method]}记录
@@ -629,6 +681,11 @@ export function QuarantineView({
             key={batchEditor === "new" ? "new" : batchEditor.id}
             initialSources={initialSources}
             initial={batchEditor === "new" ? undefined : batchEditor}
+            readFeedback={
+              editingCurrentBatch && batchReadFeedback
+                ? { accessDenied: batchAccessDenied, content: batchReadFeedback }
+                : undefined
+            }
             onClose={() => {
               setBatchEditor(null);
               setPendingNewRecord(false);

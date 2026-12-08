@@ -14,10 +14,20 @@ type Props = {
   persist?: (deferRefresh?: boolean) => Promise<QuarantineTest>;
   onVersion?: (t: QuarantineTest) => void;
   busy?: boolean;
+  accessDenied?: boolean;
   onBusy?: (busy: boolean) => void;
   onDirty?: (id: string, dirty: boolean) => void;
 };
-export function RecordAttachments({ test, attachments, persist, onVersion, busy, onBusy, onDirty }: Props) {
+export function RecordAttachments({
+  test,
+  attachments,
+  persist,
+  onVersion,
+  busy,
+  onBusy,
+  onDirty,
+  accessDenied,
+}: Props) {
   const feedback = useOperationFeedback();
   const write = useQuarantineAttachmentWrite();
   const lock = useRef(false);
@@ -33,7 +43,7 @@ export function RecordAttachments({ test, attachments, persist, onVersion, busy,
     }
   }, [sampleId, test.method, test.samples]);
   async function upload(file: File) {
-    if (!persist || lock.current) return;
+    if (!persist || lock.current || busy || accessDenied) return;
     lock.current = true;
     setUploading(true);
     onBusy?.(true);
@@ -73,74 +83,78 @@ export function RecordAttachments({ test, attachments, persist, onVersion, busy,
   );
   return (
     <>
-      {error && <Alert type="error" title={error} />}
-      <Typography.Text role="status" aria-live="polite">
-        {status}
-      </Typography.Text>
-      {persist && (
-        <Space wrap>
-          {test.method === "parasite" && (
-            <>
-              <Select
-                aria-label="附件样本"
-                value={sampleId || undefined}
-                placeholder="选择样本"
-                options={test.samples.map((s) => ({ value: s.id, label: `样本 ${s.number}` }))}
-                onChange={setSampleId}
-              />
-              <Select
-                aria-label="附件分类"
-                value={category}
-                options={["体内", "体外"].map((value) => ({ value, label: value }))}
-                onChange={setCategory}
-              />
-            </>
-          )}
-          <Select
-            mode="multiple"
-            aria-label="附件检测项目"
-            placeholder="图中检测项目（可多选）"
-            value={projectIds}
-            options={test.projects.map((p) => ({ value: p.id, label: p.name }))}
-            onChange={setProjectIds}
-          />
-          <Upload
-            disabled={
-              busy ||
-              uploading ||
-              write.isPending ||
-              (test.method === "parasite" && !test.samples.some((s) => s.id === sampleId))
-            }
-            accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf,.xlsx,.xls"
-            showUploadList={false}
-            beforeUpload={(file) => {
-              void upload(file);
-              return false;
-            }}
-          >
-            <Button
-              icon={<ActionIcon name="upload" />}
-              aria-label="上传原始资料"
-              disabled={
-                busy ||
-                uploading ||
-                write.isPending ||
-                (test.method === "parasite" && !test.samples.some((s) => s.id === sampleId))
-              }
-              loading={uploading}
-            >
-              上传原始资料
-            </Button>
-          </Upload>
-          <Typography.Text type="secondary">
-            {test.method === "parasite" && !test.samples.some((s) => s.id === sampleId)
-              ? "请先添加有效样本并选择关联样本，再上传原始资料。"
-              : "上传时保存当前草稿；图片可关联多个项目。"}
+      {!accessDenied && (
+        <>
+          {error && <Alert type="error" title={error} />}
+          <Typography.Text role="status" aria-live="polite">
+            {status}
           </Typography.Text>
-        </Space>
-      )}
-      {!items.length && (
-        <div className="quarantine-record-empty">尚未上传原始记录。图片将自动排列，PDF、Excel 作为附件留档。</div>
+          {persist && (
+            <Space wrap>
+              {test.method === "parasite" && (
+                <>
+                  <Select
+                    aria-label="附件样本"
+                    value={sampleId || undefined}
+                    placeholder="选择样本"
+                    options={test.samples.map((s) => ({ value: s.id, label: `样本 ${s.number}` }))}
+                    onChange={setSampleId}
+                  />
+                  <Select
+                    aria-label="附件分类"
+                    value={category}
+                    options={["体内", "体外"].map((value) => ({ value, label: value }))}
+                    onChange={setCategory}
+                  />
+                </>
+              )}
+              <Select
+                mode="multiple"
+                aria-label="附件检测项目"
+                placeholder="图中检测项目（可多选）"
+                value={projectIds}
+                options={test.projects.map((p) => ({ value: p.id, label: p.name }))}
+                onChange={setProjectIds}
+              />
+              <Upload
+                disabled={
+                  busy ||
+                  uploading ||
+                  write.isPending ||
+                  (test.method === "parasite" && !test.samples.some((s) => s.id === sampleId))
+                }
+                accept=".png,.jpg,.jpeg,.tif,.tiff,.pdf,.xlsx,.xls"
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  void upload(file);
+                  return false;
+                }}
+              >
+                <Button
+                  icon={<ActionIcon name="upload" />}
+                  aria-label="上传原始资料"
+                  disabled={
+                    busy ||
+                    uploading ||
+                    write.isPending ||
+                    (test.method === "parasite" && !test.samples.some((s) => s.id === sampleId))
+                  }
+                  loading={uploading}
+                >
+                  上传原始资料
+                </Button>
+              </Upload>
+              <Typography.Text type="secondary">
+                {test.method === "parasite" && !test.samples.some((s) => s.id === sampleId)
+                  ? "请先添加有效样本并选择关联样本，再上传原始资料。"
+                  : "上传时保存当前草稿；图片可关联多个项目。"}
+              </Typography.Text>
+            </Space>
+          )}
+          {!items.length && (
+            <div className="quarantine-record-empty">尚未上传原始记录。图片将自动排列，PDF、Excel 作为附件留档。</div>
+          )}
+        </>
       )}
       <div className="quarantine-record-images">
         {items.map((attachment) => (
@@ -151,6 +165,7 @@ export function RecordAttachments({ test, attachments, persist, onVersion, busy,
             persist={persist}
             onVersion={onVersion}
             busy={busy}
+            accessDenied={accessDenied}
             onBusy={onBusy}
             onStatus={setStatus}
             onComplete={(removed, name) => feedback.success(removed ? "检疫附件已移除" : "检疫图片信息已保存", name)}
@@ -167,6 +182,7 @@ function AttachmentCard({
   persist,
   onVersion,
   busy,
+  accessDenied,
   onBusy,
   onStatus,
   onComplete,
@@ -189,7 +205,7 @@ function AttachmentCard({
   const feedback = useOperationFeedback();
   const write = useQuarantineAttachmentWrite();
   async function save(removed = false) {
-    if (lock.current) return;
+    if (lock.current || busy || accessDenied) return;
     lock.current = true;
     setSaving(true);
     onBusy?.(true);
@@ -216,6 +232,7 @@ function AttachmentCard({
       onBusy?.(false);
     }
   }
+  if (accessDenied) return null;
   const projectIds = draft.projectIds ?? (draft.projectId ? [draft.projectId] : []);
   return (
     <Card size="small" title={a.name} className="quarantine-attachment-card">
@@ -328,6 +345,7 @@ function AttachmentCard({
           if (!saving) setRemove(false);
         }}
         onOk={() => void save(true)}
+        okButtonProps={{ disabled: busy }}
         confirmLoading={saving}
         cancelButtonProps={{ disabled: saving }}
         okText="移除附件"

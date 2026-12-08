@@ -22,10 +22,12 @@ export function TestDetail({
   showReports = false,
   reportId,
   onReport,
+  readBlocked = false,
 }: {
   showReports?: boolean;
   reportId?: string;
   onReport?: (id: string) => void;
+  readBlocked?: boolean;
   actionsContainer: HTMLDivElement | null;
   primaryContainer: HTMLDivElement | null;
   test: QuarantineTest;
@@ -51,6 +53,7 @@ export function TestDetail({
         undefined,
       );
   async function action(name: string) {
+    if (readBlocked) return;
     setError("");
     setFailedDownload("");
     try {
@@ -70,7 +73,7 @@ export function TestDetail({
     }
   }
   async function download(path: string) {
-    if (downloadLock.current) return;
+    if (downloadLock.current || (readBlocked && path.endsWith("/preview"))) return;
     downloadLock.current = true;
     setDownloading(path);
     setFailedDownload("");
@@ -112,7 +115,11 @@ export function TestDetail({
           title={error}
           action={
             failedDownload && (
-              <Button icon={<ActionIcon name="refresh" />} onClick={() => void download(failedDownload)}>
+              <Button
+                icon={<ActionIcon name="refresh" />}
+                disabled={readBlocked && failedDownload.endsWith("/preview")}
+                onClick={() => void download(failedDownload)}
+              >
                 重试下载
               </Button>
             )
@@ -128,12 +135,13 @@ export function TestDetail({
         createPortal(
           test.state === "draft" ? (
             <Space size={8} wrap>
-              <Button icon={<ActionIcon name="edit" />} onClick={onEdit}>
+              <Button icon={<ActionIcon name="edit" />} disabled={readBlocked} onClick={onEdit}>
                 编辑检测
               </Button>
               <Button
                 icon={<ActionIcon name="download" />}
                 aria-label="下载PDF草稿"
+                disabled={readBlocked}
                 loading={Boolean(downloading)}
                 onClick={() => void download(`tests/${test.id}/preview`)}
               >
@@ -158,13 +166,19 @@ export function TestDetail({
         primaryContainer &&
         createPortal(
           test.state === "draft" ? (
-            <Button icon={<ActionIcon name="send" />} type="primary" onClick={() => setIssuing(true)}>
+            <Button
+              icon={<ActionIcon name="send" />}
+              type="primary"
+              disabled={readBlocked}
+              onClick={() => setIssuing(true)}
+            >
               出具报告
             </Button>
           ) : (
             <Button
               icon={<ActionIcon name="create" />}
               type="primary"
+              disabled={readBlocked}
               loading={write.isPending}
               onClick={() => void action("correction")}
             >
@@ -240,7 +254,7 @@ export function TestDetail({
                               </Form.Item>
                               <Button
                                 icon={<ActionIcon name="create" />}
-                                disabled={!supplier}
+                                disabled={readBlocked || !supplier}
                                 loading={write.isPending}
                                 onClick={() => void action("retest")}
                               >
@@ -274,7 +288,7 @@ export function TestDetail({
               <>
                 <RecordAttachments test={test} attachments={detail.attachments} />
                 {test.state === "draft" && (
-                  <Button icon={<ActionIcon name="upload" />} onClick={onEdit}>
+                  <Button icon={<ActionIcon name="upload" />} disabled={readBlocked} onClick={onEdit}>
                     上传原始资料
                   </Button>
                 )}
@@ -330,6 +344,7 @@ export function TestDetail({
         cancelButtonProps={{ disabled: write.isPending }}
         closable={!write.isPending}
         onOk={() => void action("issue")}
+        okButtonProps={{ disabled: readBlocked }}
         confirmLoading={write.isPending}
         okText="确认出具"
       >
