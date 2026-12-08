@@ -75,7 +75,8 @@ it("searches batch numbers across bracket styles and applies the original comple
         total={3}
         selectedItems={[]}
         items={[]}
-        loading={false}
+        blocked={false}
+        refreshing={false}
         selectingAll={false}
         allFilteredSelected={false}
         bulkNotice=""

@@ -164,7 +164,7 @@ it("keeps failed batch details without restoring selection after changing the fe
   fireEvent.change(screen.getByRole("combobox", { name: "费用类型" }), { target: { value: "" } });
   finish({ completed: [], failures: [{ item: { workflowId: "two" }, message: "没有锁定权限" }] });
   await screen.findByText("负责人乙（没有锁定权限）");
-  expect(screen.queryByRole("button", { name: "批量锁定", exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^批量锁定$/ })).not.toBeInTheDocument();
 });
 
 it("keeps a single lock failure local and emits success only after the write succeeds", async () => {
