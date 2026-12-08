@@ -38,14 +38,15 @@ export function useIntakeSelection() {
       const current = new AbortController();
       controller.current = current;
       setSelectingAll(true);
-      setAllFilteredSelected(true);
       setError("");
       try {
         const items = await listAllIntakeBatchSummaries(params, current.signal);
-        if (isCurrent()) setSelectedItems(items.map(intakeBatchSummary));
+        if (isCurrent()) {
+          setSelectedItems(items.map(intakeBatchSummary));
+          setAllFilteredSelected(items.length > 0);
+        }
       } catch (cause) {
         if (isCurrent()) {
-          setAllFilteredSelected(false);
           setError(cause instanceof Error ? cause.message : "无法读取全部待接收批次");
         }
       } finally {

@@ -63,7 +63,8 @@ const props = {
   total: 100,
   selectedItems,
   items,
-  loading: false,
+  blocked: false,
+  refreshing: false,
   selectingAll: false,
   allFilteredSelected: false,
   bulkNotice: "",
@@ -114,10 +115,11 @@ describe("IntakeBatchList render isolation", () => {
     expect(counts.tables - initial.tables).toBe(1);
     expect(screen.getByRole("checkbox", { name: "选择 更新批次" })).toBeChecked();
     rerender(
-      <IntakeBatchList {...props} {...callbacks()} items={changedItems} selectedItems={[changedItems[0]]} loading />,
+      <IntakeBatchList {...props} {...callbacks()} items={changedItems} selectedItems={[changedItems[0]]} blocked />,
     );
     expect(screen.getByRole("checkbox", { name: "选择 更新批次" })).toBeDisabled();
     expect(screen.getAllByRole("button", { name: /编\s*辑/ })[0]).toBeDisabled();
+    expect(screen.getByRole("region", { name: "待接收批次列表" })).toHaveAttribute("aria-busy", "false");
   });
 
   it("shows and blocks print preparation until the owned job finishes", () => {

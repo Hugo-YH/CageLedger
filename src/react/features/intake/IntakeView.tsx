@@ -236,7 +236,8 @@ export function IntakeView({
               total={page.data.page.total}
               selectedItems={selection.selectedItems}
               items={page.data.items}
-              loading={page.blocked}
+              blocked={page.blocked}
+              refreshing={page.query.isFetching}
               selectingAll={selection.selectingAll}
               allFilteredSelected={selection.allFilteredSelected}
               bulkNotice={selection.error || actions.bulkNotice}

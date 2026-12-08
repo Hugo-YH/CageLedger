@@ -29,7 +29,8 @@ type IntakeBatchListProps = {
   total: number;
   selectedItems: IntakeBatchListItem[];
   items: IntakeBatchListItem[];
-  loading: boolean;
+  blocked: boolean;
+  refreshing: boolean;
   selectingAll: boolean;
   allFilteredSelected: boolean;
   bulkNotice: string;
@@ -92,7 +93,8 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   total,
   selectedItems,
   items,
-  loading,
+  blocked,
+  refreshing,
   selectingAll,
   allFilteredSelected,
   bulkNotice,
@@ -126,7 +128,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems]);
   const revertingItems = selectedItems.filter((item) => item.status === "printed" && !isDirectSampling(item));
   const actionPending = preparingPrint || markingPrinted || markingReceived || revertingPrint;
-  const actionBlocked = loading || actionPending;
+  const actionBlocked = blocked || actionPending;
   const selectionBlocked = actionBlocked || selectingAll;
   const responsiveActions: ResponsiveAction[] = [
     {
@@ -172,7 +174,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         <Checkbox
           aria-label="全选筛选结果"
           checked={total > 0 && allFilteredSelected}
-          disabled={loading || selectingAll || !total}
+          disabled={blocked || selectingAll || !total}
           onChange={onToggleAll}
         />
       ),
@@ -180,7 +182,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         <Checkbox
           aria-label={`选择 ${item.batchNo}`}
           checked={selectedIds.has(item.id)}
-          disabled={loading}
+          disabled={blocked}
           onChange={(event) => onToggleItem(item, event.target.checked)}
         />
       ),
@@ -242,7 +244,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
                 ? formatPersonNames(String(value))
                 : String(value);
         if (key === "owner") {
-          return <ProjectPeopleCopyButton item={item} disabled={loading} />;
+          return <ProjectPeopleCopyButton item={item} disabled={blocked} />;
         }
         return (
           <CellText
@@ -260,10 +262,10 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
       fixed: "right",
       render: (_, item) => (
         <Space className="table-actions" size={4}>
-          <Button disabled={loading} onClick={() => onEdit(item)}>
+          <Button disabled={blocked} onClick={() => onEdit(item)}>
             编辑
           </Button>
-          <Button danger disabled={loading} onClick={() => onDelete(item)}>
+          <Button danger disabled={blocked} onClick={() => onDelete(item)}>
             删除
           </Button>
         </Space>
@@ -277,11 +279,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         ariaLabel="待接收批次批量操作"
         title="待接收批次列表"
         sticky="selection"
-        context={
-          <Typography.Text type="secondary">
-            {selectingAll ? `正在选择全部 ${total} 条` : `共 ${total} 条`}
-          </Typography.Text>
-        }
+        context={<Typography.Text type="secondary">共 {total} 条</Typography.Text>}
         filters={
           Object.values(filters).some((values) => values.length) ? (
             <Space size={[4, 4]} wrap aria-label="当前筛选条件">
@@ -305,6 +303,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           count: selectedItems.length,
           onClear: onClearSelection,
           pending: selectingAll || actionPending,
+          pendingText: selectingAll ? `正在选择全部 ${total} 条` : undefined,
         }}
         responsiveActions={responsiveActions}
         actions={
@@ -351,9 +350,9 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             {printDisabledReason}
           </Typography.Text>
         ) : null}
-        <div aria-busy={loading} aria-label="待接收批次列表" className="ant-table-region" role="region" tabIndex={0}>
+        <div aria-busy={refreshing} aria-label="待接收批次列表" className="ant-table-region" role="region" tabIndex={0}>
           <DataTable
-            refreshing={loading}
+            refreshing={refreshing}
             className="intake-batch-table"
             columns={columns}
             dataSource={items}

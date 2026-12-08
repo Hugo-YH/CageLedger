@@ -91,6 +91,74 @@ async function prepare(page: Page, rows = sampleRows()) {
   return rows;
 }
 
+test("intake list reports real selection and loading while retaining rows across a failed page read", async ({
+  page,
+}) => {
+  const rows = await prepare(page);
+  const list = page.getByRole("region", { name: "待接收批次列表" });
+  const all = list.getByRole("checkbox", { name: "全选筛选结果" });
+  const first = list.getByRole("checkbox", { name: "选择 STAT-0" });
+  const second = list.getByRole("checkbox", { name: "选择 STAT-1" });
+  const toolbar = page.getByRole("group", { name: "待接收批次批量操作" });
+  await first.check();
+
+  let releaseSelection: () => void = () => {};
+  const selectionRead = new Promise<void>((resolve) => {
+    releaseSelection = resolve;
+  });
+  let releaseSecondPage: () => void = () => {};
+  const secondPageRead = new Promise<void>((resolve) => {
+    releaseSecondPage = resolve;
+  });
+  let failSecondPage = true;
+  await page.route("**/api/intake-batches?**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("limit") === "100") await selectionRead;
+    if (params.get("offset") === "10" && failSecondPage) {
+      await secondPageRead;
+      return route.fulfill({ status: 503, json: { error: "第二页暂不可用" } });
+    }
+    return route.fallback();
+  });
+
+  try {
+    await all.click();
+    await expect(toolbar).toContainText(`正在选择全部 ${rows.length} 条`);
+    await expect(toolbar).toContainText("已选 1 项");
+    await expect(all).toBeDisabled();
+    await expect(all).not.toBeChecked();
+    await expect(first).toBeChecked();
+    await expect(second).not.toBeChecked();
+    releaseSelection();
+    await expect(all).toBeChecked();
+    await expect(second).toBeChecked();
+    await expect(toolbar).toContainText(`已选 ${rows.length} 项`);
+
+    await page.locator(".ant-pagination-next").click();
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(list.getByText("正在更新，暂显示上次结果", { exact: true })).toBeVisible();
+    await expect(first).toBeChecked();
+    releaseSecondPage();
+
+    const failure = page.getByRole("alert").filter({ hasText: "待接收批次更新失败" });
+    await expect(failure).toBeVisible();
+    await expect(list).toHaveAttribute("aria-busy", "false");
+    await expect(list.getByText("正在更新，暂显示上次结果", { exact: true })).toBeHidden();
+    await expect(first).toBeChecked();
+    await expect(first).toBeDisabled();
+    await expect(toolbar).toContainText(`已选 ${rows.length} 项`);
+
+    failSecondPage = false;
+    await failure.getByRole("button", { name: "重新加载", exact: true }).click();
+    await expect(list.getByRole("checkbox", { name: "选择 STAT-10" })).toBeChecked();
+    await expect(list).toHaveAttribute("aria-busy", "false");
+    await expect(failure).toBeHidden();
+  } finally {
+    releaseSelection();
+    releaseSecondPage();
+  }
+});
+
 test("statistics includes cross-page selection and copies a next-week housing brief by IACUC and strain", async ({
   page,
 }, info) => {
