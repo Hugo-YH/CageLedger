@@ -92,6 +92,14 @@ class CageTransactionTests(unittest.TestCase):
         with patch.object(oc, "connect_db", return_value=self.conn):
             return composition.write_occupancy_entity_state(method, identity, payload, actor, {"id_prefix": "occ"})[0]
 
+    def move(self, source="a1", destination="a2", *, actor=STAFF, expected="version-1"):
+        with patch.object(oc, "connect_db", return_value=self.conn):
+            return oc.move_occupancy(
+                "current",
+                {"fromSlotId": source, "toSlotId": destination, "expectedUpdatedAt": expected},
+                actor,
+            )
+
     def state_rows(self):
         return {
             table: [tuple(row) for row in self.conn.execute(f"SELECT * FROM {table} ORDER BY id")]
@@ -161,6 +169,131 @@ class CageTransactionTests(unittest.TestCase):
             actor=STAFF,
         )["item"]
         self.assertEqual(created["strainStandard"], "新西兰白兔")
+
+    def test_move_across_racks_keeps_the_record_and_audits_both_positions(self):
+        insert_rack_record(self.conn, {"id": "a-second", "roomId": "a", "index": 2, "name": "另一架"})
+        insert_slot_record(self.conn, {"id": "a3", "rackId": "a-second", "row": 2, "col": 3, "status": "empty"})
+        previous = {
+            **self.original,
+            "roomId": "a",
+            "rackId": "a",
+            "rackName": "架",
+            "slotCode": "1",
+            "cageCode": "a-01-1",
+            "endDate": "2026-12-31",
+            "feedingDays": 92,
+            "species": "monkey",
+            "strainStandard": None,
+            "animalSex": "male",
+            "billingItem": "monkey",
+            "customerType": "internal",
+            "notes": "原占用备注",
+        }
+        oc.upsert_occupancy_record(self.conn, previous)
+        oc.upsert_occupancy_record(self.conn, {"id": "history", "slotId": "a3", "status": "ended"})
+        self.conn.commit()
+
+        response = self.move(destination="a3")
+        item = response["item"]
+        self.assertNotEqual(item["updatedAt"], previous["updatedAt"])
+        self.assertEqual(
+            item,
+            {
+                **previous,
+                "slotId": "a3",
+                "slotCode": "C2",
+                "cageCode": "a-02-C2",
+                "roomName": "a",
+                "rackId": "a-second",
+                "rackName": "另一架",
+                "updatedAt": item["updatedAt"],
+            },
+        )
+        self.assertEqual(
+            {slot["id"]: slot["status"] for slot in response["affectedSlots"]}, {"a1": "empty", "a3": "active"}
+        )
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM occupancies").fetchone()[0], 2)
+        stored = self.conn.execute(
+            "SELECT slot_id, rack_id, slot_code FROM occupancies WHERE id = 'current'"
+        ).fetchone()
+        self.assertEqual(tuple(stored), ("a3", "a-second", "C2"))
+        events = self.conn.execute("SELECT payload FROM audit_events").fetchall()
+        self.assertEqual(len(events), 1)
+        audit = json.loads(events[0]["payload"])
+        self.assertEqual(audit["action"], "occupancy.moved")
+        self.assertEqual(audit["slotIds"], ["a1", "a3"])
+        self.assertEqual(audit["before"], previous)
+        self.assertEqual(audit["after"], item)
+
+    def test_move_rejects_unauthorized_rooms_stale_inputs_and_occupied_targets_atomically(self):
+        before = self.state_rows()
+        for expected in (None, "version-0"):
+            with self.assertRaises(StaleWriteError):
+                self.move(expected=expected)
+        with self.assertRaises(StaleWriteError):
+            self.move(source="not-the-source")
+        with self.assertRaises(PermissionError):
+            self.move(destination="b1")
+        with self.assertRaises(PermissionError):
+            self.move(destination="missing", actor={**STAFF, "roomIds": ["b"]})
+        with self.assertRaisesRegex(ValueError, "同一饲养间"):
+            self.move(destination="b1", actor=ADMIN)
+        with patch.object(oc, "write_audit_events", side_effect=RuntimeError("audit failed")):
+            with self.assertRaisesRegex(RuntimeError, "audit failed"):
+                self.move()
+        self.assertEqual(self.state_rows(), before)
+
+        for status in ("reserved", "active"):
+            # A legacy row may still exist even though cage_slots reports empty.
+            oc.upsert_occupancy_record(self.conn, {"id": "occupant", "slotId": "a2", "status": status})
+            self.conn.commit()
+            before = self.state_rows()
+            with self.assertRaisesRegex(StaleWriteError, "已不是空位"):
+                self.move()
+            self.assertEqual(self.state_rows(), before)
+
+    def test_concurrent_moves_to_the_same_destination_accept_only_one(self):
+        insert_slot_record(self.conn, {"id": "a3", "rackId": "a", "row": 2, "col": 3, "status": "active"})
+        oc.upsert_occupancy_record(self.conn, {**self.original, "id": "other", "slotId": "a3", "qrId": "other-id"})
+        self.conn.commit()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "move-race.sqlite"
+            with sqlite3.connect(path, factory=ClosingConnection) as target:
+                self.conn.backup(target)
+
+            def connect():
+                conn = sqlite3.connect(path, factory=ClosingConnection, timeout=5)
+                conn.row_factory = sqlite3.Row
+                return conn
+
+            start = threading.Barrier(2)
+
+            def move(selection):
+                identity, slot_id = selection
+                start.wait(timeout=5)
+                try:
+                    return oc.move_occupancy(
+                        identity,
+                        {"fromSlotId": slot_id, "toSlotId": "a2", "expectedUpdatedAt": "version-1"},
+                        STAFF,
+                    )
+                except StaleWriteError as error:
+                    return error
+
+            with patch.object(oc, "connect_db", side_effect=connect), ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(move, (("current", "a1"), ("other", "a3"))))
+            self.assertEqual(sum(isinstance(value, dict) for value in results), 1)
+            self.assertEqual(sum(isinstance(value, StaleWriteError) for value in results), 1)
+            with connect() as conn:
+                self.assertEqual(
+                    conn.execute("SELECT count(*) FROM occupancies WHERE slot_id='a2' AND status='active'").fetchone()[
+                        0
+                    ],
+                    1,
+                )
+                self.assertEqual(
+                    conn.execute("SELECT count(*) FROM audit_events WHERE action='occupancy.moved'").fetchone()[0], 1
+                )
 
     def test_new_rabbit_default_saves_the_exact_catalog_name(self):
         created = self.write(

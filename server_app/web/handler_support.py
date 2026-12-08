@@ -301,6 +301,9 @@ class HandlerSupportMixin:
     def placement_task_action_route(self, path, action):
         return route_matchers.placement_task_action_route(path, action)
 
+    def occupancy_move_route(self, path):
+        return route_matchers.occupancy_move_route(path)
+
     def quantity_sheet_generate_route(self, path):
         return route_matchers.quantity_sheet_generate_route(path)
 

@@ -16,6 +16,8 @@ import { BatchSlotEditor, PlacementDrawer, SlotEditor } from "./components/CageW
 import { CageEmpty, CageLoading } from "./components/CageViewPrimitives";
 import { RoomRackLegend, RoomRackMap } from "./components/RoomRackMap";
 import { RoomRackDetails } from "./components/RoomRackDetails";
+import { MoveOccupancyDialog, type OccupancyMoveSource } from "./components/MoveOccupancyDialog";
+import { useCageSlotDrag } from "./components/useCageSlotDrag";
 import { roomProjectColors } from "./components/roomProjectColors";
 import { PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { ActionButton, HelpPopover, ListRefreshStatus, ModalPresence } from "../../components/ui";
@@ -89,6 +91,7 @@ export function CagesView({
   const feedback = useOperationFeedback();
   const { token } = theme.useToken();
   const mobile = useMediaQuery("(width < 768px)");
+  const finePointer = useMediaQuery("(hover: hover) and (pointer: fine)");
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const summary = useRooms();
   const rooms = summary.data?.items;
@@ -135,6 +138,7 @@ export function CagesView({
   const [locatedTaskId, setLocatedTaskId] = useState("");
   const [tasksOpen, setTasksOpen] = useState(false);
   const [reservationError, setReservationError] = useState("");
+  const [moveIntent, setMoveIntent] = useState<{ source: OccupancyMoveSource; initialTargetId?: string } | null>(null);
   const appliedTarget = useRef<AssistantTarget>(undefined);
   const slots = useMemo(
     () => (data?.slots || []).filter((slot) => slot.rackId === selectedRack?.id),
@@ -144,6 +148,41 @@ export function CagesView({
   const occupancies = data?.occupancies || [];
   const occupancyBySlot = useMemo(() => currentOccupancyIndex(data?.occupancies || []), [data?.occupancies]);
   const selectedOccupancy = occupancyBySlot.get(selectedSlotId) ?? null;
+  const racksById = useMemo(() => new Map(racks.map((rack) => [rack.id, rack])), [racks]);
+  const roomSlots = useMemo(
+    () => new Map((data?.slots || []).filter((slot) => racksById.has(slot.rackId)).map((slot) => [slot.id, slot])),
+    [data?.slots, racksById],
+  );
+  const normalSlotMode = !batchMode && !selectedTaskId && !batchEditorOpen && !tasksOpen;
+  const move = normalSlotMode && moveIntent?.source.roomId === selectedRoomId ? moveIntent : null;
+  const allowMove = normalSlotMode && Boolean(data) && !roomQuery.isError && !roomQuery.isFetching;
+
+  function sourceForSlot(slotId: string): OccupancyMoveSource | undefined {
+    const slot = roomSlots.get(slotId);
+    const rack = slot && racksById.get(slot.rackId);
+    const occupancy = occupancyBySlot.get(slotId);
+    if (!slot || !rack || occupancy?.status !== "active" || !occupancy.updatedAt) return;
+    return {
+      roomId: selectedRoomId,
+      fromSlotId: slot.id,
+      sourceCode: cageCode(slot, rack.index, roomName),
+      occupancyId: occupancy.id,
+      expectedUpdatedAt: occupancy.updatedAt,
+    };
+  }
+
+  function emptyDestination(slotId: string) {
+    return roomSlots.get(slotId)?.status === "empty" && !occupancyBySlot.has(slotId);
+  }
+
+  const movableSlots = finePointer && allowMove && !selectedSlot && !move;
+  const drag = useCageSlotDrag({
+    enabled: movableSlots,
+    roomId: selectedRoomId,
+    sourceForSlot,
+    canDropAt: emptyDestination,
+    onDrop: (source, initialTargetId) => setMoveIntent({ source, initialTargetId }),
+  });
   const projectColors = useMemo(
     () => roomProjectColors(data?.slots || [], occupancyBySlot, token),
     [data?.slots, occupancyBySlot, token],
@@ -197,7 +236,8 @@ export function CagesView({
     setSelectedSlotId("");
     setSelectedSlotIds([]);
     setBatchEditorOpen(false);
-  }, [scopeOperations, setBatchEditorOpen, setReservationError, setSelectedSlotId, setSelectedSlotIds]);
+    setMoveIntent(null);
+  }, [scopeOperations, setBatchEditorOpen, setMoveIntent, setReservationError, setSelectedSlotId, setSelectedSlotIds]);
 
   const changeRack = useCallback(
     (id: string) => {
@@ -358,7 +398,7 @@ export function CagesView({
     setSelectedTaskId("");
     setTasksOpen(false);
   }
-  useSelectionScope(selectedRoomId, clearRackSelection, Boolean(selectedSlotId) || selectedSlotIds.length > 0);
+  useSelectionScope(selectedRoomId, clearRackSelection, Boolean(selectedSlotId || move) || selectedSlotIds.length > 0);
 
   async function reserveSelected() {
     if (!selectedTask || !selectedSlot || !selectedRack || selectedSlot.status !== "empty") return;
@@ -530,12 +570,21 @@ export function CagesView({
     },
     ...(primaryAction ? [primaryAction] : []),
   ];
+  const moveSource = move && sourceForSlot(move.source.fromSlotId);
+  const selectedMoveSource = allowMove && selectedSlot ? sourceForSlot(selectedSlot.id) : undefined;
+  const moveDestinations = move
+    ? [...roomSlots.values()]
+        .filter((slot) => slot.id !== move.source.fromSlotId && emptyDestination(slot.id))
+        .map((slot) => ({ value: slot.id, label: cageCode(slot, racksById.get(slot.rackId)?.index, roomName) }))
+        .sort((left, right) => left.label.localeCompare(right.label, "zh-CN", { numeric: true }))
+    : [];
 
   return (
     <section
       className="workspace-view cage-workspace react-cage-view"
       data-feature="cages"
       data-cage-map-fullscreen={fullscreen || undefined}
+      {...drag.events}
     >
       {fullscreen ? (
         <MobilePageActions
@@ -697,6 +746,7 @@ export function CagesView({
                       onBackgroundClick={mobile && !fullscreen && racks.length ? expandRoomMap : undefined}
                       onSelectSlot={selectRoomMapSlot}
                       selectedSlotIds={batchMode ? selectedSlotIdSet : new Set(selectedSlotId ? [selectedSlotId] : [])}
+                      slotMove={{ enabled: movableSlots, targetId: drag.targetId }}
                       onOverview={(id) => navigateRoomMap(0, id ? { rackId: id, focus: true } : undefined)}
                       onZoomGesture={(direction, pointer) => {
                         const level =
@@ -767,6 +817,8 @@ export function CagesView({
                       today={today}
                       selectedSlotId={selectedSlotId}
                       selectedSlotIds={selectedSlotIds}
+                      movableSlots={movableSlots}
+                      moveTargetId={drag.targetId}
                       onSelect={selectSlot}
                       onClose={closeRackDetails}
                     />
@@ -779,7 +831,23 @@ export function CagesView({
         </Flex>
       </div>
       <ModalPresence>
-        {selectedSlot && selectedRack && !selectedTaskId ? (
+        {move ? (
+          <MoveOccupancyDialog
+            key={`move-${move.source.occupancyId}`}
+            source={move.source}
+            initialTargetId={move.initialTargetId}
+            destinations={moveDestinations}
+            sourceCurrent={Boolean(
+              moveSource &&
+              moveSource.occupancyId === move.source.occupancyId &&
+              moveSource.expectedUpdatedAt === move.source.expectedUpdatedAt,
+            )}
+            refreshing={roomQuery.isFetching}
+            refreshFailed={roomQuery.isError}
+            onRefresh={() => roomQuery.refetch()}
+            onClose={() => setMoveIntent(null)}
+          />
+        ) : selectedSlot && selectedRack && !selectedTaskId ? (
           <SlotEditor
             key={selectedSlot.id}
             slot={selectedSlot}
@@ -791,6 +859,14 @@ export function CagesView({
             intakeDetails={selectedOccupancy ? data?.occupancyIntakeDetails?.[selectedOccupancy.id] : undefined}
             roomId={selectedRoomId}
             onClose={() => setSelectedSlotId("")}
+            onMove={
+              selectedMoveSource
+                ? () => {
+                    setSelectedSlotId("");
+                    setMoveIntent({ source: selectedMoveSource });
+                  }
+                : undefined
+            }
             beginOperation={scopeOperations.begin}
           />
         ) : null}

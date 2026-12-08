@@ -19,6 +19,8 @@ export const CageSlotButton = memo(function CageSlotButton({
   gridColumn = slot.col,
   gridRow,
   selected,
+  movable = false,
+  moveTarget = false,
   today,
   onSelect,
 }: {
@@ -32,6 +34,8 @@ export const CageSlotButton = memo(function CageSlotButton({
   gridColumn?: number;
   gridRow?: number;
   selected: boolean;
+  movable?: boolean;
+  moveTarget?: boolean;
   today: string;
   onSelect: (slot: CageSlot) => void;
 }) {
@@ -57,6 +61,9 @@ export const CageSlotButton = memo(function CageSlotButton({
       aria-label={accessibleLabel.filter(Boolean).join("，")}
       aria-pressed={selected}
       data-cage-status={status}
+      data-cage-slot-id={slot.id}
+      data-cage-move-target={moveTarget || undefined}
+      draggable={movable && occupancy?.status === "active" && Boolean(occupancy.updatedAt)}
       style={{ gridColumn, gridRow, "--cage-project-fill": projectFill } as CSSProperties}
       onClick={() => onSelect(slot)}
     >

@@ -300,17 +300,20 @@ Gitea 条件读取缓存仅属于单个串行 Client 的仓库／凭据实例，
 
 ## Bootstrap 和设施
 
-| 方法           | 路径                              | 关键参数                     | 响应                                 |
-| -------------- | --------------------------------- | ---------------------------- | ------------------------------------ |
-| `GET`          | `/api/bootstrap`                  | `scope=summary`              | 首页摘要和设施摘要                   |
-| `GET`          | `/api/bootstrap`                  | `scope=room&roomId=...`      | 当前房间笼架、笼位、占用和待进驻任务 |
-| `GET`          | `/api/bootstrap`                  | `scope=full`                 | 兼容全量状态                         |
-| `POST`         | `/api/infrastructure`             | rooms/racks/slots 的增量集合 | 受影响基础设施对象                   |
-| `GET`          | `/api/infrastructure/occupancies` | `month`、`iacuc`、`pi`       | 结算定向占用数据                     |
-| `POST` / `PUT` | `/api/occupancies[/{id}]`         | `{ item }`                   | `{ item, affectedSlots? }`           |
-| `DELETE`       | `/api/rooms/{id}`                 | 空                           | `{ ok: true }`                       |
+| 方法           | 路径                              | 关键参数                                  | 响应                                       |
+| -------------- | --------------------------------- | ----------------------------------------- | ------------------------------------------ |
+| `GET`          | `/api/bootstrap`                  | `scope=summary`                           | 首页摘要和设施摘要                         |
+| `GET`          | `/api/bootstrap`                  | `scope=room&roomId=...`                   | 当前房间笼架、笼位、占用和待进驻任务       |
+| `GET`          | `/api/bootstrap`                  | `scope=full`                              | 兼容全量状态                               |
+| `POST`         | `/api/infrastructure`             | rooms/racks/slots 的增量集合              | 受影响基础设施对象                         |
+| `GET`          | `/api/infrastructure/occupancies` | `month`、`iacuc`、`pi`                    | 结算定向占用数据                           |
+| `POST` / `PUT` | `/api/occupancies[/{id}]`         | `{ item }`                                | `{ item, affectedSlots? }`                 |
+| `POST`         | `/api/occupancies/{id}/move`      | `{fromSlotId,toSlotId,expectedUpdatedAt}` | `{item,affectedSlots,updatedAt,auditLogs}` |
+| `DELETE`       | `/api/rooms/{id}`                 | 空                                        | `{ ok: true }`                             |
 
 `scope=room` 受房间授权过滤。结构写入后同时失效服务端 bootstrap 缓存和前端 bootstrap 查询。
+
+搬位在写锁内按实际笼位归属校验授权，只接受同一饲养间的在养占用移到空位。缺少记录版本、原位已变化或目标被预留或占用均返回 409。成功时沿用原占用 ID 与笼卡标识，返回两个更新后的笼位及 `occupancy.moved` 审计。
 
 连续数字笼架在笼架 payload 保存可选正整数 `slotNumberStart`，每个笼位的实际编号保存为 `slots[].code` 字符串。新增时按行从左到右编号，扩建和启动补齐缺失位置时保留已保存的编号并接续当前最大数字编号。旧客户端更新笼架时省略 `slotNumberStart` 会保留原设置；没有显式 `code` 的笼位继续按列字母加行号展示。创建仍经现有的设施批量写入、权限校验和审计事务。
 

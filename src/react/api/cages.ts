@@ -67,6 +67,18 @@ export function useSaveOccupancy(roomId: string) {
   });
 }
 
+export function useMoveOccupancy(roomId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; fromSlotId: string; toSlotId: string; expectedUpdatedAt: string }) =>
+      requestJson<OccupancyWriteResponse>(`/api/occupancies/${encodeURIComponent(id)}/move`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (result) => refreshCageRoom(queryClient, roomId, result.affectedSlots),
+  });
+}
+
 export function useReservePlacement(roomId: string) {
   const queryClient = useQueryClient();
   return useMutation({

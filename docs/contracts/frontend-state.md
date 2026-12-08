@@ -120,6 +120,7 @@ IACUC 搜索先去除首尾空白并转大写，再做 250ms 防抖；查询键�
 | 登出                       | 清除 session 之外全部查询，写入空会话                                           |
 | 保存/删除/确认接收批次     | `intake`、`quarantine`、`dashboard-overview` 根键；涉及入驻时同步房间 bootstrap |
 | 保存占用、预留、正式入驻   | 当前 `bootstrap/room/{roomId}`                                                  |
+| 移动笼位占用               | 当前房间笼位查询、完整房间查询及受影响笼架的笼位查询                            |
 | 保存/删除数量统计表        | `quantity-sheets`、结算候选及 `dashboard-overview` 根键                         |
 | 生成结算单或发起流程       | 数量统计表、流程、报销台账相关根键                                              |
 | 更新/删除报销台账          | `reimbursement-records` 根键和当前详情                                          |

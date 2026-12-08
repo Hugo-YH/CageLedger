@@ -23,6 +23,7 @@ from server_app.domains.quantity.facade import (
     list_quantity_sheets_by_month_pi,
 )
 from server_app.domains.state.commands import write_state
+from server_app.domains.state.occupancy_commands import move_occupancy
 from server_app.domains.state.persistence import (
     read_applications_by_iacuc,
 )
@@ -242,6 +243,21 @@ class WriteActionsMixin:
     def post_placement_task_action_reassign_room(self, path, task_id):
         self.handle_placement_task_reassign_room(task_id)
         return
+
+    def post_occupancy_move(self, path, item_id):
+        user = self.require_user()
+        if not user:
+            return
+        try:
+            self.send_json(move_occupancy(item_id, self.read_json_body(), user))
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
+        except LookupError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except PermissionError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
     def post_users(self, path):
         user = self.require_user()

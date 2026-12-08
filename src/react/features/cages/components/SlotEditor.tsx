@@ -30,6 +30,7 @@ export function SlotEditor({
   intakeDetails,
   roomId,
   onClose,
+  onMove,
   beginOperation,
 }: {
   slot: CageSlot;
@@ -41,6 +42,7 @@ export function SlotEditor({
   intakeDetails?: OccupancyIntakeDetails;
   roomId: string;
   onClose: () => void;
+  onMove?: () => void;
   beginOperation: () => () => boolean;
 }) {
   const feedback = useOperationFeedback();
@@ -289,6 +291,20 @@ export function SlotEditor({
           />
         </label>
         <div className="modal-shell-actions">
+          {onMove ? (
+            <ActionButton
+              disabled={save.isPending}
+              onClick={() => {
+                if (writing.current) return;
+                const isCurrent = beginOperation();
+                void confirmLeave().then((leave) => {
+                  if (leave && isCurrent() && !writing.current) onMove();
+                });
+              }}
+            >
+              移动笼位
+            </ActionButton>
+          ) : null}
           <ActionButton
             disabled={save.isPending}
             tone="destructive"

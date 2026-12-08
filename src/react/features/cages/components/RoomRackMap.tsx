@@ -81,6 +81,7 @@ export function RoomRackMap({
   onBackgroundClick,
   onSelectSlot,
   selectedSlotIds,
+  slotMove,
   onOverview,
   controls,
   onZoomGesture,
@@ -95,6 +96,7 @@ export function RoomRackMap({
   onBackgroundClick?: () => void;
   onSelectSlot?: (slot: CageSlot) => void;
   selectedSlotIds?: ReadonlySet<string>;
+  slotMove?: { enabled: boolean; targetId?: string };
   onOverview?: (rackId?: string) => void;
   controls?: ReactNode;
   onZoomGesture?: (direction: -1 | 0 | 1, pointer?: [number, number]) => void;
@@ -304,6 +306,8 @@ export function RoomRackMap({
                         strain={occupancy ? occupancyStrains?.[occupancy.id] : undefined}
                         projectFill={projectColors.get(cageProjectKey(occupancy?.iacuc))}
                         selected={Boolean(selectedSlotIds?.has(slot.id))}
+                        movable={slotMove?.enabled}
+                        moveTarget={slotMove?.targetId === slot.id}
                         gridColumn={column}
                         gridRow={row}
                         today={today}

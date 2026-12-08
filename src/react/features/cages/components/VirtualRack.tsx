@@ -15,6 +15,8 @@ export const VirtualRack = memo(function VirtualRack({
   today,
   selectedSlotId,
   selectedSlotIds,
+  movableSlots,
+  moveTargetId,
   onSelect,
 }: {
   rack: CageRack;
@@ -27,6 +29,8 @@ export const VirtualRack = memo(function VirtualRack({
   today: string;
   selectedSlotId: string;
   selectedSlotIds: string[];
+  movableSlots?: boolean;
+  moveTargetId?: string;
   onSelect: (slot: CageSlot) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -81,6 +85,8 @@ export const VirtualRack = memo(function VirtualRack({
                     strain={occupancy ? occupancyStrains?.[occupancy.id] : undefined}
                     projectFill={projectColors.get(cageProjectKey(occupancy?.iacuc))}
                     selected={slot.id === selectedSlotId || selectedSlotIdSet.has(slot.id)}
+                    movable={movableSlots}
+                    moveTarget={moveTargetId === slot.id}
                     today={today}
                     onSelect={onSelect}
                   />

@@ -56,11 +56,19 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
     .getByRole("button", { name: /^猴房 01 号笼架/ });
   await rack.click();
   await page.getByRole("button", { name: /E2E 猴房-01-A1/ }).click();
-  await expect(page.getByRole("group", { name: "猴个体信息", exact: true })).toBeVisible();
-  await selectAntOptionByKeyboard(page, page.getByRole("combobox", { name: "性别", exact: true }), 2);
-  await page.getByLabel("出生日期", { exact: true }).fill("2024-01-15");
-  await page.getByLabel("出生日期", { exact: true }).press("Tab");
-  await expect(page.getByLabel("年龄", { exact: true })).not.toHaveValue("自动计算");
+  const details = page.getByRole("group", { name: "猴个体信息", exact: true });
+  const birth = details.getByLabel("出生日期", { exact: true });
+  const age = details.getByLabel("年龄", { exact: true });
+  const birthDate = "2024-01-15";
+  async function enterBirthDate() {
+    await birth.fill(birthDate);
+    await birth.press("Tab");
+    await expect(age).not.toHaveValue("自动计算");
+  }
+  await expect(details).toBeVisible();
+  await selectAntOptionByKeyboard(page, details.getByRole("combobox", { name: "性别", exact: true }), 2);
+  await enterBirthDate();
+  let restoreBirthDate = false;
   for (const [width, height] of [
     [1440, 900],
     [1180, 900],
@@ -68,19 +76,29 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
+    const mobile = width < 768;
+    const controlHeight = mobile ? 40 : 32;
+    if (!mobile && restoreBirthDate) {
+      await expect(details.getByRole("textbox", { name: "出生日期", exact: true })).toBeVisible();
+      await enterBirthDate();
+      restoreBirthDate = false;
+    }
     await expect(page.getByRole("dialog")).toHaveCSS("transform", "none");
-    await expect(page.getByLabel("年龄", { exact: true })).toHaveCSS("height", width < 768 ? "40px" : "32px");
-    await expect(page.getByRole("group", { name: "猴个体信息", exact: true }).locator(".ant-select")).toHaveCSS(
-      "height",
-      width < 768 ? "40px" : "32px",
-    );
+    await expect(age).toHaveCSS("height", `${controlHeight}px`);
+    await expect(
+      mobile ? details.getByRole("button", { name: "性别", exact: true }) : details.locator(".ant-select"),
+    ).toHaveCSS("height", `${controlHeight}px`);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-    const geometry = await page.getByRole("group", { name: "猴个体信息", exact: true }).evaluate((root) => {
+    const geometry = await details.evaluate((root, isMobile) => {
       const birth = root.querySelector('[aria-label="出生日期"]')!;
-      const picker = birth.closest(".ant-picker")!;
-      const sex = root.querySelector("#cage-slot-sex")!.closest(".ant-select")!;
+      const picker = isMobile ? birth : birth.closest(".ant-picker")!;
+      const sexInput = root.querySelector("#cage-slot-sex")!;
+      const sex = isMobile ? sexInput : sexInput.closest(".ant-select")!;
       const age = root.querySelector("#monkey-age")!;
-      const clear = picker.querySelector(".ant-picker-clear")!;
+      const clear = isMobile
+        ? root.querySelector('[aria-label="清除出生日期"]')!
+        : picker.querySelector(".ant-picker-clear")!;
+      const row = root.querySelector(".compact-form-row")!;
       const controls = [sex, picker, age].map((element) => ({
         height: element.getBoundingClientRect().height,
         top: element.getBoundingClientRect().top,
@@ -108,37 +126,44 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
           minHeight: getComputedStyle(clear).minHeight,
         },
         row: {
-          display: getComputedStyle(sex.parentElement!.parentElement!).display,
-          alignItems: getComputedStyle(sex.parentElement!.parentElement!).alignItems,
+          display: getComputedStyle(row).display,
+          alignItems: getComputedStyle(row).alignItems,
         },
         pageOverflow: document.documentElement.scrollWidth > innerWidth,
         rules,
       };
-    });
+    }, mobile);
     await testInfo.attach(`cage-editor-${width}-geometry`, {
       body: JSON.stringify(geometry),
       contentType: "application/json",
     });
     await page.screenshot({ path: testInfo.outputPath(`cage-editor-${width}.png`), animations: "disabled" });
-    expect(geometry.controls.map((control) => control.height)).toEqual(Array(3).fill(width < 768 ? 40 : 32));
+    expect(geometry.controls.map((control) => control.height)).toEqual(Array(3).fill(controlHeight));
     expect(geometry.clear.height).toBe(geometry.clear.width);
-    expect(geometry.clear.height).toBeLessThan(32);
     expect(geometry.pageOverflow).toBe(false);
-    if (width > 760) expect(new Set(geometry.controls.map((control) => control.top)).size).toBe(1);
-    const birth = page.getByLabel("出生日期", { exact: true });
+    if (mobile) {
+      expect(geometry.clear.height).toBe(44);
+      await expect(details.getByRole("button", { name: "性别", exact: true })).toHaveText("雌");
+      await expect(birth).toHaveText(birthDate);
+      await details.getByRole("button", { name: "清除出生日期", exact: true }).click();
+      await expect(birth).toHaveText("请选择日期");
+      await expect(birth).toBeFocused();
+      await expect(age).toHaveValue("自动计算");
+      restoreBirthDate = true;
+      continue;
+    }
+
+    expect(geometry.clear.height).toBeLessThan(32);
+    expect(new Set(geometry.controls.map((control) => control.top)).size).toBe(1);
     await birth.focus();
     await birth.press("Tab");
-    const clear = page
-      .getByRole("group", { name: "猴个体信息", exact: true })
-      .getByRole("button", { name: "清除", exact: true });
+    const clear = details.getByRole("button", { name: "清除", exact: true });
     await expect(clear).toBeFocused();
     await expect(clear).not.toHaveCSS("outline-style", "none");
     await clear.press("Enter");
     await expect(birth).toHaveValue("");
-    await expect(page.getByLabel("年龄", { exact: true })).toHaveValue("自动计算");
-    await birth.fill("2024-01-15");
-    await birth.press("Tab");
-    await expect(page.getByLabel("年龄", { exact: true })).not.toHaveValue("自动计算");
+    await expect(age).toHaveValue("自动计算");
+    await enterBirthDate();
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "保存笼位", exact: true }).click();

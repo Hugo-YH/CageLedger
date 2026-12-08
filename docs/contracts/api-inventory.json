@@ -353,7 +353,7 @@
     "server_app/web/read_routes.py": "0f2737bacd52aa9bb111c46c177d9972019ceb6fa9e8152de59dc0f8bbc4f776",
     "server_app/web/write_routes.py": "24da022f8716d711ab9769582ec1fe156317aa0eec2daacdc323a84dac4638b7",
     "server_app/web/entity_contracts.py": "eff3ad76da49a345636bd533912801cfd7268afd73002a0cb6cef36b078f6086",
-    "server_app/web/route_matchers.py": "31bb0d00469005a6bbf164e5a52548b2eba29defc7a6109a24b2d608b5d65a9b",
+    "server_app/web/route_matchers.py": "e6bb49ea4f9a04d12439bbc6a3dd20c66a7e9a95b4ae6b50dd14aeefe571b3d1",
     "server_app/web/technical_services.py": "1e1366584826fbba027c0317fb6824ae648586fc26cbac1226407c30c6e20610",
     "server_app/web/data_quality.py": "1358fd2965baae6e913f6dfd94ab8007f64a6ea23906add4b8bbb5aef1d8aa4c",
     "server_app/web/system_features.py": "841504e28e9a794d88cd9bb2c6bfa01c12458f15f71aab9db6ec6d1d5069ec89",
@@ -370,7 +370,7 @@
     "server_app/repositories/filter_options.py": "b5a05b279918d936dd7f9c99816a2f123da4fd0cb5e68199f137c2f270901774",
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "server_app/web/route_definitions/operations.py": "9512452503f76f374d4742e17cb6bb28e9012cafacc0ffe8b19441b502c65502",
-    "server_app/web/route_definitions/platform.py": "8530af5c804f93af957f5147e16cb824437576f0b49251ddf3b44dcdc333298c",
+    "server_app/web/route_definitions/platform.py": "91fbdd0fe5c45efbab3908093272948b3dd6a1838674f222479d06a199ca3100",
     "server_app/web/route_definitions/settlement.py": "e1fd89bca82a2a94b482768d71ce4fa1c7ea2e713f49404c2ed658bb084e29b7",
     "server_app/web/route_definitions/support.py": "da3848715fadefeec17cce2ade3a3824dde449e7ab68221620a7e29927f4c5ba"
   },
@@ -1189,6 +1189,14 @@
           "request": "{item}",
           "response": "实体写入响应",
           "protection": "entity_create"
+        },
+        {
+          "method": "POST",
+          "path": "/api/occupancies/{id}/move",
+          "purpose": "将当前在养的整条占用移动到同一饲养间的空位",
+          "request": "{fromSlotId,toSlotId,expectedUpdatedAt}",
+          "response": "{item,affectedSlots,updatedAt,auditLogs}",
+          "protection": "strict_edit"
         },
         {
           "method": "PUT",

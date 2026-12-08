@@ -153,6 +153,13 @@ ROUTE_GROUPS = {
             "action": "post_entity_list",
         },
         {
+            "method": "POST",
+            "paths": ("/api/occupancies/{id}/move",),
+            "matcher": "occupancy_move_route",
+            "parameters": ("item_id",),
+            "action": "post_occupancy_move",
+        },
+        {
             "method": "PUT",
             "paths": (
                 "/api/rooms/{id}",

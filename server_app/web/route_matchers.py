@@ -118,6 +118,10 @@ def placement_task_action_route(path, action):
     return _between(path, "/api/placement-tasks/", f"/{action}")
 
 
+def occupancy_move_route(path):
+    return _between(path, "/api/occupancies/", "/move")
+
+
 def quantity_sheet_generate_route(path):
     return _between(path, "/api/quantity-sheets/", "/generate-statement")
 

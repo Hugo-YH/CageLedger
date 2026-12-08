@@ -110,6 +110,15 @@
   outline-offset: 3px;
 }
 
+.react-cage-view .slot[draggable="true"] {
+  cursor: grab;
+}
+
+.react-cage-view .slot[data-cage-move-target="true"] {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
 .react-cage-view .slot-header {
   display: flex;
   justify-content: space-between;
