@@ -100,7 +100,7 @@ export function MobileNavigation({
   const activeKey = mobileKey(activeView);
   const tabs = MOBILE_TABS.filter(({ view }) => view === null || visible(view));
   const [focusedTab, setFocusedTab] = useState<string>();
-  const tabStop = tabs.some(({ key }) => key === focusedTab) ? focusedTab : activeKey === "none" ? "more" : activeKey;
+  const tabStop = [focusedTab, activeKey].find((candidate) => tabs.some(({ key }) => key === candidate)) ?? "more";
   const sheetId = useId();
   const moreButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);

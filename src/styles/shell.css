@@ -1523,4 +1523,9 @@ h3 {
     background: var(--app-surface);
     box-shadow: var(--shadow-soft);
   }
+
+  .ant-mobile-tabbar-pending {
+    height: var(--mobile-navigation-space);
+    pointer-events: none;
+  }
 }

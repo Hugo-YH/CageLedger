@@ -25,7 +25,18 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { Button, Layout, Menu, Tooltip, Typography, type MenuProps } from "antd";
-import { lazy, memo, Suspense, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantRoom, AssistantTarget } from "../../../contracts/assistant";
@@ -154,8 +165,8 @@ function WorkspaceInitialView({ user }: { user: SessionUser }) {
   const ui = useUiState();
   const dispatch = useUiDispatch();
   const visible = useViewVisibility();
-  const [ready, setReady] = useState(false);
   const allowed = canOpenWorkspaceView(ui.activeView, user);
+  const [ready, setReady] = useState(() => allowed && visible(ui.activeView));
   useEffect(() => {
     if (!allowed || (!ready && !visible(ui.activeView))) {
       persistWorkspaceView("dashboard");
@@ -187,6 +198,9 @@ function Workspace({ user }: { user: SessionUser }) {
   const assistantAccess = useAssistantAccess(user.id);
   const canUseAssistant = user.active && !assistantAccess.isError && assistantAccess.data?.canUse === true;
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!isMobileLayout && mobileNavigationOpen) setMobileNavigationOpen(false);
+  }, [isMobileLayout, mobileNavigationOpen]);
   const [assistantTarget, setAssistantTarget] = useState<AssistantTarget>();
   const [assistantRoom, setAssistantRoom] = useState<AssistantRoom>();
   const [lastWorkView, setLastWorkView] = useState<WorkspaceView>(
@@ -447,7 +461,7 @@ function Workspace({ user }: { user: SessionUser }) {
         </Layout.Content>
       </Layout>
       {isMobileLayout ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<div className="ant-mobile-tabbar ant-mobile-tabbar-pending" aria-hidden="true" />}>
           <MobileNavigation
             activeView={ui.activeView}
             open={mobileNavigationOpen}
@@ -496,7 +510,7 @@ const ActiveWorkspaceView = memo(function ActiveWorkspaceView({
 }) {
   return (
     <WorkspaceErrorBoundary resetKey={view}>
-      <Suspense fallback={<WorkspaceLoading />}>
+      <Suspense fallback={<WorkspaceLoading view={view} />}>
         {renderActiveView(view, user, navigate, feedbackPage, onRoomChange, assistantTarget)}
       </Suspense>
     </WorkspaceErrorBoundary>

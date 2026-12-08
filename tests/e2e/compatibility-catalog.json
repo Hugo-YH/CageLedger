@@ -8,6 +8,7 @@
   "@compat-date-tree-keyboard",
   "@compat-desktop-login-1440",
   "@compat-desktop-login-1180",
+  "@compat-startup-motion",
   "@compat-desktop-draft-theme",
   "@compat-desktop-scanner",
   "@compat-filter-motion-no-preference-1440",

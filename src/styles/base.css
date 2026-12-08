@@ -207,6 +207,26 @@
   height: 54px;
 }
 
+.react-boot-indicator {
+  width: 160px;
+  height: 8px;
+  margin-top: 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-strong);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .react-boot-screen {
+    color-scheme: dark;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  :root:not([data-theme]) .react-boot-indicator {
+    background: color-mix(in srgb, CanvasText 18%, Canvas);
+  }
+}
+
 .react-boot-screen div,
 .react-load-error {
   text-align: center;

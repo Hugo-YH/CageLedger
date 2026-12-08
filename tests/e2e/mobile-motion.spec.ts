@@ -1,5 +1,6 @@
 import { expect, openQuantityEntry, test } from "./fixtures";
 import type { Page } from "@playwright/test";
+import { openAuthenticatedAuditPage } from "./auditSession";
 
 async function recordPopupFrames(page: Page, beforeClick = false) {
   await page.evaluate((waitForClick) => {
@@ -27,6 +28,28 @@ async function recordPopupFrames(page: Page, beforeClick = false) {
     });
   }, beforeClick);
 }
+
+test("an open mobile navigation sheet closes when crossing the desktop breakpoint", async ({ page }) => {
+  const mobile = { width: 390, height: 844 };
+  await page.setViewportSize(mobile);
+  await openAuthenticatedAuditPage(page);
+  await openQuantityEntry(page);
+  const draft = page.getByRole("textbox", { name: "项目名称", exact: true });
+  await draft.fill("切换屏幕宽度后保留的草稿");
+  const more = page.getByRole("tab", { name: "更多", exact: true });
+  const sheet = page.getByRole("dialog", { name: "全部功能", exact: true });
+  await more.click();
+  await expect(sheet.getByRole("button", { name: "关闭", exact: true })).toBeFocused();
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await expect(sheet).toHaveCount(0);
+  await page.setViewportSize(mobile);
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(sheet).toHaveCount(0);
+  await expect(draft).toHaveValue("切换屏幕宽度后保留的草稿");
+  await more.click();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+});
 
 async function popupFrames(page: Page) {
   return await page.evaluate(async () => {

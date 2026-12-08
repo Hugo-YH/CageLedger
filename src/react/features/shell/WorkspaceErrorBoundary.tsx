@@ -8,10 +8,27 @@ import type { WorkspaceView } from "../../state/ui";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { recordDiagnosticError } from "../../diagnostics/collector";
 
-export function WorkspaceLoading() {
+const loadingVariants: Partial<Record<WorkspaceView, "table" | "form">> = {
+  "intake-entry": "form",
+  "intake-batches": "table",
+  "reception-list": "table",
+  "quarantine-batches": "table",
+  "quarantine-parasite": "table",
+  "quarantine-elisa": "table",
+  "quarantine-pcr": "table",
+  "quarantine-reports": "table",
+  "animal-inspection-entry": "form",
+  "animal-inspection-findings": "table",
+  "animal-inspection-records": "table",
+  "technical-service-entry": "form",
+  "technical-service-saved": "table",
+  "workflow-center": "table",
+};
+
+export function WorkspaceLoading({ view }: { view: WorkspaceView }) {
   return (
     <section className="workspace-view">
-      <PageSkeleton label="业务工作区" variant="page" />
+      <PageSkeleton label="业务工作区" variant={loadingVariants[view]} />
     </section>
   );
 }

@@ -1,12 +1,11 @@
 import { ActionIcon } from "./components/ui/ActionIcon";
 import { lazy, Suspense, useEffect } from "react";
-import { Button, Result, Skeleton } from "antd";
+import { Button, Result } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "./api/client";
 import { queryKeys } from "./api/queryKeys";
 import { useSession } from "./api/session";
-import { useMediaQuery } from "./hooks/useMediaQuery";
 
 const LoginView = lazy(() => import("./features/auth/LoginView").then((module) => ({ default: module.LoginView })));
 const ProjectHome = lazy(() =>
@@ -20,14 +19,13 @@ const ReactWorkspace = lazy(() =>
 );
 
 function LoadingScreen() {
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
     <main className="react-boot-screen" aria-busy="true" aria-live="polite">
-      <img src="/cageledger-icon.svg" alt="" />
+      <img src="/cageledger-icon.svg" width={54} height={54} alt="" />
       <div>
         <strong>CageLedger</strong>
         <span className="app-visually-hidden">正在加载实验室运营台</span>
-        <Skeleton active={!reducedMotion} paragraph={{ rows: 1, width: "160px" }} title={false} />
+        <div className="react-boot-indicator" aria-hidden="true" />
       </div>
     </main>
   );

@@ -1,5 +1,30 @@
 import { expect, openNavigationEntry, openQuantityEntry, test } from "./fixtures";
 import { openAuthenticatedAuditPage } from "./auditSession";
+import { compatibilityCase } from "./compatibilityCases";
+
+test(
+  "the startup screen is visible while the application script is waiting",
+  compatibilityCase("startup-motion"),
+  async ({ page }) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/(?:src\/main\.tsx|assets\/index-[\w-]+\.js)$/, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await page.goto("/app", { waitUntil: "commit" });
+      const startup = page.locator("#root > main[aria-busy='true']");
+      await expect(startup.getByText("CageLedger", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "登录", exact: true })).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByLabel("用户名", { exact: true })).toBeVisible();
+  },
+);
 
 test("mobile month selection confirms the same year-month value used on desktop", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
