@@ -37,14 +37,31 @@ vi.mock("../../../api/useBatchAdvanceWorkflow", () => ({
   useBatchAdvanceWorkflow: () => ({ run: api.batch, completed: 0 }),
 }));
 vi.mock("../../../api/workflows", () => ({
-  useBillingWorkflows: () => ({ data: { items, page: { total: 2 } }, isSuccess: true, refetch: api.refetch }),
+  useBillingWorkflows: () => ({
+    data: { items, page: { total: 2, limit: 10, offset: 0 } },
+    isSuccess: true,
+    refetch: api.refetch,
+  }),
   useAdvanceWorkflow: () => ({ mutateAsync: api.advance }),
 }));
 vi.mock("../../../components/WorkspaceUi", () => ({ Pager: () => null }));
 vi.mock("../../../components/ui/ListViewControls", () => ({ ListViewControls: () => null }));
 vi.mock("../../../components/ui", () => ({
-  CommandBar: ({ primaryAction }: { primaryAction: ReactNode }) => primaryAction,
+  CommandBar: ({ primaryAction, context }: { primaryAction: ReactNode; context: ReactNode }) => (
+    <>
+      {context}
+      {primaryAction}
+    </>
+  ),
   HelpPopover: () => null,
+}));
+vi.mock("../../../components/ui/ResponsiveSelect", () => ({
+  ResponsiveSelect: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+    <select aria-label="费用类型" value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">全部费用</option>
+      <option value="feeding">饲养费</option>
+    </select>
+  ),
 }));
 vi.mock("../../../components/BatchFailureDetails", () => ({
   BatchFailureDetails: ({ failures }: { failures: string[] }) => (
@@ -133,6 +150,21 @@ it("uses a partial task result and retains the failed workflow details", async (
   await screen.findByText("负责人乙（没有锁定权限）");
   expect(tasks.partial).toHaveBeenCalledOnce();
   expect(tasks.complete).not.toHaveBeenCalled();
+});
+
+it("keeps failed batch details without restoring selection after changing the fee scope", async () => {
+  let finish!: (result: unknown) => void;
+  api.batch.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  selectBatch();
+  fireEvent.change(screen.getByRole("combobox", { name: "费用类型" }), { target: { value: "feeding" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "费用类型" }), { target: { value: "" } });
+  finish({ completed: [], failures: [{ item: { workflowId: "two" }, message: "没有锁定权限" }] });
+  await screen.findByText("负责人乙（没有锁定权限）");
+  expect(screen.queryByRole("button", { name: "批量锁定", exact: true })).not.toBeInTheDocument();
 });
 
 it("keeps a single lock failure local and emits success only after the write succeeds", async () => {

@@ -47,6 +47,7 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   await openWorkflowCenter(page);
   await expect.poll(() => Boolean(held)).toBe(true);
   await expect(page.locator('[data-ui="page-skeleton"]')).toBeVisible();
+  await expect(page.locator(".pager")).toHaveCount(0);
   mode = "ready";
   await held!.fulfill({ json: response(held!) });
   const previousRow = page.getByRole("row").filter({ hasText: items[0].pi });
@@ -56,6 +57,7 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   await page.locator(".ant-pagination-next").click();
   await expect.poll(() => Boolean(held)).toBe(true);
   await expect(previousRow).toBeVisible();
+  await expect(page.locator(".pager .ant-pagination-item-active")).toHaveText("1");
   await expect(previousRow.getByRole("button", { name: "登记", exact: true })).toBeDisabled();
   await expect(previousRow.getByRole("button", { name: "锁定", exact: true })).toBeDisabled();
   await expect(page.locator('[data-ui="page-skeleton"]')).toHaveCount(0);
@@ -64,6 +66,7 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   await held!.fulfill({ json: response(held!) });
   const row = page.getByRole("row").filter({ hasText: items[10].pi });
   await expect(row).toBeVisible();
+  await expect(page.locator(".pager .ant-pagination-item-active")).toHaveText("2");
   await row.getByRole("checkbox").click();
   await expect(row.getByRole("checkbox")).toBeChecked();
   const headerTop = () =>

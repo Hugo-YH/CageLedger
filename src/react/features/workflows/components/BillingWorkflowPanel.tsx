@@ -9,7 +9,7 @@ import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspace
 import { ListViewControls, type ListDensity } from "../../../components/ui/ListViewControls";
 import { Alert, Button, Popconfirm, Tag } from "antd";
 import { ExclamationCircleOutlined, LockOutlined } from "@ant-design/icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
@@ -47,11 +47,12 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   });
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("workflow:filters", {});
   const [density, setDensity] = useWorkspaceMemory<ListDensity>("workflow:density", "middle");
-  const scopeRef = useRef(JSON.stringify(filters));
-  useEffect(() => {
-    scopeRef.current = JSON.stringify(filters);
-  }, [filters]);
   const [sourceType, setSourceType] = useWorkspaceMemory("workflow:feeType", "");
+  const selectionScope = JSON.stringify([user.id, sourceType, filters]);
+  const scopeRevision = useRef(0);
+  useLayoutEffect(() => {
+    scopeRevision.current += 1;
+  }, [selectionScope]);
   const params = useMemo<WorkflowListParams>(
     () => ({
       sourceType,
@@ -86,7 +87,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
     setSelectedLockable([]);
     selectedRows.current.clear();
   }, []);
-  useSelectionScope(JSON.stringify([user.id, filters]), clearSelection, selectedLockable.length > 0);
+  useSelectionScope(selectionScope, clearSelection, selectedLockable.length > 0);
   const [batchFailures, setBatchFailures] = useState<string[]>([]);
   const [batchLocking, setBatchLocking] = useState(false);
   const [batchResultError, setBatchResultError] = useState("");
@@ -138,7 +139,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
       .map((id) => selectedRows.current.get(id))
       .filter((item): item is BillingWorkflow => Boolean(item));
     if (!targets.length) return;
-    const submittedScope = scopeRef.current;
+    const submittedRevision = scopeRevision.current;
     batchLockActive.current = true;
     setBatchFailures([]);
     setBatchResultError("");
@@ -161,13 +162,12 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         (failure) =>
           `${targets.find((target) => target.id === failure.item.workflowId)?.pi || "结算流程"}（${failure.message}）`,
       );
-      const failedIds = new Set(
-        submittedScope === scopeRef.current ? result.failures.map((failure) => failure.item.workflowId) : [],
-      );
-      setSelectedLockable(targets.filter((target) => failedIds.has(target.id)).map((target) => target.id));
-      selectedRows.current = new Map(
-        targets.filter((target) => failedIds.has(target.id)).map((target) => [target.id, target]),
-      );
+      if (submittedRevision === scopeRevision.current) {
+        const failedIds = new Set(result.failures.map((failure) => failure.item.workflowId));
+        const failedTargets = targets.filter((target) => failedIds.has(target.id));
+        setSelectedLockable(failedTargets.map((target) => target.id));
+        selectedRows.current = new Map(failedTargets.map((target) => [target.id, target]));
+      }
       setBatchFailures(failures);
       if (failures.length && result.completed.length)
         tasks.partial(
@@ -262,7 +262,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             <HelpPopover label="单据跟踪说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
               饲养费与技术服务费分别出单，共用流程：发起结算流程、交回登记、锁定归档；解锁后恢复未归档，经手人或锁定授权账号可撤回。
             </HelpPopover>
-            <Tag color="blue">{total} 条结算流程</Tag>
+            {data && <Tag color="blue">{total} 条结算流程</Tag>}
             <Select
               aria-label="费用类型"
               value={sourceType}
@@ -357,18 +357,20 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
           />
         </WorkflowLockContext.Provider>
       ) : null}
-      <Pager
-        itemLabel="条"
-        page={page}
-        pageSize={pageSize}
-        pages={pages}
-        total={total}
-        onPage={setPage}
-        onPageSize={(nextSize) => {
-          setPageSize(nextSize);
-          setPage(1);
-        }}
-      />
+      {data && (
+        <Pager
+          itemLabel="条"
+          page={Math.floor(data.page.offset / data.page.limit) + 1}
+          pageSize={data.page.limit}
+          pages={Math.max(Math.ceil(total / data.page.limit), 1)}
+          total={total}
+          onPage={setPage}
+          onPageSize={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
+      )}
       <WorkflowRegistrationModal
         target={registerTarget}
         onCancel={() => setRegisterTarget(null)}
