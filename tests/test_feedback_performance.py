@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 
 from server_app.domains.feedback import files, service, sync
 from server_app.domains.feedback import repository as repo
-from server_app.domains.feedback.gitea import Client, RemoteError
+from server_app.domains.feedback.gitea import AUTH_ERROR, Client, RemoteError
 from server_app.web import feedback as web
 from tests.feedback_fixtures import ACTOR, ADMIN, FeedbackFixture, screenshot, submission
 
@@ -168,6 +168,49 @@ class FeedbackPerformanceTests(FeedbackFixture, unittest.TestCase):
                 repo.queue_stale(Failing(), age=-1)
         with self.connect() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM feedback_tasks").fetchone()[0], 0)
+
+    def test_background_and_detail_leave_blocked_refresh_intact_during_frontend_write(self):
+        identity = self.create()
+        with self.connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("UPDATE feedback SET issue_number=1 WHERE id=?", (identity,))
+            repo.enqueue(conn, identity, "refresh")
+            conn.execute(
+                "UPDATE feedback_tasks SET state='blocked',attempts=2,error=? WHERE kind='refresh'", (AUTH_ERROR,)
+            )
+        with self.connect() as writer, self.connect() as reader:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE feedback SET version=version+1 WHERE id=?", (identity,))
+            reader.execute("PRAGMA busy_timeout=0")
+            repo.queue_stale(reader, age=-1)
+            item = service.detail(reader, ADMIN, identity)["item"]
+            self.assertEqual((item["syncStatus"], item["syncError"]), ("error", AUTH_ERROR))
+            self.assertEqual(reader.total_changes, 0)
+        with self.connect() as conn:
+            task = conn.execute(
+                "SELECT state,attempts,generation,error FROM feedback_tasks WHERE kind='refresh'"
+            ).fetchone()
+            self.assertEqual(tuple(task), ("blocked", 2, 1, AUTH_ERROR))
+
+    def test_stale_refresh_intents_cannot_repeat_a_completed_refresh_or_reset_backoff(self):
+        identity = self.create()
+        with self.connect() as conn:
+            conn.execute("UPDATE feedback SET issue_number=1 WHERE id=?", (identity,))
+            self.assertTrue(repo.queue_refresh(conn, identity, ""))
+            conn.execute("UPDATE feedback_tasks SET attempts=3,due_at=123,error='temporary' WHERE kind='refresh'")
+        with self.connect() as conn:
+            self.assertFalse(repo.queue_refresh(conn, identity, ""))
+            row = conn.execute(
+                "SELECT generation,due_at,attempts,error FROM feedback_tasks WHERE kind='refresh'"
+            ).fetchone()
+            self.assertEqual(tuple(row), (1, 123, 3, "temporary"))
+            conn.execute("UPDATE feedback SET last_synced_at='2026-12-09T00:00:00+00:00' WHERE id=?", (identity,))
+            conn.execute("UPDATE feedback_tasks SET state='done' WHERE kind='refresh'")
+        with self.connect() as conn:
+            self.assertFalse(repo.queue_refresh(conn, identity, ""))
+            self.assertEqual(
+                conn.execute("SELECT state FROM feedback_tasks WHERE kind='refresh'").fetchone()[0], "done"
+            )
 
 
 class FeedbackConditionalHttpTests(FeedbackFixture, unittest.TestCase):

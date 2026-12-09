@@ -37,12 +37,19 @@ def safe_etag(value):
     )
 
 
+AUTH_ERROR = "Gitea 凭据或工单权限不足；需 read:repository、write:issue 及仓库访问权限"
+REPOSITORY_INVALID = "共享仓库地址无效，请管理员检查配置"
+REPOSITORY_CHANGED = "共享仓库地址已变更，历史反馈暂停同步；不会向新仓库重复建单"
+CONFIGURATION_ERRORS = (REPOSITORY_INVALID, REPOSITORY_CHANGED, AUTH_ERROR)
+
+
 class RemoteError(Exception):
-    def __init__(self, message, *, permanent=False, uncertain=False, http_status=None):
+    def __init__(self, message, *, permanent=False, uncertain=False, http_status=None, category=""):
         super().__init__(message)
         self.permanent = permanent
         self.uncertain = uncertain
         self.http_status = http_status
+        self.category = category
 
 
 class ConnectionSetupError(OSError):
@@ -50,6 +57,7 @@ class ConnectionSetupError(OSError):
 
     def __init__(self, reason):
         self.certificate_error = isinstance(reason, ssl.SSLCertVerificationError)
+        self.timed_out = isinstance(reason, TimeoutError)
         super().__init__("HTTPS connection setup failed")
 
 
@@ -68,7 +76,7 @@ class TrackedHTTPSHandler(HTTPSHandler):
 
 
 class Client:
-    def __init__(self, repository, token, *, api_url="", repository_id=""):
+    def __init__(self, repository, token, *, api_url="", repository_id="", get_attempts=3):
         target, identity_origin = repository_settings(repository, repository_id, api_url=api_url)
         owner, name = target["owner"], target["repo"]
         self.repository = repository_identity(repository, repository_id)
@@ -78,6 +86,7 @@ class Client:
         self.api = f"{self.base}/api/v1/repos/{quote(owner, safe='')}/{quote(name, safe='')}"
         self.token = token
         self.auth_blocked = False
+        self.get_attempts = get_attempts
         self.opener = build_opener(NoRedirect(), TrackedHTTPSHandler())
         self._reads = OrderedDict()
         self._read_bytes = 0
@@ -101,7 +110,8 @@ class Client:
         # urllib's ProxyHandler mutates Request host/scheme while opening it.
         # Each bounded retry must begin from the original destination/headers.
         original = (request.full_url, request.data, dict(request.header_items()), request.get_method())
-        for attempt in range(3):
+        attempts = self.get_attempts if original[3] == "GET" else 3
+        for attempt in range(attempts):
             try:
                 current = Request(original[0], data=original[1], headers=original[2], method=original[3])
                 with self.opener.open(current, timeout=10) as response:
@@ -115,7 +125,7 @@ class Client:
                     isinstance(reason, ConnectionSetupError) and reason.certificate_error
                 )
                 retryable = request.get_method() == "GET" or isinstance(reason, ConnectionSetupError)
-                if attempt == 2 or not retryable or certificate_error:
+                if attempt + 1 == attempts or not retryable or certificate_error:
                     raise
 
     def request(self, method, path, body=None, *, raw=None, content_type="application/json", binary=False):
@@ -150,22 +160,32 @@ class Client:
                 self._reads.clear()
                 self._read_bytes = 0
                 self.auth_blocked = True
-                raise RemoteError(
-                    "Gitea 凭据或工单权限不足；需 read:repository、write:issue 及仓库访问权限", permanent=True
-                ) from None
+                raise RemoteError(AUTH_ERROR, permanent=True, http_status=exc.code, category="remote_http") from None
             if 300 <= exc.code < 400:
                 raise RemoteError("Gitea 地址发生重定向，请检查共享仓库地址", permanent=True) from None
             if exc.code in (400, 404, 422):
                 raise RemoteError(
                     "Gitea 工单或附件不可访问，请检查仓库、工单及权限", permanent=True, http_status=exc.code
                 ) from None
-            raise RemoteError("Gitea 服务暂不可用", uncertain=method == "POST" and exc.code >= 500) from None
+            raise RemoteError(
+                "Gitea 服务暂不可用",
+                uncertain=method == "POST" and exc.code >= 500,
+                http_status=exc.code,
+                category="remote_http",
+            ) from None
         except (URLError, TimeoutError, OSError) as exc:
             reason = exc.reason if isinstance(exc, URLError) else exc
             not_connected = isinstance(
                 reason, ConnectionSetupError | ConnectionRefusedError | socket.gaierror | ssl.SSLCertVerificationError
             ) or getattr(reason, "errno", None) in {errno.ENETUNREACH, errno.EHOSTUNREACH}
-            raise RemoteError("Gitea 连接失败，反馈已留档", uncertain=method == "POST" and not not_connected) from None
+            category = "network"
+            if isinstance(reason, TimeoutError):
+                category = "network_timeout"
+            elif isinstance(reason, ConnectionSetupError) and reason.timed_out:
+                category = "connection_timeout"
+            raise RemoteError(
+                "Gitea 连接失败，反馈已留档", uncertain=method == "POST" and not not_connected, category=category
+            ) from None
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise RemoteError("Gitea 响应无效，请管理员检查", uncertain=method == "POST") from None
 

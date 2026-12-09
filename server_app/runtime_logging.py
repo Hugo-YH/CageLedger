@@ -181,8 +181,10 @@ def _rate_limit(event, fields, error):
         event,
         fields.get("queryId") or threading.current_thread().name,
         fields.get("stage"),
+        fields.get("category"),
         fields.get("operation"),
         fields.get("sqlOperation"),
+        getattr(error, "http_status", None),
         type(error).__name__,
     )
     now = time.monotonic()

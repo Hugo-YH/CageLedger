@@ -119,6 +119,26 @@ class ClientTests(unittest.TestCase):
         self.assertFalse(result.exception.uncertain)
         self.assertNotIn("sensitive", str(result.exception))
 
+    def test_durable_worker_read_yields_timeout_to_the_queue_and_classifies_http_errors(self):
+        client = Client(REPOSITORY, "mock-token", get_attempts=1)
+        cases = (
+            (URLError(TimeoutError("private transport detail")), "network_timeout", None, False),
+            (HTTPError(REPOSITORY, 502, "upstream", {}, None), "remote_http", 502, False),
+            (HTTPError(REPOSITORY, 403, "denied", {}, None), "remote_http", 403, True),
+        )
+        for failure, category, status, permanent in cases:
+            with (
+                self.subTest(status=status),
+                patch.object(client.opener, "open", side_effect=failure) as opened,
+                self.assertRaises(RemoteError) as result,
+            ):
+                client.request("GET", "/issues/1")
+            opened.assert_called_once()
+            self.assertEqual(opened.call_args.kwargs["timeout"], 10)
+            self.assertEqual((result.exception.category, result.exception.http_status), (category, status))
+            self.assertEqual(result.exception.permanent, permanent)
+            self.assertNotIn("private", str(result.exception))
+
     def test_tls_handshake_timeout_before_post_is_retryable_not_uncertain(self):
         client = Client("https://example.test/hugo/cageledger", "mock-token")
         with (

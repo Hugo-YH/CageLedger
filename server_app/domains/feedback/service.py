@@ -172,7 +172,7 @@ def detail(conn, user, feedback_id):
     by_comment = {}
     for item in attachments:
         by_comment.setdefault(item["comment_id"], []).append(item)
-    queue_refresh(conn, feedback_id)
+    _queue_refresh_if_stale(conn, row)
     environment = json.loads(row["environment"])
     assistant_context = (
         environment.get("assistantContext") if row["actor_id"] == user["id"] or user.get("role") == "admin" else None
@@ -313,24 +313,29 @@ def encounter(conn, user, feedback_id, body):
 
 
 def queue_refresh(conn, feedback_id):
+    row = repo.get(conn, feedback_id)
+    require_active(row)
+    return {"queued": _queue_refresh_if_stale(conn, row)}
+
+
+def _queue_refresh_if_stale(conn, row):
     import time
     from datetime import datetime
 
-    row = repo.get(conn, feedback_id)
-    require_active(row)
     if not row["issue_number"]:
-        return {"queued": False}
+        return False
     try:
         at = datetime.fromisoformat(row["last_synced_at"]).timestamp()
     except ValueError:
         at = 0
-    task = conn.execute(
-        "SELECT state FROM feedback_tasks WHERE kind='refresh' AND entity_id=?", (feedback_id,)
-    ).fetchone()
-    if time.time() - at > 60 and (not task or task["state"] in {"done", "blocked"}):
-        repo.enqueue(conn, feedback_id, "refresh")
-        return {"queued": True}
-    return {"queued": False}
+    if (
+        time.time() - at <= 60
+        or conn.execute(
+            "SELECT 1 FROM feedback_tasks WHERE kind='refresh' AND entity_id=? AND state!='done'", (row["id"],)
+        ).fetchone()
+    ):
+        return False
+    return repo.queue_refresh(conn, row["id"], row["last_synced_at"])
 
 
 def retry(conn, user, feedback_id):

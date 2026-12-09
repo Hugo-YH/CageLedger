@@ -1,6 +1,7 @@
 """One serial worker; durable outbox and short transactions around external requests."""
 
 import logging
+import random
 import sqlite3
 import threading
 import time
@@ -17,7 +18,7 @@ from server_app.runtime_logging import emit_event, log_context
 
 from . import repository as repo
 from . import sync
-from .gitea import Client, RemoteError
+from .gitea import CONFIGURATION_ERRORS, REPOSITORY_CHANGED, Client, RemoteError
 
 _lock = threading.Lock()
 _thread = None
@@ -26,7 +27,6 @@ _resume = threading.Event()
 _health_lock = threading.Lock()
 _health_state = "recovering"
 _health_error = ""
-_repository_changed = "共享仓库地址已变更，历史反馈暂停同步；不会向新仓库重复建单"
 
 
 def _set_health(state, error=""):
@@ -57,18 +57,17 @@ def recover(conn):
 
 def requeue_configuration_errors(conn, repository):
     # Requeue work only after its original repository is configured again.
-    conn.execute(
-        """UPDATE feedback_tasks SET state='pending',due_at=0,error=''
-           WHERE state='blocked' AND error IN (?,?)
-           AND feedback_id IN (SELECT id FROM feedback WHERE repository=? AND status!='deleted')""",
-        ("共享仓库地址无效，请管理员检查配置", _repository_changed, repository),
-    )
+    eligible = """WHERE state='blocked' AND error IN (?,?,?)
+                  AND feedback_id IN (SELECT id FROM feedback WHERE repository=? AND status!='deleted')"""
+    arguments = (*CONFIGURATION_ERRORS, repository)
+    if conn.execute(f"SELECT 1 FROM feedback_tasks {eligible} LIMIT 1", arguments).fetchone():
+        conn.execute(f"UPDATE feedback_tasks SET state='pending',due_at=0,error='' {eligible}", arguments)
 
 
 def run_once(connect, client, root):
     if client.auth_blocked:
         return False
-    with connect() as conn:
+    with log_context(component="feedback", stage="claim"), connect() as conn:
         # An idle queue needs no writer lock. Recheck the task after acquiring the transaction.
         if not conn.execute(
             "SELECT 1 FROM feedback_tasks WHERE state='pending' AND due_at<=? LIMIT 1", (time.time(),)
@@ -87,7 +86,7 @@ def run_once(connect, client, root):
         if feedback["repository"] != client.repository:
             conn.execute(
                 "UPDATE feedback_tasks SET state='blocked',error=? WHERE id=?",
-                (_repository_changed, task["id"]),
+                (REPOSITORY_CHANGED, task["id"]),
             )
             return True
         entity = None
@@ -113,7 +112,9 @@ def run_once(connect, client, root):
             "UPDATE feedback_tasks SET state='working',started_at=?,uncertain=? WHERE id=?",
             (time.time(), int(mutating or task["uncertain"]), task["id"]),
         )
+        conn.commit()
     started = time.perf_counter()
+    phase = "remote"
     try:
         try:
             with log_context(component="feedback", operation="feedback_remote_sync", stage=task["kind"]):
@@ -122,13 +123,16 @@ def run_once(connect, client, root):
             if exc.http_status != 404 or not feedback["issue_number"] or not sync.confirmed_deleted(client, feedback):
                 raise
             result = {"deleted": True}
-        with connect() as conn:
+        phase = "persist"
+        with log_context(component="feedback", stage="sync_persist", jobId=task["id"]), connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             changed = sync.apply(conn, task, feedback, result)
             conn.execute(
                 """UPDATE feedback_tasks SET state=CASE WHEN generation=? OR ? THEN 'done' ELSE 'pending' END,
                    due_at=0,uncertain=0,error='',attempts=0 WHERE id=?""",
                 (task["generation"], bool(result.get("deleted")), task["id"]),
             )
+            conn.commit()
         fields = {
             "component": "feedback",
             "operation": "feedback_remote_sync",
@@ -149,6 +153,7 @@ def run_once(connect, client, root):
             component="feedback",
             operation="feedback_remote_sync",
             stage=task["kind"],
+            category=getattr(exc, "category", "") or phase,
             jobId=task["id"],
             durationMs=round((time.perf_counter() - started) * 1000, 1),
         )
@@ -157,20 +162,25 @@ def run_once(connect, client, root):
         if not isinstance(exc, RemoteError):
             exc = RemoteError("同步响应或本地附件无效，请管理员检查", permanent=True, uncertain=mutating)
         attempts = task["attempts"] + 1
+        delay = min(3600, 15 * 2 ** min(attempts, 8))
         with connect() as conn:
             conn.execute(
                 "UPDATE feedback_tasks SET state=?,attempts=?,due_at=?,uncertain=?,error=? WHERE id=?",
                 (
                     "blocked" if exc.permanent else "pending",
                     attempts,
-                    time.time() + min(3600, 15 * 2 ** min(attempts, 8)),
+                    time.time() + random.uniform(delay * 0.75, delay),
                     int(bool(task["uncertain"] or exc.uncertain)),
                     str(exc),
                     task["id"],
                 ),
             )
             if client.auth_blocked:
-                conn.execute("UPDATE feedback_tasks SET state='blocked',error=? WHERE state='pending'", (str(exc),))
+                conn.execute(
+                    """UPDATE feedback_tasks SET state='blocked',error=? WHERE state='pending'
+                       AND feedback_id IN (SELECT id FROM feedback WHERE repository=? AND status!='deleted')""",
+                    (str(exc), client.repository),
+                )
     return True
 
 
@@ -182,6 +192,7 @@ def _run():
             CAGELEDGER_GITEA_TOKEN,
             api_url=CAGELEDGER_GITEA_API_URL,
             repository_id=CAGELEDGER_FEEDBACK_REPOSITORY_ID,
+            get_attempts=1,
         )
     except ValueError as exc:
         emit_event("feedback_worker_failed", level=logging.ERROR, error=exc, stage=stage, rate_limit=True)
@@ -205,10 +216,10 @@ def _run():
             if _resume.is_set():
                 client.auth_blocked = False
                 _resume.clear()
-            if time.monotonic() - last_poll >= 300:
+            if not client.auth_blocked and time.monotonic() - last_poll >= 300:
                 stage = "queue_stale"
-                with connect_db() as conn:
-                    repo.queue_stale(conn)
+                with log_context(component="feedback", stage=stage), connect_db() as conn:
+                    repo.queue_stale(conn, repository=client.repository)
                 last_poll = time.monotonic()
             stage = "claim_or_sync"
             worked = run_once(connect_db, client, FEEDBACK_FILES_PATH)

@@ -13,7 +13,7 @@ from uuid import uuid4
 from server_app.domains.administration import system
 from server_app.domains.feedback import files, service, sync, worker
 from server_app.domains.feedback import repository as repo
-from server_app.domains.feedback.gitea import RemoteError
+from server_app.domains.feedback.gitea import AUTH_ERROR, RemoteError
 from server_app.shared.sqlite import ClosingConnection
 from tests.feedback_fixtures import ACTOR, ADMIN, REPOSITORY, FeedbackFixture, screenshot, submission
 from tests.feedback_fixtures import FakeGitea as FakeGitea
@@ -535,6 +535,65 @@ class FeedbackTests(FeedbackFixture, unittest.TestCase):
         with self.connect() as conn:
             task = conn.execute("SELECT * FROM feedback_tasks WHERE kind='refresh'").fetchone()
         self.assertEqual((task["state"], task["attempts"], task["error"]), ("done", 0, ""))
+
+    def test_refresh_502_respects_jittered_backoff_and_preserves_local_content(self):
+        item = self.create()
+        self.run_worker()
+        with self.connect() as conn:
+            repo.enqueue(conn, item["id"], "refresh")
+        self.client.fail = RemoteError("upstream", http_status=502, category="remote_http")
+        with (
+            patch.object(worker.time, "time", return_value=100),
+            patch.object(worker.random, "uniform", return_value=24) as jitter,
+        ):
+            self.assertTrue(worker.run_once(self.connect, self.client, self.root))
+            self.assertFalse(worker.run_once(self.connect, self.client, self.root))
+            jitter.assert_called_once_with(22.5, 30)
+        with self.connect() as conn:
+            task = conn.execute("SELECT state,due_at,attempts FROM feedback_tasks WHERE kind='refresh'").fetchone()
+            self.assertEqual(tuple(task), ("pending", 124, 1))
+        with patch.object(worker.time, "time", return_value=124):
+            self.run_worker()
+        self.assertEqual(self.detail(item["id"])["item"]["description"], "详细描述")
+        self.assertEqual(len(self.client.issues), 1)
+
+    def test_credential_recovery_is_limited_to_the_same_repository(self):
+        item, other = self.create(), self.create()
+        with self.connect() as conn:
+            conn.execute("UPDATE feedback SET repository=? WHERE id=?", (REPOSITORY + "-other", other["id"]))
+            conn.execute("UPDATE feedback_tasks SET state='blocked',attempts=1,error=?", (AUTH_ERROR,))
+            worker.requeue_configuration_errors(conn, REPOSITORY)
+        self.run_worker()
+        with self.connect() as conn:
+            remaining = conn.execute(
+                "SELECT state,attempts,error FROM feedback_tasks WHERE feedback_id=?", (other["id"],)
+            ).fetchone()
+            self.assertEqual(tuple(remaining), ("blocked", 1, AUTH_ERROR))
+        self.assertEqual(self.detail(item["id"])["item"]["issueNumber"], 1)
+        self.assertEqual(len(self.client.issues), 1)
+
+    def test_concurrent_claim_respects_durable_ownership_while_remote_post_is_pending(self):
+        item = self.create()
+        claimed, proceed = threading.Event(), threading.Event()
+
+        def after_post():
+            claimed.set()
+            self.assertTrue(proceed.wait(5))
+
+        self.client.after_post = after_post
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(worker.run_once, self.connect, self.client, self.root)
+            try:
+                self.assertTrue(claimed.wait(5))
+                with self.connect() as conn:
+                    task = conn.execute("SELECT state,uncertain FROM feedback_tasks WHERE kind='create'").fetchone()
+                    self.assertEqual(tuple(task), ("working", 1))
+                self.assertFalse(pool.submit(worker.run_once, self.connect, self.client, self.root).result(timeout=3))
+            finally:
+                proceed.set()
+            self.assertTrue(first.result(timeout=3))
+        self.assertEqual(self.detail(item["id"])["item"]["issueNumber"], 1)
+        self.assertEqual(sum(method == "POST" for method, *_ in self.client.calls), 1)
 
     def test_restart_in_flight_creation_is_reconciled(self):
         item = self.create()

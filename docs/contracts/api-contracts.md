@@ -255,6 +255,8 @@ Gitea 条件读取缓存仅属于单个串行 Client 的仓库／凭据实例，
 
 共享仓库身份随原始反馈保存；后台持久任务串行同步，不在数据库写事务内访问网络。Gitea 状态、负责人、里程碑单向投影到系统，系统提交与补充同步到工单，不提供本地状态编辑。仅关联工单入库，内部评论及其附件在所有用户响应中隐藏。正文和公开回复保留原始文本，前端通过白名单 React 节点渲染 Markdown；原始 HTML 仅作为文字显示，不加载正文外部图片，仅允许无凭据的 HTTP、HTTPS 和邮件链接。截图仍经附件区的服务端校验与鉴权下载，禁止任意外部附件地址及重定向。
 
+详情读取与普通同步请求复用同一条工单刷新任务。已经排队或被领取的任务保留原重试时间。后台读取遇到暂时失败后交回持久队列，以带抖动的退避间隔再检查。例行刷新范围仅为当前绑定仓库，凭据或仓库问题等待管理员重试或使用修正配置重启。工单级错误可在冷却期后重新核对。建单、补充和附件上传在写请求前记录可能的不确定状态，重启或响应丢失后先按原标识对账，沿用本地留档与原审计。
+
 `feedback`、`feedback_comments`、`feedback_encounters`、`feedback_attachments`、`feedback_tasks`、`feedback_import_requests` 与 `files/feedback/` 一同备份恢复。共享 Token 仅来自进程配置，不进入这些表或日志。测试模式必须隔离运行时根目录，清除真实 Token，仅通过显式 `CAGELEDGER_E2E_GITEA_TOKEN`、`CAGELEDGER_E2E_REPOSITORY_URL` 连接模拟 Gitea。
 
 本契约描述 React 前端与 Python 服务之间的稳定边界。后端入口位于 `server.py` 和 `server_app/web/`，前端类型位于 `src/contracts/`，请求 hooks 位于 `src/react/api/`。

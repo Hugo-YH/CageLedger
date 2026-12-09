@@ -3,6 +3,8 @@
 import json
 import time
 
+from .gitea import CONFIGURATION_ERRORS
+
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
@@ -192,25 +194,48 @@ def page_metadata(conn, rows, actor_id, configured):
     }
 
 
-def queue_stale(conn, age=300):
+def queue_refresh(conn, feedback_id, last_synced_at):
+    # The caller observed a stale row before acquiring the write lock. A newer
+    # successful poll, a deletion, or an existing retry must win this race.
+    return bool(
+        conn.execute(
+            """INSERT INTO feedback_tasks(feedback_id,kind,entity_id)
+               SELECT id,'refresh',id FROM feedback
+               WHERE id=? AND last_synced_at=? AND status!='deleted' AND issue_number IS NOT NULL
+               ON CONFLICT(kind,entity_id) DO UPDATE SET generation=generation+1,state='pending',due_at=0,error=''
+               WHERE feedback_tasks.state='done'""",
+            (feedback_id, last_synced_at),
+        ).rowcount
+    )
+
+
+def queue_stale(conn, age=300, *, repository=None):
     from datetime import datetime
 
     due = []
     now = time.time()
+    scope = "" if repository is None else " AND f.repository=?"
+    # Issue-level errors can be checked after cooldown. Repository and
+    # credential failures must wait for configuration recovery.
+    eligible = "(t.id IS NULL OR t.state='done' OR (t.state='blocked' AND t.due_at<=? AND t.error NOT IN (?,?,?)))"
+    params = (now, *CONFIGURATION_ERRORS) + (() if repository is None else (repository,))
     for row in conn.execute(
-        """SELECT f.id,f.last_synced_at,t.state FROM feedback f LEFT JOIN feedback_tasks t
-        ON t.kind='refresh' AND t.entity_id=f.id WHERE f.issue_number IS NOT NULL AND f.status!='deleted'"""
+        """SELECT f.id,f.last_synced_at FROM feedback f LEFT JOIN feedback_tasks t
+        ON t.kind='refresh' AND t.entity_id=f.id WHERE f.issue_number IS NOT NULL AND f.status!='deleted' AND """
+        + eligible
+        + scope,
+        params,
     ).fetchall():
         try:
             at = datetime.fromisoformat(row["last_synced_at"]).timestamp()
         except ValueError:
             at = 0
-        if now - at >= age and row["state"] in {None, "done", "blocked"}:
+        if now - at >= age:
             due.append((row["id"], row["last_synced_at"]))
     # sqlite3 does not implicitly BEGIN for a statement starting with WITH.
     # Keep the original caller-owned all-or-nothing sweep transaction.
     if due and not conn.in_transaction:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
     for offset in range(0, len(due), 200):
         batch = due[offset : offset + 200]
         # Recheck deletion, sync timestamp and task state in the publishing SQL.
@@ -219,9 +244,9 @@ def queue_stale(conn, age=300):
             INSERT INTO feedback_tasks(feedback_id,kind,entity_id)
             SELECT f.id,'refresh',f.id FROM due JOIN feedback f ON f.id=due.id AND f.last_synced_at=due.last_synced_at
             LEFT JOIN feedback_tasks t ON t.kind='refresh' AND t.entity_id=f.id
-            WHERE f.status!='deleted' AND (t.id IS NULL OR t.state IN ('done','blocked'))
+            WHERE f.status!='deleted' AND f.issue_number IS NOT NULL AND {eligible}{scope}
             ON CONFLICT(kind,entity_id) DO UPDATE SET generation=generation+1,state='pending',due_at=0,error=''""",
-            [value for row in batch for value in row],
+            [*(value for row in batch for value in row), *params],
         )
 
 
