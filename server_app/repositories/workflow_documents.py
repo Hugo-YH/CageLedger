@@ -97,14 +97,25 @@ def frozen_workflow_version(conn, month, pi, source_type, statuses, *, source_id
     ).fetchone()
 
 
+_LEGACY_QUANTITY_SCOPE = """q.pi=json_extract(w.payload, '$.pi')
+    AND (
+        COALESCE(json_array_length(w.payload, '$.iacucs'), 0)=0
+        OR EXISTS (SELECT 1 FROM json_each(w.payload, '$.iacucs') i WHERE i.value=q.iacuc)
+    )"""
+
+
 def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
-    if sheet_ids is not None and not sheet_ids:
-        return set()
+    if sheet_ids is not None:
+        sheet_ids = list(sheet_ids)
+        if not sheet_ids:
+            return set()
+        if len(sheet_ids) > 1:
+            return _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids)
     placeholders = ",".join("?" for _ in statuses)
     requested = "AND q.id IN (SELECT value FROM json_each(?))" if sheet_ids is not None else ""
     params = list(statuses)
     if sheet_ids is not None:
-        params.append(json.dumps(list(sheet_ids)))
+        params.append(json.dumps(sheet_ids))
     rows = conn.execute(
         f"""SELECT DISTINCT q.id
             FROM quantity_sheets q
@@ -119,13 +130,40 @@ def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
                 OR (
                   COALESCE(json_array_length(v.payload, '$.statement.sourceIds'), 0)=0
                   AND COALESCE(json_extract(v.payload, '$.statement.sourceId'), '')=''
-                  AND q.pi=json_extract(w.payload, '$.pi')
-                  AND (
-                    COALESCE(json_array_length(w.payload, '$.iacucs'), 0)=0
-                    OR EXISTS (SELECT 1 FROM json_each(w.payload, '$.iacucs') i WHERE i.value=q.iacuc)
-                  )
+                  AND {_LEGACY_QUANTITY_SCOPE}
                 )
               )""",
         params,
     ).fetchall()
+    return {row["id"] for row in rows}
+
+
+def _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids):
+    placeholders = ",".join("?" for _ in statuses)
+    # Expand a current version's source IDs once per selected month, instead of
+    # repeating the expansion for every quantity sheet on a page.
+    rows = conn.execute(
+        f"""WITH requested AS MATERIALIZED (
+                SELECT id,month,pi,iacuc FROM quantity_sheets WHERE id IN (SELECT value FROM json_each(?))
+            ), frozen AS MATERIALIZED (
+                SELECT w.month,w.payload,v.payload -> '$.statement.sourceIds' AS source_ids,
+                       json_extract(v.payload,'$.statement.sourceId') AS source_id
+                FROM billing_workflows w
+                LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
+                WHERE w.month IN (SELECT month FROM requested)
+                  AND w.source_type IN ('quantity_sheet','pi_merged_quantity_sheet')
+                  AND w.workflow_status IN ({placeholders})
+            )
+            SELECT q.id FROM frozen w
+            CROSS JOIN json_each(w.source_ids) s
+            CROSS JOIN requested q
+            WHERE q.month=w.month AND s.value=q.id
+            UNION
+            SELECT q.id FROM frozen w JOIN requested q ON q.month=w.month AND w.source_id=q.id
+            UNION
+            SELECT q.id FROM frozen w JOIN requested q ON q.month=w.month
+            WHERE COALESCE(json_array_length(w.source_ids),0)=0
+              AND COALESCE(w.source_id,'')='' AND {_LEGACY_QUANTITY_SCOPE}""",
+        (json.dumps(sheet_ids), *statuses),
+    )
     return {row["id"] for row in rows}
