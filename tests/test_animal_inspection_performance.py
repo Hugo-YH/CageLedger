@@ -12,6 +12,8 @@ from server_app.domains.animal_management import service
 from server_app.domains.animal_management.catalog_draft import get_draft, publish_draft, save_draft
 from server_app.pdf.animal_inspection import animal_inspection_html
 from server_app.pdf.cache import PdfExportCache
+from server_app.persistence.indexes import FINDING_DEFAULT_ORDER_INDEX, create_performance_indexes
+from server_app.persistence.inspection_schema import finding_list_order
 from server_app.shared.concurrency import StaleWriteError
 from server_app.web import animal_inspection
 from server_app.web.read_inspection_actions import ReadInspectionActionsMixin
@@ -359,3 +361,66 @@ class AnimalInspectionPerformanceTests(unittest.TestCase):
             plan = " ".join(row[3] for row in self.conn.execute("EXPLAIN QUERY PLAN " + sql))
             self.assertIn(index, plan)
             self.assertNotIn("TEMP B-TREE", plan)
+
+    def test_finding_default_order_index_keeps_summary_pagination_and_scoped_queries(self):
+        self.seed_many_findings(9)
+        for index, status, due in (
+            (0, "resolved", None),
+            (1, "pending_recheck", None),
+            (2, "in_progress", None),
+            (3, "pending", "2026-11-02"),
+            (4, "pending", "2026-11-01"),
+            (5, "pending", "2026-11-01"),
+            (6, "legacy", None),
+        ):
+            self.conn.execute(
+                "UPDATE animal_inspection_findings SET status=?, recheck_due_at=? WHERE id=?",
+                (status, due, f"synthetic-finding-{index:04}"),
+            )
+        self.conn.commit()
+        self.conn.execute(f"DROP INDEX {FINDING_DEFAULT_ORDER_INDEX}")
+        room_actor = {"id": "other", "role": "user", "roomIds": ["room-1"]}
+        stranger = {**room_actor, "roomIds": []}
+        cases = (
+            (ACTOR, {"view": "summary", "limit": 4}, True),
+            (ACTOR, {"view": "summary", "limit": 4, "offset": 4}, True),
+            (ACTOR, {"limit": 4}, True),
+            (ACTOR, {"view": "summary", "status": "pending_recheck"}, False),
+            (ACTOR, {"view": "summary", "room": "测试饲养间"}, False),
+            (room_actor, {"view": "summary"}, False),
+            (stranger, {"view": "summary"}, False),
+        )
+
+        def legacy_order(prefix, *, indexed):
+            return finding_list_order(prefix)
+
+        with patch.object(service, "finding_list_order", new=legacy_order):
+            baseline = [service.list_findings(self.conn, actor, filters) for actor, filters, _ in cases]
+        self.assertEqual(
+            [item["id"] for item in baseline[0]["items"]],
+            [f"synthetic-finding-{index:04}" for index in (7, 8, 4, 5)],
+        )
+        self.assertEqual(baseline[0]["page"]["total"], 9)
+        self.assertEqual(baseline[-1]["page"]["total"], 0)
+
+        create_performance_indexes(self.conn)
+        create_performance_indexes(self.conn)
+        before = self.conn.total_changes
+        for (actor, filters, indexed), expected in zip(cases, baseline, strict=True):
+            with self.subTest(actor=actor["id"], filters=filters):
+                statements = []
+                self.conn.set_trace_callback(statements.append)
+                try:
+                    response = service.list_findings(self.conn, actor, filters)
+                finally:
+                    self.conn.set_trace_callback(None)
+                self.assertEqual(response, expected)
+                query = next(
+                    sql for sql in statements if "FROM animal_inspection_findings f" in sql and "ORDER BY" in sql
+                )
+                self.assertEqual("CAST(CASE" in query, indexed)
+                plan = [row[3] for row in self.conn.execute("EXPLAIN QUERY PLAN " + query)]
+                self.assertEqual(any(FINDING_DEFAULT_ORDER_INDEX in step for step in plan), indexed, plan)
+                if indexed:
+                    self.assertFalse(any("TEMP B-TREE" in step for step in plan), plan)
+        self.assertEqual(self.conn.total_changes, before)

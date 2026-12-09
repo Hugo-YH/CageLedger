@@ -1,3 +1,7 @@
+from .inspection_schema import finding_list_order
+
+FINDING_DEFAULT_ORDER_INDEX = "idx_animal_findings_default_order"
+
 INDEX_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_racks_room_id ON racks(room_id)",
     "CREATE INDEX IF NOT EXISTS idx_cage_slots_rack_id ON cage_slots(rack_id)",
@@ -88,6 +92,7 @@ INDEX_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_animal_answers_inspection ON animal_inspection_answers(inspection_id, module_code)",
     "CREATE INDEX IF NOT EXISTS idx_animal_findings_room_status ON animal_inspection_findings(room_id, status, severity, updated_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_animal_findings_recheck ON animal_inspection_findings(recheck_due_at, status)",
+    f"CREATE INDEX IF NOT EXISTS {FINDING_DEFAULT_ORDER_INDEX} ON animal_inspection_findings ({finding_list_order(indexed=True)})",
     "CREATE INDEX IF NOT EXISTS idx_animal_attachments_finding ON animal_inspection_attachments(finding_id, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_animal_finding_events_finding_at ON animal_inspection_finding_events(finding_id, at)",
 )

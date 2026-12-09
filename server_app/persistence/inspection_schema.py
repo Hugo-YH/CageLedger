@@ -1,5 +1,18 @@
 """Create inspection base tables; caller owns ordering and transaction."""
 
+FINDING_STATUS_RANK_SQL = (
+    "CASE {prefix}status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'pending_recheck' THEN 2 ELSE 3 END"
+)
+
+
+def finding_list_order(prefix="", *, indexed=False):
+    rank = FINDING_STATUS_RANK_SQL.format(prefix=prefix)
+    # Only the default list uses the equivalent cast. Permission-scoped and
+    # filtered lists keep their selective plans instead of scanning global order.
+    if indexed:
+        rank = f"CAST({rank} AS INTEGER)"
+    return f"{rank}, {prefix}recheck_due_at ASC, {prefix}updated_at DESC, {prefix}id ASC"
+
 
 def initialize_inspection_schema(conn):
     conn.execute(

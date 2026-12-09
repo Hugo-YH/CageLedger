@@ -8,6 +8,7 @@ from server_app.config import ANIMAL_INSPECTION_ATTACHMENTS_PATH
 from server_app.domains.administration import audit_event, merge_audit_logs, write_audit_events
 from server_app.pdf.animal_inspection import animal_inspection_html, render_animal_inspection_pdf
 from server_app.pdf.cache import pdf_export_cache
+from server_app.persistence.inspection_schema import finding_list_order
 from server_app.shared import clean_text, new_id, now_iso
 from server_app.shared.concurrency import begin_write, require_exact_version
 
@@ -357,11 +358,11 @@ def list_findings(conn, actor, filters):
         if summary
         else "f.*"
     )
+    order = finding_list_order("f.", indexed=actor.get("role") == "admin" and not status and not room)
     rows = conn.execute(
         f"""SELECT {columns} FROM animal_inspection_findings f
             JOIN animal_inspections i ON i.id = f.inspection_id
-            WHERE {clause} ORDER BY CASE f.status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'pending_recheck' THEN 2 ELSE 3 END,
-            f.recheck_due_at ASC, f.updated_at DESC, f.id ASC LIMIT ? OFFSET ?""",
+            WHERE {clause} ORDER BY {order} LIMIT ? OFFSET ?""",
         (*params, limit, offset),
     ).fetchall()
     total = conn.execute(
