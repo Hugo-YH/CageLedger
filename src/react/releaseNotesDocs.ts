@@ -3,6 +3,16 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.40.0",
+    build: "309",
+    releasedAt: "2026-12-09",
+    title: "笼位管理",
+    items: [
+      "在电脑笼位图中，可将一条在养占用拖到同一饲养间的空位，支持跨笼架。手机和键盘可在「编辑笼位」中选择「移动笼位」并指定目标。",
+      "确认搬位后，原位变为空位，目标位接续原占用记录、动物标识、数量和饲养日期。若目标刚被占用或预留，系统会提示重选。搬位前后的位置可在操作日志中追溯。",
+    ],
+  },
+  {
     version: "1.39.1",
     build: "308",
     releasedAt: "2026-12-08",
