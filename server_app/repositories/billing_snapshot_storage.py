@@ -242,6 +242,7 @@ def validate_summary_storage(conn, version_id):
             raise SnapshotStorageError("账单快照摘要与压缩块不一致")
     elif any(row[0] is not None for row in markers):
         raise SnapshotStorageError("账单快照压缩块缺失")
+    return sum(row[1] for row in markers)
 
 
 def delete_workflow_snapshot_data(conn, workflow_id):

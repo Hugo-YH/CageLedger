@@ -13,10 +13,12 @@ def list_billing_statement_lines_for_version(conn, version_id):
 
 def list_billing_statement_line_summaries_for_version(conn, version_id):
     _cache_generation = cache_generation()
-    validate_summary_storage(conn, version_id)
+    line_count = validate_summary_storage(conn, version_id)
+    if not line_count:
+        return []
     key = cache_key("billing_workflows::lines", version_id=version_id)
     cached = cache_get(key, connection=conn)
-    if cached is not None:
+    if cached is not None and len(cached) == line_count:
         return cached
     rows = conn.execute(
         """

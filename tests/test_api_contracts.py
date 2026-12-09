@@ -12,6 +12,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from server_app.domains.workflow.application import save_billing_statement_workflow, update_workflow_status
+from server_app.domains.workflow.constants import WORKFLOW_STATUS_SENT
+from server_app.repositories.billing_workflows import delete_billing_workflow_tree
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -75,6 +79,71 @@ class ApiContractTests(unittest.TestCase):
             with context.exception as response:
                 self.assertEqual(response.code, 400)
                 self.assertIsInstance(json.load(response)["error"], str)
+
+    def test_issued_quantity_bill_reads_reject_missing_daily_lines_after_warming(self):
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        _, login, _ = request_json(
+            self.base_url,
+            "/api/auth/login",
+            method="POST",
+            body={"username": "admin", "password": "admin123"},
+            opener=opener,
+        )
+        database = Path(self.temp_dir.name) / "cageledger.sqlite"
+
+        def clean_workflow(workflow_id):
+            with sqlite3.connect(database) as conn:
+                delete_billing_workflow_tree(conn, workflow_id)
+            conn.close()
+
+        for cage_days in (1, 0):
+            with sqlite3.connect(database) as conn:
+                conn.row_factory = sqlite3.Row
+                workflow, version, *_ = save_billing_statement_workflow(
+                    conn,
+                    {
+                        "iacuc": "SYNTHETIC-LINE-LOSS",
+                        "month": "2026-05",
+                        "pi": f"逐日明细校验-{cage_days}",
+                        "sourceType": "pi_merged_quantity_sheet",
+                        "totalAmount": 0,
+                        "totalCageDays": cage_days,
+                    },
+                    [{"date": "2026-05-01", "cageCount": cage_days, "amount": 0, "cumulative": 0}],
+                    login["user"],
+                )
+                workflow_id, version_id = workflow["id"], version["id"]
+                update_workflow_status(conn, workflow_id, WORKFLOW_STATUS_SENT, login["user"])
+            conn.close()
+            self.addCleanup(clean_workflow, workflow_id)
+            detail = f"/api/billing-workflows/{workflow_id}"
+            lines = f"{detail}/lines?versionId={version_id}"
+            paths = (detail, lines, f"/api/billing-statements/{version_id}")
+            for path in paths:
+                with self.subTest(path=path, cage_days=cage_days):
+                    status, payload, _ = request_json(self.base_url, path, opener=opener)
+                    self.assertEqual(status, 200)
+                    if path == lines:
+                        self.assertEqual(len(payload["lines"]), 1)
+
+            with sqlite3.connect(database) as conn:
+                conn.execute("DELETE FROM billing_statement_version_lines WHERE version_id=?", (version_id,))
+            conn.close()
+            for path in paths:
+                with self.subTest(path=path, cage_days=cage_days):
+                    if cage_days:
+                        with self.assertRaises(urllib.error.HTTPError) as error:
+                            request_json(self.base_url, path, opener=opener)
+                        with error.exception as response:
+                            self.assertEqual(response.code, 409)
+                            self.assertEqual(
+                                json.load(response)["error"], "已发起饲养费账单缺少逐日明细，请核查历史记录"
+                            )
+                    else:
+                        status, payload, _ = request_json(self.base_url, path, opener=opener)
+                        self.assertEqual(status, 200)
+                        if path == lines:
+                            self.assertEqual(payload["lines"], [])
 
     def test_write_requests_enforce_origin(self):
         request = urllib.request.Request(

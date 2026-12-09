@@ -10,11 +10,12 @@ from server_app.domains.quantity.facade import list_quantity_sheets_by_month_pi
 from server_app.domains.quantity.paper_attachments import QUANTITY_SOURCE_TYPES, workflow_paper_metadata
 from server_app.domains.workflow.facade import (
     current_funding_book_options,
-    get_billing_version,
     get_billing_workflow_detail,
+    get_current_quantity_workflow_statement,
     list_billing_workflow_events,
     list_billing_workflow_lines,
     list_billing_workflow_versions,
+    validate_current_billing_statement,
 )
 from server_app.domains.workflow.permissions import with_withdrawal_capabilities
 from server_app.shared import clean_text, now_iso
@@ -58,6 +59,8 @@ class ReadBillingActionsMixin:
                 self.send_json(list_billing_workflow_lines(conn, workflow_id, version_id))
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         return
 
     def get_billing_workflow(self, path, workflow_id):
@@ -71,16 +74,12 @@ class ReadBillingActionsMixin:
                 return
             attachments = []
             if workflow.get("sourceType") in QUANTITY_SOURCE_TYPES:
-                version_id = workflow["currentVersionId"]
                 try:
-                    version = get_billing_version(conn, version_id, workflow_id=workflow_id)
+                    statement = get_current_quantity_workflow_statement(conn, workflow_id, workflow["currentVersionId"])
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
                     return
-                if version_id and version is None:
-                    self.send_json({"error": "结算流程的当前版本缺失，请核查历史记录"}, HTTPStatus.CONFLICT)
-                    return
-                attachments = workflow_paper_metadata(conn, workflow, version["statement"] if version else {})
+                attachments = workflow_paper_metadata(conn, workflow, statement)
             self.send_json(
                 {
                     "workflow": with_withdrawal_capabilities(conn, user, [workflow])[0],
@@ -134,10 +133,15 @@ class ReadBillingActionsMixin:
         user = self.require_user()
         if not user:
             return
-        with connect_db() as conn:
-            statement = app_ports().get_current_billing_statement(conn, statement_id)
-            if not statement:
-                self.send_json({"error": "结算单不存在"}, HTTPStatus.NOT_FOUND)
-                return
-            self.send_json({"item": statement})
+        try:
+            with connect_db() as conn:
+                statement = app_ports().get_current_billing_statement(conn, statement_id)
+                if not statement:
+                    raise LookupError("结算单不存在")
+                validate_current_billing_statement(conn, statement)
+                self.send_json({"item": statement})
+        except LookupError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         return

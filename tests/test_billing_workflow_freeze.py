@@ -321,6 +321,8 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ValueError, "缺少逐日明细"):
                     frozen_statement(self.conn, *key, source)
+                with self.assertRaisesRegex(ValueError, "缺少逐日明细"):
+                    list_billing_workflow_lines(self.conn, "one")
                 self.assertIsInstance(frozen_statements(self.conn, [key], source)[key], ValueError)
                 self.assertIsInstance(frozen_statement_headers(self.conn, [key], source)[key], ValueError)
         self.conn.execute("UPDATE billing_statement_versions SET payload=? WHERE id='version-one'", (zero,))

@@ -31,7 +31,10 @@ def checked_billing_version_payload(row, *, fill_identity=False):
 
 def workflow_line_version(conn, workflow_id, version_id):
     return conn.execute(
-        """SELECT w.current_version_id, v.id AS version_id
+        """SELECT w.id AS workflow_id, w.source_type, w.current_version_id, v.id AS version_id,
+                  CASE WHEN v.id IS NULL OR v.id=w.current_version_id THEN w.workflow_status
+                       ELSE v.workflow_status END AS workflow_status,
+                  EXISTS(SELECT 1 FROM billing_statement_version_lines l WHERE l.version_id=v.id) AS has_lines
            FROM billing_workflows w
            LEFT JOIN billing_statement_versions v
              ON v.workflow_id=w.id AND v.id=COALESCE(NULLIF(?, ''), w.current_version_id)
