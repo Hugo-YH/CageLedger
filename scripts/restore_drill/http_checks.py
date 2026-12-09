@@ -3,10 +3,24 @@
 import hashlib
 import io
 import threading
+from http import HTTPStatus
 from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from scripts.database_review.storage import original_records, source_scope
+
+
+def require_anonymous_denial(opener, url):
+    try:
+        with opener.open(url, timeout=60) as response:
+            status = response.status
+    except HTTPError as exc:
+        with exc:
+            status = exc.code
+    if status != HTTPStatus.UNAUTHORIZED:
+        raise ValueError(f"数量统计表纸质附件未按约定拒绝匿名下载（HTTP {status}）")
+    return status
 
 
 def downloads(conn, refs, manifest, fixture_prefix):
@@ -25,7 +39,7 @@ def downloads(conn, refs, manifest, fixture_prefix):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     opener = build_opener(ProxyHandler({}))
-    result = {"downloads": [], "errors": [], "storageOnly": [], "missing": []}
+    result = {"downloads": [], "errors": [], "storageOnly": [], "missing": [], "authorizationChecks": []}
     try:
         for item in refs["local"]:
             identity = {key: item[key] for key in ("kind", "id", "path")}
@@ -36,15 +50,17 @@ def downloads(conn, refs, manifest, fixture_prefix):
             if not item["endpoint"]:
                 result["storageOnly"].append(identity)
                 continue
-            request = Request(
-                f"http://127.0.0.1:{server.server_port}" + item["endpoint"],
-                headers={"Cookie": "cageledger_session=" + token},
-            )
+            url = f"http://127.0.0.1:{server.server_port}" + item["endpoint"]
+            request = Request(url, headers={"Cookie": "cageledger_session=" + token})
             try:
+                quantity_paper = item["kind"] == "quantity-paper"
+                if quantity_paper and not result["authorizationChecks"]:
+                    status = require_anonymous_denial(opener, url)
+                    result["authorizationChecks"].append({**identity, "anonymousStatus": status})
                 with opener.open(request, timeout=60) as response:
                     body, mime = response.read(), response.headers.get_content_type()
                 sha = hashlib.sha256(body).hexdigest()
-                if item["conversion"]:
+                if item["conversion"] or quantity_paper:
                     from pypdf import PdfReader
 
                     if (
@@ -52,8 +68,10 @@ def downloads(conn, refs, manifest, fixture_prefix):
                         or not body.startswith(b"%PDF-")
                         or not PdfReader(io.BytesIO(body)).pages
                     ):
+                        if quantity_paper:
+                            raise ValueError("数量统计表纸质附件的HTTP下载不是有效PDF")
                         raise ValueError("历史Word未能通过现有接口转换为PDF")
-                elif {"bytes": len(body), "sha256": sha} != fact:
+                if not item["conversion"] and {"bytes": len(body), "sha256": sha} != fact:
                     raise ValueError("HTTP下载与恢复清单字节不一致")
                 result["downloads"].append(
                     {**identity, "bytes": len(body), "sha256": sha, "converted": item["conversion"]}

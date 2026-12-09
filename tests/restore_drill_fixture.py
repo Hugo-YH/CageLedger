@@ -12,6 +12,8 @@ from server_app.domains.animal_management import create_or_update_inspection, su
 from server_app.domains.animal_management.service import add_attachment as add_inspection_attachment
 from server_app.domains.feedback import files as feedback_files
 from server_app.domains.feedback import service as feedback_service
+from server_app.domains.quantity import application as quantity
+from server_app.domains.quantity import paper_attachments as paper
 from server_app.domains.quarantine import files as quarantine_files
 from server_app.domains.quarantine import repository as quarantine_repo
 from server_app.domains.quarantine import service as quarantine_service
@@ -48,6 +50,17 @@ def seed():
             (room["id"], room["name"], room["facility"], json.dumps(room)),
         )
         conn.commit()
+        quantity_sheet = {
+            "id": "drill-quantity",
+            "month": "2026-11",
+            "iacuc": app["iacuc"],
+            "pi": app["pi"],
+            "roomId": room["id"],
+            "roomName": room["name"],
+            "rows": [{"date": "2026-11-01", "animalCount": 2, "cageCount": 1, "balanceSource": "manual"}],
+        }
+        with paper.prepare_paper_attachment([("quantity-sheet.png", png)]) as attachment, conn:
+            quantity.save_quantity_sheet(conn, {"sheet": quantity_sheet}, actor, paper_attachment=attachment)
         source = {
             "id": "service",
             "month": "2026-10",
@@ -174,6 +187,7 @@ def seed():
         json.dumps(
             {
                 "wordEndpointExpected": has_writer,
+                "paperAttachmentPath": f"quantity-sheets/{attachment.stored_name}",
                 "amount": preview["statement"]["totalAmount"],
                 "serviceDays": preview["statement"]["serviceDayCount"],
             }

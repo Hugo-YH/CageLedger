@@ -46,6 +46,7 @@ def main():
                 QUARANTINE_FILES_PATH,
                 REIMBURSEMENT_ATTACHMENTS_PATH,
             )
+            from server_app.domains.quantity.paper_attachments import PAPER_ATTACHMENT_ROOT
 
             expected_paths = {
                 QUARANTINE_FILES_PATH: root / "quarantine",
@@ -54,6 +55,7 @@ def main():
                 ANIMAL_INSPECTION_ATTACHMENTS_PATH: root / "animal-inspections/attachments",
                 ANIMAL_INSPECTION_IMAGES_PATH: root / "animal-inspections/reference-images",
                 REIMBURSEMENT_ATTACHMENTS_PATH: root / "reimbursements/attachments",
+                PAPER_ATTACHMENT_ROOT: root / "quantity-sheets",
             }
             if any(actual.resolve() != expected.resolve() for actual, expected in expected_paths.items()):
                 raise ValueError("恢复附件路径隔离失效")

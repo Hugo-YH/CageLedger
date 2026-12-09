@@ -84,6 +84,18 @@ def references(conn):
         elif row["source"] != "gitea":
             raise ValueError("本地反馈附件缺少存储名称")
 
+    for row in rows("quantity_sheet_paper_attachments"):
+        name = row["stored_name"]
+        if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{32}\.pdf", name):
+            raise ValueError("数量统计表纸质附件存储名称无效")
+        sheet_id = row["sheet_id"]
+        add(
+            "quantity-paper",
+            sheet_id,
+            ["quantity-sheets", name],
+            f"/api/quantity-sheets/{quote(sheet_id, safe='')}/paper-attachment",
+        )
+
     for table in ("quarantine_attachments", "quarantine_reports"):
         for row in rows(table):
             item = json.loads(row["payload"])

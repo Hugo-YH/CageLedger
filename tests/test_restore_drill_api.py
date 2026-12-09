@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from scripts.database_review.storage import fingerprint
-from scripts.restore_drill.files import inventory
+from scripts.restore_drill.files import file_fact, inventory
 from scripts.restore_drill.runner import restore_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,12 +86,17 @@ class RestoreDrillIntegrationTests(unittest.TestCase):
                 "reimbursement",
                 "inspection",
                 "feedback",
+                "quantity-paper",
                 "quarantine-attachments",
                 "quarantine-preview",
                 "catalog-image",
             }
             <= kinds
         )
+        paper = {"kind": "quantity-paper", "id": "drill-quantity", "path": self.seed["paperAttachmentPath"]}
+        download = next(item for item in report["attachmentChecks"]["downloads"] if item["kind"] == "quantity-paper")
+        self.assertEqual(download, {**paper, **file_fact(self.files / paper["path"]), "converted": False})
+        self.assertEqual(report["attachmentChecks"]["authorizationChecks"], [{**paper, "anonymousStatus": 401}])
         if self.seed["wordEndpointExpected"]:
             self.assertTrue(any(item["converted"] for item in report["attachmentChecks"]["downloads"]))
         self.assertEqual(report["summary"]["exports"]["bills"], 1)
@@ -103,24 +108,27 @@ class RestoreDrillIntegrationTests(unittest.TestCase):
 
     def test_missing_backup_asset_is_a_nonzero_failure_with_private_evidence(self):
         # Corrupt only this class's disposable source; never the user-supplied backup.
-        target = next((self.files / "feedback").glob("*.png"))
-        content = target.read_bytes()
-        target.unlink()
+        targets = [next((self.files / "feedback").glob("*.png")), self.files / self.seed["paperAttachmentPath"]]
+        originals = {path: path.read_bytes() for path in targets}
         try:
+            for path in targets:
+                path.unlink()
             process, report = self.run_drill("missing")
             self.assertEqual(process.returncode, 1, process.stdout + process.stderr)
             self.assertEqual(report["status"], "failed")
-            self.assertTrue(
-                any(
-                    item["kind"] == "feedback" and item["reason"] == "missing_file"
-                    for item in report["referenceIssues"]
-                )
+            self.assertEqual(
+                {(item["kind"], item["reason"]) for item in report["referenceIssues"]},
+                {("feedback", "missing_file"), ("quantity-paper", "missing_file")},
+            )
+            self.assertEqual(
+                {item["kind"] for item in report["attachmentChecks"]["missing"]}, {"feedback", "quantity-paper"}
             )
             self.assertTrue(report["databaseUnchanged"] and report["filesUnchanged"])
             self.assertEqual((self.root / "missing/report.json").stat().st_mode & 0o777, 0o600)
         finally:
-            target.write_bytes(content)
-            os.chmod(target, 0o600)
+            for path, content in originals.items():
+                path.write_bytes(content)
+                os.chmod(path, 0o600)
 
 
 if __name__ == "__main__":
