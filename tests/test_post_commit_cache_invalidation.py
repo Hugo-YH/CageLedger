@@ -327,7 +327,7 @@ class PostCommitCacheInvalidationTests(unittest.TestCase):
                 self.assertEqual(cache_get(key), {"amount": 2})
 
     def test_iacuc_upload_invalidation_after_commit_and_not_on_failure(self):
-        keys = ["applications_by_iacuc", "dashboard_overview::test"]
+        keys = ["iacuc_search_index", "applications_by_iacuc", "dashboard_overview::test"]
         self.keys.extend(keys)
         data = "动物伦理编号,动物实验名称,项目负责人,实验负责人\nZ2026001,项目,张三,李四\n".encode()
         for fail in (False, True):
@@ -360,7 +360,7 @@ class PostCommitCacheInvalidationTests(unittest.TestCase):
                 self.assert_commit_outcome(keys, fail)
 
     def test_iacuc_auto_import_invalidation_after_commit_and_not_on_failure(self):
-        keys = ["applications_by_iacuc", "dashboard_overview::test"]
+        keys = ["iacuc_search_index", "applications_by_iacuc", "dashboard_overview::test"]
         self.keys.extend(keys)
         path = Path(self.directory.name) / "input.csv"
         path.write_text("fixture")

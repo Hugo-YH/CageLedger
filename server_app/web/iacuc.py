@@ -3,10 +3,14 @@ from urllib.parse import parse_qs, urlparse
 
 from server_app.config import IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH
 from server_app.db import connect_db
-from server_app.repositories.iacuc import filter_iacuc_index, lookup_iacuc_principals, read_iacuc_index
+from server_app.repositories.iacuc import (
+    IACUC_INDEX_CLIENT_KEYS,
+    filter_iacuc_index,
+    lookup_iacuc_principals,
+    read_iacuc_index,
+    read_iacuc_search_index,
+)
 from server_app.web import JsonResponse
-
-IACUC_INDEX_CLIENT_KEYS = ("iacuc", "project", "pi", "owner", "funding", "projectStartDate", "projectEndDate")
 
 
 def iacuc_index_handler(handler, _params):
@@ -15,7 +19,7 @@ def iacuc_index_handler(handler, _params):
         return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
     query = parse_qs(urlparse(handler.path).query)
     with connect_db() as conn:
-        payload = read_iacuc_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
+        payload = read_iacuc_search_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
     q = query.get("q", [""])[0]
     limit = _bounded_int(query.get("limit", [""])[0], 80, 1, 500)
     result = filter_iacuc_index(payload, q, limit)

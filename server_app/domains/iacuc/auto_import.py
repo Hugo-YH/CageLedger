@@ -30,6 +30,7 @@ from server_app.domains.iacuc.sync import (
     sync_project_derived_fields_after_iacuc_upload,
     write_experiment_applications,
 )
+from server_app.repositories.iacuc import IACUC_INDEX_CACHE_KEYS
 from server_app.runtime_logging import emit_event
 from server_app.shared import now_iso
 from server_app.shared.concurrency import begin_write
@@ -173,7 +174,11 @@ def scan_and_import_once(inbox_dir=DEFAULT_INBOX_DIR, archive_dir=DEFAULT_ARCHIV
     with connect_db() as conn:
         result = import_summary_file(latest, conn=conn, now=current)
     invalidate_data_cache(
-        "assembled_state", "iacuc_index", "principal_identities", "principal_types_by_pi", "applications_by_iacuc"
+        "assembled_state",
+        *IACUC_INDEX_CACHE_KEYS,
+        "principal_identities",
+        "principal_types_by_pi",
+        "applications_by_iacuc",
     )
     invalidate_data_cache_prefixes(
         "bootstrap_summary::",

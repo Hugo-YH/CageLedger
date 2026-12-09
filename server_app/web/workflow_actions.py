@@ -79,6 +79,7 @@ from server_app.domains.workflow.facade import (
     get_billing_workflow,
 )
 from server_app.domains.workflow.permissions import require_workflow_withdrawal
+from server_app.repositories.iacuc import IACUC_INDEX_CACHE_KEYS
 from server_app.repositories.reimbursement import (
     reimbursement_record_list_item,
 )
@@ -210,7 +211,7 @@ class WorkflowActionsMixin:
             publish_committed_iacuc_index(file_items, app_ports().save_iacuc_index_file)
             invalidate_data_cache(
                 "assembled_state",
-                "iacuc_index",
+                *IACUC_INDEX_CACHE_KEYS,
                 "principal_identities",
                 "principal_types_by_pi",
                 "applications_by_iacuc",
