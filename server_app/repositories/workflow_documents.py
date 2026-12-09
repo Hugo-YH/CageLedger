@@ -3,7 +3,7 @@
 import json
 
 
-def checked_billing_version_payload(row):
+def checked_billing_version_payload(row, *, fill_identity=False):
     """Validate redundant identities against the relational version and workflow."""
     version = json.loads(row["payload"])
     statement = version.get("statement") if isinstance(version, dict) else None
@@ -20,6 +20,12 @@ def checked_billing_version_payload(row):
         )
     ):
         raise ValueError("结算版本与存档身份不一致，请核查历史记录")
+    if fill_identity:
+        return {
+            **version,
+            "workflowId": workflow_id,
+            "statement": {**statement, "id": version_id, "versionId": version_id, "workflowId": workflow_id},
+        }
     return version
 
 

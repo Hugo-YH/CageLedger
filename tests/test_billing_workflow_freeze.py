@@ -15,7 +15,8 @@ from server_app.composition import (
 )
 from server_app.domains.billing.frozen import frozen_statement, frozen_statement_headers, frozen_statements
 from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacuc_upload
-from server_app.domains.workflow.facade import list_billing_workflow_lines
+from server_app.domains.workflow.application import update_workflow_status
+from server_app.domains.workflow.facade import get_billing_workflow_detail, list_billing_workflow_lines
 from server_app.legacy import initialize_schema
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfExportCache
 from server_app.repositories.quantity_paper_attachments import save_paper_attachment
@@ -252,8 +253,16 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                    '$.statement.workflowId', '$.statement.id', '$.statement.versionId') WHERE id='version-one'""",
             (original,),
         )
-        _, legacy_lines = frozen_statement(self.conn, *key_a, source)
+        stored_legacy = self.conn.execute(
+            "SELECT payload FROM billing_statement_versions WHERE id='version-one'"
+        ).fetchone()[0]
+        legacy_statement, legacy_lines = frozen_statement(self.conn, *key_a, source)
         self.assertEqual(legacy_lines, lines_a)
+        self.assertEqual(legacy_statement, statement_a)
+        self.assertEqual(
+            self.conn.execute("SELECT payload FROM billing_statement_versions WHERE id='version-one'").fetchone()[0],
+            stored_legacy,
+        )
 
     def test_workflow_lines_use_version_membership_in_the_database(self):
         self.insert_workflow("one", "statement_sent", month="2026-08")
@@ -266,6 +275,59 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
         self.conn.execute("UPDATE billing_workflows SET current_version_id='version-two' WHERE id='one'")
         with self.assertRaisesRegex(LookupError, "没有此版本"):
             list_billing_workflow_lines(self.conn, "one")
+        self.assertEqual(get_billing_workflow_detail(self.conn, "one")["currentVersion"], {})
+
+    def test_workflow_transition_cannot_overwrite_another_workflows_version(self):
+        self.insert_workflow("one", "statement_sent", month="2026-08")
+        self.insert_workflow("two", "statement_sent", month="2026-07")
+        self.conn.execute("""UPDATE billing_workflows SET current_version_id='version-two',
+            payload=json_set(payload,'$.currentVersionId','version-two','$.currentVersion.id','version-two') WHERE id='one'""")
+        before = list(self.conn.iterdump())
+        with self.assertRaisesRegex(LookupError, "有效结算单不存在"):
+            update_workflow_status(self.conn, "one", "statement_locked", ADMIN)
+        self.assertEqual(list(self.conn.iterdump()), before)
+
+    def test_workflow_transition_cannot_overwrite_its_own_historical_version(self):
+        self.insert_workflow("one", "statement_sent", month="2026-08")
+        self.conn.execute("""INSERT INTO billing_statement_versions
+            (id,workflow_id,version_no,version_status,workflow_status,generated_at,payload)
+            SELECT 'old-version',workflow_id,0,'voided',workflow_status,generated_at,
+                json_set(payload,'$.id','old-version','$.statement.id','old-version','$.statement.versionId','old-version')
+            FROM billing_statement_versions WHERE id='version-one'""")
+        self.conn.execute("""UPDATE billing_workflows SET
+            payload=json_set(payload,'$.currentVersionId','old-version','$.currentVersion.id','old-version')
+            WHERE id='one'""")
+        before = list(self.conn.iterdump())
+        with self.assertRaisesRegex(ValueError, "当前版本指针不一致"):
+            update_workflow_status(self.conn, "one", "statement_locked", ADMIN)
+        self.assertEqual(list(self.conn.iterdump()), before)
+
+    def test_frozen_feeding_amount_or_quantity_cannot_hide_missing_daily_lines(self):
+        month, source = "2026-08", "pi_merged_quantity_sheet"
+        key = (month, "负责人甲")
+        statement, _ = self.insert_workflow("one", "statement_sent", month=month, pi=key[1])
+        self.conn.execute("DELETE FROM billing_statement_version_lines WHERE version_id='version-one'")
+        original = self.conn.execute(
+            "SELECT payload FROM billing_statement_versions WHERE id='version-one'"
+        ).fetchone()[0]
+        zero = self.conn.execute(
+            "SELECT json_set(?, '$.statement.totalAmount', 0, '$.statement.totalCageDays', 0)", (original,)
+        ).fetchone()[0]
+        for field, value in (("totalAmount", "12.20"), ("totalCageDays", 1), ("totalAnimalDays", 2)):
+            with self.subTest(field=field):
+                self.conn.execute(
+                    "UPDATE billing_statement_versions SET payload=json_set(?, ?, ?) WHERE id='version-one'",
+                    (zero, f"$.statement.{field}", value),
+                )
+                with self.assertRaisesRegex(ValueError, "缺少逐日明细"):
+                    frozen_statement(self.conn, *key, source)
+                self.assertIsInstance(frozen_statements(self.conn, [key], source)[key], ValueError)
+                self.assertIsInstance(frozen_statement_headers(self.conn, [key], source)[key], ValueError)
+        self.conn.execute("UPDATE billing_statement_versions SET payload=? WHERE id='version-one'", (zero,))
+        empty_statement = {**statement, "totalAmount": 0, "totalCageDays": 0}
+        self.assertEqual(frozen_statement(self.conn, *key, source), (empty_statement, []))
+        self.assertEqual(frozen_statements(self.conn, [key], source)[key], (empty_statement, []))
+        self.assertEqual(frozen_statement_headers(self.conn, [key], source)[key], empty_statement)
 
     def test_iacuc_sync_freezes_issued_sources_but_updates_generated_and_unlisted_sheets(self):
         protected = {

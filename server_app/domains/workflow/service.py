@@ -125,8 +125,12 @@ def save_billing_statement_workflow(conn, statement, lines, actor, note, deps):
         return workflow_payload, version_payload, statement, lines, events
 
     workflow_id = existing["id"]
-    current_version = existing.get("currentVersion") or {}
-    current_version_id = current_version.get("id")
+    current_version_id = existing.get("currentVersionId")
+    current_version = {}
+    if current_version_id:
+        current_version = deps.get_billing_version(conn, current_version_id, workflow_id=workflow_id, active_only=True)
+        if not current_version:
+            raise LookupError("当前有效结算单不存在")
     current_workflow_status = existing.get("workflowStatus", deps.WORKFLOW_STATUS_GENERATED)
 
     if current_workflow_status == deps.WORKFLOW_STATUS_GENERATED and current_version_id:
@@ -186,7 +190,7 @@ def save_billing_statement_workflow(conn, statement, lines, actor, note, deps):
 
     void_at = generated_at
     if current_version_id:
-        previous = deps.get_billing_version(conn, current_version_id) or current_version
+        previous = current_version
         previous_statement = dict(previous.get("statement") or {})
         previous_statement["workflowStatus"] = current_workflow_status
         previous_payload = deps.build_version_payload(
@@ -274,7 +278,9 @@ def update_workflow_status(conn, workflow_id, next_status, actor, note, deps, re
     if not workflow:
         raise LookupError("结算流程不存在")
     current_status = workflow.get("workflowStatus", deps.WORKFLOW_STATUS_GENERATED)
-    version = deps.get_billing_version(conn, workflow.get("currentVersionId", ""))
+    version = deps.get_billing_version(
+        conn, workflow.get("currentVersionId", ""), workflow_id=workflow_id, active_only=True
+    )
     if not version:
         raise LookupError("当前有效结算单不存在")
     statement = dict(version.get("statement") or {})
@@ -455,7 +461,9 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
         deps.WORKFLOW_STATUS_LOCKED,
     ):
         raise ValueError("仅已登记或已归档流程可以补录报销单")
-    version = deps.get_billing_version(conn, workflow.get("currentVersionId", ""))
+    version = deps.get_billing_version(
+        conn, workflow.get("currentVersionId", ""), workflow_id=workflow_id, active_only=True
+    )
     if not version:
         raise LookupError("当前有效结算单不存在")
     statement = dict(version.get("statement") or {})

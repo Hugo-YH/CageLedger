@@ -74,12 +74,12 @@ def insert_billing_version(conn, payload, version_no, version_status, workflow_s
 
 
 def update_billing_version(conn, payload, version_no, version_status, workflow_status):
-    conn.execute(
+    result = conn.execute(
         """
         UPDATE billing_statement_versions
         SET version_no = ?, version_status = ?, workflow_status = ?, generated_at = ?,
             voided_at = ?, created_by = ?, payload = ?
-        WHERE id = ?
+        WHERE id = ? AND workflow_id = ?
         """,
         (
             version_no,
@@ -90,8 +90,11 @@ def update_billing_version(conn, payload, version_no, version_status, workflow_s
             payload.get("statement", {}).get("createdBy", ""),
             dump_json(payload),
             payload["id"],
+            payload.get("workflowId", ""),
         ),
     )
+    if result.rowcount != 1:
+        raise LookupError("该结算流程没有此版本")
 
 
 def insert_billing_workflow_event(conn, payload):

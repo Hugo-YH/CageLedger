@@ -13,6 +13,7 @@ from server_app.repositories.billing_candidates import (
     mark_billing_candidate_snapshots_stale_by_pi,
     sync_billing_candidate_snapshot_registry,
 )
+from server_app.repositories.billing_statements import replace_billing_statement_version_lines
 from tests import test_reimbursement_ledger as ledger_fixture
 from tests.test_billing_candidates import seed_quantity_sheet
 
@@ -104,6 +105,9 @@ class CandidateRefreshConcurrencyTests(unittest.TestCase):
         self.reader.execute(
             "UPDATE billing_workflows SET source_type='pi_merged_quantity_sheet',iacuc='pi::A',workflow_status='statement_sent',payload=json_set(payload,'$.pi','A')"
         )
+        replace_billing_statement_version_lines(
+            self.reader, "version-a", [{"date": "2026-09-01", "amount": 10, "cumulative": 10}]
+        )
         self.reader.commit()
         changed = False
 
@@ -113,6 +117,9 @@ class CandidateRefreshConcurrencyTests(unittest.TestCase):
                 changed = True
                 self.writer.execute(
                     "UPDATE billing_statement_versions SET payload=json_set(payload,'$.statement.totalAmount',20) WHERE id='version-a'"
+                )
+                replace_billing_statement_version_lines(
+                    self.writer, "version-a", [{"date": "2026-09-01", "amount": 20, "cumulative": 20}]
                 )
                 mark_billing_candidate_snapshots_stale_by_pi(self.writer, "quantity_sheet", "A", "snapshot-new")
                 self.writer.commit()

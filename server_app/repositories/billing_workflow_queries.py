@@ -12,16 +12,43 @@ from .billing_workflow_projections import (
     billing_workflow_version_row,
 )
 from .person_names import column_predicate, individual_mode, person_options, prepare_person_filters
+from .workflow_documents import checked_billing_version_payload
+
+
+def _checked_workflow_payload(row):
+    if row is None:
+        return None
+    workflow = json.loads(row["payload"])
+    if not isinstance(workflow, dict):
+        raise ValueError("结算流程内容缺失，请核查历史记录")
+    version_id = row["current_version_id"] or ""
+    embedded = workflow.get("currentVersion") or {}
+    if not isinstance(embedded, dict) or any(
+        value not in (None, "", expected)
+        for value, expected in (
+            (workflow.get("id"), row["id"]),
+            (workflow.get("currentVersionId"), version_id),
+            (embedded.get("id"), version_id),
+        )
+    ):
+        raise ValueError("结算流程的当前版本指针不一致，请核查历史记录")
+    return {**workflow, "id": row["id"], "currentVersionId": version_id}
 
 
 def get_billing_workflow_by_key(conn, business_key):
-    row = conn.execute("SELECT payload FROM billing_workflows WHERE business_key = ?", (business_key,)).fetchone()
-    return json.loads(row["payload"]) if row else None
+    return _checked_workflow_payload(
+        conn.execute(
+            "SELECT id,current_version_id,payload FROM billing_workflows WHERE business_key=?", (business_key,)
+        ).fetchone()
+    )
 
 
 def get_billing_workflow(conn, workflow_id):
-    row = conn.execute("SELECT payload FROM billing_workflows WHERE id = ?", (workflow_id,)).fetchone()
-    return json.loads(row["payload"]) if row else None
+    return _checked_workflow_payload(
+        conn.execute(
+            "SELECT id,current_version_id,payload FROM billing_workflows WHERE id=?", (workflow_id,)
+        ).fetchone()
+    )
 
 
 def get_billing_workflow_detail(conn, workflow_id):
@@ -84,6 +111,7 @@ def get_billing_workflow_detail(conn, workflow_id):
         FROM billing_workflows AS workflows
         LEFT JOIN billing_statement_versions AS versions
           ON versions.id = workflows.current_version_id
+         AND versions.workflow_id = workflows.id
         WHERE workflows.id = ?
         """,
         (workflow_id,),
@@ -95,9 +123,13 @@ def get_billing_workflow_detail(conn, workflow_id):
     )
 
 
-def get_billing_version(conn, version_id):
-    row = conn.execute("SELECT payload FROM billing_statement_versions WHERE id = ?", (version_id,)).fetchone()
-    return json.loads(row["payload"]) if row else None
+def get_billing_version(conn, version_id, *, workflow_id=None, active_only=False):
+    row = conn.execute(
+        """SELECT id AS version_id,workflow_id,payload FROM billing_statement_versions
+           WHERE id=? AND (? IS NULL OR workflow_id=?) AND (NOT ? OR version_status='active')""",
+        (version_id, workflow_id, workflow_id, active_only),
+    ).fetchone()
+    return checked_billing_version_payload(row, fill_identity=True) if row else None
 
 
 def list_billing_workflows(conn):

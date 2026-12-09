@@ -99,7 +99,8 @@ def read_lines_many(conn, version_ids, *, validate_only=False):
     Legacy JSON is decoded once rather than once for marker inspection and
     again for the caller. Header-only consumers retain at most 512 successful
     full-source fingerprints; every read still fetches and hashes all source
-    bytes and ordered summaries. Full-line callers always receive parsed rows.
+    bytes and ordered summaries. Validation-only callers receive a verified
+    row count; full-line callers always receive parsed rows.
     No financial values are derived from live inputs.
     """
     identities = list(dict.fromkeys(version_ids))
@@ -138,7 +139,7 @@ def read_lines_many(conn, version_ids, *, validate_only=False):
                     if not _validation_cached(key):
                         _parsed_lines(identity, rows, block)
                         _remember_validation(key)
-                    results[identity] = True
+                    results[identity] = len(rows)
                 else:
                     results[identity] = _parsed_lines(identity, rows, block)
             except ValueError as exc:

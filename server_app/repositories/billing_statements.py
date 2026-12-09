@@ -4,6 +4,7 @@ from server_app.cache import CACHE_MISS, cache_generation, cache_get, cache_key,
 
 from .billing_snapshot_storage import insert_records, read_records, snapshot_write, validate_summary_storage
 from .payload import dump_json
+from .workflow_documents import checked_billing_version_payload
 
 
 def list_billing_statement_lines_for_version(conn, version_id):
@@ -86,19 +87,18 @@ def list_current_billing_statements(conn):
         return cached
     rows = conn.execute(
         """
-        SELECT versions.payload
+        SELECT versions.id AS version_id, versions.workflow_id, versions.payload
         FROM billing_workflows AS workflows
         JOIN billing_statement_versions AS versions
           ON versions.id = workflows.current_version_id
+         AND versions.workflow_id = workflows.id
         ORDER BY workflows.month DESC, workflows.rowid DESC
         """
     ).fetchall()
     statements = []
     for row in rows:
-        version = json.loads(row["payload"])
-        statement = dict(version.get("statement") or {})
-        if statement:
-            statements.append(billing_statement_list_item(statement))
+        version = checked_billing_version_payload(row, fill_identity=True)
+        statements.append(billing_statement_list_item(version["statement"]))
     return cache_set(key, statements, expected_generation=_cache_generation if conn.in_transaction is not True else -1)
 
 
@@ -110,23 +110,21 @@ def get_current_billing_statement(conn, statement_id):
         return cached
     row = conn.execute(
         """
-        SELECT versions.payload
+        SELECT versions.id AS version_id, versions.workflow_id, versions.payload
         FROM billing_statement_versions AS versions
         JOIN billing_workflows AS workflows
           ON workflows.current_version_id = versions.id
+         AND workflows.id = versions.workflow_id
         WHERE versions.id = ?
         """,
         (statement_id,),
     ).fetchone()
     if not row:
         return cache_set(key, None, expected_generation=_cache_generation if conn.in_transaction is not True else -1)
-    version = json.loads(row["payload"])
-    statement = dict(version.get("statement") or {})
-    if not statement:
-        return cache_set(key, None, expected_generation=_cache_generation if conn.in_transaction is not True else -1)
+    version = checked_billing_version_payload(row, fill_identity=True)
     return cache_set(
         key,
-        billing_statement_list_item(statement),
+        billing_statement_list_item(version["statement"]),
         expected_generation=_cache_generation if conn.in_transaction is not True else -1,
     )
 

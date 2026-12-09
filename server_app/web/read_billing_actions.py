@@ -71,8 +71,16 @@ class ReadBillingActionsMixin:
                 return
             attachments = []
             if workflow.get("sourceType") in QUANTITY_SOURCE_TYPES:
-                version = get_billing_version(conn, workflow["currentVersionId"]) or {}
-                attachments = workflow_paper_metadata(conn, workflow, version.get("statement") or {})
+                version_id = workflow["currentVersionId"]
+                try:
+                    version = get_billing_version(conn, version_id, workflow_id=workflow_id)
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
+                    return
+                if version_id and version is None:
+                    self.send_json({"error": "结算流程的当前版本缺失，请核查历史记录"}, HTTPStatus.CONFLICT)
+                    return
+                attachments = workflow_paper_metadata(conn, workflow, version["statement"] if version else {})
             self.send_json(
                 {
                     "workflow": with_withdrawal_capabilities(conn, user, [workflow])[0],

@@ -20,6 +20,7 @@ from PIL import Image, ImageOps
 from pillow_heif import get_file_mimetype, open_heif
 
 from server_app.config import DATA_ROOT
+from server_app.domains.workflow.constants import QUANTITY_SOURCE_TYPES as QUANTITY_SOURCE_TYPES
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, attachment_rows_for_sheets
 
 PAPER_ATTACHMENT_ROOT = DATA_ROOT / "files" / "quantity-sheets"
@@ -27,7 +28,6 @@ MAX_PAPER_FILES = 20
 MAX_PAPER_UPLOAD_BYTES = 30 * 1024 * 1024
 MAX_PAPER_PDF_BYTES = 64 * 1024 * 1024
 MAX_PHOTO_PIXELS = 32_000_000
-QUANTITY_SOURCE_TYPES = ("quantity_sheet", "pi_merged_quantity_sheet")
 _STORED_NAME = re.compile(r"[0-9a-f]{32}\.pdf")
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*]')
 _HEIF_MIME_TYPES = {"image/heic", "image/heif"}

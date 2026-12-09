@@ -1,11 +1,13 @@
 """Build a disposable restore fixture in a child process with private app paths."""
 
+import argparse
 import io
 import json
 import shutil
 
 from PIL import Image
 
+from server_app.composition import generate_billing_statement_by_pi
 from server_app.config import DATA_ROOT, QUARANTINE_FILES_PATH
 from server_app.db import connect_db
 from server_app.domains.animal_management import create_or_update_inspection, submit_inspection
@@ -27,7 +29,7 @@ from tests.test_quarantine import sample_test
 del initialize_schema  # Configure the actual application's initializer, without starting workers.
 
 
-def seed():
+def seed(*, feeding_history=False):
     actor = {"id": "fixture", "username": "fixture", "displayName": "演练测试", "role": "admin", "roomIds": []}
     image = io.BytesIO()
     Image.new("RGB", (8, 8), "blue").save(image, format="PNG")
@@ -50,6 +52,7 @@ def seed():
             (room["id"], room["name"], room["facility"], json.dumps(room)),
         )
         conn.commit()
+        cage_count = 25 if feeding_history else 1
         quantity_sheet = {
             "id": "drill-quantity",
             "month": "2026-11",
@@ -57,10 +60,39 @@ def seed():
             "pi": app["pi"],
             "roomId": room["id"],
             "roomName": room["name"],
-            "rows": [{"date": "2026-11-01", "animalCount": 2, "cageCount": 1, "balanceSource": "manual"}],
+            "rows": [
+                {
+                    "date": "2026-11-01",
+                    "animalCount": cage_count * 2,
+                    "cageCount": cage_count,
+                    "balanceSource": "manual",
+                }
+            ],
         }
         with paper.prepare_paper_attachment([("quantity-sheet.png", png)]) as attachment, conn:
             quantity.save_quantity_sheet(conn, {"sheet": quantity_sheet}, actor, paper_attachment=attachment)
+        feeding = None
+        if feeding_history:
+            request = {"month": quantity_sheet["month"], "pi": app["pi"], "sourceType": "quantity_sheet"}
+            preview_feeding, _, _ = generate_billing_statement_by_pi(conn, request, actor)
+            earlier, _, _ = generate_billing_statement_by_pi(
+                conn,
+                {**request, "persist": True, "initiate": True, "sourceVersions": preview_feeding["sourceVersions"]},
+                actor,
+            )
+            conn.commit()
+            issued, lines, _ = generate_billing_statement_by_pi(
+                conn, {**request, "persist": True, "initiate": True}, actor
+            )
+            conn.commit()
+            feeding = {
+                "earlierVersion": earlier["versionId"],
+                "issuedVersion": issued["versionId"],
+                "amount": issued["totalAmount"],
+                "cageDays": issued["totalCageDays"],
+                "animalDays": issued["totalAnimalDays"],
+                "dailyLines": len(lines),
+            }
         source = {
             "id": "service",
             "month": "2026-10",
@@ -190,10 +222,13 @@ def seed():
                 "paperAttachmentPath": f"quantity-sheets/{attachment.stored_name}",
                 "amount": preview["statement"]["totalAmount"],
                 "serviceDays": preview["statement"]["serviceDayCount"],
+                "feeding": feeding,
             }
         )
     )
 
 
 if __name__ == "__main__":
-    seed()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--feeding-history", action="store_true")
+    seed(feeding_history=parser.parse_args().feeding_history)
