@@ -10,6 +10,7 @@ from server_app.repositories.iacuc import (
     read_iacuc_index,
     read_iacuc_search_index,
 )
+from server_app.runtime_logging import log_stage
 from server_app.web import JsonResponse
 
 
@@ -18,11 +19,13 @@ def iacuc_index_handler(handler, _params):
     if not user:
         return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
     query = parse_qs(urlparse(handler.path).query)
-    with connect_db() as conn:
-        payload = read_iacuc_search_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
+    with log_stage("iacuc_index", "load", component="iacuc", slow_only=True):
+        with connect_db() as conn:
+            payload = read_iacuc_search_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
     q = query.get("q", [""])[0]
     limit = _bounded_int(query.get("limit", [""])[0], 80, 1, 500)
-    result = filter_iacuc_index(payload, q, limit)
+    with log_stage("iacuc_index", "filter", component="iacuc", slow_only=True):
+        result = filter_iacuc_index(payload, q, limit)
     result["items"] = [{key: item.get(key) for key in IACUC_INDEX_CLIENT_KEYS} for item in result["items"]]
     return JsonResponse(result)
 

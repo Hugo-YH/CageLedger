@@ -1,5 +1,6 @@
 """Bounded runtime logs, independent of SQLite and container lifetime."""
 
+import hmac
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ _CONTEXT = ContextVar("cageledger_log_context", default=None)
 _HANDLERS = []
 _RATE_LOCK = threading.Lock()
 _RATE_WINDOWS = OrderedDict()
+_ACTOR_LOG_KEY = os.urandom(32)
 _PREVIOUS_HOOKS = None
 _FIELDS = frozenset(
     {
@@ -146,8 +148,8 @@ def log_operation(operation, *, component):
 
 
 @contextmanager
-def log_stage(operation, stage, *, component):
-    """Time a fixed, non-nested processing stage without recording its input or result."""
+def log_stage(operation, stage, *, component, slow_only=False):
+    """Time a fixed processing stage without recording its input or result."""
     started = time.perf_counter()
     with log_context(component=component, operation=operation, stage=stage):
         try:
@@ -161,7 +163,9 @@ def log_stage(operation, stage, *, component):
                 durationMs=round((time.perf_counter() - started) * 1000, 1),
             )
             raise
-        emit_event(operation + "_stage_completed", durationMs=round((time.perf_counter() - started) * 1000, 1))
+        elapsed = (time.perf_counter() - started) * 1000
+        if not slow_only or elapsed >= config.SLOW_DATABASE_THRESHOLD_MS:
+            emit_event(operation + "_stage_completed", durationMs=round(elapsed, 1))
 
 
 def _frames(error):
@@ -203,6 +207,8 @@ def emit_event(event, *, level=logging.INFO, error=None, rate_limit=False, **fie
     """Never let diagnostics change a business result; omit messages, SQL and values."""
     try:
         data = {**(_CONTEXT.get() or {}), **_safe_fields(fields)}
+        if actor_id := data.get("actorId"):
+            data["actorId"] = hmac.digest(_ACTOR_LOG_KEY, str(actor_id).encode(), "sha256").hex()[:16]
         if rate_limit:
             suppressed = _rate_limit(event, data, error)
             if suppressed is None:

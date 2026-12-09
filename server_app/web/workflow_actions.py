@@ -46,6 +46,7 @@ from server_app.domains.billing.candidates import (
     update_settlement_candidate_snapshot_from_statement,
 )
 from server_app.domains.billing.document_revision import settlement_document_revision
+from server_app.domains.billing.generation import billing_generation_stage
 from server_app.domains.billing.notice_preview import notice_preview
 from server_app.domains.iacuc.importer import parse_iacuc_replacement
 from server_app.domains.iacuc.sync import (
@@ -330,11 +331,13 @@ class WorkflowActionsMixin:
             return
         try:
             with connect_db() as conn:
-                statement, lines, audit_logs = app_ports().generate_billing_statement(conn, body, user)
+                with billing_generation_stage("generate"):
+                    statement, lines, audit_logs = app_ports().generate_billing_statement(conn, body, user)
                 workflow = (
                     get_billing_workflow(conn, statement.get("workflowId", "")) if statement.get("workflowId") else None
                 )
-                conn.commit()
+                with billing_generation_stage("commit"):
+                    conn.commit()
             invalidate_data_cache_prefixes("billing_workflows::", "billing_statements::", "reimbursement_records::")
             self.send_json(
                 {"statement": statement, "lines": lines, "workflow": workflow, "auditLogs": audit_logs},
@@ -357,19 +360,22 @@ class WorkflowActionsMixin:
             notice_only = body.get("view") == "notice" and not body.get("persist") and not body.get("initiate")
             with connect_db() as conn:
                 if refresh_candidate_cache:
-                    begin_write(conn)
+                    with billing_generation_stage("write_lock"):
+                        begin_write(conn)
                 elif not body.get("persist"):
                     conn.execute("BEGIN")
-                statement, lines, audit_logs = app_ports().generate_billing_statement_by_pi(conn, body, user)
+                with billing_generation_stage("generate"):
+                    statement, lines, audit_logs = app_ports().generate_billing_statement_by_pi(conn, body, user)
                 if refresh_candidate_cache:
-                    update_settlement_candidate_snapshot_from_statement(
-                        conn,
-                        clean_text(body.get("month", "")),
-                        clean_text(body.get("pi", "")),
-                        statement,
-                        "quantity_sheet",
-                        statement.get("generatedAt", "") or now_iso(),
-                    )
+                    with billing_generation_stage("candidate_snapshot"):
+                        update_settlement_candidate_snapshot_from_statement(
+                            conn,
+                            clean_text(body.get("month", "")),
+                            clean_text(body.get("pi", "")),
+                            statement,
+                            "quantity_sheet",
+                            statement.get("generatedAt", "") or now_iso(),
+                        )
                 workflow = (
                     get_billing_workflow(conn, statement.get("workflowId", ""))
                     if not notice_only and statement.get("workflowId")
@@ -380,7 +386,8 @@ class WorkflowActionsMixin:
                     if not notice_only and statement.get("workflowId")
                     else None
                 )
-                conn.commit()
+                with billing_generation_stage("commit"):
+                    conn.commit()
             invalidate_data_cache_prefixes("billing_workflows::", "billing_statements::", "reimbursement_records::")
             if refresh_candidate_cache:
                 invalidate_data_cache_prefixes("quantity_sheets::settlement_candidates::")

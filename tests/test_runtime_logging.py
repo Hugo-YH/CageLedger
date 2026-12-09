@@ -98,6 +98,37 @@ class RuntimeLoggingTests(unittest.TestCase):
         self.assertTrue(any(frame["function"].startswith("test_error_") for frame in record["frames"]))
         self.assertTrue(all(set(frame) == {"file", "function", "line"} for frame in record["frames"]))
 
+    def test_actor_correlation_uses_a_process_local_pseudonym(self):
+        identifier = "private-test-actor-unique"
+        with log_context(actorId=identifier, requestId="one"):
+            emit_event("first_actor")
+        emit_event("same_actor", actorId=identifier, requestId="two")
+        emit_event("other_actor", actorId="private-test-actor-other", requestId="three")
+        one, two, three = self.records()[-3:]
+        self.assertEqual(one["actorId"], two["actorId"])
+        self.assertNotEqual(one["actorId"], three["actorId"])
+        self.assertRegex(one["actorId"], r"^[0-9a-f]{16}$")
+        self.assertEqual([row["requestId"] for row in (one, two, three)], ["one", "two", "three"])
+        self.assertNotIn(identifier, (config.LOG_DIR / "runtime.jsonl").read_text())
+
+    def test_optional_slow_stage_suppresses_fast_completions_but_keeps_failures(self):
+        with patch.object(config, "SLOW_DATABASE_THRESHOLD_MS", 10_000), log_context(requestId="sample"):
+            with runtime_logging.log_stage("billing_generation", "applications", component="billing", slow_only=True):
+                pass
+            with (
+                self.assertRaises(ValueError),
+                runtime_logging.log_stage(
+                    "billing_generation", "workflow_snapshot", component="billing", slow_only=True
+                ),
+            ):
+                raise ValueError("private saved record")
+        result = [row for row in self.records() if row["event"].startswith("billing_generation_stage_")]
+        self.assertEqual(
+            [(row["event"], row["stage"], row["requestId"]) for row in result],
+            [("billing_generation_stage_failed", "workflow_snapshot", "sample")],
+        )
+        self.assertNotIn("private saved record", (config.LOG_DIR / "runtime.jsonl").read_text())
+
     def test_request_context_does_not_leak_to_next_request_or_other_thread(self):
         with log_context(requestId="first", component="http"):
             emit_event("first_request")

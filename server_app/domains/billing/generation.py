@@ -37,6 +37,7 @@ from server_app.domains.billing.statements import (
 )
 from server_app.domains.iacuc.rules import normalize_iacuc_number
 from server_app.domains.workflow.constants import WORKFLOW_STATUS_SENT
+from server_app.runtime_logging import log_stage
 from server_app.shared import clean_text, new_id, now_iso
 from server_app.shared.concurrency import StaleWriteError, begin_write, require_exact_version
 
@@ -57,6 +58,10 @@ class BillingGenerationPorts:
     quantity_sheet_detail_context: Callable[..., dict[str, Any]]
     upsert_reimbursement_record_from_statement: Callable[..., Any]
     recalculate_reimbursement_accumulations: Callable[..., Any]
+
+
+def billing_generation_stage(stage):
+    return log_stage("billing_generation", stage, component="billing", slow_only=True)
 
 
 def validate_quantity_sheet_permission(actor, sheet):
@@ -91,8 +96,10 @@ def generate_quantity_sheet_statement(conn, sheet_id, payload, actor, ports):
     # IACUC 分表阶段不应用 PI 免费笼位，避免跨伦理号结算失真。
     free_cages = 0
     rooms = ports.read_rooms_for_quantity_sheets(conn, sheets)
-    applications_by_iacuc = ports.read_applications_by_iacuc(conn)
-    lines = quantity_sheet_statement_lines(sheets, free_cages, rooms, applications_by_iacuc)
+    with billing_generation_stage("applications"):
+        applications_by_iacuc = ports.read_applications_by_iacuc(conn)
+    with billing_generation_stage("daily_lines"):
+        lines = quantity_sheet_statement_lines(sheets, free_cages, rooms, applications_by_iacuc)
     generated_at = now_iso()
     notes = quantity_sheet_free_allowance_notes(lines, generated_date=generated_at)
     iacucs = sorted({normalize_iacuc_number(item.get("iacuc", "")) for item in sheets if item.get("iacuc")})
@@ -140,13 +147,10 @@ def generate_quantity_sheet_statement(conn, sheet_id, payload, actor, ports):
     if not persist:
         return statement, lines, []
 
-    workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
-        conn,
-        statement,
-        lines,
-        actor,
-        f"根据数量统计表生成 {statement_iacuc} {sheet['month']} 饲养费结算单",
-    )
+    with billing_generation_stage("workflow_snapshot"):
+        workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
+            conn, statement, lines, actor, f"根据数量统计表生成 {statement_iacuc} {sheet['month']} 饲养费结算单"
+        )
     event = audit_event(
         actor,
         "billing_statement.generated_from_quantity_sheet",
@@ -158,7 +162,8 @@ def generate_quantity_sheet_statement(conn, sheet_id, payload, actor, ports):
         sheet,
         {"workflow": workflow, "version": version},
     )
-    write_audit_events(conn, [event])
+    with billing_generation_stage("audit"):
+        write_audit_events(conn, [event])
     return statement, lines, merge_audit_logs([], [event])
 
 
@@ -183,7 +188,8 @@ def generate_billing_statement(conn, payload, actor, ports):
             return *frozen, []
 
     occupancies = ports.read_occupancies_for_billing(conn, month, iacuc=iacuc)
-    applications_by_iacuc = ports.read_applications_by_iacuc(conn)
+    with billing_generation_stage("applications"):
+        applications_by_iacuc = ports.read_applications_by_iacuc(conn)
     state = ports.read_billing_state_for_occupancies(conn, occupancies)
     rooms = state["rooms"]
     dates = dates_in_month(month)
@@ -303,13 +309,10 @@ def generate_billing_statement(conn, payload, actor, ports):
     if not persist:
         return statement, lines, []
 
-    workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
-        conn,
-        statement,
-        lines,
-        actor,
-        f"生成 {pi_name} {month} 饲养费结算单",
-    )
+    with billing_generation_stage("workflow_snapshot"):
+        workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
+            conn, statement, lines, actor, f"生成 {pi_name} {month} 饲养费结算单"
+        )
     detail_context = ports.occupancy_detail_context(occupancies, rooms)
     ports.upsert_reimbursement_record_from_statement(conn, workflow, statement, lines, detail_context, "workflow")
     ports.recalculate_reimbursement_accumulations(conn, pi_name)
@@ -324,7 +327,8 @@ def generate_billing_statement(conn, payload, actor, ports):
         None,
         {"workflow": workflow, "version": version},
     )
-    write_audit_events(conn, [event])
+    with billing_generation_stage("audit"):
+        write_audit_events(conn, [event])
     return statement, lines, merge_audit_logs([], [event])
 
 
@@ -350,7 +354,8 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
         raise ValueError("按 PI 合表需要提供项目负责人")
 
     if persist:
-        begin_write(conn)
+        with billing_generation_stage("write_lock"):
+            begin_write(conn)
     expected_versions = payload.get("sourceVersions")
     reviewed = persist and initiate and "sourceVersions" in payload
     if reviewed and (not isinstance(expected_versions, dict) or set(expected_versions) != {"feedingStatement"}):
@@ -373,7 +378,8 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
     iacucs = []
 
     if source_type == "cage_map":
-        applications_by_iacuc = ports.read_applications_by_iacuc(conn)
+        with billing_generation_stage("applications"):
+            applications_by_iacuc = ports.read_applications_by_iacuc(conn)
         occupancies = ports.read_occupancies_for_billing(conn, month, pi=pi_name)
         state = ports.read_billing_state_for_occupancies(conn, occupancies)
         rooms = state["rooms"]
@@ -498,8 +504,10 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
         source_revisions = {item["id"]: item.get("updatedAt", "") for item in sheets}
         iacucs = sorted({normalize_iacuc_number(item.get("iacuc", "")) for item in sheets if item.get("iacuc")})
         rooms = ports.read_rooms_for_quantity_sheets(conn, sheets)
-        applications_by_iacuc = ports.read_applications_by_iacuc(conn)
-        lines = quantity_sheet_statement_lines(sheets, free_cages, rooms, applications_by_iacuc)
+        with billing_generation_stage("applications"):
+            applications_by_iacuc = ports.read_applications_by_iacuc(conn)
+        with billing_generation_stage("daily_lines"):
+            lines = quantity_sheet_statement_lines(sheets, free_cages, rooms, applications_by_iacuc)
         notes = quantity_sheet_free_allowance_notes(lines, generated_date=generated_at)
         statement = {
             "id": new_id("stmt"),
@@ -554,13 +562,10 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
         statement["documentNumber"] = "草稿／未发起"
         statement["sourceVersions"] = {"feedingStatement": revision}
         return statement, lines, []
-    workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
-        conn,
-        statement,
-        lines,
-        actor,
-        f"按 PI 合表生成 {pi_name} {month} 饲养费结算单",
-    )
+    with billing_generation_stage("workflow_snapshot"):
+        workflow, version, statement, lines, workflow_events = ports.save_billing_statement_workflow(
+            conn, statement, lines, actor, f"按 PI 合表生成 {pi_name} {month} 饲养费结算单"
+        )
     if initiate:
         workflow, version, sent_event = ports.update_workflow_status(
             conn, workflow["id"], WORKFLOW_STATUS_SENT, actor, f"按 PI 合表发起 {pi_name} {month} 结算流程"
@@ -596,5 +601,6 @@ def generate_billing_statement_by_pi(conn, payload, actor, ports):
                 {"workflow": workflow, "version": version, "event": sent_event},
             )
         )
-    write_audit_events(conn, audits)
+    with billing_generation_stage("audit"):
+        write_audit_events(conn, audits)
     return statement, lines, merge_audit_logs([], audits)
