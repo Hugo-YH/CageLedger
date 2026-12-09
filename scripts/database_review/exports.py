@@ -1,6 +1,7 @@
 """Compare complete stored bills and calculations without persisting a settlement."""
 
 import io
+import json
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -44,16 +45,19 @@ def clean_calculation(statement, lines):
 def stored_bills(conn, pdf_samples):
     from server_app.domains.billing.settlement_export import build_settlement_workbook
     from server_app.pdf.documents import billing_statement_html, render_billing_statement_pdf
+    from server_app.repositories import workflow_documents
     from server_app.repositories.billing_statements import list_billing_statement_lines_for_version
-    from server_app.repositories.workflow_documents import checked_billing_version_payload
 
     result = {"snapshots": {}, "html": {}, "xlsx": {}, "pdf": {}}
     samples = []
     line_count = 0
+    # The same review script loads each checkout's application modules. Older
+    # baselines still read raw JSON; current code verifies storage identities.
+    validate_version = getattr(workflow_documents, "checked_billing_version_payload", None)
     for row in conn.execute("SELECT id AS version_id,workflow_id,payload FROM billing_statement_versions ORDER BY id"):
         identity = row["version_id"]
-        version = checked_billing_version_payload(row)
-        statement = version["statement"]
+        version = validate_version(row) if validate_version else json.loads(row["payload"])
+        statement = version.get("statement") or {}
         lines = list_billing_statement_lines_for_version(conn, identity)
         line_count += len(lines)
         total = Decimal(str(statement.get("totalAmount", 0)))
