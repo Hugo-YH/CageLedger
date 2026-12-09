@@ -8,6 +8,16 @@ def _payloads(conn, table, where="", params=(), order="rowid"):
     return [json.loads(row[0]) for row in conn.execute(f"SELECT payload FROM {table}{clause} ORDER BY {order}", params)]
 
 
+def read_intake_batches_for_write(conn, batch_ids):
+    return _payloads(
+        conn,
+        "intake_batches",
+        "id IN (SELECT value FROM json_each(?))",
+        (json.dumps(list(batch_ids)),),
+        "updated_at DESC,rowid DESC",
+    )
+
+
 def read_intake_context(conn, batch_ids):
     """Caller holds the write lock; load only records a batch mutation can affect.
 
@@ -15,10 +25,9 @@ def read_intake_context(conn, batch_ids):
     occupancies protect purpose changes; tasks protect rollback and room changes.
     Both scalar and legacy payload links are included without loading other rows.
     """
-    ids = json.dumps(list(dict.fromkeys(batch_ids)))
-    batches = _payloads(
-        conn, "intake_batches", "id IN (SELECT value FROM json_each(?))", (ids,), "updated_at DESC,rowid DESC"
-    )
+    batch_ids = list(dict.fromkeys(batch_ids))
+    ids = json.dumps(batch_ids)
+    batches = read_intake_batches_for_write(conn, batch_ids)
     tasks = _payloads(
         conn,
         "placement_tasks",

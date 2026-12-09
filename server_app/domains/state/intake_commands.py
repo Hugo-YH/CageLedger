@@ -40,7 +40,11 @@ from server_app.repositories.entities import (
 from server_app.repositories.entities import (
     upsert_placement_task as upsert_placement_task_repository,
 )
-from server_app.repositories.intake_transactions import read_intake_context, reserved_card_qr_ids
+from server_app.repositories.intake_transactions import (
+    read_intake_batches_for_write,
+    read_intake_context,
+    reserved_card_qr_ids,
+)
 from server_app.shared import as_int, clean_text, new_id
 from server_app.shared.concurrency import begin_write, require_current_version, require_exact_version
 
@@ -522,7 +526,9 @@ def persist_intake_receipt_confirmations(body, actor, ports):
     with connect_db() as conn:
         begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
-        old_state = read_intake_context(conn, batch_ids)
+        # This action records only the selected batch dates and state. Card and
+        # placement commands retain their own related-record checks.
+        old_state = {"intakeBatches": read_intake_batches_for_write(conn, batch_ids)}
         state = copy.deepcopy(old_state)
         batches_by_id = {batch.get("id"): batch for batch in state.get("intakeBatches", [])}
         missing_ids = [batch_id for batch_id in batch_ids if batch_id not in batches_by_id]

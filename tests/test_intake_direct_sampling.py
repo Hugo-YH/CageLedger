@@ -329,7 +329,19 @@ class DirectSamplingIntakePersistenceTests(unittest.TestCase):
         before_batches = self.bulk_receipt_batches()
         before_database = self.database_snapshot()
         body = self.bulk_receipt_body(before_batches)
-        result = composition.persist_intake_receipt_confirmations(body, self.actor)
+        statements = []
+
+        def traced_connect():
+            conn = self.connect()
+            conn.set_trace_callback(statements.append)
+            return conn
+
+        with patch.object(intake_commands, "connect_db", traced_connect):
+            result = composition.persist_intake_receipt_confirmations(body, self.actor)
+        reads = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT ")]
+        self.assertFalse(
+            any(f"FROM {table}" in sql for sql in reads for table in ("rooms", "placement_tasks", "occupancies"))
+        )
         after_batches = self.stored_batches()
         self.assertEqual(len(result["receipts"]), 2)
         self.assertEqual(len({receipt["id"] for receipt in result["receipts"]}), 2)
