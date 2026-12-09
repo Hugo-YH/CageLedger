@@ -31,19 +31,6 @@ def normalize_id_batch(items, label):
     return [str(item) for item in items if str(item).strip()]
 
 
-def validate_infrastructure_slot_deletes(state, slot_ids):
-    if not slot_ids:
-        return
-    deleting = set(slot_ids)
-    active = [
-        item
-        for item in state.get("occupancies", [])
-        if item.get("slotId") in deleting and item.get("status") in ("active", "reserved")
-    ]
-    if active:
-        raise ValueError("不能移除仍在用或已预约的笼位")
-
-
 def empty_state():
     return {
         "baseRate": 4.5,

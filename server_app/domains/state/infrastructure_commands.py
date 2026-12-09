@@ -16,7 +16,6 @@ from server_app.domains.state.entity_rules import (
     normalize_id_batch,
     validate_entity_payload,
     validate_entity_references,
-    validate_infrastructure_slot_deletes,
 )
 from server_app.persistence.backfills import backfill_quantity_sheet_staff
 from server_app.repositories.billing_candidate_storage import mark_quantity_candidates_for_rooms_stale
@@ -31,7 +30,12 @@ from server_app.repositories.infrastructure import (
     update_room_record,
     update_slot_record,
 )
-from server_app.repositories.infrastructure_transactions import entity_batches, read_infrastructure_context
+from server_app.repositories.infrastructure_transactions import (
+    entity_batches,
+    has_current_occupancy,
+    infrastructure_deletion_scope,
+    read_infrastructure_context,
+)
 from server_app.shared import new_id
 from server_app.shared.concurrency import begin_write
 
@@ -103,6 +107,14 @@ def _validate_manual_codes(state):
         codes.add(code)
 
 
+def _validate_deletions(conn, batches, actor):
+    room_ids, slot_ids = infrastructure_deletion_scope(conn, batches)
+    if actor["role"] != "admin" and not room_ids.issubset(actor.get("roomIds") or []):
+        raise PermissionError("不能删除未授权饲养间的笼架或笼位")
+    if has_current_occupancy(conn, slot_ids):
+        raise ValueError("不能移除仍在用或已预约的笼位")
+
+
 def write_infrastructure_entity(collection, method, item_id, payload, actor, spec):
     started_at = time.perf_counter()
     status = HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK
@@ -110,7 +122,8 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
         begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
         item = _normalize_payload(collection, payload, item_id, method, spec["id_prefix"])
-        old_state = read_infrastructure_context(conn, entity_batches(collection, method, item_id, item))
+        batches = entity_batches(collection, method, item_id, item)
+        old_state = read_infrastructure_context(conn, batches)
         state = json.loads(json.dumps(old_state))
         if method == "POST":
             _insert(state, collection, item)
@@ -121,6 +134,8 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
         else:
             raise ValueError("Unsupported entity write method")
         validate_state_write_permission(actor, old_state, state)
+        if method == "DELETE":
+            _validate_deletions(conn, batches, actor)
         _validate_manual_codes(state)
         events = build_audit_events(actor, old_state, state, updated_at)
         operations = {
@@ -173,12 +188,12 @@ def write_infrastructure(payload, actor):
         for key, collection in (("roomUpdates", "rooms"), ("rackUpdates", "racks")):
             for item in batches[key]:
                 _replace(state, collection, item["id"], item)
-        validate_infrastructure_slot_deletes(state, batches["slotDeletes"])
         for item_id in batches["slotDeletes"]:
             _delete(state, "slots", item_id)
         for item_id in batches["rackDeletes"]:
             _delete(state, "racks", item_id)
         validate_state_write_permission(actor, old_state, state)
+        _validate_deletions(conn, batches, actor)
         _validate_manual_codes(state)
         events = build_audit_events(actor, old_state, state, updated_at)
         for item in batches["rooms"]:

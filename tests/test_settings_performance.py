@@ -148,6 +148,47 @@ class InfrastructureScopeTests(unittest.TestCase):
         with self.connect(self.base) as conn:
             self.assertEqual(list(conn.iterdump()), before)
 
+    def test_deletions_keep_current_occupancy_and_leave_ended_history(self):
+        spec = {"id_prefix": "entity"}
+        with self.connect(self.base) as conn:
+            before = list(conn.iterdump())
+        with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):
+            # The fixture's payload points to a1 and is active; its scalar entry is ended.
+            for collection, identity in (("slots", "a1"), ("racks", "a"), ("rooms", "a")):
+                with self.subTest(collection=collection):
+                    with self.assertRaisesRegex(ValueError, "仍在用或已预约"):
+                        infra.write_infrastructure_entity(collection, "DELETE", identity, {}, ADMIN, spec)
+            with self.assertRaisesRegex(ValueError, "仍在用或已预约"):
+                infra.write_infrastructure({"rackDeletes": ["b", "a"], "slotDeletes": ["b1"]}, ADMIN)
+            with self.assertRaises(PermissionError):
+                infra.write_infrastructure_entity("rooms", "DELETE", "a", {}, STAFF, spec)
+        with self.connect(self.base) as conn:
+            self.assertEqual(list(conn.iterdump()), before)
+            conn.execute("UPDATE occupancies SET status='reserved' WHERE id='legacy'")
+        with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):
+            # The scalar entry now reserves b1 even though the payload points to a1.
+            with self.assertRaisesRegex(ValueError, "仍在用或已预约"):
+                infra.write_infrastructure({"rackDeletes": ["b"]}, ADMIN)
+        with self.connect(self.base) as conn:
+            conn.execute("UPDATE occupancies SET status='ended' WHERE id='legacy'")
+            saved = tuple(conn.execute("SELECT * FROM occupancies WHERE id='legacy'").fetchone())
+        with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):
+            infra.write_infrastructure_entity("rooms", "DELETE", "b", {}, ADMIN, spec)
+        with self.connect(self.base) as conn:
+            self.assertIsNone(conn.execute("SELECT id FROM cage_slots WHERE id='b1'").fetchone())
+            self.assertEqual(tuple(conn.execute("SELECT * FROM occupancies WHERE id='legacy'").fetchone()), saved)
+            self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_legacy_rack_payload_cannot_expand_room_delete_permission(self):
+        with self.connect(self.base) as conn:
+            conn.execute("UPDATE racks SET payload=json_set(payload,'$.roomId','a') WHERE id='b'")
+            before = list(conn.iterdump())
+        with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):
+            with self.assertRaisesRegex(PermissionError, "不能删除未授权饲养间"):
+                infra.write_infrastructure({"rackDeletes": ["b"]}, STAFF)
+        with self.connect(self.base) as conn:
+            self.assertEqual(list(conn.iterdump()), before)
+
     def test_numeric_rack_keeps_its_rule_on_legacy_edit_and_repairs_missing_slots(self):
         rack = {"id": "numeric", "roomId": "a", "name": "数码架", "rows": 2, "cols": 2}
         with patch.object(infra, "connect_db", side_effect=lambda: self.connect(self.base)):

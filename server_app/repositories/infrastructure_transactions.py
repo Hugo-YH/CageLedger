@@ -22,9 +22,8 @@ def _payloads(conn, table, values, order):
 def read_infrastructure_context(conn, batches):
     """Keep the existing mutations/permission diff over their actual dependencies.
 
-    Descendants are needed for cascade deletion; occupancy payloads are needed
-    only for explicit slot deletion's original active/reserved protection.
-    Unrelated history and finance data never participate in these mutations.
+    Descendants are needed for cascade deletion. The deletion guard reads
+    current occupancy directly through the relational scope and its indexes.
     """
     proposed = {
         name: [*batches.get(name, []), *batches.get(updates, [])]
@@ -70,18 +69,46 @@ def read_infrastructure_context(conn, batches):
         )
     room_ids.update(item.get("roomId") for item in [*racks, *proposed["racks"]])
     rooms = _payloads(conn, "rooms", room_ids, "rowid")
-    occupancies = []
-    if batches.get("slotDeletes"):
-        occupancies = [
-            json.loads(row[0])
-            for row in conn.execute(
-                """SELECT payload FROM occupancies
-                WHERE json_extract(payload,'$.slotId') IN (SELECT value FROM json_each(?))
-                AND json_extract(payload,'$.status') IN ('active','reserved') ORDER BY start_date,rowid""",
-                (_ids(batches["slotDeletes"]),),
-            )
-        ]
-    return {"rooms": rooms, "racks": racks, "slots": slots, "occupancies": occupancies}
+    return {"rooms": rooms, "racks": racks, "slots": slots}
+
+
+def infrastructure_deletion_scope(conn, batches):
+    """Resolve the room and slot scope SQLite will actually delete."""
+    rooms = set(batches.get("roomDeletes", []))
+    racks = batches.get("rackDeletes", [])
+    slots = batches.get("slotDeletes", [])
+    if not (rooms or racks or slots):
+        return rooms, []
+    rows = conn.execute(
+        """WITH removed_racks AS (
+               SELECT id,room_id FROM racks WHERE room_id IN (SELECT value FROM json_each(?))
+               UNION SELECT id,room_id FROM racks WHERE id IN (SELECT value FROM json_each(?))
+           ), removed_slots AS (
+               SELECT id,rack_id FROM cage_slots WHERE rack_id IN (SELECT id FROM removed_racks)
+               UNION SELECT id,rack_id FROM cage_slots WHERE id IN (SELECT value FROM json_each(?))
+           )
+           SELECT NULL,room_id FROM removed_racks
+           UNION ALL SELECT s.id,r.room_id FROM removed_slots s LEFT JOIN racks r ON r.id=s.rack_id""",
+        (_ids(rooms), _ids(racks), _ids(slots)),
+    ).fetchall()
+    return rooms.union(row[1] for row in rows), [row[0] for row in rows if row[0] is not None]
+
+
+def has_current_occupancy(conn, slot_ids):
+    if not slot_ids:
+        return False
+    # Check both forms because old structured filters and payload can disagree.
+    ids = _ids(slot_ids)
+    return bool(
+        conn.execute(
+            """SELECT 1 FROM occupancies
+               WHERE slot_id IN (SELECT value FROM json_each(?)) AND status IN ('active','reserved')
+               UNION ALL
+               SELECT 1 FROM occupancies WHERE json_extract(payload,'$.slotId') IN (SELECT value FROM json_each(?))
+               AND json_extract(payload,'$.status') IN ('active','reserved') LIMIT 1""",
+            (ids, ids),
+        ).fetchone()
+    )
 
 
 def entity_batches(collection, method, item_id, item):
