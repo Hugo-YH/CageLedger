@@ -1,7 +1,6 @@
 """Compare complete stored bills and calculations without persisting a settlement."""
 
 import io
-import json
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -46,24 +45,26 @@ def stored_bills(conn, pdf_samples):
     from server_app.domains.billing.settlement_export import build_settlement_workbook
     from server_app.pdf.documents import billing_statement_html, render_billing_statement_pdf
     from server_app.repositories.billing_statements import list_billing_statement_lines_for_version
+    from server_app.repositories.workflow_documents import checked_billing_version_payload
 
     result = {"snapshots": {}, "html": {}, "xlsx": {}, "pdf": {}}
     samples = []
     line_count = 0
-    for row in conn.execute("SELECT id,payload FROM billing_statement_versions ORDER BY id"):
-        version = json.loads(row["payload"])
-        statement = version.get("statement") or {}
-        lines = list_billing_statement_lines_for_version(conn, row["id"])
+    for row in conn.execute("SELECT id AS version_id,workflow_id,payload FROM billing_statement_versions ORDER BY id"):
+        identity = row["version_id"]
+        version = checked_billing_version_payload(row)
+        statement = version["statement"]
+        lines = list_billing_statement_lines_for_version(conn, identity)
         line_count += len(lines)
         total = Decimal(str(statement.get("totalAmount", 0)))
         summed = sum((Decimal(str(line.get("amount", 0))) for line in lines), Decimal(0))
         last = Decimal(str(lines[-1].get("cumulative", 0))) if lines else Decimal(0)
         if not total.is_finite() or abs(total - summed) > Decimal("0.005") or abs(total - last) > Decimal("0.005"):
-            raise ValueError(f"账单头、明细及累计金额不一致: {row['id']}")
-        result["snapshots"][row["id"]] = digest((version, lines))
-        result["html"][row["id"]] = digest(billing_statement_html(statement, lines))
-        result["xlsx"][row["id"]] = excel_digest(build_settlement_workbook([(statement, lines)]))
-        samples.append((row["id"], statement, lines))
+            raise ValueError(f"账单头、明细及累计金额不一致: {identity}")
+        result["snapshots"][identity] = digest((version, lines))
+        result["html"][identity] = digest(billing_statement_html(statement, lines))
+        result["xlsx"][identity] = excel_digest(build_settlement_workbook([(statement, lines)]))
+        samples.append((identity, statement, lines))
     # First cover distinct sources, then the largest statements for page breaks.
     samples.sort(key=lambda item: (-len(item[2]), item[0]))
     selected, sources = [], set()

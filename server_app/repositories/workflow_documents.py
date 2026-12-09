@@ -3,6 +3,37 @@
 import json
 
 
+def checked_billing_version_payload(row):
+    """Validate redundant identities against the relational version and workflow."""
+    version = json.loads(row["payload"])
+    statement = version.get("statement") if isinstance(version, dict) else None
+    if not isinstance(statement, dict) or not statement or not version.get("id"):
+        raise ValueError("结算版本内容缺失，请核查历史记录")
+    version_id, workflow_id = row["version_id"], row["workflow_id"]
+    if version["id"] != version_id or any(
+        value not in (None, "", expected)
+        for value, expected in (
+            (version.get("workflowId"), workflow_id),
+            (statement.get("workflowId"), workflow_id),
+            (statement.get("id"), version_id),
+            (statement.get("versionId"), version_id),
+        )
+    ):
+        raise ValueError("结算版本与存档身份不一致，请核查历史记录")
+    return version
+
+
+def workflow_line_version(conn, workflow_id, version_id):
+    return conn.execute(
+        """SELECT w.current_version_id, v.id AS version_id
+           FROM billing_workflows w
+           LEFT JOIN billing_statement_versions v
+             ON v.workflow_id=w.id AND v.id=COALESCE(NULLIF(?, ''), w.current_version_id)
+           WHERE w.id=?""",
+        (version_id, workflow_id),
+    ).fetchone()
+
+
 def frozen_workflow_versions(conn, keys, source_type, statuses):
     """Select the same latest row as frozen_workflow_version for each PI scope."""
     keys = list(dict.fromkeys(keys))
@@ -13,7 +44,7 @@ def frozen_workflow_versions(conn, keys, source_type, statuses):
         marks = ",".join("?" for _ in statuses)
         rows = conn.execute(
             f"""WITH requested(month,pi) AS (VALUES {scopes})
-                SELECT requested.month,requested.pi,v.payload,v.version_status
+                SELECT requested.month,requested.pi,w.id AS workflow_id,v.id AS version_id,v.payload,v.version_status
                 FROM requested JOIN billing_workflows w
                   ON w.month=requested.month AND COALESCE(json_extract(w.payload,'$.pi'),'')=requested.pi
                 LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
@@ -45,8 +76,8 @@ def frozen_workflow_version(conn, month, pi, source_type, statuses, *, source_id
     elif iacuc:
         scope = f"{scope} AND {iacuc_scope}" if pi else iacuc_scope
         scope_params = [pi, iacuc, iacuc] if pi else [iacuc, iacuc]
-    row = conn.execute(
-        f"""SELECT v.payload, v.version_status
+    return conn.execute(
+        f"""SELECT w.id AS workflow_id, v.id AS version_id, v.payload, v.version_status
             FROM billing_workflows w
             LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
             WHERE w.month=? AND w.source_type=?
@@ -55,11 +86,6 @@ def frozen_workflow_version(conn, month, pi, source_type, statuses, *, source_id
             ORDER BY w.latest_event_at DESC, w.id LIMIT 1""",
         [month, source_type, *scope_params, *statuses],
     ).fetchone()
-    if row is None:
-        return None
-    if not row["payload"] or row["version_status"] != "active":
-        raise ValueError("已发起流程的结算版本缺失，请核查历史记录")
-    return json.loads(row["payload"])
 
 
 def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):

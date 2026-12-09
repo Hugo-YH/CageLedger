@@ -13,7 +13,9 @@ from server_app.composition import (
     generate_billing_statement_by_pi,
     generate_quantity_sheet_statement,
 )
+from server_app.domains.billing.frozen import frozen_statement, frozen_statement_headers, frozen_statements
 from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacuc_upload
+from server_app.domains.workflow.facade import list_billing_workflow_lines
 from server_app.legacy import initialize_schema
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfExportCache
 from server_app.repositories.quantity_paper_attachments import save_paper_attachment
@@ -212,6 +214,58 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
             "SELECT project, pi, owner, funding, updated_at, payload FROM quantity_sheets WHERE id = ?", (sheet_id,)
         ).fetchone()
         return {**dict(row), "payload": json.loads(row["payload"])}
+
+    def test_frozen_reads_reject_conflicting_identities_without_mixing_bills(self):
+        month, source = "2026-08", "pi_merged_quantity_sheet"
+        key_a, key_b = (month, "负责人甲"), (month, "负责人乙")
+        statement_a, lines_a = self.insert_workflow("one", "statement_sent", month=month, pi=key_a[1])
+        statement_b, lines_b = self.insert_workflow("two", "statement_sent", month=month, pi=key_b[1])
+        self.assertNotEqual(lines_a, lines_b)
+        self.assertEqual(frozen_statement(self.conn, *key_a, source), (statement_a, lines_a))
+        original = self.conn.execute(
+            "SELECT payload FROM billing_statement_versions WHERE id='version-one'"
+        ).fetchone()[0]
+
+        for field, identity in (
+            ("$.id", "version-two"),
+            ("$.workflowId", "two"),
+            ("$.statement.workflowId", "two"),
+            ("$.statement.id", "version-two"),
+            ("$.statement.versionId", "version-two"),
+        ):
+            with self.subTest(field=field):
+                self.conn.execute(
+                    "UPDATE billing_statement_versions SET payload=json_set(?, ?, ?) WHERE id='version-one'",
+                    (original, field, identity),
+                )
+                with self.assertRaisesRegex(ValueError, "存档身份不一致"):
+                    frozen_statement(self.conn, *key_a, source)
+                batch = frozen_statements(self.conn, [key_a, key_b], source)
+                self.assertIsInstance(batch[key_a], ValueError)
+                self.assertEqual(batch[key_b], (statement_b, lines_b))
+                headers = frozen_statement_headers(self.conn, [key_a, key_b], source)
+                self.assertIsInstance(headers[key_a], ValueError)
+                self.assertEqual(headers[key_b], statement_b)
+
+        self.conn.execute(
+            """UPDATE billing_statement_versions SET payload=json_remove(?, '$.workflowId',
+                   '$.statement.workflowId', '$.statement.id', '$.statement.versionId') WHERE id='version-one'""",
+            (original,),
+        )
+        _, legacy_lines = frozen_statement(self.conn, *key_a, source)
+        self.assertEqual(legacy_lines, lines_a)
+
+    def test_workflow_lines_use_version_membership_in_the_database(self):
+        self.insert_workflow("one", "statement_sent", month="2026-08")
+        self.insert_workflow("two", "statement_archived", month="2026-07")
+        self.assertEqual(list_billing_workflow_lines(self.conn, "one")["versionId"], "version-one")
+        with self.assertRaisesRegex(LookupError, "没有此版本"):
+            list_billing_workflow_lines(self.conn, "one", "version-two")
+        self.conn.execute("UPDATE billing_statement_versions SET version_status='voided' WHERE id='version-two'")
+        self.assertEqual(list_billing_workflow_lines(self.conn, "two", "version-two")["versionId"], "version-two")
+        self.conn.execute("UPDATE billing_workflows SET current_version_id='version-two' WHERE id='one'")
+        with self.assertRaisesRegex(LookupError, "没有此版本"):
+            list_billing_workflow_lines(self.conn, "one")
 
     def test_iacuc_sync_freezes_issued_sources_but_updates_generated_and_unlisted_sheets(self):
         protected = {

@@ -19,6 +19,7 @@ from server_app.repositories.billing_workflows import (
 from server_app.repositories.billing_workflows import (
     list_billing_workflows_page as list_page_repository,
 )
+from server_app.repositories.workflow_documents import workflow_line_version
 from server_app.shared import clean_text
 
 from .funding_options import current_funding_book_options
@@ -33,16 +34,18 @@ def list_billing_workflows_by_month(conn, month):
 
 
 def list_billing_workflow_lines(conn, workflow_id, version_id=""):
-    workflow = get_billing_workflow(conn, workflow_id)
-    if not workflow:
+    version_id = clean_text(version_id)
+    row = workflow_line_version(conn, workflow_id, version_id)
+    if row is None:
         raise LookupError("结算流程不存在")
-    selected_version_id = clean_text(version_id) or clean_text(workflow.get("currentVersionId", ""))
-    if not selected_version_id:
+    if not version_id and not row["current_version_id"]:
         return {"workflowId": workflow_id, "versionId": "", "lines": []}
+    if not row["version_id"]:
+        raise LookupError("该结算流程没有此版本")
     return {
         "workflowId": workflow_id,
-        "versionId": selected_version_id,
-        "lines": list_billing_statement_line_summaries_for_version(conn, selected_version_id),
+        "versionId": row["version_id"],
+        "lines": list_billing_statement_line_summaries_for_version(conn, row["version_id"]),
     }
 
 
