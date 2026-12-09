@@ -16,9 +16,11 @@ import statistics
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from functools import partial
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -212,7 +214,83 @@ def measure_batch_writes(connections, parents, size, repeats):
     }
 
 
-def compare(service, directory, findings, repeats, batch_rows):
+def measure_concurrent(service, path, expected_total, batch_rows, rounds):
+    ready = Barrier(4, timeout=30)
+    wal_path = path.with_name(path.name + "-wal")
+    with closing(open_database(path)) as conn:
+        if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+            raise AssertionError("Could not reset WAL before concurrent measurement")
+
+    def read_pages():
+        samples = []
+        with closing(open_database(path)) as conn:
+            for _ in range(rounds):
+                ready.wait()
+                started = time.perf_counter()
+                response = service.list_findings(conn, ADMIN, {"view": "summary", "limit": 20})
+                samples.append((time.perf_counter() - started) * 1_000)
+                if response["page"]["total"] != expected_total or len(response["items"]) != min(20, expected_total):
+                    raise AssertionError("Concurrent default page lost findings")
+        return samples
+
+    def write_batches(writer):
+        commits, waits = [], []
+        wal_bytes = 0
+        ids = [f"finding-{row:06}" for row in range(writer * batch_rows, (writer + 1) * batch_rows)]
+        with closing(open_database(path)) as conn:
+            for cycle in range(rounds):
+                status = "resolved" if cycle % 2 else "in_progress"
+                due_at = f"2026-11-{cycle % 27 + 1:02}"
+                updated_at = f"2026-12-{cycle % 27 + 1:02}"
+                rows = [(status, due_at, updated_at, identity) for identity in ids]
+                ready.wait()
+                started = time.perf_counter()
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    acquired = time.perf_counter()
+                    cursor = conn.executemany(
+                        "UPDATE animal_inspection_findings SET status=?, recheck_due_at=?, updated_at=? WHERE id=?",
+                        rows,
+                    )
+                    if cursor.rowcount != batch_rows:
+                        raise AssertionError("Concurrent batch did not update every row")
+                commits.append((time.perf_counter() - started) * 1_000)
+                waits.append((acquired - started) * 1_000)
+                wal_bytes = max(wal_bytes, wal_path.stat().st_size)
+        return commits, waits, wal_bytes
+
+    started = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        readers = [workers.submit(read_pages) for _ in range(2)]
+        writers = [workers.submit(write_batches, writer) for writer in range(2)]
+        reads = [sample for reader in readers for sample in reader.result()]
+        write_results = [writer.result() for writer in writers]
+    elapsed = time.perf_counter() - started
+    commits = [sample for batch, _, _ in write_results for sample in batch]
+    waits = [sample for _, wait, _ in write_results for sample in wait]
+    digest = hashlib.sha256()
+    with closing(open_database(path)) as conn:
+        if (
+            conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+            or conn.execute("PRAGMA foreign_key_check").fetchone()
+        ):
+            raise AssertionError("Concurrent run failed SQLite integrity checks")
+        for row in conn.execute("SELECT * FROM animal_inspection_findings ORDER BY id"):
+            digest.update((json.dumps(tuple(row)) + "\n").encode())
+    return {
+        "listService": percentiles(reads),
+        "batchCommit": percentiles(commits),
+        "acquireWriteLock": percentiles(waits),
+        "holdWriteLockThroughCommit": percentiles([commit - wait for commit, wait in zip(commits, waits, strict=True)]),
+        "maxWalBytesObservedAfterCommit": max(wal_bytes for _, _, wal_bytes in write_results),
+        "listRequests": len(reads),
+        "committedBatches": len(commits),
+        "elapsedSeconds": round(elapsed, 4),
+        "findingsSha256": digest.hexdigest(),
+    }
+
+
+def compare(service, directory, findings, repeats, batch_rows, concurrent_rounds):
     seed_path = directory / "seed.sqlite"
     with closing(open_database(seed_path)) as seed_conn:
         parents = seed(seed_conn, findings)
@@ -255,7 +333,7 @@ def compare(service, directory, findings, repeats, batch_rows):
             paths = (baseline_path, indexed_path)
             fresh = measure_fresh_connections(service, paths, repeats, reads["defaultPage"]["responseSha256"])
             writes = measure_batch_writes((before, after), parents, min(batch_rows, findings), repeats)
-            results["analyzed" if analyzed else "noStatistics"] = {
+            result = {
                 "buildIndexMs": construction,
                 "sizesBeforeWriteBatches": sizes,
                 "databaseGrowthBytes": sizes["indexed"]["databaseBytes"] - sizes["baseline"]["databaseBytes"],
@@ -267,6 +345,16 @@ def compare(service, directory, findings, repeats, batch_rows):
                     for label, path in zip(("baseline", "indexed"), paths, strict=True)
                 },
             }
+            if concurrent_rounds and analyzed:
+                size = min(batch_rows, findings // 2)
+                total = reads["defaultPage"]["exactTotal"] + repeats * min(batch_rows, findings)
+                with patch.object(service, "finding_list_order", new=legacy_order):
+                    baseline = measure_concurrent(service, baseline_path, total, size, concurrent_rounds)
+                indexed = measure_concurrent(service, indexed_path, total, size, concurrent_rounds)
+                if baseline["findingsSha256"] != indexed["findingsSha256"]:
+                    raise AssertionError("Concurrent runs produced different persisted findings")
+                result["concurrentUpdates"] = {"rowsPerBatch": size, "baseline": baseline, "indexed": indexed}
+            results["analyzed" if analyzed else "noStatistics"] = result
     return results
 
 
@@ -275,9 +363,14 @@ def main():
     parser.add_argument("--findings", nargs="+", type=int, default=[10_000, 100_000])
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--write-batch", type=int, default=500)
+    parser.add_argument(
+        "--concurrent-rounds", type=int, default=0, help="Run two readers and two writers after ANALYZE"
+    )
     args = parser.parse_args()
     if min(*args.findings, args.repeats, args.write_batch) < 1:
         parser.error("counts, repeats and batch size must be positive")
+    if args.concurrent_rounds < 0 or (args.concurrent_rounds and min(args.findings) < 2):
+        parser.error("concurrent rounds cannot be negative and require at least two findings")
     with tempfile.TemporaryDirectory(prefix="cageledger-inspection-benchmark-") as temporary:
         root = Path(temporary)
         os.environ.update(
@@ -292,7 +385,9 @@ def main():
         for findings in dict.fromkeys(args.findings):
             directory = root / str(findings)
             directory.mkdir()
-            result["cases"][str(findings)] = compare(service, directory, findings, args.repeats, args.write_batch)
+            result["cases"][str(findings)] = compare(
+                service, directory, findings, args.repeats, args.write_batch, args.concurrent_rounds
+            )
         print(json.dumps(result, indent=2))
 
 
