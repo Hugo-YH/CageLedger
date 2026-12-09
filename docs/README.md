@@ -22,6 +22,7 @@
 | `plan/`、`progress/`                                                   | 专项计划与交接记录。旧索引继续指向对应归档，新任务按需要留下记录 |
 | `analysis/`                                                            | 专项分析和资料，结合各文件的日期与源码基线阅读                   |
 | [数据架构与 SQLite 优化](analysis/2026-12-09-database-architecture.md) | 数据模型、表关系、迁移保护、恢复验证和性能对照                   |
+| [运行日志专项优化](analysis/2026-12-09-runtime-log-optimization.md)    | 反馈同步、写锁、结算及目录请求的日志归因和复测                   |
 | [媒体维护](media/README.md)                                            | 截图采集、原创图示、图注与引用来源的统一维护                     |
 | `templates/`                                                           | 按需使用的记录模板                                               |
 | [性能清单](PERFORMANCE_TODO.md)、[演示记录](DEMO_PREP.md)              | 原路径的历史索引                                                 |
