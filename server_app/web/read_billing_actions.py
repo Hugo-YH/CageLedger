@@ -1,13 +1,27 @@
 """Domain-specific GET adapters; connection and permission boundaries unchanged."""
 
+from contextlib import ExitStack
 from http import HTTPStatus
+from pathlib import Path
+from tempfile import TemporaryFile
 from urllib.parse import parse_qs, urlparse
 
 from server_app.db import connect_db
 from server_app.domains.billing.candidates import list_settlement_candidates
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
 from server_app.domains.quantity.facade import list_quantity_sheets_by_month_pi
-from server_app.domains.quantity.paper_attachments import QUANTITY_SOURCE_TYPES, workflow_paper_metadata
+from server_app.domains.quantity.paper_attachments import (
+    QUANTITY_SOURCE_TYPES,
+    PaperAttachmentUnavailable,
+    pin_paper_zip_attachments,
+    workflow_paper_metadata,
+)
+from server_app.domains.workflow.attachment_exports import (
+    WorkflowAttachmentUnavailable,
+    workflow_attachment_sources,
+    workflow_attachment_zip_filename,
+    write_workflow_attachment_zip,
+)
 from server_app.domains.workflow.facade import (
     current_funding_book_options,
     get_billing_workflow_detail,
@@ -18,12 +32,39 @@ from server_app.domains.workflow.facade import (
     validate_current_billing_statement,
 )
 from server_app.domains.workflow.permissions import with_withdrawal_capabilities
+from server_app.http import send_file_download
 from server_app.shared import clean_text, now_iso
 from server_app.web.pdf_exports import download_billing_statement_pdf
 from server_app.web.ports import app_ports
 
 
 class ReadBillingActionsMixin:
+    def get_billing_workflow_attachment_zip(self, path, workflow_id):
+        if not self.require_user():
+            return
+        with ExitStack() as resources:
+            try:
+                with connect_db() as conn:
+                    conn.execute("BEGIN")
+                    workflow, scans, papers = workflow_attachment_sources(conn, workflow_id)
+                    pinned = pin_paper_zip_attachments(papers)
+                    paper_directory = Path(resources.enter_context(pinned)) if pinned else None
+                output = resources.enter_context(TemporaryFile())
+                write_workflow_attachment_zip(output, workflow_id, scans, papers, paper_directory=paper_directory)
+            except LookupError as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+                return
+            except ValueError as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
+                return
+            except (PaperAttachmentUnavailable, WorkflowAttachmentUnavailable) as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
+                return
+            except OSError:
+                self.send_json({"error": "暂时无法打包结算附件，请稍后重试"}, HTTPStatus.SERVICE_UNAVAILABLE)
+                return
+            send_file_download(self, output, workflow_attachment_zip_filename(workflow), "application/zip")
+
     def get_billing_workflow_attachment_download(self, path, attachment_id):
         self.handle_billing_workflow_attachment_download(attachment_id)
         return

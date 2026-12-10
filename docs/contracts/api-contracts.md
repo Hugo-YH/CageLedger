@@ -447,6 +447,7 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 | `GET`    | `/api/billing-workflows/{id}`                     | 空                                                             | `{ workflow, versions, events }`                                                                                    |
 | `GET`    | `/api/billing-workflows/{id}/funding-options`     | 空                                                             | 关联 IACUC 最新经费本候选项、该 PI 全部已登记经费本号及其来源描述；优先独立 `fundCode`，否则从项目来源/支撑经费提取 |
 | `GET`    | `/api/billing-workflows/{id}/lines`               | `versionId`                                                    | 指定版本明细                                                                                                        |
+| `GET`    | `/api/billing-workflows/{id}/attachments.zip`     | 空                                                             | 下载该流程的已登记扫描件和关联纸质数量统计表 ZIP；无附件返回 404                                                    |
 | `POST`   | `/api/billing-workflows/advance`                  | `{ workflowId, toStatus, note?, registration? }`               | workflow、event、auditLogs；`registration` 含结算单/报销单交回开关、报销单号与金额，实收金额由后端按报销单自动汇总  |
 | `POST`   | `/api/billing-workflows/{id}/reimbursement-forms` | `{ reimbursementForms: [{ formNo, amount }] }`                 | 已登记或已归档流程按现有授权补录报销单，追加到现有报销单并重算实收金额                                              |
 | `DELETE` | `/api/billing-workflows/{id}`                     | `{ note }`（管理员兼容空请求）                                 | 删除结果和审计                                                                                                      |
@@ -456,6 +457,8 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 | `DELETE` | `/api/reimbursement-records/{id}`                 | 空                                                             | `{ ok: true }`                                                                                                      |
 | `POST`   | `/api/reimbursement-records/import-monthly`       | Excel 文件                                                     | 导入摘要                                                                                                            |
 | `POST`   | `/api/reimbursement-records/import-arrears`       | Excel 文件                                                     | 导入摘要                                                                                                            |
+
+附件 ZIP 和流程详情使用相同的已登记附件及纸质表来源，沿用登录鉴权。ZIP 内沿用原文件名称和格式，重名时追加序号。当前版本失效返回 409，附件暂时不可读返回 503。
 
 结算候选列表、流程列表和流程详情返回当前登录账号的 `canWithdraw`；能力字段在共享缓存之后投影，不写入流程或共享缓存。未归档单据允许实际经手人或具有 `billingLockAllowed` 授权的账号填写 `note` 后撤回；锁定授权账号不受创建人或经手人限制：已登记 → 已发起、已发起 → 已生成；已生成可经 `DELETE` 撤销；新增锁定授权不允许跨状态直接删除，已归档仍须先解锁，删除时保留已确认核销保护。经手人由各历史版本的生成、修订、发起、交回登记和报销单补录事件的账号 ID，以及来源数量统计表创建、修改和转移入账审计的账号 ID 判定；兼容已有 `sentBy`、`registeredBy` 和 `reimbursementRecordedBy`。来源优先使用版本保存的 `sourceIds/sourceId`，旧版本缺失时严格匹配账单快照中保存的月份、PI 和 IACUC 范围；不能按登记人员姓名推断。查询批量处理，审计查询使用实体／账号联合索引；无有效账号证据则拒绝。接口在同一写事务中重新校验身份及当前状态。撤回交回登记保留原发起人，撤回原因写入事件和审计，撤销原因写入删除审计；候选、流程、台账及 PDF 缓存按现有范围失效。
 

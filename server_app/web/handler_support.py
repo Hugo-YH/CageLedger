@@ -222,6 +222,9 @@ class HandlerSupportMixin:
     def billing_workflow_attachment_download_route(self, path):
         return route_matchers.billing_workflow_attachment_download_route(path)
 
+    def billing_workflow_attachment_zip_route(self, path):
+        return route_matchers.billing_workflow_attachment_zip_route(path)
+
     def reimbursement_claim_allocation_route(self, path):
         return route_matchers.reimbursement_claim_allocation_route(path)
 

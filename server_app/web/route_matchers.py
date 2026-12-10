@@ -37,6 +37,10 @@ def billing_workflow_attachment_download_route(path):
     return _between(path, "/api/billing-workflows/attachments/", "")
 
 
+def billing_workflow_attachment_zip_route(path):
+    return _between(path, "/api/billing-workflows/", "/attachments.zip")
+
+
 def reimbursement_claim_allocation_route(path):
     return _between(path, "/api/reimbursement-ledger/claims/", "/allocations")
 

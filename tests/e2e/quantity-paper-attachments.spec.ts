@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
   ensureTestInfrastructure,
@@ -19,26 +20,42 @@ const photo = (name: string) => ({
   ),
 });
 
-function zipPdfEntries(path: string): string[] {
+function zipEntries(path: string): Array<{ name: string; pdf: boolean; sha256: string }> {
   const output = execFileSync(
     process.execPath,
     [
       "scripts/run_python.mjs",
       "-c",
       [
-        "import json, sys",
+        "import hashlib, json, sys",
         "from zipfile import ZipFile",
         "with ZipFile(sys.argv[1]) as archive:",
-        "    entries = [entry for entry in archive.infolist() if not entry.is_dir()]",
-        "    for entry in entries:",
-        "        assert archive.read(entry).startswith(b'%PDF-'), entry.filename",
-        "    print(json.dumps(sorted(entry.filename for entry in entries)))",
+        "    entries = []",
+        "    for entry in archive.infolist():",
+        "        if not entry.is_dir():",
+        "            content = archive.read(entry)",
+        "            entries.append(dict(name=entry.filename, pdf=content.startswith(b'%PDF-'),",
+        "                                sha256=hashlib.sha256(content).hexdigest()))",
+        "    print(json.dumps(entries))",
       ].join("\n"),
       path,
     ],
     { encoding: "utf8" },
   );
   return JSON.parse(output);
+}
+
+function zipPdfEntries(path: string): string[] {
+  return zipEntries(path)
+    .map(({ name, pdf }) => {
+      expect(pdf, name).toBe(true);
+      return name;
+    })
+    .sort();
+}
+
+function sha256(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function pdfPageCount(path: string): number {
@@ -99,6 +116,7 @@ test("quantity entry opens help popovers and accepts paper file drops", async ({
 
 test("downloads single and selected paper sheets and settlement bundles, and protects issued sources", async ({
   page,
+  request,
 }) => {
   test.setTimeout(90_000);
   const month = "2026-11";
@@ -250,6 +268,7 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   });
   expect(issued.ok(), await issued.text()).toBe(true);
   const { workflow } = await issued.json();
+  expect((await request.get(`/api/billing-workflows/${workflow.id}/attachments.zip`)).status()).toBe(401);
 
   await page.reload();
   await openSavedQuantitySheets(page);
@@ -283,6 +302,19 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect(mirrored.status(), await mirrored.text()).toBe(409);
   expect((await page.request.get("/api/quantity-sheets/paper-lock-transfer-source")).status()).toBe(404);
 
+  const scans = [
+    ["settlement", { name: "签字结算单.pdf", mimeType: "application/pdf", buffer: await readFile(await pdf.path()) }],
+    ["reimbursement", photo("签字报销单.png")],
+  ] as const;
+  const expectedArchiveContents = new Map<string, string>();
+  for (const [kind, file] of scans) {
+    const uploaded = await page.request.post(`/api/billing-workflows/${workflow.id}/attachments?kind=${kind}`, {
+      multipart: { file },
+    });
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    expectedArchiveContents.set(file.name, sha256(file.buffer));
+  }
+
   const registered = await page.request.post("/api/billing-workflows/advance", {
     data: { workflowId: workflow.id, toStatus: "statement_archived", registration: { signedStatementReturned: true } },
   });
@@ -298,8 +330,20 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
       name === firstName ? attachment.press("Enter") : attachment.click(),
     ]);
     expect(download.suggestedFilename()).toBe(name);
-    expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe("%PDF-");
+    const contents = await readFile(await download.path());
+    expect(contents.subarray(0, 5).toString()).toBe("%PDF-");
+    expectedArchiveContents.set(name, sha256(contents));
   }
+  for (const [, file] of scans)
+    await expect(workflowDetail.getByRole("link").filter({ hasText: file.name })).toBeVisible();
+  const [workflowArchive] = await Promise.all([
+    page.waitForEvent("download"),
+    workflowDetail.getByRole("button", { name: "打包下载", exact: true }).click(),
+  ]);
+  expect(workflowArchive.suggestedFilename()).toBe(`${pi}课题组-结算附件-2026年11月.zip`);
+  const workflowArchiveEntries = zipEntries(await workflowArchive.path());
+  expect(workflowArchiveEntries).toHaveLength(expectedArchiveContents.size);
+  expect(new Map(workflowArchiveEntries.map(({ name, sha256 }) => [name, sha256]))).toEqual(expectedArchiveContents);
 
   const returned = await page.request.post("/api/billing-workflows/advance", {
     data: { workflowId: workflow.id, toStatus: "statement_sent", note: "撤回登记以补传纸质统计表" },

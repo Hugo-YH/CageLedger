@@ -63,6 +63,13 @@ ROUTE_GROUPS = {
         },
         {
             "method": "GET",
+            "paths": ("/api/billing-workflows/{id}/attachments.zip",),
+            "matcher": "billing_workflow_attachment_zip_route",
+            "parameters": ("workflow_id",),
+            "action": "get_billing_workflow_attachment_zip",
+        },
+        {
+            "method": "GET",
             "paths": ("/api/billing-workflows/attachments/{id}",),
             "matcher": "billing_workflow_attachment_download_route",
             "parameters": ("attachment_id",),

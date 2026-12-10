@@ -34,6 +34,10 @@
   overflow-wrap: anywhere;
 }
 
+.workflow-detail-modal .workflow-attachment-archive {
+  margin-block-start: var(--space-4);
+}
+
 [data-feature="workflow"] .workflow-row-actions {
   display: grid;
   grid-template-columns: repeat(3, 64px);

@@ -3,7 +3,7 @@ import { useEffect } from "react";
 
 import type { PagedResponse, ReimbursementDetailResponse, ReimbursementRecord, ReimbursementStatus } from "./contracts";
 import type { QuantitySheetPaperAttachment } from "../../contracts/quantity";
-import { requestJson, requestMultipart } from "./client";
+import { requestDownload, requestJson, requestMultipart } from "./client";
 import { queryKeys } from "./queryKeys";
 import { individualPeople } from "./personNames";
 
@@ -297,6 +297,10 @@ export function useWorkflowDetail(workflowId: string) {
     enabled: Boolean(workflowId),
     staleTime: 0,
   });
+}
+
+export function downloadWorkflowAttachmentArchive(workflowId: string) {
+  return requestDownload(`/api/billing-workflows/${encodeURIComponent(workflowId)}/attachments.zip`);
 }
 
 export async function uploadWorkflowAttachment(

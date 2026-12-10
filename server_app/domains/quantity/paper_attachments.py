@@ -233,7 +233,7 @@ def open_paper_attachment(row, *, attachment_directory=None):
         raise PaperAttachmentUnavailable("纸质附件文件暂时不可读取") from exc
 
 
-def _filename_stem(text):
+def archive_filename_stem(text):
     clean = "".join(char for char in text if not unicodedata.category(char).startswith("C"))
     clean = _INVALID_FILENAME.sub("_", clean)
     return clean.encode("utf-8")[:220].decode("utf-8", "ignore").strip(" .")
@@ -248,7 +248,7 @@ def _paper_filename(row):
     pi = f"{row['pi']}课题组 " if row["pi"] else ""
     manager = f" {row['room_manager']}" if row["room_manager"] else ""
     name = f"{pi}{row['iacuc']}-数量统计表（{_month_label(row['month'])}）{row['room_name'] or ''}{manager}"
-    return f"{_filename_stem(name)}.pdf"
+    return f"{archive_filename_stem(name)}.pdf"
 
 
 def paper_metadata(row):
@@ -291,7 +291,7 @@ def _unique_archive_name(stem, extension, used):
 
 
 def _pi_folder_name(pi):
-    name = _filename_stem(pi or "未填写项目负责人") or "未填写项目负责人"
+    name = archive_filename_stem(pi or "未填写项目负责人") or "未填写项目负责人"
     if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".", 1)[0], re.IGNORECASE):
         return f"_{name}"
     return name
@@ -306,25 +306,28 @@ class _PaperZip:
         self.used_folders = set()
         self.used_files = set()
 
-    def _member(self, pi, filename):
-        stem = filename.removesuffix(".pdf")
+    def _member(self, pi, stem, extension):
         if self.grouped:
             if pi not in self.folders:
                 self.folders[pi] = _unique_archive_name(_pi_folder_name(pi), "", self.used_folders)
             stem = f"{self.folders[pi]}/{stem}"
-        return _unique_archive_name(stem, ".pdf", self.used_files)
+        return _unique_archive_name(stem, extension, self.used_files)
 
     def add_attachment(self, row, *, pi=None):
         pi = row["pi"] if pi is None else pi
-        with (
-            open_paper_attachment(row, attachment_directory=self.attachment_directory) as source,
-            self.archive.open(self._member(pi, _paper_filename(row)), "w") as member,
-        ):
+        with open_paper_attachment(row, attachment_directory=self.attachment_directory) as source:
+            self.add_file(source, _paper_filename(row), pi=pi)
+
+    def add_file(self, source, filename, *, pi=""):
+        stem, extension = os.path.splitext(filename)
+        stem = archive_filename_stem(stem) or "附件"
+        extension = archive_filename_stem(extension)
+        with self.archive.open(self._member(pi, stem, f".{extension}" if extension else ""), "w") as member:
             shutil.copyfileobj(source, member)
 
     def add_summary(self, pi, filename, content):
         filename = "".join(char for char in filename if not unicodedata.category(char).startswith("C"))
-        self.archive.writestr(self._member(pi, filename), content)
+        self.archive.writestr(self._member(pi, filename.removesuffix(".pdf"), ".pdf"), content)
 
 
 @contextmanager
@@ -340,4 +343,4 @@ def write_paper_zip(rows, output):
 
 
 def paper_zip_filename(month, pi):
-    return f"{_filename_stem(f'{pi}课题组-数量统计表（{_month_label(month)}）')}.zip"
+    return f"{archive_filename_stem(f'{pi}课题组-数量统计表（{_month_label(month)}）')}.zip"

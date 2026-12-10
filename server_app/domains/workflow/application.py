@@ -128,6 +128,10 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
     )
 
 
+def workflow_attachment_path(workflow_id, stored_name):
+    return REIMBURSEMENT_ATTACHMENTS_PATH / "workflows" / workflow_id / stored_name
+
+
 def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, body, content_type):
     workflow = get_billing_workflow(conn, workflow_id)
     if not workflow:
@@ -145,7 +149,7 @@ def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, bo
     attachment_id = new_id("bwf-att")
     suffix = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}[mime_type]
     stored_name = f"{attachment_id}{suffix}"
-    target = REIMBURSEMENT_ATTACHMENTS_PATH / "workflows" / workflow_id / stored_name
+    target = workflow_attachment_path(workflow_id, stored_name)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(body)
     now = now_iso()
@@ -213,7 +217,7 @@ def get_billing_workflow_attachment(conn, actor, attachment_id):
         "createdByName": row["created_by_name"],
         "createdAt": row["created_at"],
     }
-    target = REIMBURSEMENT_ATTACHMENTS_PATH / "workflows" / item["workflowId"] / item["storedName"]
+    target = workflow_attachment_path(item["workflowId"], item["storedName"])
     if not target.is_file():
         raise LookupError("结算流程附件文件不存在")
     return item, target.read_bytes()

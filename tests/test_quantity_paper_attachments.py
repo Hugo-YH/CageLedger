@@ -85,6 +85,16 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
                 [(48.0, 96.0), (111.0, 222.0), (333.0, 444.0), (96.0, 48.0)],
             )
 
+    def test_mixed_attachment_zip_keeps_scan_names_flat_and_case_insensitively_unique(self):
+        output = BytesIO()
+        with paper.open_paper_zip(output, grouped=False) as archive:
+            archive.add_file(BytesIO(b"scan one"), "../报销单.JPEG")
+            archive.add_file(BytesIO(b"scan two"), "../报销单.jpeg")
+        with zipfile.ZipFile(output) as zipped:
+            self.assertEqual(zipped.namelist(), ["_报销单.JPEG", "_报销单 (2).jpeg"])
+            self.assertEqual(zipped.read("_报销单.JPEG"), b"scan one")
+            self.assertEqual(zipped.read("_报销单 (2).jpeg"), b"scan two")
+
     def test_invalid_input_and_rolled_back_save_leave_existing_attachment_intact(self):
         self.save("a", [("original.pdf", pdf())])
         original = stored_name(self.conn, "a")

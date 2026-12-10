@@ -1,5 +1,6 @@
 import { formatPersonNames } from "../../../../domain/personNames";
 import { DownloadOutlined } from "@ant-design/icons";
+import { useMutation } from "@tanstack/react-query";
 import { Button, Descriptions, Flex, Tag, Timeline, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useState } from "react";
@@ -9,8 +10,9 @@ import type { QuantitySheetPaperAttachment } from "../../../../contracts/quantit
 import { ReimbursementReturnTag } from "../../../components/BillingTags";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
 import type { BillingWorkflow, BillingWorkflowEvent } from "../../../api/workflows";
-import { useWorkflowDetail } from "../../../api/workflows";
+import { downloadWorkflowAttachmentArchive, useWorkflowDetail } from "../../../api/workflows";
 import { formatDateTime, formatMoney, PageSkeleton } from "../../../components/WorkspaceUi";
+import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { PaperAttachmentDownloadButton } from "../../billing/components/PaperAttachmentDownloadButton";
 import { QueryFeedback } from "./LedgerListShared";
 
@@ -134,6 +136,12 @@ function WorkflowDetailContent({
   const workflowAttachments = workflow.attachments || [];
   const paperAttachments = target.quantitySheetAttachments || [];
   const [expandedHistory, setExpandedHistory] = useState<Set<string>>(() => new Set());
+  const feedback = useOperationFeedback();
+  const downloadArchive = useMutation({
+    mutationFn: downloadWorkflowAttachmentArchive,
+    onSuccess: (fileName) => feedback.success("结算附件已开始下载", fileName),
+    onError: (error) => feedback.error("结算附件下载失败", error.message),
+  });
 
   const revised = Number(workflow?.currentVersionNo || 1) > 1;
   const reimbursementRequired = workflow?.reimbursementRequired ?? Number(workflow?.totalAmount || 0) > 0;
@@ -378,9 +386,18 @@ function WorkflowDetailContent({
             ))}
           </Flex>
         ) : null}
-        {!workflowAttachments.length && !paperAttachments.length ? (
+        {workflowAttachments.length || paperAttachments.length ? (
+          <Button
+            className="workflow-attachment-archive"
+            icon={<DownloadOutlined aria-hidden />}
+            loading={downloadArchive.isPending}
+            onClick={() => downloadArchive.mutate(workflow.id)}
+          >
+            打包下载
+          </Button>
+        ) : (
           <Typography.Text type="secondary">无附件</Typography.Text>
-        ) : null}
+        )}
       </section>
     </div>
   );
