@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+import logging
 import mimetypes
+from contextlib import ExitStack
+from io import BytesIO
 
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.config import REIMBURSEMENT_ATTACHMENTS_PATH
@@ -48,7 +51,9 @@ from server_app.domains.workflow.service import (
 from server_app.domains.workflow.service import (
     update_workflow_status as update_workflow_status_service,
 )
+from server_app.runtime_logging import emit_event
 from server_app.shared import as_float, as_int, clean_text, new_id, now_iso
+from server_app.shared.photo_pdf import write_photo_pdf
 
 
 def workflow_service_ports():
@@ -132,9 +137,19 @@ def workflow_attachment_path(workflow_id, stored_name):
     return REIMBURSEMENT_ATTACHMENTS_PATH / "workflows" / workflow_id / stored_name
 
 
+def _cleanup_failed_workflow_upload(conn, target, attachment_id):
+    try:
+        if conn.in_transaction:
+            conn.rollback()
+        row = conn.execute("SELECT 1 FROM billing_workflow_attachments WHERE id = ?", (attachment_id,)).fetchone()
+        if row is None:
+            target.unlink(missing_ok=True)
+    except Exception:
+        emit_event("billing_workflow_attachment_cleanup_uncertain", level=logging.WARNING, rate_limit=True)
+
+
 def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, body, content_type):
-    workflow = get_billing_workflow(conn, workflow_id)
-    if not workflow:
+    if not get_billing_workflow(conn, workflow_id):
         raise LookupError("结算流程不存在")
     if kind not in ("settlement", "reimbursement"):
         raise ValueError("附件类型仅支持 settlement 或 reimbursement")
@@ -145,13 +160,17 @@ def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, bo
     mime_type, _ = mimetypes.guess_type(filename or "")
     if mime_type not in ("application/pdf", "image/jpeg", "image/png"):
         raise ValueError("仅支持 PDF、JPEG 或 PNG 附件")
+    if mime_type != "application/pdf":
+        with BytesIO() as pdf:
+            write_photo_pdf(body, pdf, formats=("JPEG", "PNG"))
+            body = pdf.getvalue()
+        filename = f"{filename.rsplit('.', 1)[0]}.pdf"
+
     digest = hashlib.sha256(body).hexdigest()
     attachment_id = new_id("bwf-att")
-    suffix = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}[mime_type]
-    stored_name = f"{attachment_id}{suffix}"
+    stored_name = f"{attachment_id}.pdf"
     target = workflow_attachment_path(workflow_id, stored_name)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(body)
     now = now_iso()
     item = {
         "id": attachment_id,
@@ -159,33 +178,13 @@ def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, bo
         "kind": kind,
         "originalName": clean_text(filename) or stored_name,
         "storedName": stored_name,
-        "mimeType": mime_type,
+        "mimeType": "application/pdf",
         "sizeBytes": len(body),
         "sha256": digest,
         "createdBy": actor.get("id", ""),
         "createdByName": actor.get("displayName", ""),
         "createdAt": now,
     }
-    conn.execute(
-        """INSERT INTO billing_workflow_attachments
-           (id, workflow_id, kind, original_name, stored_name, mime_type, size_bytes, sha256,
-            created_by, created_by_name, created_at, payload)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            item["id"],
-            item["workflowId"],
-            item["kind"],
-            item["originalName"],
-            item["storedName"],
-            item["mimeType"],
-            item["sizeBytes"],
-            item["sha256"],
-            item["createdBy"],
-            item["createdByName"],
-            item["createdAt"],
-            json.dumps(item, ensure_ascii=False),
-        ),
-    )
     event = audit_event(
         actor,
         "billing_workflow.attachment_uploaded",
@@ -197,8 +196,33 @@ def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, bo
         None,
         item,
     )
-    write_audit_events(conn, [event])
-    conn.commit()
+    with ExitStack() as cleanup:
+        with target.open("xb") as stored:
+            cleanup.callback(_cleanup_failed_workflow_upload, conn, target, attachment_id)
+            stored.write(body)
+        conn.execute(
+            """INSERT INTO billing_workflow_attachments
+               (id, workflow_id, kind, original_name, stored_name, mime_type, size_bytes, sha256,
+                created_by, created_by_name, created_at, payload)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                item["id"],
+                item["workflowId"],
+                item["kind"],
+                item["originalName"],
+                item["storedName"],
+                item["mimeType"],
+                item["sizeBytes"],
+                item["sha256"],
+                item["createdBy"],
+                item["createdByName"],
+                item["createdAt"],
+                json.dumps(item, ensure_ascii=False),
+            ),
+        )
+        write_audit_events(conn, [event])
+        conn.commit()
+        cleanup.pop_all()
     return {"item": item, "auditLogs": merge_audit_logs([], [event])}
 
 

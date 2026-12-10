@@ -45,7 +45,7 @@ export function WorkflowScanUpload({
           {
             uid: attachment?.id || "selected-scan",
             name: complete && attachment ? attachment.originalName : selected!.name,
-            size: selected?.size || attachment?.sizeBytes,
+            size: complete && attachment ? attachment.sizeBytes : selected?.size,
             status: status || "done",
             url:
               complete && attachment
@@ -81,7 +81,9 @@ export function WorkflowScanUpload({
         </Button>
       ) : null}
       {validationError ? <Alert role="alert" showIcon type="error" title={validationError} /> : null}
-      <Typography.Text type="secondary">选填；支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。</Typography.Text>
+      <Typography.Text type="secondary">
+        选填。支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。
+      </Typography.Text>
     </Flex>
   );
 }

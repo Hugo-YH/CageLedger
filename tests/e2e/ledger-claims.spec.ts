@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { ensureTestInfrastructure, expect, openBillingNavigation, test } from "./fixtures";
 
 const month = new Date().toISOString().slice(0, 7);
@@ -244,8 +245,12 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   const pi = `E2E 重新登记负责人 ${Date.now()}`;
   const monthLabel = `${month.replace("-", "年")}月`;
   const settlementName = `${pi}课题组-实验动物饲养费核算汇总表-${monthLabel}.pdf`;
-  const reimbursementName = `${pi}课题组-日常报销单-${monthLabel}-72.75元.png`;
-  const settlementScan = Buffer.from("%PDF-1.4\nsettlement scan");
+  const reimbursementName = `${pi}课题组-日常报销单-${monthLabel}-72.75元.pdf`;
+  const settlementScan = execFileSync(process.execPath, [
+    "scripts/run_python.mjs",
+    "-c",
+    "import sys; from PIL import Image; Image.new('RGB', (40, 60), 'lavender').save(sys.stdout.buffer, 'JPEG')",
+  ]);
   const reimbursementScan = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7xUAAAAASUVORK5CYII=",
     "base64",
@@ -294,9 +299,10 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await row.getByRole("button", { name: "登记" }).click();
   let modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
+  await expect(modal.getByText(/图片上传后会转换为 PDF/)).toBeVisible();
   await modal.locator('input[type="file"]').setInputFiles({
-    name: "settlement-scan.pdf",
-    mimeType: "application/pdf",
+    name: "settlement-scan.jpg",
+    mimeType: "image/jpeg",
     buffer: settlementScan,
   });
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
@@ -348,16 +354,23 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(detail).toContainText("BX-RE-001");
   await expect(detail).toContainText("备注：结算单已由项目组交回");
   await expect(detail).toContainText("备注：报销单材料齐全");
-  for (const [fileName, bytes] of [
-    [settlementName, settlementScan],
-    [reimbursementName, reimbursementScan],
-  ] as const) {
+  for (const fileName of [settlementName, reimbursementName]) {
     const link = detail.getByRole("link").filter({ hasText: fileName });
     await expect(link).toHaveAttribute("href", /\/api\/billing-workflows\/attachments\//);
     const download = await page.request.get((await link.getAttribute("href"))!);
     expect(download.ok()).toBeTruthy();
+    expect(download.headers()["content-type"]).toBe("application/pdf");
     expect(download.headers()["content-disposition"]).toContain(`filename*=UTF-8''${encodeURIComponent(fileName)}`);
-    expect(await download.body()).toEqual(bytes);
+    const pages = execFileSync(
+      process.execPath,
+      [
+        "scripts/run_python.mjs",
+        "-c",
+        "import io, sys; from pypdf import PdfReader; print(len(PdfReader(io.BytesIO(sys.stdin.buffer.read())).pages))",
+      ],
+      { input: await download.body(), encoding: "utf8" },
+    );
+    expect(pages.trim()).toBe("1");
   }
   const history = detail.getByText("历史修改（2 条）");
   await expect(history).toBeVisible();

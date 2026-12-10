@@ -17,6 +17,7 @@ from server_app.domains.quantity import paper_attachments as paper
 from server_app.domains.quantity.facade import get_quantity_sheet
 from server_app.legacy import initialize_schema
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, stored_name
+from server_app.shared import photo_pdf
 from server_app.shared.concurrency import StaleWriteError
 from server_app.web import handler_support
 
@@ -146,7 +147,7 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
         for filename, body, message in invalid_inputs:
             with self.subTest(filename=filename), self.assertRaisesRegex(ValueError, message):
                 self.save("guarded", [(filename, body)])
-        with patch.object(paper, "MAX_PHOTO_PIXELS", 100), self.assertRaisesRegex(ValueError, "3200 万像素"):
+        with patch.object(photo_pdf, "MAX_PHOTO_PIXELS", 100), self.assertRaisesRegex(ValueError, "3200 万像素"):
             self.save("guarded", [("phone.heic", heic)])
         self.assertEqual(stored_name(self.conn, "guarded"), original)
         self.assertEqual([path.name for path in self.root.iterdir()], [original])

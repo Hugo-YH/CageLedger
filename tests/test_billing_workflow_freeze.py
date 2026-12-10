@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import sqlite3
@@ -8,6 +9,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
+from PIL import Image
+from pypdf import PdfReader
+
 from server_app.composition import (
     generate_billing_statement,
     generate_billing_statement_by_pi,
@@ -15,6 +19,7 @@ from server_app.composition import (
 )
 from server_app.domains.billing.frozen import frozen_statement, frozen_statement_headers, frozen_statements
 from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacuc_upload
+from server_app.domains.workflow import application as workflow_application
 from server_app.domains.workflow.application import update_workflow_status
 from server_app.domains.workflow.facade import get_billing_workflow_detail, list_billing_workflow_lines
 from server_app.legacy import initialize_schema
@@ -57,6 +62,53 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
 
     def tearDown(self):
         self.conn.close()
+
+    def test_scan_upload_describes_the_stored_pdf_bytes(self):
+        self.insert_workflow("scan-workflow", "statement_sent", month="2026-11")
+        photo = io.BytesIO()
+        with Image.new("RGBA", (30, 50), (50, 90, 110, 128)) as image:
+            image.save(photo, "PNG")
+        stem = "王力课题组-日常报销单-2026年11月-123.45元"
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(workflow_application, "REIMBURSEMENT_ATTACHMENTS_PATH", Path(root)),
+        ):
+            item = workflow_application.add_billing_workflow_attachment(
+                self.conn, ADMIN, "scan-workflow", "reimbursement", f"{stem}.PNG", photo.getvalue(), "image/png"
+            )["item"]
+            downloaded, body = workflow_application.get_billing_workflow_attachment(self.conn, ADMIN, item["id"])
+            stored = Path(root) / "workflows" / "scan-workflow" / item["storedName"]
+            self.assertEqual(stored.suffix, ".pdf")
+            self.assertEqual(stored.read_bytes(), body)
+            self.assertEqual(downloaded["originalName"], f"{stem}.pdf")
+            self.assertEqual(downloaded["mimeType"], "application/pdf")
+            self.assertEqual(downloaded["sizeBytes"], len(body))
+            self.assertEqual(item["sha256"], hashlib.sha256(body).hexdigest())
+            self.assertEqual(len(PdfReader(io.BytesIO(body)).pages), 1)
+
+    def test_scan_decode_and_audit_failures_publish_no_attachment(self):
+        self.insert_workflow("scan-workflow", "statement_sent", month="2026-11")
+        self.conn.commit()
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(workflow_application, "REIMBURSEMENT_ATTACHMENTS_PATH", Path(root)),
+        ):
+            with self.assertRaisesRegex(ValueError, "照片无法读取"):
+                workflow_application.add_billing_workflow_attachment(
+                    self.conn, ADMIN, "scan-workflow", "settlement", "扫描件.jpg", b"invalid JPEG", "image/jpeg"
+                )
+            photo = io.BytesIO()
+            with Image.new("RGB", (20, 20), "white") as image:
+                image.save(photo, "JPEG")
+            with (
+                patch.object(workflow_application, "write_audit_events", side_effect=RuntimeError("audit failed")),
+                self.assertRaisesRegex(RuntimeError, "audit failed"),
+            ):
+                workflow_application.add_billing_workflow_attachment(
+                    self.conn, ADMIN, "scan-workflow", "settlement", "扫描件.jpg", photo.getvalue(), "image/jpeg"
+                )
+            self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM billing_workflow_attachments").fetchone()[0], 0)
+            self.assertEqual(list(Path(root).rglob("*.pdf")), [])
 
     def insert_sheet(self, sheet_id, *, month, pi="王力", iacuc=IACUC, updated_at="2026-09-01T00:00:00+00:00"):
         payload = {

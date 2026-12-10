@@ -302,17 +302,22 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect(mirrored.status(), await mirrored.text()).toBe(409);
   expect((await page.request.get("/api/quantity-sheets/paper-lock-transfer-source")).status()).toBe(404);
 
+  const settlementScan = {
+    name: "签字结算单.pdf",
+    mimeType: "application/pdf",
+    buffer: await readFile(await pdf.path()),
+  };
   const scans = [
-    ["settlement", { name: "签字结算单.pdf", mimeType: "application/pdf", buffer: await readFile(await pdf.path()) }],
-    ["reimbursement", photo("签字报销单.png")],
-  ] as const;
+    { kind: "settlement", file: settlementScan, name: settlementScan.name },
+    { kind: "reimbursement", file: photo("签字报销单.png"), name: "签字报销单.pdf" },
+  ];
   const expectedArchiveContents = new Map<string, string>();
-  for (const [kind, file] of scans) {
+  for (const { kind, file, name } of scans) {
     const uploaded = await page.request.post(`/api/billing-workflows/${workflow.id}/attachments?kind=${kind}`, {
       multipart: { file },
     });
     expect(uploaded.status(), await uploaded.text()).toBe(201);
-    expectedArchiveContents.set(file.name, sha256(file.buffer));
+    expect((await uploaded.json()).item).toMatchObject({ originalName: name, mimeType: "application/pdf" });
   }
 
   const registered = await page.request.post("/api/billing-workflows/advance", {
@@ -334,8 +339,17 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
     expect(contents.subarray(0, 5).toString()).toBe("%PDF-");
     expectedArchiveContents.set(name, sha256(contents));
   }
-  for (const [, file] of scans)
-    await expect(workflowDetail.getByRole("link").filter({ hasText: file.name })).toBeVisible();
+  for (const { kind, name } of scans) {
+    const link = workflowDetail.getByRole("link").filter({ hasText: name });
+    await expect(link).toBeVisible();
+    const download = await page.request.get((await link.getAttribute("href"))!);
+    expect(download.ok(), await download.text()).toBe(true);
+    expect(download.headers()["content-type"]).toBe("application/pdf");
+    const contents = await download.body();
+    expect(contents.subarray(0, 5).toString()).toBe("%PDF-");
+    if (kind === "settlement") expect(contents).toEqual(settlementScan.buffer);
+    expectedArchiveContents.set(name, sha256(contents));
+  }
   const [workflowArchive] = await Promise.all([
     page.waitForEvent("download"),
     workflowDetail.getByRole("button", { name: "打包下载", exact: true }).click(),

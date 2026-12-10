@@ -2069,8 +2069,8 @@
           "method": "POST",
           "path": "/api/billing-workflows/{id}/attachments",
           "purpose": "上传单据附件",
-          "request": "multipart file，kind",
-          "response": "{item}",
+          "request": "multipart file（PDF、JPEG、PNG，≤30 MiB），kind",
+          "response": "{item}；JPEG、PNG 转为单页 PDF，返回保存后的文件名、类型和大小",
           "protection": "upload",
           "permission": "login",
           "notes": "现有上传服务仅核对流程存在、类型、大小和文件；未按经手人或锁定状态限制。本轮保留现状，不宣称已补齐该权限边界。"
