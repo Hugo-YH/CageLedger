@@ -3,6 +3,16 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.40.3",
+    build: "312",
+    releasedAt: "2026-12-10",
+    title: "结算与报销附件",
+    items: [
+      "交回登记上传的结算单和报销单按课题组、结算月份及单据类型自动命名，报销单文件名包含上传时填写的金额，多笔合计。JPEG 和 PNG 扫描件自动转为单页 PDF。",
+      "结算流程详情可单独下载纸质数量统计表，也可一次下载结算单、报销单和纸质数量统计表的 ZIP。同名文件自动追加序号。",
+    ],
+  },
+  {
     version: "1.40.2",
     build: "311",
     releasedAt: "2026-12-09",
