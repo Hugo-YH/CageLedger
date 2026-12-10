@@ -299,9 +299,14 @@ export function useWorkflowDetail(workflowId: string) {
   });
 }
 
-export async function uploadWorkflowAttachment(workflowId: string, kind: "settlement" | "reimbursement", file: File) {
+export async function uploadWorkflowAttachment(
+  workflowId: string,
+  kind: "settlement" | "reimbursement",
+  file: File,
+  fileName?: string,
+) {
   const form = new FormData();
-  form.set("file", file);
+  form.set("file", file, fileName);
   const payload = await requestMultipart<{ item?: BillingWorkflowAttachment }>(
     `/api/billing-workflows/${encodeURIComponent(workflowId)}/attachments?kind=${encodeURIComponent(kind)}`,
     form,

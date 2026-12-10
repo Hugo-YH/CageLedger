@@ -436,7 +436,7 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
   - `{ kind: "quantity_paper_attachments", ids }` 按统计表 ID 打包已经上传并合成的纸质附件 PDF。跳过没有附件的表，全部所选表都没有附件时返回 404。
   - `{ kind: "settlement_paper_attachments", items: [{ month, pi, sourceType: "quantity_sheet" }] }` 按所选饲养费项打包汇总表 PDF 和相应来源表纸质附件。冻结账单复用同版本的导出缓存，实时账单核对计费内容及来源表后可复用普通导出或预热的缓存，未命中时按本次账单生成。来源表均无附件时仍包含该汇总表。相同原始 `pi` 组合的不同月份共用一个目录。技术服务费不在此导出范围。
   - 空数组或无效参数返回 400。ZIP 内附件和汇总表沿用原文件名，重名追加序号。已有单行下载继续使用各自接口。
-- 数量统计表列表和详情返回 `paperAttachment` 及 `lockedForSettlement`，纯 ID 查询仍只返回 ID。结算列表饲养费行及流程详情通过 `quantitySheetAttachments` 标识来源附件。流程详情按当前版本的来源表关联；旧版本缺少来源 ID 时按所存月份、负责人和 IACUC 范围查找。页面只在已保存统计表和结算列表提供附件下载。
+- 数量统计表列表和详情返回 `paperAttachment` 及 `lockedForSettlement`，纯 ID 查询仍只返回 ID。结算列表饲养费行及流程详情通过 `quantitySheetAttachments` 标识来源附件。流程详情按当前版本的来源表关联；旧版本缺少来源 ID 时按所存月份、负责人和 IACUC 范围查找。可点击流程详情中的文件名，按 `sheetId` 下载单份附件 PDF。
 - 已发起、已登记或已归档的有效结算版本保护其引用的统计表，保存、删除或转移镜像涉及这些表时返回 409。写事务中重新检查状态；撤回到已生成可恢复编辑与补传。附件随 `quantity_sheet_paper_attachments` 和数据目录中的 `files/quantity-sheets/` 一起备份。
 
 ## 流程与报销台账

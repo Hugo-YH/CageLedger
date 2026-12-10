@@ -291,9 +291,15 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   await openWorkflowCenter(page);
   await page.getByRole("row").filter({ hasText: pi }).getByRole("button", { name: "查看", exact: true }).click();
   const workflowDetail = page.getByRole("dialog").filter({ hasText: "结算流程详情" });
-  for (const name of [firstName, secondName])
-    await expect(workflowDetail.getByText(name, { exact: true })).toBeVisible();
-  await expect(workflowDetail.getByRole("button", { name: "下载纸质附件", exact: true })).toHaveCount(0);
+  for (const name of [firstName, secondName]) {
+    const attachment = workflowDetail.getByRole("button", { name, exact: true });
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      name === firstName ? attachment.press("Enter") : attachment.click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(name);
+    expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe("%PDF-");
+  }
 
   const returned = await page.request.post("/api/billing-workflows/advance", {
     data: { workflowId: workflow.id, toStatus: "statement_sent", note: "撤回登记以补传纸质统计表" },

@@ -242,6 +242,14 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await ensureTestInfrastructure(page);
 
   const pi = `E2E 重新登记负责人 ${Date.now()}`;
+  const monthLabel = `${month.replace("-", "年")}月`;
+  const settlementName = `${pi}课题组-实验动物饲养费核算汇总表-${monthLabel}.pdf`;
+  const reimbursementName = `${pi}课题组-日常报销单-${monthLabel}-72.75元.png`;
+  const settlementScan = Buffer.from("%PDF-1.4\nsettlement scan");
+  const reimbursementScan = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7xUAAAAASUVORK5CYII=",
+    "base64",
+  );
   async function dismissSuccessNotice() {
     const notice = page.locator(".ant-notification-notice-success").filter({ hasText: pi });
     await expect(notice).toBeVisible();
@@ -286,6 +294,13 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await row.getByRole("button", { name: "登记" }).click();
   let modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
+  await modal.locator('input[type="file"]').setInputFiles({
+    name: "settlement-scan.pdf",
+    mimeType: "application/pdf",
+    buffer: settlementScan,
+  });
+  await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
+  await dismissSuccessNotice();
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
@@ -310,7 +325,17 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await modal.getByLabel("饲养费结算单备注").fill("结算单已由项目组交回");
   await modal.getByLabel("报销单备注").fill("报销单材料齐全");
   await modal.locator('input[placeholder="报销单号"]').first().fill("BX-RE-001");
-  await modal.locator('input[placeholder="金额（元）"]').first().fill("60");
+  await modal.locator('input[placeholder="金额（元）"]').first().fill("60.25");
+  await modal.getByRole("button", { name: "添加报销单号" }).click();
+  await modal.locator('input[placeholder="报销单号"]').last().fill("BX-RE-002");
+  await modal.locator('input[placeholder="金额（元）"]').last().fill("12.50");
+  await modal.locator('input[type="file"]').last().setInputFiles({
+    name: "reimbursement-scan.png",
+    mimeType: "image/png",
+    buffer: reimbursementScan,
+  });
+  await expect(modal.getByText(reimbursementName, { exact: true })).toBeVisible();
+  await dismissSuccessNotice();
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("报销单 已交回", { timeout: 10_000 });
@@ -323,6 +348,17 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(detail).toContainText("BX-RE-001");
   await expect(detail).toContainText("备注：结算单已由项目组交回");
   await expect(detail).toContainText("备注：报销单材料齐全");
+  for (const [fileName, bytes] of [
+    [settlementName, settlementScan],
+    [reimbursementName, reimbursementScan],
+  ] as const) {
+    const link = detail.getByRole("link").filter({ hasText: fileName });
+    await expect(link).toHaveAttribute("href", /\/api\/billing-workflows\/attachments\//);
+    const download = await page.request.get((await link.getAttribute("href"))!);
+    expect(download.ok()).toBeTruthy();
+    expect(download.headers()["content-disposition"]).toContain(`filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    expect(await download.body()).toEqual(bytes);
+  }
   const history = detail.getByText("历史修改（2 条）");
   await expect(history).toBeVisible();
   await history.click();

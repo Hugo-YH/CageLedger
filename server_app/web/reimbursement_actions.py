@@ -57,6 +57,7 @@ from server_app.domains.workflow.application import (
     add_billing_workflow_attachment,
     get_billing_workflow_attachment,
 )
+from server_app.http import file_content_disposition
 from server_app.services.reimbursement import (
     merge_reimbursement_edit,
 )
@@ -250,6 +251,7 @@ class ReimbursementActionsMixin:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", attachment["mimeType"])
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", file_content_disposition(attachment["originalName"], inline=True))
             self.send_header("Cache-Control", "private, no-store")
             self.end_headers()
             self.wfile.write(body)

@@ -25,6 +25,15 @@
   margin: 0 0 var(--space-4);
 }
 
+.workflow-detail-modal .workflow-paper-attachment.ant-btn {
+  max-width: 100%;
+  height: auto;
+  padding-inline: 0;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 [data-feature="workflow"] .workflow-row-actions {
   display: grid;
   grid-template-columns: repeat(3, 64px);

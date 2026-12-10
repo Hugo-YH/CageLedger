@@ -66,7 +66,7 @@ def send_file_download(handler, source, filename, content_type):
     shutil.copyfileobj(source, handler.wfile)
 
 
-def _send_download_headers(handler, size, filename, content_type, status):
+def file_content_disposition(filename, *, inline=False):
     # Filenames may originate in multipart metadata. Keep header controls out of
     # both parameters and bound the encoded header even for hostile input.
     safe_filename = "".join(
@@ -77,12 +77,14 @@ def _send_download_headers(handler, size, filename, content_type, status):
     extension = "." + ascii_filename.rsplit(".", 1)[1] if "." in ascii_filename else ""
     if not any(character.isalnum() for character in ascii_filename):
         ascii_filename = f"CageLedger-download{extension}"
+    disposition = "inline" if inline else "attachment"
+    return f"{disposition}; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(safe_filename, safe='')}"
+
+
+def _send_download_headers(handler, size, filename, content_type, status):
     handler.send_response(status)
     handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(size))
-    handler.send_header(
-        "Content-Disposition",
-        f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(safe_filename, safe='')}",
-    )
+    handler.send_header("Content-Disposition", file_content_disposition(filename))
     handler.send_header("Cache-Control", "no-store")
     handler.end_headers()

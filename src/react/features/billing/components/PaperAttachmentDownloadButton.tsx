@@ -1,14 +1,14 @@
-import { Button } from "antd";
+import { Button, type ButtonProps } from "antd";
 import { useRef, useState } from "react";
 
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 
 export function PaperAttachmentDownloadButton({
   download,
-  disabled,
-}: {
+  children = "下载纸质附件",
+  ...buttonProps
+}: Pick<ButtonProps, "children" | "className" | "disabled" | "type"> & {
   download: () => Promise<string>;
-  disabled?: boolean;
 }) {
   const feedback = useOperationFeedback();
   const inFlight = useRef(false);
@@ -30,8 +30,8 @@ export function PaperAttachmentDownloadButton({
   }
 
   return (
-    <Button disabled={disabled} loading={pending} onClick={() => void downloadPaperAttachment()}>
-      下载纸质附件
+    <Button {...buttonProps} loading={pending} onClick={() => void downloadPaperAttachment()}>
+      {children}
     </Button>
   );
 }

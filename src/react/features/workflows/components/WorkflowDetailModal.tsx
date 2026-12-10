@@ -7,9 +7,11 @@ import { useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
 import type { QuantitySheetPaperAttachment } from "../../../../contracts/quantity";
 import { ReimbursementReturnTag } from "../../../components/BillingTags";
+import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
 import type { BillingWorkflow, BillingWorkflowEvent } from "../../../api/workflows";
 import { useWorkflowDetail } from "../../../api/workflows";
 import { formatDateTime, formatMoney, PageSkeleton } from "../../../components/WorkspaceUi";
+import { PaperAttachmentDownloadButton } from "../../billing/components/PaperAttachmentDownloadButton";
 import { QueryFeedback } from "./LedgerListShared";
 
 function timeLabel(value?: string) {
@@ -362,12 +364,17 @@ function WorkflowDetailContent({
           </Flex>
         ) : null}
         {paperAttachments.length ? (
-          <Flex vertical gap={4}>
+          <Flex vertical align="start" gap={4}>
             <Typography.Text strong>纸质数量统计表</Typography.Text>
             {paperAttachments.map((attachment) => (
-              <Typography.Text key={attachment.sheetId} style={{ overflowWrap: "anywhere" }}>
+              <PaperAttachmentDownloadButton
+                key={attachment.sheetId}
+                className="workflow-paper-attachment"
+                download={() => downloadQuantitySheetPaperAttachment(attachment.sheetId)}
+                type="link"
+              >
                 {attachment.fileName}
-              </Typography.Text>
+              </PaperAttachmentDownloadButton>
             ))}
           </Flex>
         ) : null}

@@ -44,7 +44,7 @@ export function WorkflowScanUpload({
       ? [
           {
             uid: attachment?.id || "selected-scan",
-            name: selected?.name || attachment!.originalName,
+            name: complete && attachment ? attachment.originalName : selected!.name,
             size: selected?.size || attachment?.sizeBytes,
             status: status || "done",
             url:

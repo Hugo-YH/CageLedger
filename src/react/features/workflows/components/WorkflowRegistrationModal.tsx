@@ -9,6 +9,7 @@ import { tagColors } from "../../../../theme/visual-system.mjs";
 
 import { fundingBookRemark, reviewFundingBookNos, type FundingBookReference } from "../../../../domain/fundingBookNo";
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
+import { formatSettlementTotal } from "../../../../domain/settlementAmount";
 import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
 import { uploadWorkflowAttachment, useAdvanceWorkflow, useWorkflowFundingBookOptions } from "../../../api/workflows";
 import { FundingBookConfirmationModal } from "./FundingBookConfirmationModal";
@@ -233,10 +234,23 @@ function WorkflowRegistrationForm({
   }
 
   async function handleUpload(kind: "settlement" | "reimbursement", file: File) {
+    const pi = (formatPersonNames(target.pi) || "未命名").replace(/[<>:"/\\|?*]/g, "_");
+    const group = pi.endsWith("课题组") ? pi : `${pi}课题组`;
+    const month = `${target.month.replace("-", "年")}月`;
+    const extension = file.name.slice(file.name.lastIndexOf("."));
+    const settlementTitle =
+      target.sourceType === "pi_merged_technical_service" ? settlementLabel : "实验动物饲养费核算汇总表";
+    let fileName = `${group}-${settlementTitle}-${month}${extension}`;
+    if (kind === "reimbursement") {
+      const { reimbursementForms: entries } = form.getFieldsValue();
+      const amounts = (entries ?? []).map((entry) => entry.amount).filter((amount) => typeof amount === "number");
+      const amount = amounts.length ? amounts.reduce((total, amount) => total + amount, 0) : target.totalAmount;
+      fileName = `${group}-日常报销单-${month}-${formatSettlementTotal(amount)}元${extension}`;
+    }
     let uploaded: BillingWorkflowAttachment | undefined;
     await runOperation(() =>
       upload.run(
-        () => uploadWorkflowAttachment(target.id, kind, file),
+        () => uploadWorkflowAttachment(target.id, kind, file, fileName),
         (attachment) => {
           uploaded = attachment;
           if (kind === "settlement") setSettlementAttachment(attachment ?? null);
