@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -14,10 +14,10 @@ vi.mock("../hooks/usePdfExport", () => ({ usePdfExport: () => ({ isExporting: fa
 vi.mock("../../../api/quantitySheets", () => ({ downloadQuantitySheetPaperAttachment: downloadPaper }));
 vi.mock("../../../print/quantitySheets", () => ({ quantitySheetPagesMarkup: () => "" }));
 vi.mock("../../../components/ui/Modal", () => ({
-  Modal: ({ children, footer }: { children: ReactNode; footer: ReactNode }) => (
+  Modal: ({ children, title }: { children: ReactNode; title: ReactNode }) => (
     <section role="dialog">
+      <header>{title}</header>
       {children}
-      {footer}
     </section>
   ),
 }));
@@ -35,8 +35,9 @@ it("shows a contextual read failure and retry instead of an endless skeleton", (
   expect(screen.queryByLabelText("详情正在加载")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "重试读取" }));
   expect(retry).toHaveBeenCalledOnce();
-  expect(screen.getByRole("button", { name: /打\s*印/ })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "导出 PDF" })).toBeDisabled();
+  const actions = within(screen.getByRole("group", { name: "数量统计表预览操作" }));
+  expect(actions.getByRole("button", { name: /打\s*印/ })).toBeDisabled();
+  expect(actions.getByRole("button", { name: "导出 PDF" })).toBeDisabled();
 });
 
 it("binds PDF and paper downloads to the reviewed version and requires a fresh preview after a conflict", async () => {

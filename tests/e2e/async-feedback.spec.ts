@@ -32,6 +32,21 @@ for (const recording of [false, true]) {
     await page.route("**/api/billing-workflows/*/funding-options", (route) =>
       route.fulfill({ json: { items: [], piFundingBookNos: [], piFundingBookOptions: [] } }),
     );
+    await page.route(`**/api/billing-workflows/${workflow.id}?view=registration-attachments`, (route) =>
+      route.fulfill({
+        json: {
+          items: ["settlement", "reimbursement"].map((kind) => ({
+            id: `${workflow.id}-${kind}`,
+            workflowId: workflow.id,
+            kind,
+            originalName: `${kind}.pdf`,
+            mimeType: "application/pdf",
+            sizeBytes: 12,
+            createdAt: "2026-08-01",
+          })),
+        },
+      }),
+    );
     let writes = 0;
     let pending: Route | undefined;
     const endpoint = recording
@@ -93,8 +108,9 @@ for (const recording of [false, true]) {
       await expect(formNo).toHaveCSS("font-size", viewport.width < 768 ? "16px" : "14px");
       if (!recording) {
         const toggle = dialog.getByRole("switch", { name: "饲养费结算单", exact: true });
-        await expect(toggle).toHaveCSS("height", "22px");
-        await expect(toggle).toHaveCSS("min-width", "44px");
+        await expect(toggle).toHaveCSS("height", viewport.width < 768 ? "44px" : "22px");
+        const switchBox = await toggle.boundingBox();
+        expect(switchBox?.width).toBeGreaterThanOrEqual(44);
       }
       const fields = dialog.locator(".workflow-reimbursement-fields");
       await fields.scrollIntoViewIfNeeded();

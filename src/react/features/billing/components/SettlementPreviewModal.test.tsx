@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -17,16 +17,14 @@ vi.mock("../../../hooks/useOperationFeedback", () => ({
   useOperationFeedback: () => ({ info: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("../../../components/ui/Modal", () => ({
-  Modal: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
-vi.mock("../../../components/ui", () => ({
-  CommandBar: ({ actions, primaryAction }: { actions?: ReactNode; primaryAction?: ReactNode }) => (
-    <div>
-      {actions}
-      {primaryAction}
-    </div>
+  Modal: ({ children, title }: { children?: ReactNode; title?: ReactNode }) => (
+    <section role="dialog" aria-labelledby="modal-title">
+      <header id="modal-title">{title}</header>
+      {children}
+    </section>
   ),
 }));
+vi.mock("../../../components/ui", () => ({ ActionIcon: () => null }));
 vi.mock("./BatchWithdrawConfirmModal", () => ({ BatchWithdrawConfirmModal: () => null }));
 vi.mock("antd", () => ({
   Alert: () => null,
@@ -35,7 +33,7 @@ vi.mock("antd", () => ({
       {children}
     </button>
   ),
-  Tooltip: ({ children }: { children?: ReactNode }) => children,
+  Tag: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Typography: { Text: ({ children }: { children?: ReactNode }) => <span>{children}</span> },
 }));
 
@@ -67,6 +65,11 @@ it("reuses only the displayed result's document across progress renders and refr
     onStartSettlement: vi.fn(),
   };
   const { rerender } = render(<SettlementPreviewModal {...props} />);
+  const dialog = screen.getByRole("dialog", {
+    name: `${props.selected.pi} · ${props.selected.month} · 饲养费`,
+  });
+  const actions = within(within(dialog).getByRole("group", { name: "结算单预览操作" }));
+  expect(actions.getByRole("button", { name: "发起结算流程" })).toBeEnabled();
   const original = screen.getByTitle("结算单预览").getAttribute("srcdoc");
   expect(settlementStatementHtml).toHaveBeenCalledOnce();
   rerender(<SettlementPreviewModal {...props} generatePending pdfExporting />);
@@ -83,4 +86,14 @@ it("reuses only the displayed result's document across progress renders and refr
   expect(updated).not.toBe(original);
   fireEvent.click(screen.getByRole("button", { name: "打印结算单" }));
   expect(openSettlementPrint).toHaveBeenLastCalledWith(next, updated);
+
+  rerender(<SettlementPreviewModal {...props} hasWorkflow workflowStatus="statement_sent" canWithdraw />);
+  expect(within(dialog).getByText("已发起结算流程")).toBeInTheDocument();
+  expect(actions.queryByRole("button", { name: "发起结算流程" })).not.toBeInTheDocument();
+  expect(actions.getByRole("button", { name: "撤回" })).toBeEnabled();
+  rerender(<SettlementPreviewModal {...props} hasWorkflow workflowStatus="statement_sent" />);
+  expect(actions.queryByRole("button", { name: "撤回" })).not.toBeInTheDocument();
+  rerender(<SettlementPreviewModal {...props} hasWorkflow workflowStatus="statement_locked" canWithdraw />);
+  expect(within(dialog).getByText("已归档结算流程")).toBeInTheDocument();
+  expect(actions.queryByRole("button", { name: "撤回" })).not.toBeInTheDocument();
 });

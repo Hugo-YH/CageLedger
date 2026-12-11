@@ -97,26 +97,34 @@ def save_billing_statement_workflow(conn, statement, lines, actor, note=""):
     return result
 
 
+def list_billing_workflow_attachments(conn, workflow_id, *, available_only=False):
+    rows = conn.execute(
+        """SELECT id, kind, original_name, stored_name, mime_type, size_bytes, created_by_name, created_at
+           FROM billing_workflow_attachments WHERE workflow_id = ? ORDER BY created_at, rowid""",
+        (workflow_id,),
+    ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "workflowId": workflow_id,
+            "kind": row["kind"],
+            "originalName": row["original_name"],
+            "mimeType": row["mime_type"],
+            "sizeBytes": row["size_bytes"],
+            "createdByName": row["created_by_name"],
+            "createdAt": row["created_at"],
+        }
+        for row in rows
+        if not available_only or workflow_attachment_path(workflow_id, row["stored_name"]).is_file()
+    ]
+
+
 def update_workflow_status(conn, workflow_id, next_status, actor, note="", registration=None):
     if next_status == WORKFLOW_STATUS_ARCHIVED and registration is not None:
-        rows = conn.execute(
-            """SELECT id, kind, original_name, mime_type, size_bytes, created_by_name, created_at
-               FROM billing_workflow_attachments WHERE workflow_id = ? ORDER BY created_at""",
-            (workflow_id,),
-        ).fetchall()
         registration = dict(registration)
-        registration["attachments"] = [
-            {
-                "id": row["id"],
-                "kind": row["kind"],
-                "originalName": row["original_name"],
-                "mimeType": row["mime_type"],
-                "sizeBytes": row["size_bytes"],
-                "createdByName": row["created_by_name"],
-                "createdAt": row["created_at"],
-            }
-            for row in rows
-        ]
+        registration["attachments"] = list_billing_workflow_attachments(
+            conn, workflow_id, available_only=registration.get("requireReturnAttachments") is True
+        )
     return update_workflow_status_service(
         conn, workflow_id, next_status, actor, note, workflow_service_ports(), registration
     )

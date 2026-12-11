@@ -1243,24 +1243,61 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   color: var(--text);
 }
 
-.app-modal-root.settlement-preview-modal .settlement-preview-toolbar-context {
-  min-width: 0;
+.billing-preview-header {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
-  max-width: 100%;
-  gap: 8px;
+  gap: var(--space-2) var(--space-4);
+  padding-inline-end: 48px;
 }
 
-.app-modal-root.settlement-preview-modal .settlement-preview-toolbar-label {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-.app-modal-root.settlement-preview-modal .settlement-preview-toolbar-values {
+.billing-preview-title-line {
+  display: flex;
+  align-items: center;
+  flex: 1 1 18rem;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-block-size: var(--control-height);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+[data-ui="billing-preview-header"] .billing-preview-title-line > .ant-tag {
+  margin-inline-end: 0;
+}
+
+.settlement-preview-iacucs {
+  display: block;
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: normal;
   line-height: 22px;
+}
+
+.billing-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+@media (width < 768px) {
+  .billing-preview-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-end: 0;
+  }
+
+  .billing-preview-title-line {
+    padding-inline-end: 48px;
+  }
+
+  [data-ui="billing-preview-header"] .billing-preview-actions > .ant-btn {
+    min-block-size: 44px;
+  }
 }
 
 .app-modal-root.settlement-preview-modal .settlement-preview {

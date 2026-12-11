@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { BillingWorkflow } from "../../../api/workflows";
+import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
 import { WorkflowRegistrationModal } from "./WorkflowRegistrationModal";
 import { WorkflowReimbursementRecordingModal } from "./WorkflowReimbursementRecordingModal";
 import { WorkflowRevokeModal } from "./WorkflowRevokeModal";
@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   record: vi.fn(),
   upload: vi.fn(),
   funding: vi.fn(),
+  savedScans: vi.fn(),
   refetchFunding: vi.fn(),
   fundingError: false,
   known: true,
@@ -23,6 +24,7 @@ vi.mock("../../../api/workflows", () => ({
   useAdvanceWorkflow: () => ({ mutateAsync: api.advance }),
   recordWorkflowReimbursement: api.record,
   uploadWorkflowAttachment: api.upload,
+  useWorkflowRegistrationAttachments: api.savedScans,
   useWorkflowFundingBookOptions: (id: string, enabled = true) => {
     api.funding(id, enabled);
     return {
@@ -114,11 +116,24 @@ beforeEach(() => {
   api.fundingError = false;
   api.funding.mockClear();
   api.refetchFunding.mockResolvedValue({});
+  api.savedScans.mockReturnValue({});
 });
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+function savedScan(kind: BillingWorkflowAttachment["kind"]): BillingWorkflowAttachment {
+  return {
+    id: `scan-${kind}`,
+    workflowId: "workflow",
+    kind,
+    originalName: `${kind}.pdf`,
+    mimeType: "application/pdf",
+    sizeBytes: 12,
+    createdAt: "2026-11-01",
+  };
+}
+
 const target = {
   id: "workflow",
   month: "2026-11",
@@ -130,6 +145,7 @@ const target = {
   reimbursementFormReturned: true,
   reimbursementFormNote: "报销备注",
   reimbursementForms: [{ formNo: "BX-001", amount: 25.5, fundingBookNo: "FUND-1" }],
+  attachments: [savedScan("settlement"), savedScan("reimbursement")],
 } as BillingWorkflow;
 
 function deferred<T>() {
@@ -205,7 +221,7 @@ it.each(["registration", "recording"] as const)(
 it.each(["registration", "recording"] as const)(
   "blocks every close path during %s scan upload and restores closing after completion",
   async (kind) => {
-    const write = deferred<{ originalName: string }>();
+    const write = deferred<BillingWorkflowAttachment>();
     api.upload.mockReturnValueOnce(write.promise);
     const cancel = vi.fn();
     renderWorkflowForm(kind, cancel);
@@ -217,10 +233,14 @@ it.each(["registration", "recording"] as const)(
     expectCloseBlocked(cancel);
 
     await act(async () => {
-      write.resolve({ originalName: file.name });
+      write.resolve({
+        ...savedScan(kind === "registration" ? "settlement" : "reimbursement"),
+        id: "uploaded-scan",
+        originalName: file.name,
+      });
       await write.promise;
     });
-    await screen.findByText(file.name);
+    await screen.findByRole("link", { name: file.name });
     expect(screen.getByRole("button", { name: /取\s*消/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "关闭弹窗" }));
     expect(cancel).toHaveBeenCalledOnce();
@@ -321,7 +341,7 @@ it("disables retained inactive reads and gives a switched workflow its own draft
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 });
 
-it("reports a completed return registration once without changing the workflow payload", async () => {
+it("reports a completed return registration once with the required scan policy", async () => {
   api.advance.mockResolvedValueOnce({});
   const registered = vi.fn();
   render(<WorkflowRegistrationModal target={target} onCancel={vi.fn()} onRegistered={registered} />);
@@ -332,6 +352,7 @@ it("reports a completed return registration once without changing the workflow p
     workflowId: "workflow",
     toStatus: "statement_archived",
     registration: {
+      requireReturnAttachments: true,
       reimbursementForms: target.reimbursementForms,
       signedStatementReturned: true,
       signedStatementNote: "签字件",
@@ -339,6 +360,30 @@ it("reports a completed return registration once without changing the workflow p
       reimbursementFormNote: "报销备注",
     },
   });
+});
+
+it("requires an attachment for each switched-on return and uses earlier uploaded scans", async () => {
+  api.savedScans.mockReturnValue({ data: { items: [savedScan("settlement")] } });
+  api.advance.mockResolvedValueOnce({});
+  render(<WorkflowRegistrationModal target={target} onCancel={vi.fn()} onRegistered={vi.fn()} />);
+  expect(await screen.findByText("settlement.pdf", { exact: true })).toBeVisible();
+  expect(screen.queryByText("reimbursement.pdf", { exact: true })).not.toBeInTheDocument();
+  const save = screen.getByRole("button", { name: "保存登记" });
+  fireEvent.click(save);
+  await screen.findByText("请上传报销单扫描件");
+  expect(api.advance).not.toHaveBeenCalled();
+
+  await waitFor(() => expect(screen.getByRole("button", { name: "关闭弹窗" })).toBeEnabled());
+  const reimbursement = screen.getByRole("switch", { name: "报销单" });
+  fireEvent.click(reimbursement);
+  expect(reimbursement).not.toBeChecked();
+  await waitFor(() => expect(screen.queryByText("请上传报销单扫描件")).not.toBeInTheDocument());
+  fireEvent.submit(reimbursement.closest("form")!);
+  await waitFor(() =>
+    expect(api.advance).toHaveBeenCalledWith(
+      expect.objectContaining({ registration: expect.objectContaining({ reimbursementFormReturned: false }) }),
+    ),
+  );
 });
 
 it("does not save or report success before unknown funding book confirmation", async () => {
@@ -363,7 +408,12 @@ it("reports a scan upload independently of registration", async () => {
   const file = new File(["signed"], "签字扫描件.pdf", { type: "application/pdf" });
   fireEvent.change(input, { target: { files: [file] } });
   await waitFor(() => expect(feedback.success).toHaveBeenCalledWith("结算单扫描件已上传", file.name));
-  expect(api.upload).toHaveBeenCalledWith("workflow", "settlement", file);
+  expect(api.upload).toHaveBeenCalledWith(
+    "workflow",
+    "settlement",
+    file,
+    "负责人甲课题组-实验动物饲养费核算汇总表-2026年11月.pdf",
+  );
   expect(api.advance).not.toHaveBeenCalled();
 });
 
@@ -430,7 +480,12 @@ it("retries the failed scan without opening the file picker or repeating registr
   expect(api.upload).toHaveBeenCalledOnce();
   fireEvent.click(retry);
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(2));
-  expect(api.upload.mock.calls[1]).toEqual(["workflow", "settlement", file]);
+  expect(api.upload.mock.calls[1]).toEqual([
+    "workflow",
+    "settlement",
+    file,
+    "负责人甲课题组-实验动物饲养费核算汇总表-2026年11月.pdf",
+  ]);
   expect(api.advance).not.toHaveBeenCalled();
   await waitFor(() => expect(screen.queryByRole("button", { name: "重试上传" })).not.toBeInTheDocument());
 });

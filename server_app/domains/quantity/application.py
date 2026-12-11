@@ -21,6 +21,7 @@ from server_app.domains.quantity.facade import (
     get_quantity_sheet,
     list_quantity_sheets_by_month_pi,
 )
+from server_app.domains.quantity.paper_attachments import paper_attachment_exists
 from server_app.domains.quantity.validation_context import QuantityValidationContext
 from server_app.domains.workflow.constants import FROZEN_WORKFLOW_STATUSES
 from server_app.repositories.billing import (
@@ -40,7 +41,11 @@ from server_app.repositories.billing import (
 )
 from server_app.repositories.entities import read_principal_type_by_pi as read_principal_type_by_pi_repository
 from server_app.repositories.payload import dump_json, placeholders
-from server_app.repositories.quantity_paper_attachments import delete_paper_attachment, save_paper_attachment
+from server_app.repositories.quantity_paper_attachments import (
+    delete_paper_attachment,
+    save_paper_attachment,
+    stored_name,
+)
 from server_app.repositories.quantity_save_context import read_transfer_applications
 from server_app.repositories.quantity_sheets import (
     get_quantity_sheet_for_write as get_quantity_sheet_repository,
@@ -114,7 +119,10 @@ def require_editable_quantity_sheets(conn, sheet_ids):
 
 def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment=None):
     started_at = time.perf_counter()
+    require_paper_attachment = payload.get("requirePaperAttachment", False)
     remove_paper_attachment = payload.get("removePaperAttachment", False)
+    if not isinstance(require_paper_attachment, bool):
+        raise ValueError("纸质附件必传标志必须为布尔值")
     if not isinstance(remove_paper_attachment, bool):
         raise ValueError("删除纸质附件标志必须为布尔值")
     if remove_paper_attachment and paper_attachment is not None:
@@ -142,6 +150,9 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
             )
         else:
             require_current_version(previous_sheet, payload.get("expectedUpdatedAt"), "数量统计表")
+    if require_paper_attachment and paper_attachment is None:
+        if remove_paper_attachment or not paper_attachment_exists(stored_name(conn, sheet["id"])):
+            raise ValueError("请上传纸质数量统计表")
     context = QuantityValidationContext(conn, sheet, room)
     validate_quantity_sheet_animal_requirements(conn, sheet, room=room)
     validate_quantity_sheet_free_cage_settings(conn, sheet, context=context)

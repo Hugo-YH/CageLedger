@@ -8,17 +8,9 @@ import {
   openQuantityEntry,
   openSavedQuantitySheets,
   openWorkflowCenter,
+  quantityPaperPhoto as photo,
   test,
 } from "./fixtures";
-
-const photo = (name: string) => ({
-  name,
-  mimeType: "image/png",
-  buffer: Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAABQAAAAoCAIAAABxU02MAAAAJElEQVR4nO3LMQEAAAgDILV/59nBV/jpJHU15ynLsizLsvw+L/3pA02VPl1RAAAAAElFTkSuQmCC",
-    "base64",
-  ),
-});
 
 function zipEntries(path: string): Array<{ name: string; pdf: boolean; sha256: string }> {
   const output = execFileSync(
@@ -87,7 +79,8 @@ test("quantity entry opens help popovers and accepts paper file drops", async ({
   await expect(basicCopy).toBeVisible();
 
   const uploadHelp = page.getByRole("button", { name: "纸质数量统计表上传说明", exact: true });
-  const uploadCopy = page.getByText(/选填。支持 PDF、JPEG、PNG/);
+  const uploadCopy = page.getByText(/支持 PDF、JPEG、PNG/);
+  await expect(page.getByRole("group", { name: "纸质数量统计表（必传）", exact: true })).toBeVisible();
   await expect(uploadCopy).toBeHidden();
   await uploadHelp.press("Enter");
   await expect(uploadCopy).toBeVisible();
@@ -147,10 +140,12 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
   await page.locator("form").getByLabel("项目负责人", { exact: true }).fill(pi);
   await page.getByLabel("第 1 行结余笼数", { exact: true }).fill("6");
-  const [picker] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "点击或拖拽上传纸质数量统计表", exact: true }).click(),
-  ]);
+  const dropTarget = page.getByRole("button", { name: "点击或拖拽上传纸质数量统计表", exact: true });
+  await page.getByRole("button", { name: "保存统计表", exact: true }).click();
+  await expect(page.getByText(/^请上传纸质数量统计表/)).toBeVisible();
+  await expect(dropTarget).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "确认保存数量统计表", exact: true })).toHaveCount(0);
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), dropTarget.click()]);
   expect(picker.isMultiple()).toBe(true);
   await picker.setFiles([
     photo("page-1.png"),
@@ -196,10 +191,14 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
     .filter({ has: page.getByRole("cell", { name: "8014", exact: true }) })
     .filter({ hasText: iacuc });
   await firstRow.getByRole("button", { name: "预览", exact: true }).click();
-  const preview = page.getByRole("dialog");
+  const preview = page.getByRole("dialog", { name: `${month} · ${iacuc}`, exact: true });
+  const previewActions = preview.locator(".ant-modal-header").getByRole("group", { name: "数量统计表预览操作" });
+  await expect(previewActions.getByRole("button", { name: "打印", exact: true })).toBeEnabled();
+  await expect(previewActions.getByRole("button", { name: "导出 PDF", exact: true })).toBeEnabled();
+  await expect(page.getByRole("status").filter({ hasText: "数量统计表已保存" })).toBeVisible();
   const [pdf] = await Promise.all([
-    page.waitForEvent("download"),
-    preview.getByRole("button", { name: "下载纸质附件", exact: true }).click(),
+    page.waitForEvent("download", { timeout: 15000 }),
+    previewActions.getByRole("button", { name: "下载纸质附件", exact: true }).click(),
   ]);
   expect(pdf.suggestedFilename()).toBe(firstName);
   expect((await readFile(await pdf.path())).subarray(0, 5).toString()).toBe("%PDF-");
@@ -377,15 +376,11 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   await page.reload();
   await openSavedQuantitySheets(page);
   await firstRow.getByRole("button", { name: "编辑", exact: true }).click();
-  const remove = page.getByRole("button", { name: "移除已保存附件", exact: true });
-  const pendingRemoval = page.getByText("确认保存后将移除已保存附件。", { exact: true });
-  await remove.click();
-  await expect(pendingRemoval).toBeVisible();
-  await page.getByRole("button", { name: "撤销移除", exact: true }).click();
-  await expect(pendingRemoval).toBeHidden();
-  await remove.click();
+  await expect(page.getByRole("dialog").getByText(firstName, { exact: true })).toBeVisible();
+  const beforeSave = await page.request.get(`/api/quantity-sheets/${item.id}/paper-attachment`);
+  expect(beforeSave.ok(), await beforeSave.text()).toBe(true);
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
-  const [removed] = await Promise.all([
+  const [edited] = await Promise.all([
     page.waitForResponse(
       (response) => response.url().endsWith(`/api/quantity-sheets/${item.id}`) && response.request().method() === "PUT",
     ),
@@ -394,8 +389,9 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
       .getByRole("button", { name: "确认保存", exact: true })
       .click(),
   ]);
-  expect(removed.ok(), await removed.text()).toBe(true);
-  expect((await removed.json()).item).toMatchObject({ id: item.id, rows: item.rows });
-  const missing = await page.request.get(`/api/quantity-sheets/${item.id}/paper-attachment`);
-  expect(missing.status()).toBe(404);
+  expect(edited.ok(), await edited.text()).toBe(true);
+  expect((await edited.json()).item).toMatchObject({ id: item.id, paperAttachment: { fileName: firstName } });
+  const afterSave = await page.request.get(`/api/quantity-sheets/${item.id}/paper-attachment`);
+  expect(afterSave.ok(), await afterSave.text()).toBe(true);
+  expect(await afterSave.body()).toEqual(await beforeSave.body());
 });

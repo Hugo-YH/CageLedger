@@ -21,6 +21,7 @@ import {
   normalizeQuantitySheet,
   roomBillingProfile,
   roomBillingUnit,
+  type QuantitySheetValidationIssue,
 } from "../../../../domain/quantitySheets";
 import type { QuantityRowHandle } from "../components/QuantityEditorPages";
 import {
@@ -36,7 +37,10 @@ import { useQuantityRowBalances } from "./useQuantityRowBalances";
 import { useQuantityValidation } from "./useQuantityValidation";
 
 const normalizeIacuc = (value: string) => value.trim().toUpperCase();
-const emptyPaperDraft = { files: [], removeSaved: false };
+const missingPaperAttachment: QuantitySheetValidationIssue = {
+  field: "paperAttachment",
+  message: "请上传纸质数量统计表。",
+};
 
 export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved", editRequested = false) {
   const feedback = useOperationFeedback();
@@ -71,10 +75,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   const iacucLookup = useQuantityIacuc(draft.iacuc, fillFromIacuc);
   const [editorRows, setEditorRows] = useState(() => makeEditorRows(draft));
   const [exists, setExists] = useState(false);
-  const [{ files: paperFiles, removeSaved: removePaperAttachment }, setPaperDraft] = useState<{
-    files: File[];
-    removeSaved: boolean;
-  }>(emptyPaperDraft);
+  const [paperFiles, setPaperDraft] = useState<File[]>([]);
   const [savedPaperAttachment, setSavedPaperAttachment] = useState<QuantitySheetPaperAttachment>();
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"success" | "error" | "info">("info");
@@ -82,7 +83,6 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     sheet: QuantitySheet;
     exists: boolean;
     paperFiles: File[];
-    removePaperAttachment: boolean;
   } | null>(null);
   const saving = useRef(false);
   const saveRequest = useLatestRequest(Boolean(confirmSave));
@@ -264,14 +264,15 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     }));
   }
 
-  function validateEditor(form?: HTMLFormElement) {
+  function validateEditor(form?: HTMLFormElement, checkPaper = true) {
     const sheet = collectQuantitySheet(draft, rowRefs.current, {
       manager: user.displayName,
       roomManager: selectedRoom?.roomManager || "",
       billingUnit: unit,
       animalDetailEnabled: animalDetails,
     });
-    const issues = validateSheet({ ...sheet, month: draft.month }, form);
+    const paperIssue = checkPaper && !savedPaperAttachment && !paperFiles.length ? missingPaperAttachment : undefined;
+    const issues = validateSheet({ ...sheet, month: draft.month }, form, paperIssue);
     if (issues.some((issue) => issue.field === "customBillingSegments")) setOptionsExpanded(true);
     if (issues.length) {
       setNotice("请修正标出的字段后保存。");
@@ -294,17 +295,13 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       return;
     }
     setNotice("");
-    setConfirmSave({ sheet, exists, paperFiles, removePaperAttachment });
+    setConfirmSave({ sheet, exists, paperFiles });
   }
 
   function setPaperFiles(files: File[]) {
     if (draft.lockedForSettlement) return;
-    setPaperDraft((current) => ({ files, removeSaved: !files.length && current.removeSaved }));
-  }
-
-  function setRemovePaperAttachment(removeSaved: boolean) {
-    if (!exists || !savedPaperAttachment || draft.lockedForSettlement) return;
-    setPaperDraft((current) => ({ ...current, removeSaved: removeSaved && !current.files.length }));
+    setPaperDraft(files);
+    if (files.length) setValidationIssues((current) => current.filter((issue) => issue.field !== "paperAttachment"));
   }
 
   async function persistSheet() {
@@ -337,7 +334,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       resetValidation();
       setEditorRows(makeEditorRows(next));
       setExists(false);
-      setPaperDraft(emptyPaperDraft);
+      setPaperDraft([]);
       setSavedPaperAttachment(undefined);
       setConfirmSave(null);
       if (mode === "saved") setEditingDialog(false);
@@ -367,7 +364,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     setEditorRows(makeEditorRows(next));
     setExists(false);
     setConfirmSave(null);
-    setPaperDraft(emptyPaperDraft);
+    setPaperDraft([]);
     setSavedPaperAttachment(undefined);
     setNotice("");
     setOptionsExpanded(false);
@@ -383,8 +380,9 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     setEditorRows(makeEditorRows(next));
     setExists(true);
     setConfirmSave(null);
-    setPaperDraft(emptyPaperDraft);
+    setPaperDraft([]);
     setSavedPaperAttachment(sheet.paperAttachment ?? undefined);
+    setNotice("");
     setOptionsExpanded(hasExpandedBillingOptions(next));
     if (mode === "saved") setEditingDialog(true);
   }
@@ -392,7 +390,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   function closeEditor() {
     iacucLookup.reset();
     setConfirmSave(null);
-    setPaperDraft(emptyPaperDraft);
+    setPaperDraft([]);
     setSavedPaperAttachment(undefined);
     setEditingDialog(false);
   }
@@ -410,8 +408,6 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     paperFiles,
     setPaperFiles,
     savedPaperAttachment,
-    removePaperAttachment,
-    setRemovePaperAttachment,
     confirmSave,
     setConfirmSave,
     editingDialog,

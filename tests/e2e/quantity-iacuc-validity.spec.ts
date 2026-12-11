@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, openQuantityEntry, test } from "./fixtures";
+import { ensureTestInfrastructure, expect, openQuantityEntry, selectQuantityPaperAttachment, test } from "./fixtures";
 
 test("IACUC validity bubbles follow expiry colors, reject stale hints and allow saving after red reminders", async ({
   page,
@@ -54,6 +54,7 @@ test("IACUC validity bubbles follow expiry colors, reject stale hints and allow 
   await page.getByRole("combobox", { name: "房间号", exact: true }).click();
   await page.locator(".ant-select-dropdown").getByText("8014", { exact: true }).click();
   await page.getByLabel("第 1 行结余笼数", { exact: true }).fill("2");
+  await selectQuantityPaperAttachment(page);
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
   await expect(confirm).toBeVisible();

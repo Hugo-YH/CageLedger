@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { ensureTestInfrastructure, expect, openBillingNavigation, test } from "./fixtures";
+import {
+  ensureTestInfrastructure,
+  expect,
+  openBillingNavigation,
+  test,
+  uploadWorkflowSettlementScan,
+} from "./fixtures";
 
 const month = new Date().toISOString().slice(0, 7);
 const zeroSheetId = "sheet-e2e-zero";
@@ -191,6 +197,7 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   const modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
   await expect(modal.locator('button:has-text("上传扫描件")')).toBeVisible();
+  await uploadWorkflowSettlementScan(modal);
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
@@ -300,6 +307,9 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   let modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
   await expect(modal.getByText(/图片上传后会转换为 PDF/)).toBeVisible();
+  await modal.getByRole("button", { name: "保存登记" }).click();
+  await expect(modal.getByText("请上传饲养费结算单扫描件", { exact: true })).toBeVisible();
+  await expect(modal.getByRole("button", { name: /饲养费结算单扫描件/ })).toBeFocused();
   await modal.locator('input[type="file"]').setInputFiles({
     name: "settlement-scan.jpg",
     mimeType: "image/jpeg",
@@ -307,6 +317,18 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   });
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
   await dismissSuccessNotice();
+  await modal.getByRole("button", { name: /取\s*消/ }).click();
+  await expect(modal).toHaveCount(0);
+  await row.getByRole("button", { name: "登记" }).click();
+  await modal.getByRole("switch", { name: "饲养费结算单" }).click();
+  await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
+  const reimbursementToggle = modal.getByRole("switch", { name: "报销单", exact: true });
+  await reimbursementToggle.click();
+  await modal.getByPlaceholder("报销单号", { exact: true }).fill("BX-RE-001");
+  await modal.getByRole("button", { name: "保存登记" }).click();
+  await expect(modal.getByText("请上传报销单扫描件", { exact: true })).toBeVisible();
+  await reimbursementToggle.click();
+  await expect(modal.getByText("请上传报销单扫描件", { exact: true })).toBeHidden();
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
@@ -327,6 +349,7 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await row.getByRole("button", { name: "登记" }).click();
   modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await expect(modal.getByRole("switch", { name: "饲养费结算单" })).toBeChecked();
+  await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
   await modal.getByRole("switch", { name: "报销单" }).click();
   await modal.getByLabel("饲养费结算单备注").fill("结算单已由项目组交回");
   await modal.getByLabel("报销单备注").fill("报销单材料齐全");
@@ -335,6 +358,9 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await modal.getByRole("button", { name: "添加报销单号" }).click();
   await modal.locator('input[placeholder="报销单号"]').last().fill("BX-RE-002");
   await modal.locator('input[placeholder="金额（元）"]').last().fill("12.50");
+  await modal.getByRole("button", { name: "保存登记" }).click();
+  await expect(modal.getByText("请上传报销单扫描件", { exact: true })).toBeVisible();
+  await expect(modal.getByRole("button", { name: /报销单扫描件/ })).toBeFocused();
   await modal.locator('input[type="file"]').last().setInputFiles({
     name: "reimbursement-scan.png",
     mimeType: "image/png",
@@ -472,6 +498,7 @@ test("结算金额为 0 的交回登记不显示报销单开关", async ({ page 
   await zeroModal.getByRole("button", { name: "保存登记" }).click();
   await expect(zeroModal.getByText("请确认已交回饲养费结算单")).toBeVisible();
   await zeroModal.getByRole("switch", { name: "饲养费结算单" }).click();
+  await uploadWorkflowSettlementScan(zeroModal);
   await zeroModal.getByRole("button", { name: "保存登记" }).click();
   await expect(zeroModal).toHaveCount(0);
   await expect(zeroRow.getByText("报销单", { exact: false })).toHaveCount(0);
@@ -542,6 +569,7 @@ test("已登记流程支持锁定、批量锁定与解锁", async ({ page }) => 
     await row.getByRole("button", { name: "登记" }).click();
     const modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
     await modal.getByRole("switch", { name: "饲养费结算单" }).click();
+    await uploadWorkflowSettlementScan(modal);
     await modal.getByRole("button", { name: "保存登记" }).click();
     await expect(modal).toHaveCount(0, { timeout: 10_000 });
     await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });

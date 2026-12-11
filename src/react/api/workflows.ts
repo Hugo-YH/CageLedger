@@ -173,6 +173,7 @@ export interface WorkflowAdvancePayload {
   toStatus: string;
   note?: string;
   registration?: {
+    requireReturnAttachments?: boolean;
     reimbursementForms?: Array<{ formNo: string; amount: number; fundingBookNo?: string }>;
     signedStatementReturned?: boolean;
     signedStatementNote?: string;
@@ -295,6 +296,19 @@ export function useWorkflowDetail(workflowId: string) {
     queryKey: queryKeys.workflowDetail(workflowId),
     queryFn: ({ signal }) => fetchWorkflowDetail(workflowId, signal),
     enabled: Boolean(workflowId),
+    staleTime: 0,
+  });
+}
+
+export function useWorkflowRegistrationAttachments(workflowId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.workflowRegistrationAttachments(workflowId),
+    queryFn: ({ signal }) =>
+      requestJson<{ items: BillingWorkflowAttachment[] }>(
+        `/api/billing-workflows/${encodeURIComponent(workflowId)}?view=registration-attachments`,
+        { signal },
+      ),
+    enabled: Boolean(workflowId) && enabled,
     staleTime: 0,
   });
 }

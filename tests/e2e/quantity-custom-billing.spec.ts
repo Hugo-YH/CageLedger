@@ -1,4 +1,11 @@
-import { expect, openQuantityEntry, openSavedQuantitySheets, selectAntOptionByKeyboard, test } from "./fixtures";
+import {
+  expect,
+  openQuantityEntry,
+  openSavedQuantitySheets,
+  selectAntOptionByKeyboard,
+  selectQuantityPaperAttachment,
+  test,
+} from "./fixtures";
 
 let generatedSheetId = "";
 test.afterEach(async ({ page }) => {
@@ -67,6 +74,7 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
   await segment.getByPlaceholder("收费单价").fill("3");
   await segment.getByLabel("收费说明", { exact: true }).fill("全部按每日实际结余");
   await segment.screenshot({ path: testInfo.outputPath("custom-all-pricing.png") });
+  await selectQuantityPaperAttachment(page);
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
   await expect(confirm).toBeVisible();
@@ -103,8 +111,9 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
   expect(
     auditItems
       .filter((event: { entityId: string; action: string }) => event.entityId === item.id)
-      .map((event: { action: string }) => event.action),
-  ).toEqual(["quantity_sheet.created"]);
+      .map((event: { action: string }) => event.action)
+      .sort(),
+  ).toEqual(["quantity_sheet.created", "quantity_sheet.paper_attachment_saved"]);
   await openSavedQuantitySheets(page);
   await page
     .getByRole("row", { name: /E2E-ALL-CUSTOM/ })

@@ -9,12 +9,20 @@ import { useLatestRequest } from "../../../hooks/useLatestRequest";
 export function WorkflowScanUpload({
   attachment,
   disabled,
+  id,
   pending,
+  required,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
   onUpload,
 }: {
   attachment: BillingWorkflowAttachment | null;
   disabled: boolean;
+  id?: string;
   pending: boolean;
+  required?: boolean;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
   onUpload: (file: File) => Promise<BillingWorkflowAttachment | undefined>;
 }) {
   const [selected, setSelected] = useState<File | null>(null);
@@ -70,7 +78,15 @@ export function WorkflowScanUpload({
           if (original && file.status !== "removed") void upload(original);
         }}
       >
-        <Button icon={<UploadOutlined aria-hidden />} disabled={disabled} loading={pending} size="small">
+        <Button
+          id={id}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
+          icon={<UploadOutlined aria-hidden />}
+          disabled={disabled}
+          loading={pending}
+          size="small"
+        >
           上传扫描件
         </Button>
       </Upload>
@@ -82,7 +98,7 @@ export function WorkflowScanUpload({
       ) : null}
       {validationError ? <Alert role="alert" showIcon type="error" title={validationError} /> : null}
       <Typography.Text type="secondary">
-        选填。支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。
+        {required ? "必传" : "选填"}。支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。
       </Typography.Text>
     </Flex>
   );

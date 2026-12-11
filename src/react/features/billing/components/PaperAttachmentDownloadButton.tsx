@@ -7,7 +7,7 @@ export function PaperAttachmentDownloadButton({
   download,
   children = "下载纸质附件",
   ...buttonProps
-}: Pick<ButtonProps, "children" | "className" | "disabled" | "type"> & {
+}: Pick<ButtonProps, "children" | "className" | "disabled" | "icon" | "type"> & {
   download: () => Promise<string>;
 }) {
   const feedback = useOperationFeedback();
@@ -30,7 +30,7 @@ export function PaperAttachmentDownloadButton({
   }
 
   return (
-    <Button {...buttonProps} loading={pending} onClick={() => void downloadPaperAttachment()}>
+    <Button {...buttonProps} loading={pending} aria-busy={pending} onClick={() => void downloadPaperAttachment()}>
       {children}
     </Button>
   );

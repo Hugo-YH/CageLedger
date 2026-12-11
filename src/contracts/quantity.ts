@@ -108,6 +108,7 @@ export interface QuantitySheetListParams {
 export interface QuantitySheetWritePayload {
   sheet: QuantitySheet;
   expectedUpdatedAt: string;
+  requirePaperAttachment?: boolean;
   removePaperAttachment?: boolean;
 }
 

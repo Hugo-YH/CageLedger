@@ -353,12 +353,10 @@ def update_workflow_status(conn, workflow_id, next_status, actor, note, deps, re
             statement.pop("unlockedAt", None)
             statement.pop("unlockedBy", None)
             registration = registration or {}
+            label = (
+                "技术服务费结算单" if statement.get("sourceType") == "pi_merged_technical_service" else "饲养费结算单"
+            )
             if not registration.get("signedStatementReturned"):
-                label = (
-                    "技术服务费结算单"
-                    if statement.get("sourceType") == "pi_merged_technical_service"
-                    else "饲养费结算单"
-                )
                 raise ValueError(f"交回登记时请确认已交回{label}")
             reimbursement_forms = _normalize_reimbursement_forms(registration.get("reimbursementForms"), deps)
             reimbursement_required = _reimbursement_required(statement, deps)
@@ -372,6 +370,16 @@ def update_workflow_status(conn, workflow_id, next_status, actor, note, deps, re
             )
             if statement["reimbursementFormReturned"] and not reimbursement_forms:
                 raise ValueError("交回报销单时必须填写报销单号和金额")
+            attachments = list(registration.get("attachments") or [])
+            require_attachments = registration.get("requireReturnAttachments", False)
+            if not isinstance(require_attachments, bool):
+                raise ValueError("交回附件必传标志必须为布尔值")
+            if require_attachments:
+                kinds = {attachment["kind"] for attachment in attachments}
+                if "settlement" not in kinds:
+                    raise ValueError(f"请上传{label}扫描件")
+                if statement["reimbursementFormReturned"] and "reimbursement" not in kinds:
+                    raise ValueError("请上传报销单扫描件")
             statement["reimbursementForms"] = reimbursement_forms
             statement["reimbursementFormNote"] = (
                 deps.clean_text(registration.get("reimbursementFormNote", ""))
@@ -380,7 +388,7 @@ def update_workflow_status(conn, workflow_id, next_status, actor, note, deps, re
             )
             statement["reimbursementFormNos"] = [entry["formNo"] for entry in reimbursement_forms]
             statement["receivedAmount"] = sum(entry["amount"] for entry in reimbursement_forms)
-            statement["attachments"] = list(registration.get("attachments") or [])
+            statement["attachments"] = attachments
             statement["registeredBy"] = {
                 "id": actor.get("id", ""),
                 "username": actor.get("username", ""),

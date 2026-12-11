@@ -110,6 +110,25 @@ export async function openQuantityEntry(page: Page) {
   await openNavigationEntry(page, "饲养费管理", "录入数量统计表");
 }
 
+export function quantityPaperPhoto(name: string) {
+  return {
+    name,
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAABQAAAAoCAIAAABxU02MAAAAJElEQVR4nO3LMQEAAAgDILV/59nBV/jpJHU15ynLsizLsvw+L/3pA02VPl1RAAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  };
+}
+
+export async function selectQuantityPaperAttachment(page: Page) {
+  const [picker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "点击或拖拽上传纸质数量统计表", exact: true }).click(),
+  ]);
+  await picker.setFiles(quantityPaperPhoto("纸质数量统计表.png"));
+}
+
 export async function openSavedQuantitySheets(page: Page) {
   await openNavigationEntry(page, "饲养费管理", "已保存数量统计表");
 }
@@ -123,6 +142,23 @@ export async function selectAntOptionByKeyboard(page: Page, combobox: Locator, d
 
 export async function openWorkflowCenter(page: Page) {
   await openNavigationEntry(page, "结算管理", "单据跟踪");
+}
+
+export async function uploadWorkflowSettlementScan(dialog: Locator) {
+  await dialog
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "settlement-scan.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7xUAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+  await expect(dialog.locator(".ant-upload-list-item-done")).toBeVisible();
+  const notice = dialog.page().locator(".ant-notification-notice-success").filter({ hasText: "结算单扫描件已上传" });
+  await notice.getByRole("button", { name: "关闭通知", exact: true }).click();
 }
 
 export async function openBillingNavigation(page: Page) {

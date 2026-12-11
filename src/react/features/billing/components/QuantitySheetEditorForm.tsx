@@ -68,7 +68,7 @@ export function QuantitySheetEditorForm({
       id="quantity-sheet-entry-form"
       className="panel large quantity-editor-panel quantity-entry-panel"
       onSubmit={requestSave}
-      onInvalidCapture={(event) => validateEditor(event.currentTarget)}
+      onInvalidCapture={(event) => validateEditor(event.currentTarget, false)}
     >
       {headActions ? (
         <CommandBar title="数量明细" titleSize="section" ariaLabel="编辑数量统计表操作" actions={headActions} />
@@ -247,8 +247,7 @@ export function QuantitySheetEditorForm({
           onFiles={editor.setPaperFiles}
           saved={editor.savedPaperAttachment}
           savedUpdatedAt={draft.updatedAt || undefined}
-          removeSaved={editor.removePaperAttachment}
-          onRemoveSaved={editor.setRemovePaperAttachment}
+          validationIssues={validationIssues}
           disabled={Boolean(draft.lockedForSettlement || editor.confirmSave) || editor.save.isPending}
         />
         <QuantityBillingOptions editor={editor} />

@@ -274,7 +274,6 @@ export function QuantitySheetView({
             sheet={confirmSave.sheet}
             room={selectedRoom}
             paperFileCount={confirmSave.paperFiles.length}
-            removePaperAttachment={confirmSave.removePaperAttachment}
             onCancel={() => setConfirmSave(null)}
             onConfirm={() => void persistSheet()}
             pending={save.isPending}

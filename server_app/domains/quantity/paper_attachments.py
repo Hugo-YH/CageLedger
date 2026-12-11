@@ -74,6 +74,13 @@ def _stored_path(name):
     return PAPER_ATTACHMENT_ROOT / name
 
 
+def paper_attachment_exists(name):
+    try:
+        return _stored_path(name).is_file()
+    except (OSError, PaperAttachmentUnavailable):
+        return False
+
+
 def discard_paper_attachment(name):
     if name:
         try:

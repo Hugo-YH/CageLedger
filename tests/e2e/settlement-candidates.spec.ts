@@ -340,8 +340,9 @@ test("settlement list shows 结算状态 column and filters by initiated workflo
   const initiateButton = page.locator(".settlement-preview-modal").getByRole("button", { name: "发起结算流程" });
   await expect(initiateButton).toBeVisible({ timeout: 10_000 });
   await expect(initiateButton).toBeEnabled();
-  // 操作按钮位于弹窗顶部工具栏，预览 iframe 独立滚动；关闭走右上角 X
-  await expect(page.locator(".settlement-preview-modal .settlement-preview-toolbar")).toBeVisible();
+  await expect(
+    page.locator(".settlement-preview-modal .ant-modal-header").getByRole("group", { name: "结算单预览操作" }),
+  ).toBeVisible();
   await expect(
     page.locator(".settlement-preview-modal").getByRole("button", { name: "确定", exact: true }),
   ).toHaveCount(0);
@@ -515,7 +516,9 @@ test("项目负责人结算列表支持批量撤回已生成流程", async ({ pa
   await expect(page.getByRole("row", { name: /E2E 批量撤回负责人 2/ })).toContainText("未发起");
 });
 
-test("settlement preview toolbar keeps long IACUC lists inside the toolbar", async ({ page }, testInfo) => {
+test("settlement preview header keeps long IACUC lists and actions clear of the close button", async ({
+  page,
+}, testInfo) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1098, height: 652 });
   await page.goto("/app");
@@ -561,70 +564,69 @@ test("settlement preview toolbar keeps long IACUC lists inside the toolbar", asy
   await expect(page.locator(".settlement-preview-modal").getByRole("button", { name: "发起结算流程" })).toBeVisible({
     timeout: 20_000,
   });
+  const preview = page.getByRole("dialog", { name: `E2E 多伦理号负责人 · ${month} · 饲养费`, exact: true });
+  const close = preview.locator(".ant-modal-close");
 
   for (const [width, height] of [
     [1440, 900],
     [1180, 900],
     [760, 900],
+    [390, 844],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
-    const toolbar = page.getByRole("group", { name: "结算单预览操作", exact: true });
-    await expect(toolbar).toBeVisible();
-    await expect(toolbar).not.toHaveAttribute("data-sticky", "true");
-    await expect(toolbar.locator(".ant-btn").first()).toHaveCSS("height", width < 768 ? "44px" : "32px");
-    const overflow = await toolbar.evaluate((element) => {
-      const modalBody = element.closest(".ant-modal-body");
-      const context = element.querySelector<HTMLElement>(".settlement-preview-toolbar-context");
-      const actions = element.querySelector<HTMLElement>(".app-command-bar-actions");
-      if (!modalBody || !context || !actions) throw new Error("预览工具栏结构缺失");
-      const toolbarRect = element.getBoundingClientRect();
-      const bodyRect = modalBody.getBoundingClientRect();
+    const actions = preview.locator(".ant-modal-header").getByRole("group", { name: "结算单预览操作", exact: true });
+    await expect(actions).toBeVisible();
+    await expect(close).toBeVisible();
+    await close.focus();
+    await expect(close).toBeFocused();
+    const overflow = await actions.evaluate((element) => {
+      const header = element.closest(".ant-modal-header");
+      const headline = header?.querySelector(".billing-preview-title-line");
+      const context = header?.querySelector<HTMLElement>(".settlement-preview-iacucs");
+      const closeButton = header?.parentElement?.querySelector(".ant-modal-close");
+      if (!header || !headline || !context || !closeButton) throw new Error("预览标题栏结构缺失");
+      const headerRect = header.getBoundingClientRect();
+      const headlineRect = headline.getBoundingClientRect();
       const contextRect = context.getBoundingClientRect();
-      const actionsRect = actions.getBoundingClientRect();
-      const style = getComputedStyle(element);
+      const actionsRect = element.getBoundingClientRect();
+      const closeRect = closeButton.getBoundingClientRect();
+      const overlaps = (left: DOMRect, right: DOMRect) =>
+        left.left < right.right && left.right > right.left && left.top < right.bottom && left.bottom > right.top;
       return {
-        toolbarOverflowsModal: toolbarRect.right > bodyRect.right + 1 || toolbarRect.left < bodyRect.left - 1,
-        contextOverlapsActions:
-          contextRect.left < actionsRect.right &&
-          contextRect.right > actionsRect.left &&
-          contextRect.top < actionsRect.bottom &&
-          contextRect.bottom > actionsRect.top,
+        actionsOverflowHeader: actionsRect.right > headerRect.right + 1 || actionsRect.left < headerRect.left - 1,
+        headlineSharesRowWithActions: Math.abs(headlineRect.top - actionsRect.top) < 1,
+        contextFollowsActions: contextRect.top >= actionsRect.bottom - 1,
+        closeOverlapsActions: overlaps(closeRect, actionsRect),
+        closeOverlapsContext: overlaps(closeRect, contextRect),
         contextTruncated: context.scrollWidth > context.clientWidth || context.scrollHeight > context.clientHeight,
         pageOverflows: document.documentElement.scrollWidth > innerWidth,
-        computed: {
-          display: style.display,
-          gridTemplateColumns: style.gridTemplateColumns,
-          gap: style.gap,
-          minWidth: style.minWidth,
-          overflow: style.overflow,
-          position: style.position,
-          zIndex: style.zIndex,
-        },
-        actions: [...actions.querySelectorAll<HTMLElement>("button")].map((button) => ({
+        actions: [...element.querySelectorAll<HTMLElement>("button")].map((button) => ({
           label: button.textContent,
           height: getComputedStyle(button).height,
           visible: button.getClientRects().length > 0,
         })),
       };
     });
-    expect(overflow.toolbarOverflowsModal).toBe(false);
-    expect(overflow.contextOverlapsActions).toBe(false);
+    expect(overflow.actionsOverflowHeader).toBe(false);
+    expect(overflow.headlineSharesRowWithActions).toBe(width >= 768);
+    expect(overflow.contextFollowsActions).toBe(true);
+    expect(overflow.closeOverlapsActions).toBe(false);
+    expect(overflow.closeOverlapsContext).toBe(false);
     expect(overflow.contextTruncated).toBe(false);
     expect(overflow.pageOverflows).toBe(false);
-    expect(["static", "relative"]).toContain(overflow.computed.position);
     expect(
       overflow.actions.every((action) => action.visible && action.height === (width < 768 ? "44px" : "32px")),
     ).toBe(true);
     expect(overflow.actions.at(-1)?.label).toContain("发起结算流程");
-    const evidencePath = testInfo.outputPath(`settlement-preview-toolbar-${width}-computed.json`);
+    const evidencePath = testInfo.outputPath(`settlement-preview-header-${width}-computed.json`);
     await writeFile(evidencePath, JSON.stringify(overflow, null, 2));
-    await testInfo.attach(`settlement-preview-toolbar-${width}-computed`, {
+    await testInfo.attach(`settlement-preview-header-${width}-computed`, {
       path: evidencePath,
       contentType: "application/json",
     });
     await page.screenshot({
-      path: testInfo.outputPath(`settlement-preview-toolbar-${width}.png`),
+      path: testInfo.outputPath(`settlement-preview-header-${width}.png`),
       animations: "disabled",
     });
   }
@@ -728,10 +730,8 @@ test("发起结算流程 generates the notification email template", async ({ pa
   await expect(noticeRow).toContainText("已发起", { timeout: 10_000 });
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toBe(`${subject}\n\n${body}`);
-  // 发起后预览弹窗按钮立即变灰，无需退出重进
-  await expect(page.locator(".settlement-preview-modal").getByRole("button", { name: "已发起结算流程" })).toBeVisible();
-  await expect(
-    page.locator(".settlement-preview-modal").getByRole("button", { name: "已发起结算流程" }),
-  ).toBeDisabled();
-  await page.locator(".settlement-preview-modal .ant-modal-close").click();
+  const preview = page.locator(".settlement-preview-modal");
+  await expect(preview.getByText("已发起结算流程", { exact: true })).toBeVisible();
+  await expect(preview.getByRole("button", { name: "发起结算流程", exact: true })).toHaveCount(0);
+  await preview.locator(".ant-modal-close").click();
 });

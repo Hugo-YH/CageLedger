@@ -48,6 +48,7 @@ export const queryKeys = {
   workflowsRoot: ["billing-workflows"] as const,
   workflows: (filters: Record<string, unknown>) => ["billing-workflows", individualPeople(filters)] as const,
   workflowDetail: (id: string) => ["billing-workflows", "detail", id] as const,
+  workflowRegistrationAttachments: (id: string) => ["billing-workflows", "registration-attachments", id] as const,
   workflowFundingBookOptions: (workflowId: string) =>
     ["billing-workflows", workflowId, "funding-book-options"] as const,
   reimbursementRoot: ["reimbursement-records"] as const,

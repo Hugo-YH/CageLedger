@@ -198,7 +198,9 @@ test("technical service UI saves 4 days / 10 eyes / 300 yuan and shares workflow
     });
   });
   await page.getByRole("button", { name: "确认并复制", exact: true }).click();
-  await expect(page.getByRole("button", { name: "已发起结算流程", exact: true })).toBeDisabled();
+  const preview = page.getByRole("dialog", { name: /技术服务验收负责人/ });
+  await expect(preview.getByText("已发起结算流程", { exact: true })).toBeVisible();
+  await expect(preview.getByRole("button", { name: "发起结算流程", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(
     page.frameLocator('iframe[title="结算单预览"]').getByText("服务日数：4 合计：300.00 元"),

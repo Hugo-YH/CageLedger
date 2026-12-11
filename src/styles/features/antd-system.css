@@ -41,6 +41,13 @@
   --app-primary-hover-bg: color-mix(in srgb, var(--app-primary) 5%, transparent);
 }
 
+body:has([data-ui="billing-preview-header"]:not([inert] *)) .app-notification-list {
+  top: auto;
+  bottom: env(safe-area-inset-bottom, 0);
+  height: auto;
+  max-height: 36dvh;
+}
+
 [data-ui="mobile-field"],
 [data-ui="mobile-field-trigger"] {
   min-width: 0;

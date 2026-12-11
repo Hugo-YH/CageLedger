@@ -16,6 +16,7 @@ from server_app.domains.quantity.paper_attachments import (
     pin_paper_zip_attachments,
     workflow_paper_metadata,
 )
+from server_app.domains.workflow.application import list_billing_workflow_attachments
 from server_app.domains.workflow.attachment_exports import (
     WorkflowAttachmentUnavailable,
     workflow_attachment_sources,
@@ -108,10 +109,14 @@ class ReadBillingActionsMixin:
         user = self.require_user()
         if not user:
             return
+        view = parse_qs(urlparse(self.path).query).get("view")
         with connect_db() as conn:
             workflow = get_billing_workflow_detail(conn, workflow_id)
             if not workflow:
                 self.send_json({"error": "结算流程不存在"}, HTTPStatus.NOT_FOUND)
+                return
+            if view == ["registration-attachments"]:
+                self.send_json({"items": list_billing_workflow_attachments(conn, workflow_id, available_only=True)})
                 return
             attachments = []
             if workflow.get("sourceType") in QUANTITY_SOURCE_TYPES:

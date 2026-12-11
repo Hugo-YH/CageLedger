@@ -123,6 +123,7 @@ it("associates root errors, focuses the first field and keeps browser constraint
     { field: "month", message: "请选择月份" },
     { field: "roomId", message: "请选择房间" },
     { field: "iacuc", message: "请填写 IACUC 编号" },
+    { field: "paperAttachment", message: "请上传纸质数量统计表。" },
   ];
   const { container } = render(form(editor));
   const element = container.querySelector("form")!;
@@ -139,10 +140,17 @@ it("associates root errors, focuses the first field and keeps browser constraint
   focusQuantityValidationIssue(element, editor.validationIssues[0]);
   expect(month).toHaveFocus();
   expect(scrollIntoView).toHaveBeenCalledOnce();
+  const upload = screen.getByRole("group", { name: "纸质数量统计表（必传）" });
+  expect(screen.getByText("必传", { exact: true })).toBeVisible();
+  expect(upload).toHaveAccessibleDescription("请上传纸质数量统计表。");
+  expect(upload.querySelector('input[type="file"]')).toHaveAttribute("aria-invalid", "true");
+  upload.scrollIntoView = vi.fn();
+  focusQuantityValidationIssue(element, editor.validationIssues[3]);
+  expect(within(upload).getByRole("button")).toHaveFocus();
   const iacuc = screen.getByLabelText("IACUC 编号");
   expect(iacuc).toBeRequired();
   fireEvent.invalid(iacuc);
-  expect(editor.validateEditor).toHaveBeenCalledWith(element);
+  expect(editor.validateEditor).toHaveBeenCalledWith(element, false);
   expect(editor.requestSave).not.toHaveBeenCalled();
 });
 

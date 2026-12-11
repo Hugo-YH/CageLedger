@@ -1,14 +1,15 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
-import { Alert, Button, Space } from "antd";
+import { Alert, Button } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useMemo, useState } from "react";
 import { ApiError } from "../../../api/client";
 import type { QuantitySheet } from "../../../api/contracts";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
-import { ActionButton } from "../../../components/ui";
+import { ActionIcon } from "../../../components/ui";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
 import { openQuantitySheetsPrint, quantitySheetPagesMarkup } from "../../../print/quantitySheets";
 import { usePdfExport } from "../hooks/usePdfExport";
+import { BillingPreviewTitle } from "./BillingPreviewTitle";
 import { PaperAttachmentDownloadButton } from "./PaperAttachmentDownloadButton";
 
 export function QuantityPreviewModal({
@@ -47,47 +48,55 @@ export function QuantityPreviewModal({
   return (
     <Modal
       className="quantity-react-preview"
-      footer={
-        <Space wrap>
-          {sheet?.paperAttachment && !error ? (
-            <PaperAttachmentDownloadButton
-              disabled={unavailable}
-              download={async () => {
-                try {
-                  return await downloadQuantitySheetPaperAttachment(sheet.id, sheet.updatedAt);
-                } catch (failure) {
-                  if (failure instanceof ApiError && failure.status === 409)
-                    setRejectedVersion({ id: sheet.id, updatedAt: sheet.updatedAt });
-                  throw failure;
-                }
-              }}
-            />
-          ) : null}
-          <ActionButton
-            className="info-button"
-            disabled={!sheet || unavailable}
-            onClick={() => {
-              if (!sheet || unavailable) return;
-              if (openQuantitySheetsPrint([sheet])) feedback.info("已打开打印窗口", "请在打印窗口中完成打印。");
-              else feedback.error("未能打开打印窗口", "请允许浏览器弹出窗口后重试。");
-            }}
-          >
-            打印
-          </ActionButton>
-          <ActionButton
-            className="info-button"
-            disabled={!sheet || unavailable || pdfExport.isExporting}
-            loading={pdfExport.isExporting}
-            onClick={() => void exportSheet()}
-          >
-            {pdfExport.isExporting ? "正在生成…" : "导出 PDF"}
-          </ActionButton>
-          <ActionButton onClick={onClose}>关闭</ActionButton>
-        </Space>
+      rootClassName="app-modal-root"
+      footer={null}
+      title={
+        <BillingPreviewTitle
+          title={sheet ? `${sheet.month} · ${sheet.iacuc}` : "预览数量统计表"}
+          actionLabel="数量统计表预览操作"
+          actions={
+            <>
+              <Button
+                icon={<ActionIcon name="print" />}
+                disabled={!sheet || unavailable}
+                onClick={() => {
+                  if (!sheet || unavailable) return;
+                  if (openQuantitySheetsPrint([sheet])) feedback.info("已打开打印窗口", "请在打印窗口中完成打印。");
+                  else feedback.error("未能打开打印窗口", "请允许浏览器弹出窗口后重试。");
+                }}
+              >
+                打印
+              </Button>
+              <Button
+                icon={<ActionIcon name="download" />}
+                disabled={!sheet || unavailable}
+                loading={pdfExport.isExporting}
+                aria-busy={pdfExport.isExporting}
+                onClick={() => void exportSheet()}
+              >
+                导出 PDF
+              </Button>
+              {sheet?.paperAttachment ? (
+                <PaperAttachmentDownloadButton
+                  icon={<ActionIcon name="download" />}
+                  disabled={unavailable}
+                  download={async () => {
+                    try {
+                      return await downloadQuantitySheetPaperAttachment(sheet.id, sheet.updatedAt);
+                    } catch (failure) {
+                      if (failure instanceof ApiError && failure.status === 409)
+                        setRejectedVersion({ id: sheet.id, updatedAt: sheet.updatedAt });
+                      throw failure;
+                    }
+                  }}
+                />
+              ) : null}
+            </>
+          }
+        />
       }
       onCancel={onClose}
       open
-      title={sheet ? `${sheet.month} · ${sheet.iacuc}` : "预览数量统计表"}
       width="min(1120px, calc(100vw - 32px))"
     >
       {error ? (

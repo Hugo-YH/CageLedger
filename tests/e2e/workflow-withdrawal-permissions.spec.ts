@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openBillingNavigation, openWorkflowCenter, test } from "./fixtures";
+import {
+  ensureTestInfrastructure,
+  expect,
+  openBillingNavigation,
+  openWorkflowCenter,
+  test,
+  uploadWorkflowSettlementScan,
+} from "./fixtures";
 
 async function login(page: Page, username: string, password = "e2e-password") {
   await page.request.post("/api/auth/logout");
@@ -366,6 +373,7 @@ test("房间管理员可登记他人发起的结算流程，登记信息和台�
   await row.getByRole("button", { name: "登记", exact: true }).click();
   const modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单", exact: true }).click();
+  await uploadWorkflowSettlementScan(modal);
   await modal.getByLabel("饲养费结算单备注").fill("房间管理员核对后登记");
   let releaseSave: () => void = () => {};
   let startedSave: () => void = () => {};

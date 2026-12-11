@@ -1,6 +1,13 @@
 import { compatibilityCase } from "./compatibilityCases";
 import { captureUiAudit } from "./uiAudit";
-import { ensureTestInfrastructure, expect, openQuantityEntry, openSavedQuantitySheets, test } from "./fixtures";
+import {
+  ensureTestInfrastructure,
+  expect,
+  openQuantityEntry,
+  openSavedQuantitySheets,
+  selectQuantityPaperAttachment,
+  test,
+} from "./fixtures";
 
 const bulkSheetIds = Array.from({ length: 7 }, (_, index) => `sheet-e2e-quantity-bulk-${index + 1}`);
 
@@ -110,6 +117,7 @@ test("a new quantity sheet brings in an editable count from the previous month",
 
     await cages.fill("9");
     await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("期初测试负责人");
+    await selectQuantityPaperAttachment(page);
     await page.getByRole("button", { name: "保存统计表", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     const [response] = await Promise.all([
@@ -155,6 +163,7 @@ test("a new quantity sheet keeps its cell values when changing month and saves t
   const iacuc = "E2E-NEW-MONTH-SAVE";
   await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
   await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E 月份切换负责人");
+  await selectQuantityPaperAttachment(page);
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
   const [response] = await Promise.all([
@@ -327,6 +336,7 @@ test(
     await iacucInput.fill("E2E-IACUC-001");
     await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E负责人");
     await page.getByLabel("第 1 行结余笼数", { exact: true }).fill("2");
+    await selectQuantityPaperAttachment(page);
     await page.getByRole("button", { name: "保存统计表", exact: true }).click();
     const confirmDialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     await expect(confirmDialog).toBeVisible();

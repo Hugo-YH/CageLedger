@@ -17,12 +17,13 @@ export function useQuantityValidation(rowRefs: MutableRefObject<Array<QuantityRo
   useEffect(() => cancelFocus, [cancelFocus]);
 
   const validateSheet = useCallback(
-    (sheet: QuantitySheet, form?: HTMLFormElement) => {
+    (sheet: QuantitySheet, form?: HTMLFormElement, extraIssue?: QuantitySheetValidationIssue) => {
       const issues = quantitySheetValidationIssues(sheet).map((issue) =>
         issue.field === "animalCount" && !issue.rowId
           ? { ...issue, rowId: rowRefs.current.find(Boolean)?.getRow().id }
           : issue,
       );
+      if (extraIssue) issues.push(extraIssue);
       setValidationIssues(issues.filter((issue) => !issue.rowId));
       rowRefs.current.forEach((handle) => {
         if (handle) handle.setValidationIssues?.(issues.filter((issue) => issue.rowId === handle.getRow().id));

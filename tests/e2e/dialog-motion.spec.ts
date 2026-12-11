@@ -66,12 +66,14 @@ async function auditMotion(page: Page) {
         const event = rawEvent as AnimationEvent;
         const target = event.target;
         if (!(target instanceof HTMLElement) || !target.matches(".ant-modal, .ant-modal-mask")) return;
+        const body = target.querySelector(".ant-modal-body");
+        const documentMarkup = body?.querySelector("iframe[srcdoc]")?.getAttribute("srcdoc");
         (window as AuditWindow).dialogMotion?.push({
           type,
           name: event.animationName,
           duration: getComputedStyle(target).animationDuration,
           at: performance.now(),
-          bodyLength: target.querySelector(".ant-modal-body")?.textContent?.length || 0,
+          bodyLength: (body?.textContent?.length ?? 0) + (documentMarkup?.length ?? 0),
           inert: Boolean(target.querySelector("[inert]")),
         });
       });
@@ -145,7 +147,10 @@ test("quantity preview, edit and delete retain exit content and restore keyboard
     const enter = await events(page);
     expect(enter.find((event) => event.name.endsWith("antZoomIn"))?.duration).toBe("0.3s");
     expect(enter.find((event) => event.name.endsWith("antFadeIn"))?.duration).toBe("0.2s");
-    const cancel = dialog.getByRole("button", { name: action === "删除" ? "取消" : "关闭", exact: true }).last();
+    const cancel =
+      action === "预览"
+        ? dialog.locator(".ant-modal-close")
+        : dialog.getByRole("button", { name: action === "删除" ? "取消" : "关闭", exact: true }).last();
     await closeWithMotion(page, cancel);
     evidence.push({ action, enter, exit: await events(page) });
     await expect(dialog).toHaveCount(0);
@@ -174,14 +179,14 @@ test("early Escape and a reduced-motion change during entry or exit release the 
   await expect(dialog).not.toHaveClass(/ant-zoom-(?:appear|enter)(?:[-\s]|$)/);
   await expect(dialog).toHaveCSS("opacity", "1");
   await expect(dialog).toHaveCSS("transform", "none");
-  await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
+  await dialog.locator(".ant-modal-close").click();
   await expect(dialog).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await trigger.focus();
   await trigger.press("Enter");
   await finished(page, "antZoomIn");
   await clearMotion(page);
-  await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
+  await dialog.locator(".ant-modal-close").click();
   await inProgress(page, "antZoomOut");
   expect(
     (await events(page)).find((event) => event.type === "animationstart" && event.name.endsWith("antZoomOut"))?.inert,
@@ -251,10 +256,10 @@ test("preview and notice replace each other and ignore a late clipboard result a
     .toBe(true);
   await clearMotion(page);
   await notice.locator(".ant-modal-close").click();
-  await expect(preview.getByRole("button", { name: "已发起结算流程", exact: true })).toBeDisabled();
+  await expect(preview.getByText("已发起结算流程", { exact: true })).toBeVisible();
   await finished(page, "antZoomIn");
   await page.evaluate(() => (window as Window & { releaseNoticeClipboard?: () => void }).releaseNoticeClipboard?.());
-  await expect(preview.getByRole("button", { name: "已发起结算流程", exact: true })).toBeDisabled();
+  await expect(preview.getByText("已发起结算流程", { exact: true })).toBeVisible();
   expect(writes).toEqual([false, false, true]);
   await closeWithMotion(page, preview.locator(".ant-modal-close"));
   const restoredTrigger = page.getByRole("button", { name: /预览结算单$/ });

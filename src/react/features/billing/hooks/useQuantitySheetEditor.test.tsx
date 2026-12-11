@@ -23,19 +23,23 @@ const rooms = [
   { id: "mouse", name: "小鼠房", roomManager: "房间管理员", defaultBillingItem: "mouse_standard" },
   { id: "rabbit", name: "兔房", roomManager: "兔房管理员", defaultBillingItem: "rabbit" },
 ];
+const savedPaperAttachment = { sheetId: "existing-sheet", fileName: "之前的纸质附件.pdf" };
 function savedSheet() {
-  return normalizeQuantitySheet({
-    id: "existing-sheet",
-    month: "2026-09",
-    iacuc: "Z1",
-    pi: "PI",
-    roomId: "mouse",
-    roomName: "小鼠房",
-    manager: "原登记人员",
-    updatedAt: "original-version",
-    pageCount: 2,
-    rows: [{ ...createQuantityRow("2026-09", true), cageCount: 2 }],
-  });
+  return {
+    ...normalizeQuantitySheet({
+      id: "existing-sheet",
+      month: "2026-09",
+      iacuc: "Z1",
+      pi: "PI",
+      roomId: "mouse",
+      roomName: "小鼠房",
+      manager: "原登记人员",
+      updatedAt: "original-version",
+      pageCount: 2,
+      rows: [{ ...createQuantityRow("2026-09", true), cageCount: 2 }],
+    }),
+    paperAttachment: savedPaperAttachment,
+  };
 }
 const submitEvent = () => ({ preventDefault: vi.fn() }) as unknown as FormEvent;
 
@@ -201,8 +205,13 @@ describe("quantity editor draft lifecycle", () => {
     expect(writes[0]).toMatchObject({
       url: "/api/quantity-sheets/existing-sheet",
       method: "PUT",
-      body: { expectedUpdatedAt: "original-version", sheet: { manager: user.displayName, roomManager: "房间管理员" } },
+      body: {
+        expectedUpdatedAt: "original-version",
+        requirePaperAttachment: true,
+        sheet: { manager: user.displayName, roomManager: "房间管理员" },
+      },
     });
+    expect(writes[0].paperFiles).toBeUndefined();
     expect(result.current.draft.id).not.toBe("existing-sheet");
     expect(result.current.draft.month).toBe("2026-09");
     expect(result.current.draft.iacuc).toBe("");
@@ -392,10 +401,9 @@ describe("quantity editor draft lifecycle", () => {
   it("submits the confirmed file order and keeps files available after a failed save", async () => {
     const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
-    const paperAttachment = { sheetId: "existing-sheet", fileName: "之前的纸质附件.pdf" };
     const files = [new File(["PDF"], "第一页.pdf"), new File(["HEIC"], "第二页.heic", { type: "image/heic" })];
-    act(() => result.current.loadForEdit({ ...savedSheet(), paperAttachment }));
-    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
+    act(() => result.current.loadForEdit(savedSheet()));
+    expect(result.current.savedPaperAttachment).toEqual(savedPaperAttachment);
     const row = result.current.draft.rows[0];
     result.current.rowRefs.current = [{ getRow: () => row, setCalculated: vi.fn() }];
     act(() => result.current.setPaperFiles(files));
@@ -404,58 +412,55 @@ describe("quantity editor draft lifecycle", () => {
     await act(async () => result.current.persistSheet());
     expect(writes[0]).toMatchObject({
       method: "PUT",
-      body: { expectedUpdatedAt: "original-version" },
+      body: { expectedUpdatedAt: "original-version", requirePaperAttachment: true },
       paperFiles: [{ name: "第一页.pdf" }, { name: "第二页.heic" }],
     });
     expect(result.current.notice).toBe("附件处理失败");
     expect(result.current.paperFiles).toEqual(files);
-    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
+    expect(result.current.savedPaperAttachment).toEqual(savedPaperAttachment);
 
     act(() => result.current.requestSave(submitEvent()));
-    saveResponse = (sheet) => Response.json({ item: { ...sheet, paperAttachment, updatedAt: "server-version" } });
+    saveResponse = (sheet) =>
+      Response.json({ item: { ...sheet, paperAttachment: savedPaperAttachment, updatedAt: "server-version" } });
     await act(async () => result.current.persistSheet());
     expect(writes[1].paperFiles).toEqual(writes[0].paperFiles);
     expect(result.current.paperFiles).toEqual([]);
     expect(result.current.savedPaperAttachment).toBeUndefined();
   });
 
-  it("stages saved attachment removal until the versioned save succeeds and lets a replacement supersede it", async () => {
-    const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
+  it.each(["entry", "saved"] as const)("requires a paper attachment before confirming a %s save", async (mode) => {
+    const { result } = renderHook(() => useQuantitySheetEditor(user, mode, mode === "saved"), { wrapper });
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
-    const paperAttachment = { sheetId: "existing-sheet", fileName: "之前的纸质附件.pdf" };
-    act(() => result.current.loadForEdit({ ...savedSheet(), paperAttachment }));
-    const row = result.current.draft.rows[0];
-    result.current.rowRefs.current = [{ getRow: () => row, setCalculated: vi.fn() }];
-
-    act(() => result.current.setRemovePaperAttachment(true));
-    expect(result.current.removePaperAttachment).toBe(true);
-    expect(writes).toHaveLength(0);
-    act(() => result.current.setRemovePaperAttachment(false));
-    expect(result.current.removePaperAttachment).toBe(false);
-    act(() => result.current.setRemovePaperAttachment(true));
-    act(() => result.current.setPaperFiles([new File(["HEIC"], "替换照片.heic")]));
-    expect(result.current.removePaperAttachment).toBe(false);
-    act(() => result.current.setPaperFiles([]));
-    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
-
-    act(() => result.current.setRemovePaperAttachment(true));
+    act(() => {
+      if (mode === "saved") result.current.loadForEdit({ ...savedSheet(), paperAttachment: null });
+      else {
+        result.current.chooseRoom("mouse");
+        result.current.setField("iacuc", "Z1");
+      }
+      result.current.setField("funding", "未保存草稿");
+    });
     act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.confirmSave?.removePaperAttachment).toBe(true);
-    saveResponse = () => Response.json({ error: "统计表已更新" }, { status: 409 });
+    expect(result.current.confirmSave).toBeNull();
+    expect(result.current.validationIssues).toEqual([{ field: "paperAttachment", message: "请上传纸质数量统计表。" }]);
+    expect(result.current.draft.funding).toBe("未保存草稿");
+    expect(writes).toHaveLength(0);
+
+    const file = new File(["PDF"], "补传.pdf", { type: "application/pdf" });
+    act(() => result.current.setPaperFiles([file]));
+    expect(result.current.validationIssues).toEqual([]);
+    act(() => result.current.setPaperFiles([]));
+    act(() => result.current.requestSave(submitEvent()));
+    expect(result.current.confirmSave).toBeNull();
+
+    act(() => result.current.setPaperFiles([file]));
+    act(() => result.current.requestSave(submitEvent()));
+    expect(result.current.confirmSave?.paperFiles).toEqual([file]);
     await act(async () => result.current.persistSheet());
     expect(writes[0]).toMatchObject({
-      method: "PUT",
-      body: { expectedUpdatedAt: "original-version", removePaperAttachment: true },
+      method: mode === "entry" ? "POST" : "PUT",
+      body: { requirePaperAttachment: true, sheet: { funding: "未保存草稿" } },
+      paperFiles: [{ name: "补传.pdf" }],
     });
-    expect(writes[0].paperFiles).toBeUndefined();
-    expect(result.current.removePaperAttachment).toBe(true);
-    expect(result.current.savedPaperAttachment).toEqual(paperAttachment);
-
-    act(() => result.current.requestSave(submitEvent()));
-    saveResponse = (sheet) => Response.json({ item: { ...sheet, paperAttachment: null, updatedAt: "server-version" } });
-    await act(async () => result.current.persistSheet());
-    expect(result.current.removePaperAttachment).toBe(false);
-    expect(result.current.savedPaperAttachment).toBeUndefined();
   });
 
   it("keeps custom segments while applying the existing exemption and room-unit rules", async () => {
@@ -554,12 +559,18 @@ describe("quantity editor draft lifecycle", () => {
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
     act(() => result.current.setField("month", ""));
     act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.validationIssues.map(({ field }) => field)).toEqual(["month", "roomId", "iacuc"]);
+    expect(result.current.validationIssues.map(({ field }) => field)).toEqual([
+      "month",
+      "roomId",
+      "iacuc",
+      "paperAttachment",
+    ]);
     expect(result.current.confirmSave).toBeNull();
     act(() => result.current.chooseRoom("mouse"));
-    expect(result.current.validationIssues.map(({ field }) => field)).toEqual(["month", "iacuc"]);
+    expect(result.current.validationIssues.map(({ field }) => field)).toEqual(["month", "iacuc", "paperAttachment"]);
     act(() => result.current.setField("month", "2026-09"));
     act(() => result.current.setField("iacuc", "Z1"));
+    act(() => result.current.setPaperFiles([new File(["PDF"], "附件.pdf")]));
     expect(result.current.validationIssues).toEqual([]);
   });
 

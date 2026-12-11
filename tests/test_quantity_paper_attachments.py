@@ -152,7 +152,7 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
         self.assertEqual(stored_name(self.conn, "guarded"), original)
         self.assertEqual([path.name for path in self.root.iterdir()], [original])
 
-    def remove_from_saved_sheet(self, payload, *, invalidate=None, files=None):
+    def save_via_handler(self, payload, *, sheet_id="a", invalidate=None, files=None):
         handler = Mock()
         handler.require_user.return_value = ACTOR
         handler.read_json_body.return_value = payload
@@ -170,8 +170,35 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
             patch.object(handler_support, "parse_multipart_files_with_payload", return_value=(b"", files)),
             patch.object(handler_support, "parse_json_object", return_value=payload),
         ):
-            handler_support.HandlerSupportMixin.handle_quantity_sheet_save(handler, "a")
+            handler_support.HandlerSupportMixin.handle_quantity_sheet_save(handler, sheet_id)
         return handler.send_json.call_args.args
+
+    def test_entry_save_requires_a_new_or_existing_paper_attachment(self):
+        sheet = {"id": "a", "pi": "张三", "month": "2026-11", "iacuc": "Z2026001", "roomName": "8014"}
+        body = {"sheet": sheet, "requirePaperAttachment": True}
+        error = {"error": "请上传纸质数量统计表"}
+        self.assertEqual(self.save_via_handler(body, sheet_id=None), (error, 400))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM quantity_sheets").fetchone()[0], 0)
+
+        self.save("a", [])
+        sheet = get_quantity_sheet(self.conn, "a")
+        body["sheet"] = sheet
+        body["expectedUpdatedAt"] = sheet["updatedAt"]
+        self.assertEqual(self.save_via_handler(body), (error, 400))
+        self.assertEqual(get_quantity_sheet(self.conn, "a")["updatedAt"], sheet["updatedAt"])
+
+        response, status = self.save_via_handler(body, files=[("paper.pdf", pdf())])
+        self.assertEqual(status, 200)
+        original = stored_name(self.conn, "a")
+        self.assertTrue((self.root / original).is_file())
+        body["expectedUpdatedAt"] = response["item"]["updatedAt"]
+        self.assertEqual(self.save_via_handler({**body, "removePaperAttachment": True}), (error, 400))
+        reused, status = self.save_via_handler(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(stored_name(self.conn, "a"), original)
+        (self.root / original).unlink()
+        body["expectedUpdatedAt"] = reused["item"]["updatedAt"]
+        self.assertEqual(self.save_via_handler(body), (error, 400))
 
     def test_removal_commits_metadata_and_audit_before_unlinking_and_keeps_pinned_exports(self):
         self.save("a", [("evidence.pdf", pdf())])
@@ -188,7 +215,7 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
             self.assertTrue(original.is_file())
             raise StaleWriteError("save failed")
 
-        _, status = self.remove_from_saved_sheet(body, invalidate=fail_late)
+        _, status = self.save_via_handler(body, invalidate=fail_late)
         self.assertEqual(status, 409)
         self.assertEqual(stored_name(self.conn, "a"), original.name)
         self.assertEqual(original.read_bytes(), expected)
@@ -198,7 +225,7 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
             self.conn.execute("SELECT COUNT(*) FROM audit_events WHERE action = ?", (action,)).fetchone()[0], 0
         )
 
-        response, status = self.remove_from_saved_sheet(body)
+        response, status = self.save_via_handler(body)
         self.assertEqual(status, 200)
         self.assertIsNone(response["item"]["paperAttachment"])
         self.assertNotEqual(response["item"]["updatedAt"], sheet["updatedAt"])
@@ -216,16 +243,16 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
         sheet = get_quantity_sheet(self.conn, "a")
 
         # Saving without an attachment change remains compatible with older clients.
-        response, status = self.remove_from_saved_sheet({"sheet": sheet})
+        response, status = self.save_via_handler({"sheet": sheet})
         self.assertEqual(status, 200)
         self.assertEqual(stored_name(self.conn, "a"), original)
         current = response["item"]
         body = {"sheet": current, "removePaperAttachment": True}
         for version, status in (({}, 409), ({"expectedUpdatedAt": sheet["updatedAt"]}, 409)):
             with self.subTest(version=version):
-                self.assertEqual(self.remove_from_saved_sheet({**body, **version})[1], status)
+                self.assertEqual(self.save_via_handler({**body, **version})[1], status)
         body["expectedUpdatedAt"] = current["updatedAt"]
-        self.assertEqual(self.remove_from_saved_sheet(body, files=[("new.pdf", pdf())])[1], 400)
+        self.assertEqual(self.save_via_handler(body, files=[("new.pdf", pdf())])[1], 400)
 
         with self.conn:
             generate_billing_statement_by_pi(
@@ -233,6 +260,6 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
                 {"pi": "张三", "month": "2026-11", "sourceType": "quantity_sheet", "persist": True, "initiate": True},
                 ACTOR,
             )
-        self.assertEqual(self.remove_from_saved_sheet(body)[1], 409)
+        self.assertEqual(self.save_via_handler(body)[1], 409)
         self.assertEqual(stored_name(self.conn, "a"), original)
         self.assertEqual([path.name for path in self.root.iterdir()], [original])

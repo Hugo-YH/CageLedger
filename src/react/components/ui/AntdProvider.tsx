@@ -38,6 +38,7 @@ export function AntdProvider({ children }: PropsWithChildren) {
           top: mobile ? 96 : 80,
           stack: { threshold: 3 },
           pauseOnHover: true,
+          classNames: { list: "app-notification-list" },
           styles: {
             root: {
               maxWidth: "calc(100vw - 32px)",
