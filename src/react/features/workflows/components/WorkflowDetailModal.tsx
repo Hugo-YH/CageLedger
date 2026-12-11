@@ -351,10 +351,11 @@ function WorkflowDetailContent({
       <section className="workflow-detail-section" aria-label="附件">
         <Typography.Title level={4}>附件</Typography.Title>
         {workflowAttachments.length ? (
-          <Flex vertical gap={8}>
+          <Flex vertical align="start" gap={8}>
             {workflowAttachments.map((attachment) => (
               <Button
                 key={attachment.id}
+                className="workflow-attachment-link"
                 icon={<DownloadOutlined aria-hidden />}
                 href={`/api/billing-workflows/attachments/${attachment.id}`}
                 target="_blank"
@@ -377,7 +378,7 @@ function WorkflowDetailContent({
             {paperAttachments.map((attachment) => (
               <PaperAttachmentDownloadButton
                 key={attachment.sheetId}
-                className="workflow-paper-attachment"
+                className="workflow-attachment-link"
                 download={() => downloadQuantitySheetPaperAttachment(attachment.sheetId)}
                 type="link"
               >

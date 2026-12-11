@@ -25,7 +25,7 @@
   margin: 0 0 var(--space-4);
 }
 
-.workflow-detail-modal .workflow-paper-attachment.ant-btn {
+.workflow-detail-modal .workflow-attachment-link.ant-btn {
   max-width: 100%;
   height: auto;
   padding-inline: 0;

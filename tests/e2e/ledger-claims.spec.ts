@@ -379,6 +379,36 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(detail.locator(".workflow-timeline")).toHaveCount(1);
   await expect(detail.getByText("撤回", { exact: true })).toBeVisible();
   await expect(detail).toContainText("撤回原因：发现登记信息有误");
+
+  const attachments = detail.getByRole("region", { name: "附件", exact: true });
+  const scanLinks = attachments.getByRole("link");
+  await expect(scanLinks).toHaveCount(2);
+  for (const narrow of [false, true]) {
+    if (narrow) await page.setViewportSize({ width: 390, height: 844 });
+    const heading = await attachments.getByRole("heading", { name: "附件", exact: true }).boundingBox();
+    const filenames = await scanLinks.evaluateAll((links) =>
+      links.map((link) => {
+        const icon = link.querySelector("svg")!.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(link.lastElementChild!);
+        const lines = Array.from(text.getClientRects()).filter((line) => line.width > 0);
+        return {
+          iconLeft: icon.left,
+          labelLeft: lines[0].left,
+          lineLefts: lines.map((line) => line.left),
+          right: Math.max(...lines.map((line) => line.right)),
+          viewportRight: Math.min(link.closest("section")!.getBoundingClientRect().right, window.innerWidth),
+        };
+      }),
+    );
+    for (const filename of filenames) {
+      expect(Math.abs(filename.iconLeft - heading!.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(filename.labelLeft - filenames[0].labelLeft)).toBeLessThanOrEqual(1);
+      expect(Math.max(...filename.lineLefts) - Math.min(...filename.lineLefts)).toBeLessThanOrEqual(1);
+      expect(filename.right).toBeLessThanOrEqual(filename.viewportRight + 1);
+      if (narrow) expect(filename.lineLefts.length).toBeGreaterThan(1);
+    }
+  }
   await detail.locator(".ant-modal-close").click();
 });
 
