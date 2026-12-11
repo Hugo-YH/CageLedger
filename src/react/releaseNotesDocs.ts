@@ -3,6 +3,17 @@ import type { ReleaseNote } from "./releaseNoteModel";
 
 export const DOCUMENT_RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.40.4",
+    build: "313",
+    releasedAt: "2026-12-11",
+    title: "数量统计表与交回登记",
+    items: [
+      "保存数量统计表时需要纸质附件。编辑时可沿用已有附件，历史记录缺件时可在保存前补传。",
+      "在单据跟踪中，开启结算单或报销单的交回开关后，需提供对应扫描件。可沿用当前流程已上传的同类扫描件。",
+      "数量统计表和结算单预览统一将打印、导出及附件下载放在标题栏，窄屏下自动换行。结算流程状态以标签显示，单据详情的附件链接左对齐。",
+    ],
+  },
+  {
     version: "1.40.3",
     build: "312",
     releasedAt: "2026-12-10",
