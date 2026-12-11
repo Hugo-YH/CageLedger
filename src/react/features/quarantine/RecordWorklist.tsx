@@ -4,7 +4,6 @@ import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { useState } from "react";
 import { Alert, Button, Card, DatePicker, Empty, Space, Table, Tag, Typography } from "antd";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 import type { QuarantineRecordRow, QuarantineWorklist } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -49,11 +48,7 @@ export function RecordWorklist({
         ariaLabel={reports ? "报告台账操作" : "检测记录列表操作"}
         context={
           <>
-            {description ? (
-              <HelpPopover label={`${title}说明`} icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-                {description}
-              </HelpPopover>
-            ) : null}
+            {description ? <HelpPopover label={`${title}说明`}>{description}</HelpPopover> : null}
             <Space wrap>
               <Typography.Text strong>
                 <Typography.Text type="secondary">{retained.data?.page.total ?? "—"} 条</Typography.Text>

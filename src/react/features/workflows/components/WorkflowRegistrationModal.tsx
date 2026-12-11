@@ -20,8 +20,9 @@ import {
 import { FundingBookConfirmationModal } from "./FundingBookConfirmationModal";
 import { validateAndFocus } from "../../../utils/validateAndFocus";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
+import { FormFieldLabel } from "../../../components/ui";
 import { ReimbursementFormFields } from "./ReimbursementFormFields";
-import { WorkflowScanUpload } from "./WorkflowScanUpload";
+import { WorkflowScanUpload, workflowScanUploadHelp } from "./WorkflowScanUpload";
 import { DialogActivityContext } from "../../../state/dialogActivity";
 
 interface RegistrationValues {
@@ -285,7 +286,7 @@ function WorkflowRegistrationForm({
       (savedScans.data?.items ?? target.attachments)?.filter((scan) => scan.kind === kind).at(-1);
     return (
       <Form.Item
-        label={label}
+        label={<FormFieldLabel label={label} helpLabel={`${label}上传说明`} help={workflowScanUploadHelp} />}
         name={scanFieldNames[kind]}
         required
         rules={[{ validator: () => (attachment ? Promise.resolve() : Promise.reject(new Error(`请上传${label}`))) }]}
@@ -295,7 +296,6 @@ function WorkflowRegistrationForm({
           attachment={attachment ?? null}
           disabled={save.pending || upload.pending}
           pending={upload.pending}
-          required
           onUpload={(file) => handleUpload(kind, file)}
         />
       </Form.Item>

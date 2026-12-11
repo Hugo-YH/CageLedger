@@ -709,12 +709,8 @@
 .system-card-title {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   gap: 8px;
-}
-
-.system-card-title > span:last-child {
-  min-width: 0;
 }
 
 .system-card-icon {
@@ -733,15 +729,6 @@
   font-size: var(--text-lg);
   line-height: var(--leading-section);
   white-space: nowrap;
-}
-
-[data-ui="system-status-page"] .system-card-title .ant-typography-secondary {
-  display: block;
-  margin-top: 2px;
-  overflow-wrap: anywhere;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: var(--leading-relaxed);
 }
 
 [data-ui="system-status-page"] .system-diagnostic-card .ant-statistic {

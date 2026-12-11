@@ -8,6 +8,7 @@ import { uploadFile, useIacucStatus } from "../../api/administration";
 import type { SessionUser } from "../../api/contracts";
 import { queryKeys } from "../../api/queryKeys";
 import { formatDateTime, PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
+import { HelpPopover } from "../../components/ui/HelpPopover";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
@@ -22,7 +23,15 @@ export function DataView({ user }: { user: SessionUser }) {
       <WorkspaceToolbar ariaLabel="IACUC 项目信息" title="IACUC 项目信息" />
       <div className="workspace-body settings-workspace-body">
         {importError ? <Alert role="alert" showIcon title={importError} type="error" /> : null}
-        <Card size="small" title="IACUC 索引">
+        <Card
+          size="small"
+          title={
+            <Space size={4}>
+              IACUC 索引
+              <HelpPopover label="IACUC 索引说明">索引用于自动匹配项目名称、负责人、实验负责人和支撑经费。</HelpPopover>
+            </Space>
+          }
+        >
           {status.isPending ? (
             <PageSkeleton compact label="索引状态" rows={3} variant="detail" />
           ) : status.isError ? (
@@ -32,9 +41,6 @@ export function DataView({ user }: { user: SessionUser }) {
               <Statistic title="已索引记录" value={status.data?.count || 0} suffix="条" />
               <Typography.Text type="secondary">
                 {status.data?.updatedAt ? `最后更新 ${formatDateTime(status.data.updatedAt)}` : "尚未上传索引"}
-              </Typography.Text>
-              <Typography.Text type="secondary">
-                索引用于自动匹配项目名称、负责人、实验负责人和支撑经费。
               </Typography.Text>
             </Space>
           )}

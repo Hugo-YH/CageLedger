@@ -1,11 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import {
-  DownloadOutlined,
-  ExclamationCircleOutlined,
-  FileTextOutlined,
-  PlayCircleOutlined,
-  UndoOutlined,
-} from "@ant-design/icons";
+import { DownloadOutlined, FileTextOutlined, PlayCircleOutlined, UndoOutlined } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
 
 import { ActionIcon, CommandBar, HelpPopover } from "../../../components/ui";
@@ -74,7 +68,7 @@ export function SettlementBatchToolbar({
         batchWithdrawing,
       )}
       context={
-        <HelpPopover label="结算合表说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+        <HelpPopover label="结算合表说明">
           同一负责人、同一月份、同一费用类型下的多个伦理号自动合表。饲养费与技术服务费分别出单。
         </HelpPopover>
       }

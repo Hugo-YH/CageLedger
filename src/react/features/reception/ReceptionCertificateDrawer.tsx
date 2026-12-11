@@ -1,6 +1,5 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { App, Button, Flex, Form, Radio, Space, Spin, Typography } from "antd";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -427,7 +426,7 @@ export function ReceptionCertificateDrawer({
                     <Typography.Title level={5} className="reception-certificate-section-title">
                       合格证原件
                     </Typography.Title>
-                    <HelpPopover label="合格证原件说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+                    <HelpPopover label="合格证原件说明">
                       PDF、PNG、JPEG、WebP 每份最大 30 MiB，图片限单帧、2400 万像素。选中后自动上传并识别，
                       原件始终保留。PDF 每次最多识别 20 页，超过时请拆分上传。
                     </HelpPopover>
@@ -445,7 +444,12 @@ export function ReceptionCertificateDrawer({
                 </Flex>
                 {canWrite ? (
                   <Flex vertical gap={4}>
-                    <Typography.Text>识别范围</Typography.Text>
+                    <Flex align="center" gap={4}>
+                      <Typography.Text>识别范围</Typography.Text>
+                      <HelpPopover label="识别范围说明">
+                        自动模式按画幅筛选候选页。若遗漏合格证，可选择全部页面后重新识别。
+                      </HelpPopover>
+                    </Flex>
                     <Radio.Group
                       aria-label="识别范围"
                       value={recognitionMode}
@@ -463,9 +467,6 @@ export function ReceptionCertificateDrawer({
                         setRetryRecognitionId("");
                       }}
                     />
-                    <Typography.Text type="secondary">
-                      自动模式按画幅筛选候选页；若遗漏合格证，可选择全部页面后重新识别。
-                    </Typography.Text>
                   </Flex>
                 ) : null}
                 <ReceptionCertificatePreview
@@ -495,7 +496,7 @@ export function ReceptionCertificateDrawer({
                     <Typography.Title level={5} className="reception-certificate-section-title">
                       识别明细
                     </Typography.Title>
-                    <HelpPopover label="识别明细说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+                    <HelpPopover label="识别明细说明">
                       同证同品系、规格的公共信息只填一次；性别和数量分行核对，来源信息可在高级信息中查看。
                     </HelpPopover>
                   </Flex>

@@ -754,8 +754,16 @@ body:has([data-ui="billing-preview-header"]:not([inert] *)) .app-notification-li
   font-variant-numeric: tabular-nums;
 }
 
+.app-form-field-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
 .app-help-button {
   display: inline-grid;
+  flex: none;
   width: 22px;
   height: 22px;
   place-items: center;

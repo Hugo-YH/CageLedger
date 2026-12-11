@@ -15,7 +15,8 @@ import {
 import { FundingBookConfirmationModal } from "./FundingBookConfirmationModal";
 import { validateAndFocus } from "../../../utils/validateAndFocus";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
-import { WorkflowScanUpload } from "./WorkflowScanUpload";
+import { FormFieldLabel } from "../../../components/ui";
+import { WorkflowScanUpload, workflowScanUploadHelp } from "./WorkflowScanUpload";
 import { ReimbursementFormFields } from "./ReimbursementFormFields";
 
 interface RecordingValues {
@@ -196,7 +197,15 @@ function WorkflowReimbursementRecordingForm({
         }}
       >
         <ReimbursementFormFields options={fundingOptions} loading={fundingBookOptions.isLoading} />
-        <Form.Item label="报销单扫描件">
+        <Form.Item
+          label={
+            <FormFieldLabel
+              label="报销单扫描件（选填）"
+              helpLabel="报销单扫描件上传说明"
+              help={workflowScanUploadHelp}
+            />
+          }
+        >
           <WorkflowScanUpload
             attachment={attachment}
             disabled={save.pending || upload.pending}

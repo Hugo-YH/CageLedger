@@ -14,6 +14,7 @@ export { ModalPresence } from "./ModalPresence";
 export { Feedback } from "./Feedback";
 export { EmptyState } from "./EmptyState";
 export { FormField } from "./FormField";
+export { FormFieldLabel } from "./FormFieldLabel";
 export { HelpPopover } from "./HelpPopover";
 export { Sheet } from "./Sheet";
 export { StatusTag, type StatusTone } from "./StatusTag";

@@ -1,7 +1,7 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useState, type ReactNode } from "react";
-import { Alert, Button, Card, Form, Tag, Typography } from "antd";
-import { ExclamationCircleOutlined, FileExcelOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Form, Tag } from "antd";
+import { FileExcelOutlined } from "@ant-design/icons";
 
 import { exportMonthlyBillingSummary } from "../../../api/settlements";
 import { CommandBar, DateInput, HelpPopover } from "../../../components/ui";
@@ -33,8 +33,12 @@ export function MonthlyBillingSummary({ navigationAction }: { navigationAction?:
         title="汇总导出"
         context={
           <>
-            <HelpPopover label="汇总导出说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-              按 IACUC 和设施汇总当月饲养费及技术服务费，供线下报销登记使用。
+            <HelpPopover label="汇总导出说明">
+              <p>
+                按 IACUC 和设施汇总当月饲养费及技术服务费明细，供线下报销登记使用。无技术服务费时该列显示
+                0.00，零金额的有效记录仍会保留。
+              </p>
+              <p>伦理经费和实验日期来自 IACUC 索引。报销单经费本编号、单号、金额与备注取自单据跟踪中的已登记报销单。</p>
             </HelpPopover>
             <Tag className="monthly-summary-permission" color="blue">
               管理员或锁定授权账号导出
@@ -63,17 +67,8 @@ export function MonthlyBillingSummary({ navigationAction }: { navigationAction?:
           </Button>
         }
       />
-      <Card className="monthly-billing-summary-card">
-        <Alert
-          type="info"
-          showIcon
-          title="导出范围"
-          description="包含当月饲养费及技术服务费明细；新增技术服务费列，无该费用时显示0.00，保留零金额有效记录。"
-        />
-        <Typography.Paragraph className="monthly-summary-hint" type="secondary">
-          伦理经费和实验日期来自 IACUC 索引；报销单经费本编号、单号、金额与备注仅使用单据跟踪已登记报销单。
-        </Typography.Paragraph>
-        {notice ? (
+      {notice ? (
+        <Card className="monthly-billing-summary-card">
           <Alert
             role={notice.type === "error" ? "alert" : "status"}
             showIcon
@@ -87,8 +82,8 @@ export function MonthlyBillingSummary({ navigationAction }: { navigationAction?:
               ) : undefined
             }
           />
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
     </section>
   );
 }

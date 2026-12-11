@@ -223,8 +223,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   font-size: 16px;
 }
 
-.monthly-summary-intro span,
-.monthly-summary-hint {
+.monthly-summary-intro span {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.6;
@@ -246,10 +245,6 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 .monthly-summary-export {
   min-height: 42px;
   white-space: nowrap;
-}
-
-.monthly-summary-hint {
-  margin: 16px 0 0;
 }
 
 @media (width < 768px) {
@@ -1190,8 +1185,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 [data-feature="billing"] .monthly-billing-summary-card .ant-typography,
 [data-feature="billing"] .settlement-source-help,
 [data-feature="billing"] .settlement-card-description,
-[data-feature="billing"] .reimbursement-ledger-description,
-[data-feature="billing"] .monthly-summary-hint {
+[data-feature="billing"] .reimbursement-ledger-description {
   margin-bottom: 0;
 }
 

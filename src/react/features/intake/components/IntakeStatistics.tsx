@@ -18,7 +18,7 @@ import {
 } from "../../../../domain/intakeStatistics";
 import { IntakeRoomComparison } from "./IntakeRoomComparison";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
-import { Modal, ModalPresence } from "../../../components/ui";
+import { HelpPopover, Modal, ModalPresence } from "../../../components/ui";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { copyTextToClipboard } from "../../../utils/clipboard";
 
@@ -67,9 +67,19 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
       centered
       width={760}
       title={
-        <Space>
+        <Space role="group" aria-label="接收批次统计">
           <BarChartOutlined aria-hidden />
-          接收批次统计
+          <span>接收批次统计</span>
+          <HelpPopover label="接收批次统计说明">
+            <Space orientation="vertical">
+              <Typography.Text>
+                按预约接收日期、饲养间和项目负责人汇总，直接取材单独统计。笼数以最终笼卡张数为准。项目负责人以项目汇总表为准。
+              </Typography.Text>
+              <Typography.Text>
+                接收简报以预约接收日期的下一周周一为预计转入日，列出伦理、品系、只数和笼数，略去批次数量。直接取材按原预约日期单列，注明不转入饲养间。
+              </Typography.Text>
+            </Space>
+          </HelpPopover>
         </Space>
       }
       onCancel={onClose}
@@ -92,9 +102,6 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
       }
     >
       <div data-feature="intake" className="intake-statistics">
-        <Typography.Paragraph type="secondary" className="intake-statistics-description">
-          按预约接收日期、饲养间和项目负责人汇总。笼数以最终笼卡张数为准，直接取材单独统计。
-        </Typography.Paragraph>
         {query.isPending ? (
           <div role="status" aria-label="正在读取接收统计数据">
             <Typography.Paragraph>正在读取接收统计数据…</Typography.Paragraph>
@@ -234,9 +241,6 @@ function IntakeStatisticsModal({ items, onClose }: { items: IntakeBatchListItem[
                 ]}
               />
             ) : null}
-            <Typography.Text type="secondary" className="intake-statistics-note">
-              项目负责人以项目汇总表为准。接收简报以预约接收日期的下一周周一为预计转入日，列出伦理、品系、只数和笼数，不含批次数量；直接取材按原预约日期单列，注明不转入饲养间。
-            </Typography.Text>
           </>
         )}
       </div>

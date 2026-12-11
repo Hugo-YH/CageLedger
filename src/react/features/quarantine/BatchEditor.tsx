@@ -3,7 +3,7 @@ import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
-import { ListRefreshStatus } from "../../components/ui";
+import { FormFieldLabel, HelpPopover, ListRefreshStatus } from "../../components/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { Alert, AutoComplete, Button, Card, Collapse, DatePicker, Form, Space, Table, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
@@ -162,13 +162,17 @@ export function BatchEditor({
         <Form className="quarantine-batch-form" layout="vertical" disabled={write.isPending}>
           <Card size="small" title="批次登记" extra={<Tag>{draft.sources.length} 项已选来源</Tag>}>
             <Form.Item
-              label="检疫批次编号"
-              required
-              extra={
-                initial
-                  ? "批次编号首次保存后不可修改"
-                  : `默认按${actualSources.length ? "最早实收日期" : "参考日期"} ${businessDate} 生成，保存前可以修改`
+              label={
+                <FormFieldLabel
+                  label="检疫批次编号"
+                  help={
+                    initial
+                      ? "首次保存后，批次编号固定。"
+                      : `默认按${actualSources.length ? "最早实收日期" : "参考日期"} ${businessDate} 生成。首次保存前可以修改。`
+                  }
+                />
               }
+              required
             >
               <Input
                 aria-label="检疫批次编号"
@@ -184,10 +188,17 @@ export function BatchEditor({
               />
             </Form.Item>
           </Card>
-          <Card size="small" title="选择覆盖来源">
-            <Typography.Paragraph type="secondary">
-              将本次检疫覆盖的到货记录加入批次；实际抽样在检测记录中登记。
-            </Typography.Paragraph>
+          <Card
+            size="small"
+            title={
+              <Space size={4}>
+                <span>选择覆盖来源</span>
+                <HelpPopover label="选择覆盖来源说明">
+                  将本次检疫覆盖的到货记录加入批次。实际抽样在检测记录中登记。
+                </HelpPopover>
+              </Space>
+            }
+          >
             {sources.error && (
               <Alert
                 type="error"

@@ -1,4 +1,4 @@
-import { ExclamationCircleOutlined, InfoCircleFilled, LockOutlined } from "@ant-design/icons";
+import { InfoCircleFilled, LockOutlined } from "@ant-design/icons";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { useId, useRef, useState } from "react";
@@ -85,9 +85,7 @@ export function QuantitySheetEditorForm({
         <div className="field-cluster quantity-field-cluster">
           <div className="field-cluster-head">
             <h3>基础信息</h3>
-            <HelpPopover label="基础信息说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-              月份和房间决定计费口径
-            </HelpPopover>
+            <HelpPopover label="基础信息说明">月份和房间决定计费口径</HelpPopover>
           </div>
           <div className="field-cluster-body quantity-field-group quantity-field-group-basic">
             <label

@@ -1,4 +1,4 @@
-import { ExclamationCircleOutlined, UploadOutlined } from "@ant-design/icons";
+import { UploadOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Typography, Upload } from "antd";
 import { useState } from "react";
 
@@ -61,7 +61,7 @@ export function QuantityPaperUpload({
       <div className="field-cluster-head">
         <h3>纸质数量统计表</h3>
         <Typography.Text type="danger">必传</Typography.Text>
-        <HelpPopover label="纸质数量统计表上传说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+        <HelpPopover label="纸质数量统计表上传说明">
           支持 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计不超过 30 MiB。保存时按列表顺序合并为一份 PDF。
         </HelpPopover>
       </div>

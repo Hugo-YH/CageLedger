@@ -1,5 +1,5 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { ExclamationCircleOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Space, Tag, Tooltip, Typography, type GetRef } from "antd";
 import type { TableColumnsType } from "antd";
 import { useMemo, useRef, useState } from "react";
@@ -157,7 +157,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
           ariaLabel="反馈列表操作"
           context={
             <>
-              <HelpPopover label="帮助与反馈说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+              <HelpPopover label="帮助与反馈说明">
                 提交使用问题、功能建议或故障；处理状态和 Gitea 同步结果由系统返回。
               </HelpPopover>
               {user.role === "admin" && integration.data ? <IntegrationStatus {...integration.data} /> : null}

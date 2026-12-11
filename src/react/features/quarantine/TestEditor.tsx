@@ -1,7 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Anchor, Button, Card, Descriptions, Form, Typography } from "antd";
+import { Alert, Anchor, Button, Card, Descriptions, Form, Space, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type {
   QuarantineBatch,
@@ -11,7 +11,7 @@ import type {
 } from "../../../contracts/quarantine";
 import { useQuarantineRecordSave } from "../../api/quarantine";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
-import { CommandBar } from "../../components/ui";
+import { CommandBar, HelpPopover } from "../../components/ui";
 import { id, methodLabels, reportSections } from "./shared";
 import { RecordAttachments } from "./RecordAttachments";
 import { ReportInformation, ReportProjects, ReportSamples } from "./ReportFields";
@@ -290,7 +290,14 @@ export function TestEditor({
                 </section>
                 <section id="quarantine-part-projects" className="quarantine-record-section" aria-label="项目与试剂">
                   <Card
-                    title="项目与试剂"
+                    title={
+                      <Space size={4}>
+                        <span>项目与试剂</span>
+                        <HelpPopover label="项目与试剂说明">
+                          修改项目名称、试剂盒或批号时，已填写的结果会保留。
+                        </HelpPopover>
+                      </Space>
+                    }
                     size="small"
                     extra={
                       <Button icon={<ActionIcon name="create" />} size="small" onClick={addProject}>
@@ -304,9 +311,6 @@ export function TestEditor({
                       onChange={changeDraft}
                       onRemoveProject={(projectId) => setRemoval({ kind: "project", id: projectId })}
                     />
-                    <Typography.Paragraph type="secondary" className="quarantine-record-hint">
-                      项目名称、试剂盒和批号的修改不会清空已填写的结果。
-                    </Typography.Paragraph>
                   </Card>
                 </section>
                 <section

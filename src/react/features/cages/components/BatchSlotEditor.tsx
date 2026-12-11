@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Alert, Input, Progress, Select, Typography } from "antd";
 import type { CageRack, CageSlot, Occupancy } from "../../../api/contracts";
 import { ModalShell } from "../../../components/WorkspaceUi";
-import { ActionButton } from "../../../components/ui";
+import { ActionButton, FormFieldLabel } from "../../../components/ui";
 import {
   cageCode,
   currentOccupancyIndex,
@@ -225,12 +225,12 @@ export function BatchSlotEditor({
             onChange={(value) => update("owner", value)}
           />
         </div>
-        <Typography.Text type="secondary">
-          填写的动物信息应用到每个选中笼位，留空保留原值。新录入或改为兔的笼位会带入默认品系。
-        </Typography.Text>
         <div className="compact-form-row third">
           <label htmlFor="cage-batch-species">
-            物种
+            <FormFieldLabel
+              label="物种"
+              help="填写的动物信息应用到每个选中笼位，留空保留原值。新录入或改为兔的笼位会带入默认品系。"
+            />
             <Select
               id="cage-batch-species"
               aria-label="物种"

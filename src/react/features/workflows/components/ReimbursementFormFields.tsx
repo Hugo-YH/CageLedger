@@ -1,4 +1,4 @@
-import { InfoCircleOutlined, MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
+import { MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import {
   AutoComplete,
   Button,
@@ -12,7 +12,7 @@ import {
 import { useRef, type Ref } from "react";
 
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
-import { HelpPopover } from "../../../components/ui/HelpPopover";
+import { FormFieldLabel } from "../../../components/ui";
 
 function ReimbursementNumberInput({ value, onScroll, ...props }: InputProps & { ref?: Ref<InputRef> }) {
   const highlights = useRef<HTMLSpanElement>(null);
@@ -70,12 +70,11 @@ export function ReimbursementFormFields({
                   {...restField}
                   name={[name, "formNo"]}
                   label={
-                    <>
-                      报销单号{" "}
-                      <HelpPopover label="报销单号生成说明" icon={<InfoCircleOutlined aria-hidden="true" />}>
-                        请按原单核对年份，并用实际月份和流水号替换星号。
-                      </HelpPopover>
-                    </>
+                    <FormFieldLabel
+                      label="报销单号"
+                      helpLabel="报销单号生成说明"
+                      help="请按原单核对年份，并用实际月份和流水号替换星号。"
+                    />
                   }
                   rules={[
                     { required: true, whitespace: true, message: "请填写报销单号" },

@@ -13,6 +13,7 @@ import { arrangeRoomRacks, rackLayoutGridDivisions, rackPlacementFits } from "..
 import type { CageRoom, RackPlacement, RoomRackLayout } from "../../../api/contracts";
 import { useRoomWorkspace, useSaveRoomRackLayout } from "../../../api/infrastructure";
 import { ModalShell, PageSkeleton, PageState } from "../../../components/WorkspaceUi";
+import { HelpPopover } from "../../../components/ui";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
@@ -94,14 +95,18 @@ export function RoomRackLayoutEditor({ room, onClose }: { room: CageRoom; onClos
   return (
     <ModalShell ariaLabel="编辑笼架布局" width={880} busy={action.pending} onClose={close}>
       <div className="modal-shell-head">
-        <h2>编辑笼架布局</h2>
+        <Flex align="center" gap={4}>
+          <h2>编辑笼架布局</h2>
+          {editable ? (
+            <HelpPopover label="编辑笼架布局说明">拖动笼架可调整位置。也可以选中笼架后逐格移动或旋转。</HelpPopover>
+          ) : null}
+        </Flex>
         <Button aria-label="关闭" size="small" disabled={action.pending} onClick={close}>
           关闭
         </Button>
       </div>
       {editable ? (
         <Flex vertical gap={16} className="modal-shell-body cage-room-layout-editor" data-feature="cages">
-          <Typography.Text type="secondary">拖动笼架调整位置，也可以选中笼架后逐格移动或旋转。</Typography.Text>
           <Flex align="center" justify="space-between" gap={8} wrap>
             <Typography.Text role="status">
               {selected && selectedRack

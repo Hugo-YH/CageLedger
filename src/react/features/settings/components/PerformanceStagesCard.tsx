@@ -1,6 +1,7 @@
-import { Card, Table, Typography } from "antd";
+import { Card, Space, Table, Typography } from "antd";
 
 import type { SystemPerformance } from "../../../api/contracts";
+import { HelpPopover } from "../../../components/ui/HelpPopover";
 import { formatCount, formatMilliseconds } from "../systemStatus";
 
 const labels: Record<string, string> = {
@@ -20,10 +21,14 @@ export function PerformanceStagesCard({ performance }: { performance: SystemPerf
     .map(([key, stage]) => ({ key, label: labels[key], ...stage }));
   const work = performance.documentWork;
   return (
-    <Card title="处理阶段">
-      <Typography.Paragraph type="secondary">
-        取数与解码单独计时；各阶段包含不同数量的操作，其 P95 不相加。
-      </Typography.Paragraph>
+    <Card
+      title={
+        <Space size={4}>
+          处理阶段
+          <HelpPopover label="处理阶段说明">取数与解码单独计时，各阶段包含不同数量的操作，其 P95 不相加。</HelpPopover>
+        </Space>
+      }
+    >
       <Table
         size="small"
         pagination={false}

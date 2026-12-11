@@ -17,6 +17,7 @@ vi.mock("../../../api/cages", () => ({
 }));
 vi.mock("../../../components/WorkspaceUi", () => ({ ModalShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock("../../../components/ui", () => ({
+  FormFieldLabel: ({ label }: { label: string }) => <span>{label}</span>,
   ActionButton: ({ children, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button onClick={onClick} disabled={disabled}>
       {children}

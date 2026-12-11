@@ -1,5 +1,6 @@
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
+import { FormFieldLabel } from "../../components/ui/FormFieldLabel";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowLeftOutlined, CameraOutlined, SearchOutlined, StopOutlined } from "@ant-design/icons";
 import {
@@ -14,7 +15,6 @@ import {
   Result,
   Skeleton,
   Tag,
-  Typography,
   type InputRef,
 } from "antd";
 
@@ -131,9 +131,14 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
           >
             <Form component={false} layout="vertical">
               <Flex align="flex-end" className="scanner-query-controls" gap={12} wrap>
-                <Form.Item className="scanner-code-field" label="笼卡识别码" htmlFor={inputId}>
+                <Form.Item
+                  className="scanner-code-field"
+                  label={<FormFieldLabel label="笼卡识别码" help="支持新笼卡识别码和旧版笼卡链接。" />}
+                  htmlFor={inputId}
+                >
                   <Input
                     id={inputId}
+                    aria-label="笼卡识别码"
                     ref={inputRef}
                     allowClear
                     placeholder={isMobile ? "4 位识别码或笼卡链接" : "输入 4 位识别码或粘贴笼卡链接"}
@@ -150,7 +155,6 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
                   查询
                 </Button>
               </Flex>
-              <Typography.Text type="secondary">支持新笼卡识别码和旧版笼卡链接。</Typography.Text>
             </Form>
           </form>
           {result.isFetching ? (

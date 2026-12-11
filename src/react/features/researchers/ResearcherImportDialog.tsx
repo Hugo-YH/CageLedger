@@ -2,7 +2,7 @@ import { ReloadOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, Button, Space, Tag, Typography, Upload } from "antd";
 
 import type { ResearcherImportResult, ResearcherImportRow } from "../../../contracts/researchers";
-import { DataTable, Modal } from "../../components/ui";
+import { DataTable, HelpPopover, Modal } from "../../components/ui";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { displayResearcherValue } from "./researcherFields";
 import { useResearcherImportFlow } from "./useResearcherImportFlow";
@@ -64,8 +64,15 @@ export function ResearcherImportDialog({
         <Alert
           showIcon
           type="info"
-          title="选择文件后先预览，确认后才写入通讯录"
-          description="仅支持不超过 10 MiB 的 .xlsx 文件。按账号更新；空白字段保留原值，不删除文件中未出现的人员。同名或同手机号的不同账号分别保留；导入不会创建系统登录账号。"
+          title={
+            <Space size={4}>
+              选择文件后先预览，确认后才写入通讯录
+              <HelpPopover label="通讯录导入说明">
+                仅支持不超过 10 MiB 的 .xlsx
+                文件。按账号更新，空白字段保留原值，不删除文件中未出现的人员。同名或同手机号的不同账号分别保留，导入不会创建系统登录账号。
+              </HelpPopover>
+            </Space>
+          }
         />
         <Upload
           accept=".xlsx"

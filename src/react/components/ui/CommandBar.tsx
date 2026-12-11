@@ -1,5 +1,5 @@
 import { ActionIcon } from "./ActionIcon";
-import { ExclamationCircleOutlined, MoreOutlined } from "@ant-design/icons";
+import { MoreOutlined } from "@ant-design/icons";
 import { Button, Dropdown, Space, Spin, Typography } from "antd";
 import { useRef, type ReactNode } from "react";
 import { useCommandBarSticky } from "../../hooks/useCommandBarSticky";
@@ -100,12 +100,7 @@ export function CommandBar({
             </div>
           ) : null}
           {title && description ? (
-            <HelpPopover
-              label={`${typeof title === "string" ? title : ariaLabel}说明`}
-              icon={<ExclamationCircleOutlined aria-hidden="true" />}
-            >
-              {description}
-            </HelpPopover>
+            <HelpPopover label={`${typeof title === "string" ? title : ariaLabel}说明`}>{description}</HelpPopover>
           ) : null}
           {context}
           {selection ? (

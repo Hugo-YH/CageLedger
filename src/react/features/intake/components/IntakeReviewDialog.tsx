@@ -1,7 +1,6 @@
 import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useState } from "react";
 import { Alert, Descriptions, Empty, Flex, Spin, Tag, Typography } from "antd";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 
 import type {
   IntakeBatch,
@@ -85,7 +84,7 @@ export function IntakeReviewDialog({
         <div>
           <Flex gap={8} align="center">
             <h2>核对已有预约</h2>
-            <HelpPopover label="预约核对说明" icon={<ExclamationCircleOutlined aria-hidden />}>
+            <HelpPopover label="预约核对说明">
               数量、品系、规格及完整编号需核对，空缺或无法识别不代表一致。
               字段取值和日期联动以“合并后”为准，确认后才更新已保存预约。关闭会保留本次录入。
             </HelpPopover>
@@ -171,7 +170,7 @@ export function IntakeReviewDialog({
                     </div>
                     <Flex gap={8} align="center">
                       <Tag>{intakeStatusLabel(selected.item.status)}</Tag>
-                      <HelpPopover label="预约匹配说明" icon={<ExclamationCircleOutlined aria-hidden />}>
+                      <HelpPopover label="预约匹配说明">
                         <Flex vertical gap={8}>
                           <span>{selected.reason}</span>
                           <span>订单编号：{selected.item.orderNo || "未填写"}</span>

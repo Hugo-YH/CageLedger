@@ -1,5 +1,4 @@
 import { Alert, Button, Collapse, Flex, Typography } from "antd";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 import type { ReactNode } from "react";
 
 import { HelpPopover } from "../../components/ui";
@@ -49,11 +48,7 @@ export function ReceptionCertificateReview({
         title={
           <Flex gap={4} align="center">
             <span>请对照原件核对性别、数量和预约差异后保存</span>
-            <HelpPopover
-              label="合格证核对提醒说明"
-              placement="bottomRight"
-              icon={<ExclamationCircleOutlined aria-hidden="true" />}
-            >
+            <HelpPopover label="合格证核对提醒说明" placement="bottomRight">
               <Flex vertical gap={8}>
                 <Typography.Text>
                   AI 可能识别错误；点击“核对并保存”即表示已人工核对。登记单独保存，预约资料保持原值。

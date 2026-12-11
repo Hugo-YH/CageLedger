@@ -8,7 +8,6 @@ import { useSelectionScope } from "../../hooks/useSelectionScope";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useState } from "react";
 import { Alert, Button, DatePicker, Space, Table, Tag } from "antd";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";
 import type { QuarantineIntakeSource, QuarantineSource } from "../../../contracts/quarantine";
@@ -49,9 +48,7 @@ export function QuarantinePool({
         context={
           <>
             {!isMobile && (
-              <HelpPopover label="检疫批次说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-                登记覆盖来源、跟踪检测进展并确认整批检疫完成。
-              </HelpPopover>
+              <HelpPopover label="检疫批次说明">登记覆盖来源、跟踪检测进展并确认整批检疫完成。</HelpPopover>
             )}
             <Space size={4}>
               {!isMobile && <span>待检疫动物</span>}

@@ -3,6 +3,7 @@ import { Button, Form, InputNumber, Popconfirm, Space, Tag, Tooltip, Typography 
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 
 import { Drawer } from "../../components/ui/Drawer";
+import { HelpPopover } from "../../components/ui/HelpPopover";
 
 import { formValuesToNode, nodeToFormValues } from "../../../domain/inspectionCatalog";
 import type { InspectionNodeFormValues } from "../../../domain/inspectionCatalog";
@@ -93,14 +94,16 @@ export function InspectionNodeForm({
             <Form.Item name="referenceImages" label="参考图" tooltip="上传后立即保存到服务器，随草稿一起发布">
               <InspectionReferenceImages />
             </Form.Item>
-            <Typography.Text type="secondary" className="inspection-binary-hint">
-              巡检录入按「正常 / 异常」判定，无需配置评分；异常类型用于异常确认时选择具体表现。
-            </Typography.Text>
             <Form.List name="subOptions">
               {(fields, { add, remove }) => (
                 <div className="inspection-form-section">
                   <div className="inspection-form-section-head">
-                    <Typography.Text strong>异常类型选项</Typography.Text>
+                    <Space size={4}>
+                      <Typography.Text strong>异常类型选项</Typography.Text>
+                      <HelpPopover label="异常类型选项说明">
+                        巡检录入按「正常 / 异常」判定，无需配置评分。异常类型用于异常确认时选择具体表现。
+                      </HelpPopover>
+                    </Space>
                     <Button
                       size="small"
                       type="dashed"

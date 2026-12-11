@@ -7,7 +7,6 @@ import {
   CodeOutlined,
   DatabaseOutlined,
   DownloadOutlined,
-  ExclamationCircleOutlined,
   FilePdfOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -129,7 +128,7 @@ function SystemStatusToolbar({
         ariaLabel="系统信息操作"
         context={
           <>
-            <HelpPopover label="系统状态说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+            <HelpPopover label="系统状态说明">
               {isAdmin
                 ? "查看当前服务进程的请求、缓存与 SQLite 运行状态，并从异常信号直接定位需要处理的部分。"
                 : "查看 CageLedger 版本、使用文档、客户端证书与本机界面设置。"}
@@ -684,10 +683,10 @@ function SectionTitle({ icon, subtitle, title }: { icon: ReactNode; subtitle: st
       <span aria-hidden className="system-card-icon">
         {icon}
       </span>
-      <span>
+      <Flex align="center" gap={4}>
         <Typography.Title level={3}>{title}</Typography.Title>
-        <Typography.Text type="secondary">{subtitle}</Typography.Text>
-      </span>
+        <HelpPopover label={`${title}说明`}>{subtitle}</HelpPopover>
+      </Flex>
     </div>
   );
 }

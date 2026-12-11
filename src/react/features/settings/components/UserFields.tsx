@@ -7,6 +7,7 @@ import { CheckList } from "antd-mobile";
 import type { CageRoom, UserRole } from "../../../api/contracts";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
+import { FormFieldLabel } from "../../../components/ui/FormFieldLabel";
 
 export interface UserDraft {
   username: string;
@@ -169,11 +170,11 @@ export function UserFields({
         help={errors.displayName ? <span id={`${id}-display-name_help`}>{errors.displayName}</span> : undefined}
         validateStatus={errors.displayName ? "error" : undefined}
         htmlFor={`${id}-display-name`}
-        label="显示姓名"
-        extra="留空时使用登录名"
+        label={<FormFieldLabel label="显示姓名" help="留空时使用登录名。" />}
       >
         <Input
           id={`${id}-display-name`}
+          aria-label="显示姓名"
           aria-invalid={Boolean(errors.displayName)}
           aria-describedby={errors.displayName ? `${id}-display-name_help` : undefined}
           value={draft.displayName}

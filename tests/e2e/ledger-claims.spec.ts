@@ -314,10 +314,25 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await row.getByRole("button", { name: "登记" }).click();
   let modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
-  await expect(modal.getByText(/图片上传后会转换为 PDF/)).toBeVisible();
+  const scanHelp = modal.getByRole("button", { name: "饲养费结算单扫描件上传说明", exact: true });
+  const scanHelpText = page.getByText("支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。", {
+    exact: true,
+  });
+  await expect(modal.locator("label.ant-form-item-required").filter({ hasText: "饲养费结算单扫描件" })).toBeVisible();
+  await expect(scanHelpText).toBeHidden();
+  await scanHelp.press("Enter");
+  await expect(scanHelpText).toBeVisible();
+  await scanHelp.press("Escape");
+  await expect(scanHelpText).toBeHidden();
+  await expect(modal).toBeVisible();
+  await scanHelp.click();
+  await expect(scanHelpText).toBeVisible();
+  await scanHelp.press("Escape");
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal.getByText("请上传饲养费结算单扫描件", { exact: true })).toBeVisible();
-  await expect(modal.getByRole("button", { name: /饲养费结算单扫描件/ })).toBeFocused();
+  await expect(
+    modal.getByRole("button", { name: /饲养费结算单扫描件/ }).filter({ hasText: "上传扫描件" }),
+  ).toBeFocused();
   await modal.locator('input[type="file"]').setInputFiles({
     name: "settlement-scan.jpg",
     mimeType: "image/jpeg",
@@ -368,7 +383,7 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await modal.locator('input[placeholder="金额（元）"]').last().fill("12.50");
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal.getByText("请上传报销单扫描件", { exact: true })).toBeVisible();
-  await expect(modal.getByRole("button", { name: /报销单扫描件/ })).toBeFocused();
+  await expect(modal.getByRole("button", { name: /报销单扫描件/ }).filter({ hasText: "上传扫描件" })).toBeFocused();
   await modal.locator('input[type="file"]').last().setInputFiles({
     name: "reimbursement-scan.png",
     mimeType: "image/png",

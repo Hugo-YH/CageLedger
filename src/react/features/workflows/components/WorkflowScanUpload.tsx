@@ -5,13 +5,14 @@ import { useState } from "react";
 import type { BillingWorkflowAttachment } from "../../../api/workflows";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 
+export const workflowScanUploadHelp = "支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。";
+
 /** Keep a failed scan in memory so retry never requires choosing it again. */
 export function WorkflowScanUpload({
   attachment,
   disabled,
   id,
   pending,
-  required,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   onUpload,
@@ -20,7 +21,6 @@ export function WorkflowScanUpload({
   disabled: boolean;
   id?: string;
   pending: boolean;
-  required?: boolean;
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
   onUpload: (file: File) => Promise<BillingWorkflowAttachment | undefined>;
@@ -97,9 +97,6 @@ export function WorkflowScanUpload({
         </Button>
       ) : null}
       {validationError ? <Alert role="alert" showIcon type="error" title={validationError} /> : null}
-      <Typography.Text type="secondary">
-        {required ? "必传" : "选填"}。支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。
-      </Typography.Text>
     </Flex>
   );
 }

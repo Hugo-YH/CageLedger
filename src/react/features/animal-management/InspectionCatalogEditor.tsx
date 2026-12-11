@@ -3,7 +3,7 @@ import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useMemo, useState } from "react";
 import type { Key } from "react";
-import { Alert, Button, Card, Form, Segmented, Tag, Tree, TreeSelect, Typography } from "antd";
+import { Alert, Button, Card, Form, Segmented, Space, Tag, Tree, TreeSelect, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 
 import { createClientId } from "../../../domain/id";
@@ -17,7 +17,7 @@ import type { CatalogWorkingCopy, CatalogTreeNode } from "../../../domain/inspec
 import { usePublishInspectionCatalogDraft, useSaveInspectionCatalogDraft } from "../../api/animalManagement";
 import { ApiError } from "../../api/client";
 import type { InspectionCatalogDraftResponse, InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
-import { CommandBar, ModalPresence } from "../../components/ui";
+import { CommandBar, HelpPopover, ModalPresence } from "../../components/ui";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { InspectionNodeForm } from "./InspectionNodeForm";
 import { InspectionPublishModal } from "./InspectionPublishModal";
@@ -289,7 +289,12 @@ export function InspectionCatalogEditor({
         <Modal
           className="inspection-add-node-modal"
           open={addOpen}
-          title="新增巡检条目"
+          title={
+            <Space size={4} role="group" aria-label="新增巡检条目">
+              新增巡检条目
+              <HelpPopover label="新增巡检条目说明">新条目将在保存草稿后纳入目录，发布后进入巡检录入表单。</HelpPopover>
+            </Space>
+          }
           okText="下一步"
           cancelText="取消"
           onOk={handleAddConfirm}
@@ -334,7 +339,6 @@ export function InspectionCatalogEditor({
               )}
             </Form.Item>
           </Form>
-          <Typography.Text type="secondary">新条目将在保存草稿后纳入目录，发布后进入巡检录入表单。</Typography.Text>
         </Modal>
         <InspectionPublishModal
           open={publishOpen}

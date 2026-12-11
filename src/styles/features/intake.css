@@ -383,10 +383,6 @@
   overscroll-behavior: contain;
 }
 
-[data-feature="intake"] .intake-statistics-description {
-  margin: 0;
-}
-
 [data-feature="intake"] .intake-room-comparison-chart {
   max-height: 24rem;
   overflow: auto;
@@ -412,8 +408,7 @@
   line-height: var(--leading-tight);
 }
 
-[data-feature="intake"] .intake-statistics-metric .ant-typography,
-[data-feature="intake"] .intake-statistics-note {
+[data-feature="intake"] .intake-statistics-metric .ant-typography {
   font-size: var(--text-xs);
   line-height: var(--leading-relaxed);
 }

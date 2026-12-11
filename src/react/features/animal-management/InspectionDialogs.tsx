@@ -3,6 +3,7 @@ import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect
 import { useEffect, useState } from "react";
 import { Button, Form, Image, Space, Upload } from "antd";
 import { Modal } from "../../components/ui/Modal";
+import { FormFieldLabel } from "../../components/ui/FormFieldLabel";
 import type { UploadFile } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
 
@@ -139,8 +140,7 @@ export function FindingCaptureDialog({
             </Form.Item>
           ) : null}
           <Form.Item
-            extra="支持 JPEG、PNG、WebP；最多 3 张，单张不超过 10 MiB。"
-            label="现场照片"
+            label={<FormFieldLabel label="现场照片" help="支持 JPEG、PNG、WebP，最多 3 张，单张不超过 10 MiB。" />}
             validateStatus={photoError ? "error" : undefined}
             help={photoError}
           >

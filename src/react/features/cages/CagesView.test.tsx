@@ -112,6 +112,7 @@ vi.mock("../../components/ui", () => ({
   ModalPresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   ListRefreshStatus: ({ active }: { active: boolean }) => (active ? <div role="status">正在更新</div> : null),
   HelpPopover: ({ label }: { label: string }) => <button aria-label={label} type="button" />,
+  FormFieldLabel: ({ label }: { label: string }) => <span>{label}</span>,
   ActionButton: ({
     tone,
     loading,

@@ -7,7 +7,6 @@ import { BatchOverview } from "./BatchOverview";
 import { BatchReportExport } from "./BatchReportExport";
 import { App, Alert, Button, Empty, Space, Table, Tabs, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
 import type {
@@ -322,11 +321,7 @@ export function QuarantineView({
           {!editor && !batchId && isBatchManagement && (
             <CommandBar
               title={title}
-              context={
-                <HelpPopover label="检疫批次说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
-                  登记覆盖来源、跟踪检测进展并确认整批检疫完成。
-                </HelpPopover>
-              }
+              context={<HelpPopover label="检疫批次说明">登记覆盖来源、跟踪检测进展并确认整批检疫完成。</HelpPopover>}
               ariaLabel={`${title}列表操作`}
               filters={
                 <div className="quarantine-filter-grid quarantine-batch-filter-grid">

@@ -1,5 +1,4 @@
 import { Alert, Button, Collapse, Image, Space, Typography } from "antd";
-import { ExclamationCircleOutlined } from "@ant-design/icons";
 import type { RefObject } from "react";
 import type {
   IntakeRecognitionEvidence,
@@ -13,11 +12,7 @@ type LocalImage = IntakeRecognitionImageInput & { key: string };
 
 export function IntakeRecognitionHelp() {
   return (
-    <HelpPopover
-      label="预约消息识别说明"
-      placement="bottomLeft"
-      icon={<ExclamationCircleOutlined aria-hidden="true" />}
-    >
+    <HelpPopover label="预约消息识别说明" placement="bottomLeft">
       <Space orientation="vertical" size={8}>
         <Typography.Text>可同时添加饲养需求和采购信息图片，AI 自动分类；支持粘贴或拖入，最多 4 张。</Typography.Text>
         <Typography.Text>

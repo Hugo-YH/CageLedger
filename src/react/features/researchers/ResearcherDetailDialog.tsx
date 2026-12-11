@@ -1,12 +1,12 @@
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Descriptions, Form, Space, Typography } from "antd";
+import { Alert, Button, Descriptions, Form, Space } from "antd";
 import { useRef, useState } from "react";
 
 import type { Researcher, ResearcherEditable } from "../../../contracts/researchers";
 import { ApiError } from "../../api/client";
 import { useResearcher, useSaveResearcher } from "../../api/researchers";
-import { ReadOnlyInput } from "../../components/ui";
+import { FormFieldLabel, ReadOnlyInput } from "../../components/ui";
 import { PageSkeleton, PageState } from "../../components/WorkspaceUi";
 import { Modal } from "../../components/ui";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
@@ -146,7 +146,6 @@ function ResearcherEditor({
       }
     >
       <Space orientation="vertical" size="medium" className="researcher-dialog-content">
-        <Typography.Text type="secondary">账号为通讯录唯一标识，与系统登录账号独立。</Typography.Text>
         {error ? (
           <Alert
             type="error"
@@ -193,7 +192,7 @@ function ResearcherEditor({
         ) : null}
         {canEdit ? (
           <Form layout="vertical" className="researcher-edit-form" disabled={save.isPending}>
-            <Form.Item label="账号">
+            <Form.Item label={<FormFieldLabel label="账号" help="账号为通讯录唯一标识，与系统登录账号独立。" />}>
               <ReadOnlyInput
                 aria-label="账号"
                 value={baseline.account}

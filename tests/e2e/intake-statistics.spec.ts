@@ -277,6 +277,16 @@ test("statistics report keeps totals and actions readable across themes and four
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     await expect(copy).toBeInViewport();
+    const help = dialog.getByRole("button", { name: "接收批次统计说明", exact: true });
+    await expect(help).toBeInViewport();
+    if (width === 760) {
+      await expect(help).toHaveCSS("width", "44px");
+      await help.click();
+      await expect(help).toHaveAttribute("aria-expanded", "true");
+      await help.press("Escape");
+      await expect(help).toHaveAttribute("aria-expanded", "false");
+      await expect(dialog).toBeVisible();
+    }
     const data = await dialog.evaluate((element) => {
       const body = element.querySelector<HTMLElement>(".intake-statistics")!;
       const overview = element.querySelector<HTMLElement>(".intake-statistics-overview")!;

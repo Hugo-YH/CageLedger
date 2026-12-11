@@ -1,6 +1,7 @@
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
-import { Alert, Table } from "antd";
+import { Alert, Space, Table, Typography } from "antd";
 import type { CageSlot } from "../../../api/contracts";
+import { HelpPopover } from "../../../components/ui/HelpPopover";
 import { slotKey } from "../model";
 
 export function ManualSlotFields({
@@ -30,7 +31,12 @@ export function ManualSlotFields({
   const rows = Array.from(slotsByRow, ([row, positions]) => ({ row, positions }));
   return (
     <section aria-label="自由编号">
-      <p>{saved.size ? "扩建时请填写新增笼位的编号。" : "按实际位置逐格填写编号，同一笼架内编号不可重复。"}</p>
+      <Space size={4}>
+        <Typography.Text strong>自由编号</Typography.Text>
+        <HelpPopover label="自由编号说明">
+          {saved.size ? "扩建时请填写新增笼位的编号。" : "按实际位置逐格填写编号，同一笼架内编号不可重复。"}
+        </HelpPopover>
+      </Space>
       {duplicates.size > 0 && <Alert showIcon type="error" title="请修改重复的笼位编号" />}
       {missingCount > 0 && <p>还需填写 {missingCount} 个编号</p>}
       <Table

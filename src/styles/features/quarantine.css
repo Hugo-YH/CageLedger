@@ -175,7 +175,6 @@
   width: 100%;
 }
 
-[data-feature="quarantine"] .quarantine-record-hint,
 [data-feature="quarantine"] .quarantine-report-hint {
   margin: 12px 0 0;
   font-size: 12px;

@@ -8,7 +8,7 @@ import { BatchFailureDetails } from "../../../components/BatchFailureDetails";
 import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspaceMemory";
 import { ListViewControls, type ListDensity } from "../../../components/ui/ListViewControls";
 import { Alert, Button, Popconfirm, Tag } from "antd";
-import { ExclamationCircleOutlined, LockOutlined } from "@ant-design/icons";
+import { LockOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { workflowArchiveLabels, workflowProgressLabels } from "../../../../domain/workflowStatus";
 
@@ -270,7 +270,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         }
         context={
           <>
-            <HelpPopover label="单据跟踪说明" icon={<ExclamationCircleOutlined aria-hidden="true" />}>
+            <HelpPopover label="单据跟踪说明">
               饲养费与技术服务费分别出单，共用流程：发起结算流程、交回登记、锁定归档；解锁后恢复未归档，经手人或锁定授权账号可撤回。
             </HelpPopover>
             {data && <Tag color="blue">{total} 条结算流程</Tag>}
