@@ -1,3 +1,17 @@
+export const workflowProgressLabels: Record<string, string> = {
+  in_feeding: "饲养中",
+  statement_generated: "已生成",
+  statement_sent: "已发起",
+  statement_archived: "已登记",
+  statement_signed_returned: "已交回登记（历史）",
+  submitted_to_finance: "已提交财务（历史）",
+};
+
+export const workflowArchiveLabels = {
+  unarchived: "未归档",
+  archived: "已归档",
+};
+
 export interface ReimbursementReturnWorkflow {
   reimbursementFormReturned?: boolean;
   receivedAmount?: number;

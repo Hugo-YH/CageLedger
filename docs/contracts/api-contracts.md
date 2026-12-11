@@ -56,6 +56,8 @@ IACUC 状态在数据库有索引记录时只查询数量和最近导入时间�
 
 内部 `statement_archived` 表示已登记且未归档，`statement_locked` 才表示已锁定且已归档；历史状态继续只按原兼容规则读取。当前阶段和授权以 workflow service、权限投影及实际 UI 为准，不按英文常量名称推断产品文案。
 
+`GET /api/billing-workflows` 支持按 `columnFilters.progress`（办理阶段代码）和 `columnFilters.archive`（`unarchived`、`archived`）同时筛选，并允许 `sortKey=progress|archive`。锁定记录按锁定前的办理阶段参与进度筛选。共用 `/api/filter-options?list=billing-workflows` 支持这两列，按其他已选条件及费用类型汇总候选。原 `status` 筛选保留原始流程状态口径。
+
 ## 多人负责人展示与筛选
 
 `pi`（项目负责人）和 `owner`（实验负责人）的原始文本继续保存在原字段中。界面按 `、 / \ ; ； , ， | ｜ ／ ＼` 及换行、制表符拆分、去两侧空白和重复项，使用顿号展示；普通空格、中点和连字符不拆分姓名，不按相近文字合并人员。输入控件失焦显示顿号，聚焦可核对原文；仅聚焦、失焦或编辑其他字段不改写原始负责人。

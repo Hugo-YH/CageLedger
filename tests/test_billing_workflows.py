@@ -28,19 +28,34 @@ class BillingWorkflowListTests(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
 
-    def _insert_workflow(self, workflow_id, version_id, month, pi, manager, iacuc, amount, workflow_status):
+    def _insert_workflow(
+        self,
+        workflow_id,
+        version_id,
+        month,
+        pi,
+        manager,
+        iacuc,
+        amount,
+        workflow_status,
+        *,
+        source_type="pi_merged_quantity_sheet",
+        statement_fields=None,
+        workflow_fields=None,
+    ):
         workflow = {
             "id": workflow_id,
             "iacuc": iacuc,
             "iacucs": [iacuc],
             "month": month,
-            "sourceType": "pi_merged_quantity_sheet",
+            "sourceType": source_type,
             "workflowStatus": workflow_status,
             "currentVersionId": version_id,
             "currentVersionNo": 1,
             "pi": pi,
             "manager": manager,
             "totalAmount": amount,
+            **(workflow_fields or {}),
         }
         version = {
             "id": version_id,
@@ -56,16 +71,18 @@ class BillingWorkflowListTests(unittest.TestCase):
                 "iacuc": iacuc,
                 "iacucs": [iacuc],
                 "totalAmount": amount,
+                **(statement_fields or {}),
             },
         }
         self.conn.execute(
             """INSERT INTO billing_workflows (id, business_key, iacuc, month, source_type, workflow_status, current_version_id, current_version_no, latest_event_at, payload)
-               VALUES (?, ?, ?, ?, 'pi_merged_quantity_sheet', ?, ?, 1, '', ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, 1, '', ?)""",
             (
                 workflow_id,
                 f"{month}:{pi}",
                 iacuc,
                 month,
+                source_type,
                 workflow_status,
                 version_id,
                 json.dumps(workflow, ensure_ascii=False),
@@ -193,6 +210,76 @@ class BillingWorkflowListTests(unittest.TestCase):
 
         managers = list_billing_workflow_filter_options(self.conn, {"columnFilters": {"month": ["2026-08"]}}, "manager")
         self.assertEqual({item["value"] for item in managers}, {"王登记"})
+
+    def test_progress_and_archive_filters_use_the_current_statement_and_independent_facets(self):
+        stages = [
+            ("generated", "statement_generated", {}),
+            ("sent", "statement_sent", {}),
+            ("registered", "statement_archived", {}),
+            ("finance", "submitted_to_finance", {}),
+            ("locked-explicit", "statement_locked", {"lockedFromStatus": "statement_sent"}),
+            ("locked-false", "statement_locked", {"signedStatementReturned": False}),
+            ("locked-missing", "statement_locked", {}),
+            ("locked-zero", "statement_locked", {"signedStatementReturned": 0}),
+            ("technical", "statement_locked", {"lockedFromStatus": "statement_archived"}),
+        ]
+        for index, (identity, status, fields) in enumerate(stages):
+            self._insert_workflow(
+                identity,
+                f"v-{identity}",
+                "2026-07",
+                f"负责人 {index}",
+                "登记员",
+                f"Z20260{index:03}",
+                100,
+                status,
+                source_type="pi_merged_technical_service" if identity == "technical" else "pi_merged_quantity_sheet",
+                workflow_fields={"lockedFromStatus": "statement_archived", "signedStatementReturned": False},
+                statement_fields=fields,
+            )
+
+        def items(**filters):
+            return self._list(sourceType="feeding", **filters)["items"]
+
+        def identities(**filters):
+            return [item["id"] for item in items(**filters)]
+
+        archived = {"archive": ["archived"]}
+        sent = {**archived, "progress": ["statement_sent"]}
+        registered = {**archived, "progress": ["statement_archived"]}
+        self.assertEqual(set(identities(columnFilters=sent)), {"locked-explicit", "locked-false"})
+        self.assertEqual(set(identities(columnFilters=registered)), {"locked-missing", "locked-zero"})
+        self.assertEqual({item["workflowStatus"] for item in items(columnFilters=sent)}, {"statement_locked"})
+        self.assertEqual(identities(status="statement_generated"), ["generated"])
+        self.assertEqual(identities(columnFilters={"progress": ["statement_generated"]}), [])
+        self.assertEqual(identities(columnFilters={"status": ["statement_sent"], **archived}), [])
+
+        progress_order = identities(sortKey="progress", sortDir="asc")
+        self.assertLess(progress_order.index("sent"), progress_order.index("registered"))
+        self.assertLess(progress_order.index("registered"), progress_order.index("finance"))
+        self.assertEqual(identities(sortKey="archive", sortDir="asc")[:3], ["finance", "registered", "sent"])
+
+        filters = {"sourceType": "feeding", "columnFilters": registered}
+        progress_options = list_billing_workflow_filter_options(self.conn, filters, "progress")
+        self.assertCountEqual(
+            progress_options,
+            [
+                {"value": "statement_sent", "label": "已发起", "count": 2},
+                {"value": "statement_archived", "label": "已登记", "count": 2},
+            ],
+        )
+        archive_options = list_billing_workflow_filter_options(self.conn, filters, "archive")
+        self.assertCountEqual(
+            archive_options,
+            [
+                {"value": "unarchived", "label": "未归档", "count": 1},
+                {"value": "archived", "label": "已归档", "count": 2},
+            ],
+        )
+        self.assertNotIn(
+            "statement_generated",
+            {item["value"] for item in list_billing_workflow_filter_options(self.conn, {}, "progress")},
+        )
 
     def test_sent_workflow_can_revert_to_generated(self):
         self._insert_workflow("wf-1", "v-1", "2026-07", "张教授", "李登记", "Z2026001", 100, "statement_sent")

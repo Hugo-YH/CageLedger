@@ -24,6 +24,7 @@ export function useColumnFilterOptions(
   columnFilters: Record<string, string[]> | undefined,
   enabled: boolean,
   status?: string,
+  sourceType?: string,
 ) {
   const filters = otherColumnFilters(columnFilters, column);
   const personFilterMode = ["intake-batches", "quantity-sheets", "settlement-candidates", "billing-workflows"].includes(
@@ -33,10 +34,11 @@ export function useColumnFilterOptions(
     : "";
   const query = new URLSearchParams({ list, column });
   if (status) query.set("status", status);
+  if (sourceType) query.set("sourceType", sourceType);
   if (personFilterMode) query.set("personFilterMode", personFilterMode);
   if (Object.keys(filters).length) query.set("columnFilters", JSON.stringify(filters));
   return useQuery({
-    queryKey: ["filter-options", list, column, filters, personFilterMode, status],
+    queryKey: ["filter-options", list, column, filters, personFilterMode, status, sourceType],
     queryFn: ({ signal }) =>
       requestJson<{ items: ColumnFilterOption[] }>(`/api/filter-options?${query.toString()}`, { signal }),
     enabled,

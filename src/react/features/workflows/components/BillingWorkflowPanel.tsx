@@ -10,6 +10,7 @@ import { ListViewControls, type ListDensity } from "../../../components/ui/ListV
 import { Alert, Button, Popconfirm, Tag } from "antd";
 import { ExclamationCircleOutlined, LockOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { workflowArchiveLabels, workflowProgressLabels } from "../../../../domain/workflowStatus";
 
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
@@ -33,6 +34,14 @@ import { BillingWorkflowTable } from "./BillingWorkflowTable";
 import { WorkflowLockContext } from "./workflowLockContext";
 
 const EMPTY_WORKFLOWS: BillingWorkflow[] = [];
+const workflowFilterLabels = {
+  month: "月份",
+  pi: "负责人",
+  iacuc: "IACUC",
+  manager: "登记人员",
+  progress: "办理进度",
+  archive: "归档",
+};
 
 export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   const feedback = useOperationFeedback();
@@ -248,6 +257,8 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         filters={
           <ListViewControls
             filters={filters}
+            labels={workflowFilterLabels}
+            valueLabels={{ progress: workflowProgressLabels, archive: workflowArchiveLabels }}
             onFiltersChange={(next) => {
               setFilters(next);
               setPage(1);
@@ -344,6 +355,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             readOnly={rowInteractionBlocked}
             density={density}
             filters={filters}
+            sourceType={sourceType}
             selectedLockable={selectedLockable}
             allLockableSelected={allLockableSelected}
             hasLockableItems={Boolean(lockableItems.length)}

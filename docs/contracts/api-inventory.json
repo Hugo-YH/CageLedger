@@ -2017,7 +2017,7 @@
           "method": "GET",
           "path": "/api/billing-workflows",
           "purpose": "流程列表",
-          "request": "筛选、排序、分页；可选personFilterMode=individual按单个人筛选，省略保留原精确匹配",
+          "request": "筛选、排序、分页，支持独立按 progress 与 archive 筛选及排序；可选personFilterMode=individual按单个人筛选，省略保留原精确匹配",
           "response": "{items,page}",
           "protection": "read",
           "permission": "login"

@@ -4,6 +4,7 @@ import json
 
 from server_app.cache import cache_generation, cache_get, cache_key, cache_set
 from server_app.repositories.workflow_sources import append_workflow_source_filter
+from server_app.shared import clean_text as clean_filter_text
 
 from .billing_workflow_projections import (
     billing_workflow_detail_row,
@@ -13,6 +14,41 @@ from .billing_workflow_projections import (
 )
 from .person_names import column_predicate, individual_mode, person_options, prepare_person_filters
 from .workflow_documents import checked_billing_version_payload
+
+
+def _locked_progress(payload, statement_path):
+    previous = f"json_extract({payload}, '{statement_path}.lockedFromStatus')"
+    returned = f"json_type({payload}, '{statement_path}.signedStatementReturned')"
+    # Keep this SQL projection equivalent to workflow.rules.unlock_status.
+    return f"""CASE
+        WHEN {previous} IN ('statement_sent', 'statement_archived') THEN {previous}
+        WHEN {returned} = 'false' THEN 'statement_sent'
+        ELSE 'statement_archived'
+    END"""
+
+
+_WORKFLOW_PROGRESS = f"""CASE WHEN workflow_status = 'statement_locked' THEN COALESCE((
+    SELECT {_locked_progress("version.payload", "$.statement")}
+    FROM billing_statement_versions AS version
+    WHERE version.id = billing_workflows.current_version_id AND version.workflow_id = billing_workflows.id
+), {_locked_progress("billing_workflows.payload", "$")}) ELSE workflow_status END"""
+_WORKFLOW_ARCHIVE = "CASE WHEN workflow_status = 'statement_locked' THEN 'archived' ELSE 'unarchived' END"
+_WORKFLOW_DIMENSIONS = {"progress": _WORKFLOW_PROGRESS, "archive": _WORKFLOW_ARCHIVE}
+_PROGRESS_LABELS = {
+    "in_feeding": "饲养中",
+    "statement_generated": "已生成",
+    "statement_sent": "已发起",
+    "statement_archived": "已登记",
+    "statement_signed_returned": "已交回登记（历史）",
+    "submitted_to_finance": "已提交财务（历史）",
+}
+_ARCHIVE_LABELS = {"unarchived": "未归档", "archived": "已归档"}
+_PROGRESS_SORT = (
+    "CASE "
+    + _WORKFLOW_PROGRESS
+    + " ".join(f" WHEN '{status}' THEN {index}" for index, status in enumerate(_PROGRESS_LABELS))
+    + f" ELSE {len(_PROGRESS_LABELS)} END"
+)
 
 
 def _checked_workflow_payload(row):
@@ -155,80 +191,15 @@ def list_billing_workflows_by_month(conn, month):
 def list_billing_workflows_page(conn, filters, clean_text, workflow_status_finance):
     _cache_generation = cache_generation()
     filters = prepare_person_filters(conn, filters, "billing_workflows", {"pi": "json_extract(payload, '$.pi')"})
-    clauses = []
-    params = []
-    column_filters = filters.get("columnFilters") or {}
-    month_values = column_filters.get("month") or []
-    if month_values:
-        placeholders = ", ".join("?" for _ in month_values)
-        clauses.append(f"month IN ({placeholders})")
-        params.extend(month_values)
-    else:
-        month = clean_text(filters.get("month", ""))
-        if month:
-            clauses.append("month = ?")
-            params.append(month)
-    status_values = column_filters.get("status") or []
-    if status_values:
-        placeholders = ", ".join("?" for _ in status_values)
-        clauses.append(f"workflow_status IN ({placeholders})")
-        params.extend(status_values)
-    else:
-        status = clean_text(filters.get("status", ""))
-        if status == "todo":
-            clauses.append("workflow_status <> ?")
-            params.append(workflow_status_finance)
-        elif status == "done":
-            clauses.append("workflow_status = ?")
-            params.append(workflow_status_finance)
-        elif status and status != "all":
-            clauses.append("workflow_status = ?")
-            params.append(status)
-        else:
-            # 核销工作台只展示已发起之后的阶段，已生成在按项目负责人结算处理。
-            clauses.append("workflow_status <> 'statement_generated'")
-    append_workflow_source_filter(clauses, params, clean_text(filters.get("sourceType", "")))
-    if clean_text(filters.get("iacuc", "")):
-        clauses.append("iacuc = ?")
-        params.append(filters["iacuc"])
-    pi_values = column_filters.get("pi") or []
-    if pi_values:
-        clause, values = column_predicate(filters, "pi", "json_extract(payload, '$.pi')", pi_values)
-        clauses.append(clause)
-        params.extend(values)
-    else:
-        pi = clean_text(filters.get("pi", ""))
-        if pi:
-            clauses.append("json_extract(payload, '$.pi') = ?")
-            params.append(pi)
-    manager_values = column_filters.get("manager") or []
-    if manager_values:
-        placeholders = ", ".join("?" for _ in manager_values)
-        clauses.append(f"json_extract(payload, '$.manager') IN ({placeholders})")
-        params.extend(manager_values)
-    iacuc_filters = column_filters.get("iacuc") or []
-    if iacuc_filters:
-        placeholders = ", ".join("?" for _ in iacuc_filters)
-        clauses.append(
-            f"EXISTS (SELECT 1 FROM json_each(json_extract(payload, '$.iacucs')) WHERE json_each.value IN ({placeholders}))"
-        )
-        params.extend(iacuc_filters)
-    where = " AND ".join(clauses)
+    where, params = _billing_workflow_list_filter_where(filters, clean_text, workflow_status_finance)
     order_by = _billing_workflow_order_by(filters)
     key = cache_key(
         "billing_workflows",
         limit=filters["limit"],
         offset=filters["offset"],
-        status=tuple(status_values),
-        month=tuple(month_values),
-        source_type=clean_text(filters.get("sourceType", "")),
-        iacuc=clean_text(filters.get("iacuc", "")),
-        pi=tuple(pi_values),
-        person_filter_mode=filters.get("personFilterMode", ""),
-        manager=tuple(manager_values),
-        iacuc_filters=tuple(iacuc_filters),
-        sort_key=filters.get("sortKey", ""),
-        sort_dir=filters.get("sortDir", ""),
+        where=where,
+        params=params,
+        order_by=order_by,
     )
     cached = cache_get(key, connection=conn)
     if cached is not None:
@@ -306,6 +277,8 @@ def _billing_workflow_order_by(filters):
         "totalAmount": "json_extract(payload, '$.totalAmount')",
         "latestEventAt": "latest_event_at",
         "workflowStatus": "workflow_status COLLATE NOCASE",
+        "progress": _PROGRESS_SORT,
+        "archive": "(workflow_status = 'statement_locked')",
     }
     expression = expressions.get(sort_key)
     if expression:
@@ -317,6 +290,24 @@ def list_billing_workflow_filter_options(conn, filters, column):
     filters = prepare_person_filters(
         conn, filters, "billing_workflows", {"pi": "json_extract(payload, '$.pi')"}, exclude=column
     )
+    if column in _WORKFLOW_DIMENSIONS:
+        where, params = _billing_workflow_list_filter_where(
+            filters, clean_filter_text, "submitted_to_finance", exclude_column=column
+        )
+        expression = _WORKFLOW_DIMENSIONS[column]
+        labels = _PROGRESS_LABELS if column == "progress" else _ARCHIVE_LABELS
+        where_clause = f" WHERE {where}" if where else ""
+        rows = conn.execute(
+            f"""SELECT {expression} AS value, COUNT(*) AS count
+                FROM billing_workflows{where_clause}
+                GROUP BY value ORDER BY value COLLATE NOCASE""",
+            params,
+        ).fetchall()
+        return [
+            {"value": row["value"], "label": labels.get(row["value"], row["value"]), "count": row["count"]}
+            for row in rows
+            if row["value"]
+        ]
     where, params = _billing_workflow_filter_where(filters, exclude_column=column)
     where_clause = f" WHERE {where}" if where else ""
     if column == "status":
@@ -380,6 +371,33 @@ def list_billing_workflow_filter_options(conn, filters, column):
     return person_options(filters, column, items)
 
 
+def _billing_workflow_list_filter_where(filters, clean_text, workflow_status_finance, *, exclude_column=""):
+    where, params = _billing_workflow_filter_where(filters, exclude_column=exclude_column)
+    clauses = [where] if where else []
+    column_filters = filters.get("columnFilters") or {}
+    for column, expression in (("month", "month"), ("pi", "json_extract(payload, '$.pi')")):
+        value = clean_text(filters.get(column, ""))
+        if not column_filters.get(column) and value:
+            clauses.append(f"{expression} = ?")
+            params.append(value)
+    if not column_filters.get("status"):
+        status = clean_text(filters.get("status", ""))
+        if status in ("todo", "done"):
+            clauses.append("workflow_status <> ?" if status == "todo" else "workflow_status = ?")
+            params.append(workflow_status_finance)
+        elif status and status != "all":
+            clauses.append("workflow_status = ?")
+            params.append(status)
+        else:
+            # 核销工作台只展示已发起之后的阶段，已生成在按项目负责人结算处理。
+            clauses.append("workflow_status <> 'statement_generated'")
+    append_workflow_source_filter(clauses, params, clean_text(filters.get("sourceType", "")))
+    if clean_text(filters.get("iacuc", "")):
+        clauses.append("iacuc = ?")
+        params.append(filters["iacuc"])
+    return " AND ".join(clauses), params
+
+
 def _billing_workflow_filter_where(filters, exclude_column=""):
     clauses = []
     params = []
@@ -388,6 +406,7 @@ def _billing_workflow_filter_where(filters, exclude_column=""):
         "pi": "json_extract(payload, '$.pi')",
         "manager": "json_extract(payload, '$.manager')",
         "status": "workflow_status",
+        **_WORKFLOW_DIMENSIONS,
     }
     for column, expression in scalar_columns.items():
         if column == exclude_column:

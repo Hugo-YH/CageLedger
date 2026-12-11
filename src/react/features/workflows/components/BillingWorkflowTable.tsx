@@ -1,4 +1,5 @@
 import { formatPersonNames } from "../../../../domain/personNames";
+import { workflowArchiveLabels, workflowProgressLabels } from "../../../../domain/workflowStatus";
 import { memo } from "react";
 import { Empty, Space, Tag, Typography } from "antd";
 import type { SessionUser } from "../../../api/contracts";
@@ -13,15 +14,6 @@ import { WorkflowTableActions } from "./WorkflowTableActions";
 import { WorkflowLockCheckbox } from "./WorkflowLockControls";
 import type { WorkflowRevokeTarget } from "./WorkflowRevokeModal";
 
-const workflowStatusMeta: Record<string, { label: string }> = {
-  statement_generated: { label: "已生成" },
-  statement_sent: { label: "已发起" },
-  statement_archived: { label: "未归档" },
-  statement_locked: { label: "已归档" },
-  statement_signed_returned: { label: "已交回登记（历史）" },
-  submitted_to_finance: { label: "已提交财务（历史）" },
-};
-
 export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   user,
   items,
@@ -29,6 +21,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   readOnly = false,
   density,
   filters,
+  sourceType,
   selectedLockable,
   allLockableSelected,
   hasLockableItems,
@@ -46,6 +39,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   readOnly?: boolean;
   density: ListDensity;
   filters: Record<string, string[]>;
+  sourceType?: string;
   selectedLockable: string[];
   allLockableSelected: boolean;
   hasLockableItems: boolean;
@@ -57,14 +51,15 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   onDetail: (item: BillingWorkflow) => void;
   onRevoke: (target: WorkflowRevokeTarget) => void;
 }) {
-  function columnTitle(column: string, label: string, filterColumn = column) {
+  function columnTitle(column: string, label: string) {
     return (
       <WorkflowColumnTitle
-        column={filterColumn}
+        column={column}
         columnFilters={filters}
+        sourceType={sourceType}
         label={label}
-        values={filters[filterColumn] || []}
-        onFilter={(values) => onFilter(filterColumn, values)}
+        values={filters[column] || []}
+        onFilter={(values) => onFilter(column, values)}
         onSort={() => onSort(column)}
       />
     );
@@ -135,37 +130,39 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       render: (_: unknown, item: BillingWorkflow) => `¥${Number(item.totalAmount || 0).toFixed(2)}`,
     },
     {
-      key: "workflowStatus",
-      title: columnTitle("workflowStatus", "状态", "status"),
-      width: 160,
+      key: "progress",
+      title: columnTitle("progress", "办理进度"),
+      width: 176,
       render: (_: unknown, item: BillingWorkflow) => {
-        const showSubStatuses =
-          item.workflowStatus === "statement_archived" || item.workflowStatus === "statement_locked";
+        const showReturns = item.workflowStatus === "statement_archived" || item.workflowStatus === "statement_locked";
+        if (!showReturns) {
+          return (
+            <Tag color={workflowTagColor(item.workflowStatus)}>
+              {workflowProgressLabels[item.workflowStatus] || item.workflowStatus}
+            </Tag>
+          );
+        }
         const reimbursementRequired = item.reimbursementRequired ?? Number(item.totalAmount || 0) > 0;
         return (
           <Space size={4} orientation="vertical">
-            <Tag
-              color={
-                item.workflowStatus === "statement_locked"
-                  ? tagColors.workflow.statement_locked
-                  : tagColors.status.default
-              }
-            >
-              {item.workflowStatus === "statement_locked" ? "已归档" : "未归档"}
+            <Tag color={item.signedStatementReturned ? tagColors.document.statement : tagColors.status.default}>
+              {item.signedStatementReturned ? "结算单 已交回" : "结算单 未交回"}
             </Tag>
-            {showSubStatuses ? (
-              <>
-                <Tag color={item.signedStatementReturned ? tagColors.document.statement : tagColors.status.default}>
-                  {item.signedStatementReturned ? "结算单 已交回" : "结算单 未交回"}
-                </Tag>
-                {reimbursementRequired ? <ReimbursementReturnTag workflow={item} /> : null}
-              </>
-            ) : (
-              <Tag color={workflowTagColor(item.workflowStatus)}>
-                {workflowStatusMeta[item.workflowStatus]?.label || item.workflowStatus}
-              </Tag>
-            )}
+            {reimbursementRequired ? <ReimbursementReturnTag workflow={item} /> : null}
           </Space>
+        );
+      },
+    },
+    {
+      key: "archive",
+      title: columnTitle("archive", "归档"),
+      width: 96,
+      render: (_: unknown, item: BillingWorkflow) => {
+        const archived = item.workflowStatus === "statement_locked";
+        return (
+          <Tag color={archived ? tagColors.workflow.statement_locked : tagColors.status.default}>
+            {workflowArchiveLabels[archived ? "archived" : "unarchived"]}
+          </Tag>
         );
       },
     },
