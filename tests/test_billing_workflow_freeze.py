@@ -17,8 +17,10 @@ from server_app.composition import (
     generate_billing_statement_by_pi,
     generate_quantity_sheet_statement,
 )
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.frozen import frozen_statement, frozen_statement_headers, frozen_statements
 from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacuc_upload
+from server_app.domains.quantity.paper_attachments import write_paper_zip
 from server_app.domains.workflow import application as workflow_application
 from server_app.domains.workflow.application import update_workflow_status
 from server_app.domains.workflow.facade import get_billing_workflow_detail, list_billing_workflow_lines
@@ -35,7 +37,9 @@ from server_app.web.pdf_exports import (
     billing_pdf_cache_key,
     download_billing_statement_pdf,
     export_billing_statement_pdfs,
+    start_pdf_export,
 )
+from server_app.web.read_quantity_actions import ReadQuantityActionsMixin
 
 ADMIN = {"id": "admin", "username": "admin", "displayName": "系统管理员", "role": "admin", "roomIds": []}
 IACUC = "Z2026999"
@@ -962,6 +966,117 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
                 self.assertEqual(render.call_count, 2)
                 key = billing_pdf_cache_key(scope["month"], scope["pi"])
                 self.assertEqual(cache.artifact_path(key).read_bytes(), b"%PDF ordinary export")
+
+    def test_single_settlement_zip_requires_current_preview_and_includes_paper_and_summary(self):
+        self.insert_sheet("included", month="2027-03")
+        self.insert_workflow("archive", "statement_sent", month="2027-03", source_ids=["included"])
+        self.conn.commit()
+        document = frozen_statement(self.conn, "2027-03", "王力", "pi_merged_quantity_sheet")
+        target = {"month": "2027-03", "pi": "王力", "sourceType": "quantity_sheet"}
+        current = {**target, "documentVersion": settlement_document_revision(*document)}
+
+        def request(item):
+            handler = Mock()
+            handler.require_user.return_value = ADMIN
+            handler.read_json_body.return_value = {
+                "kind": "settlement_paper_attachments",
+                "single": True,
+                "items": [item],
+            }
+            start_pdf_export(
+                handler,
+                connect_db=lambda: self.conn,
+                get_quantity_sheet=Mock(),
+                list_quantity_sheets_by_month_pi=Mock(),
+                validate_permission=Mock(),
+                generate_statement=generate_billing_statement_by_pi,
+                clean_text=str,
+            )
+            return handler.send_json.call_args.args
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("server_app.web.pdf_exports._render_billing_summary_pdf", return_value=b"%PDF summary") as render,
+        ):
+            root = Path(directory)
+            cache = PdfExportCache(root / "cache")
+            with (
+                patch("server_app.domains.quantity.paper_attachments.PAPER_ATTACHMENT_ROOT", root),
+                patch("server_app.web.pdf_exports.pdf_export_cache", cache),
+                patch("server_app.web.paper_attachment_exports.pdf_export_cache", cache),
+                patch.object(cache, "_submit") as submit,
+            ):
+                self.assertEqual(request(target)[1], 400)
+                self.assertEqual(request({**current, "documentVersion": "old"})[1], 409)
+                self.assertEqual(request(current)[1], 404)
+                submit.assert_not_called()
+                stored_name = f"{'0' * 32}.pdf"
+                (root / stored_name).write_bytes(b"%PDF paper")
+                save_paper_attachment(self.conn, "included", stored_name, "2027-03-31", ADMIN["id"])
+                self.conn.commit()
+                payload, status = request(current)
+                self.assertEqual(status, 202)
+                self.assertEqual(payload["filename"], "王力课题组-饲养费结算资料（2027年03月）.zip")
+                _, finish = submit.call_args.args
+                finish()
+                job = cache.get_job(payload["id"], ADMIN)
+                with zipfile.ZipFile(io.BytesIO(cache.read_job(job))) as archive:
+                    self.assertEqual(
+                        {name: archive.read(name) for name in archive.namelist()},
+                        {
+                            f"王力课题组 {IACUC}-数量统计表（2027年03月）测试房间.pdf": b"%PDF paper",
+                            "王力课题组实验动物饲养费核算汇总表 2027年03月.pdf": b"%PDF summary",
+                        },
+                    )
+                render.assert_called_once_with({**target, "persist": False}, document, frozen=True)
+
+    def test_versioned_paper_download_reads_current_sources_and_pins_files(self):
+        month = "2027-03"
+        self.insert_sheet("included", month=month)
+        stored_name = f"{'0' * 32}.pdf"
+        save_paper_attachment(self.conn, "included", stored_name, "2027-03-31", ADMIN["id"])
+        self.conn.commit()
+        target = {"month": month, "pi": "王力", "sourceType": "quantity_sheet", "persist": False}
+        statement, lines, _ = generate_billing_statement_by_pi(self.conn, target, ADMIN)
+        version = settlement_document_revision(statement, lines)
+
+        def request(document_version):
+            handler = Mock()
+            handler.require_user.return_value = ADMIN
+            handler.wfile = io.BytesIO()
+            query = urlencode({"month": month, "pi": "王力", "scope": "statement", "documentVersion": document_version})
+            handler.path = f"/api/settlement-candidates/paper-attachments?{query}"
+            ReadQuantityActionsMixin.get_settlement_quantity_paper_zip(handler, handler.path)
+            return handler
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("server_app.web.read_quantity_actions.connect_db", return_value=self.conn),
+            patch("server_app.web.read_quantity_actions.app_ports") as ports,
+        ):
+            ports.return_value.generate_billing_statement_by_pi = generate_billing_statement_by_pi
+            stale = request("old")
+            self.assertEqual(stale.send_json.call_args.args[1], 409)
+            stale.send_response.assert_not_called()
+
+            original = Path(root) / stored_name
+            original.write_bytes(b"%PDF paper")
+
+            def remove_original_and_write(rows, output, *, attachment_directory):
+                original.unlink()
+                write_paper_zip(rows, output, attachment_directory=attachment_directory)
+
+            with (
+                patch("server_app.domains.quantity.paper_attachments.PAPER_ATTACHMENT_ROOT", Path(root)),
+                patch("server_app.web.read_quantity_actions.write_paper_zip", side_effect=remove_original_and_write),
+            ):
+                downloaded = request(version)
+                downloaded.send_response.assert_called_once_with(200)
+                with zipfile.ZipFile(io.BytesIO(downloaded.wfile.getvalue())) as archive:
+                    name = f"王力课题组 {IACUC}-数量统计表（2027年03月）测试房间.pdf"
+                    self.assertEqual(archive.namelist(), [name])
+                    self.assertEqual(archive.read(name), b"%PDF paper")
+                self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_compatibility_pdf_routes_reject_supplied_stale_versions(self):
         self.insert_sheet("included", month="2027-03")

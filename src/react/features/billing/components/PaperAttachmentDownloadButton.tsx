@@ -5,17 +5,18 @@ import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 
 export function PaperAttachmentDownloadButton({
   download,
+  disabled,
   children = "下载纸质附件",
   ...buttonProps
-}: Pick<ButtonProps, "children" | "className" | "disabled" | "icon" | "type"> & {
-  download: () => Promise<string>;
+}: Pick<ButtonProps, "aria-describedby" | "children" | "className" | "disabled" | "icon" | "type"> & {
+  download?: () => Promise<string>;
 }) {
   const feedback = useOperationFeedback();
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
 
   async function downloadPaperAttachment() {
-    if (inFlight.current) return;
+    if (!download || disabled || inFlight.current) return;
     inFlight.current = true;
     setPending(true);
     try {
@@ -30,7 +31,13 @@ export function PaperAttachmentDownloadButton({
   }
 
   return (
-    <Button {...buttonProps} loading={pending} aria-busy={pending} onClick={() => void downloadPaperAttachment()}>
+    <Button
+      {...buttonProps}
+      disabled={disabled || !download}
+      loading={pending}
+      aria-busy={pending}
+      onClick={() => void downloadPaperAttachment()}
+    >
       {children}
     </Button>
   );

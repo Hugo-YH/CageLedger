@@ -2,10 +2,13 @@
 
 import re
 import tempfile
+from contextlib import ExitStack
 from http import HTTPStatus
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from server_app.db import connect_db
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.frozen import frozen_statement
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
 from server_app.domains.quantity.facade import (
@@ -20,6 +23,7 @@ from server_app.domains.quantity.paper_attachments import (
     open_paper_attachment,
     paper_metadata,
     paper_zip_filename,
+    pin_paper_zip_attachments,
     statement_paper_attachment_rows,
     write_paper_zip,
 )
@@ -30,6 +34,7 @@ from server_app.repositories.quantity_paper_attachments import attachment_rows_f
 from server_app.shared import clean_text
 from server_app.shared.concurrency import StaleWriteError, require_exact_version
 from server_app.web.pdf_exports import download_quantity_sheet_pdf
+from server_app.web.ports import app_ports
 
 
 class ReadQuantityActionsMixin:
@@ -137,34 +142,51 @@ class ReadQuantityActionsMixin:
         user = self.require_user()
         if not user:
             return
-        query = parse_qs(urlparse(self.path).query)
+        query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
         month = clean_text(query.get("month", [""])[0])
         pi = clean_text(query.get("pi", [""])[0])
         scope = query.get("scope", [""])[0]
+        versions = query.get("documentVersion")
         if not pi or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
             self.send_json({"error": "请提供有效的统计月份和项目负责人"}, HTTPStatus.BAD_REQUEST)
             return
-        if scope not in ("", "statement"):
+        if scope not in ("", "statement") or (versions is not None and scope != "statement"):
             self.send_json({"error": "附件读取范围无效"}, HTTPStatus.BAD_REQUEST)
             return
         try:
-            with connect_db() as conn:
-                conn.execute("BEGIN")
-                frozen = frozen_statement(conn, month, pi, "pi_merged_quantity_sheet") if scope == "statement" else None
-                if frozen:
-                    validate_quantity_sheet_permission(user, frozen[0])
-                    rows = statement_paper_attachment_rows(conn, frozen[0], {"month": month, "pi": pi})
-                else:
-                    rows = attachment_rows_for_scopes(conn, [(month, pi)])
-            if not rows:
-                raise LookupError("所选结算范围没有纸质附件")
-            with tempfile.TemporaryFile() as archive:
-                write_paper_zip(rows, archive)
+            with ExitStack() as files:
+                with connect_db() as conn:
+                    conn.execute("BEGIN")
+                    target = {"month": month, "pi": pi, "sourceType": "quantity_sheet", "persist": False}
+                    document = (
+                        frozen_statement(conn, month, pi, "pi_merged_quantity_sheet") if scope == "statement" else None
+                    )
+                    if versions is not None and document is None:
+                        document = app_ports().generate_billing_statement_by_pi(conn, target, user)[:2]
+                    if document is not None:
+                        validate_quantity_sheet_permission(user, document[0])
+                        if versions is not None:
+                            require_exact_version(
+                                settlement_document_revision(*document),
+                                versions[0] if len(versions) == 1 else None,
+                                "结算单已更新，请重新打开预览后下载",
+                            )
+                        rows = statement_paper_attachment_rows(conn, document[0], target)
+                    else:
+                        rows = attachment_rows_for_scopes(conn, [(month, pi)])
+                    if not rows:
+                        raise LookupError("所选结算范围没有纸质附件")
+                    staging = pin_paper_zip_attachments(rows)
+                    directory = Path(files.enter_context(staging)) if staging is not None else None
+                archive = files.enter_context(tempfile.TemporaryFile())
+                write_paper_zip(rows, archive, attachment_directory=directory)
                 send_file_download(self, archive, paper_zip_filename(month, pi), "application/zip")
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except ValueError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
         except PaperAttachmentUnavailable as exc:

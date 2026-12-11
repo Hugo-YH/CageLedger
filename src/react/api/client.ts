@@ -1,3 +1,4 @@
+import type { SettlementExportTarget } from "../../contracts/settlements";
 import { diagnosticRoute, recordDiagnosticAction, recordDiagnosticRequest } from "../diagnostics/collector";
 
 export async function requestFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -177,10 +178,14 @@ export type PdfExportRequest =
   | { kind: "quantity_sheet"; ids: string[]; expectedVersions?: Record<string, string> }
   | {
       kind: "billing_statement";
-      items: Array<{ month: string; pi: string; sourceType: string; documentVersion?: string }>;
+      items: SettlementExportTarget[];
     }
   | { kind: "quantity_paper_attachments"; ids: string[] }
-  | { kind: "settlement_paper_attachments"; items: Array<{ month: string; pi: string; sourceType: string }> };
+  | {
+      kind: "settlement_paper_attachments";
+      items: SettlementExportTarget[];
+      single?: true;
+    };
 
 export type PdfExportJob = {
   id: string;

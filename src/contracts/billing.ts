@@ -57,6 +57,7 @@ export interface BillingStatementResponse {
   statement: BillingStatement;
   lines: BillingStatementLine[];
   documentVersion?: string;
+  quantitySheetAttachments?: QuantitySheetPaperAttachment[];
   workflow?: Record<string, unknown>;
   sourceVersions?: Record<string, string>;
 }

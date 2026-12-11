@@ -282,6 +282,7 @@ def _start_pdf_export_from_body(
                 generate_statement=generate_statement,
                 validate_permission=validate_permission,
                 render_summary=_render_billing_summary_pdf,
+                single=body.get("single", False),
             )
         else:
             raise ValueError("PDF 导出类型无效")

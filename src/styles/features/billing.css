@@ -1254,7 +1254,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 .billing-preview-title-line {
   display: flex;
   align-items: center;
-  flex: 1 1 18rem;
+  flex: 1 1 16rem;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
   min-block-size: var(--control-height);

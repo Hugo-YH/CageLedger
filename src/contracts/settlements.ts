@@ -31,4 +31,5 @@ export interface SettlementExportTarget {
   month: string;
   pi: string;
   sourceType: string;
+  documentVersion?: string;
 }

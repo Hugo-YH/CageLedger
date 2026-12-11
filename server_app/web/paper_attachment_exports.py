@@ -3,8 +3,10 @@
 import re
 from pathlib import Path
 
+from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.frozen import frozen_statements
 from server_app.domains.quantity.paper_attachments import (
+    archive_filename_stem,
     open_paper_zip,
     pin_paper_zip_attachments,
     statement_paper_attachment_rows,
@@ -13,14 +15,15 @@ from server_app.pdf import billing_statement_filename
 from server_app.pdf.cache import pdf_export_cache
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_sheets
 from server_app.shared import clean_text
+from server_app.shared.concurrency import require_exact_version
 
 
-def _enqueue_paper_zip(rows, user, *, filename, total, write):
+def _enqueue_paper_zip(rows, user, *, filename, total, write, grouped=True):
     staging = pin_paper_zip_attachments(rows)
     directory = Path(staging.name) if staging is not None else None
 
     def write_zip(output, progress):
-        with open_paper_zip(output, grouped=True, attachment_directory=directory) as archive:
+        with open_paper_zip(output, grouped=grouped, attachment_directory=directory) as archive:
             write(archive, progress)
 
     try:
@@ -76,8 +79,17 @@ def _settlement_scopes(items):
     return list(dict.fromkeys(scopes))
 
 
-def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement, validate_permission, render_summary):
+def enqueue_settlement_paper_zip(
+    items, user, *, connect_db, generate_statement, validate_permission, render_summary, single=False
+):
+    if type(single) is not bool:
+        raise ValueError("结算附件下载模式无效")
+    if single and (not isinstance(items, list) or len(items) != 1):
+        raise ValueError("预览打包下载需要一个饲养费结算项")
     scopes = _settlement_scopes(items)
+    version = items[0].get("documentVersion") if single else None
+    if single and (not isinstance(version, str) or not version):
+        raise ValueError("请提供结算单预览版本")
     packages = []
     with connect_db() as conn:
         conn.execute("BEGIN")
@@ -91,7 +103,13 @@ def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement,
             if document is None:
                 document = generate_statement(conn, scope, user)[:2]
             validate_permission(user, document[0])
+            if single:
+                require_exact_version(
+                    settlement_document_revision(*document), version, "结算单已更新，请重新打开预览后下载"
+                )
             rows = statement_paper_attachment_rows(conn, document[0], scope)
+            if single and not rows:
+                raise LookupError("所选结算范围没有纸质附件")
             packages.append((scope, document, rows, frozen))
 
     def write(archive, progress):
@@ -103,10 +121,17 @@ def enqueue_settlement_paper_zip(items, user, *, connect_db, generate_statement,
             archive.add_summary(pi, billing_statement_filename(document[0]), content)
             progress(index)
 
+    filename = "饲养费结算资料 批量下载.zip"
+    if single:
+        month, pi = scopes[0]
+        group = pi if pi.endswith("课题组") else f"{pi}课题组"
+        month_label = f"{month.replace('-', '年')}月"
+        filename = f"{archive_filename_stem(f'{group}-饲养费结算资料（{month_label}）')}.zip"
     return _enqueue_paper_zip(
         (row for _, _, rows, _ in packages for row in rows),
         user,
-        filename="饲养费结算资料 批量下载.zip",
+        filename=filename,
         total=len(packages),
         write=write,
+        grouped=not single,
     )

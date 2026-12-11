@@ -228,15 +228,55 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect(selectedRequest.postDataJSON()).toEqual({ kind: "quantity_paper_attachments", ids: [item.id, thirdSheet.id] });
   expect(selectedArchive.suggestedFilename()).toBe("数量统计表纸质附件 批量下载.zip");
   expect(zipPdfEntries(await selectedArchive.path())).toEqual([`${pi}/${firstName}`, `${otherPi}/${thirdName}`].sort());
+  await page
+    .getByRole("status")
+    .filter({ hasText: "附件压缩包已生成" })
+    .getByRole("button", { name: "关闭通知", exact: true })
+    .click();
 
   await openNavigationEntry(page, "结算管理", "结算列表");
   const candidate = page.getByRole("row").filter({ hasText: pi });
-  const [archive] = await Promise.all([
-    page.waitForEvent("download"),
-    candidate.getByRole("button", { name: "下载纸质附件", exact: true }).click(),
-  ]);
-  expect(archive.suggestedFilename()).toBe(`${pi}课题组-数量统计表（2026年11月）.zip`);
-  expect(zipPdfEntries(await archive.path())).toEqual([firstName, secondName].sort());
+  await expect(candidate.getByRole("button", { name: "下载纸质附件", exact: true })).toHaveCount(0);
+  await candidate.getByRole("button", { name: "预览结算单", exact: true }).click();
+  const settlementPreview = page.getByRole("dialog", { name: `${pi} · ${month} · 饲养费`, exact: true });
+  const settlementPreviewActions = settlementPreview
+    .locator(".ant-modal-header")
+    .getByRole("group", { name: "结算单预览操作", exact: true });
+  await expect(settlementPreviewActions.getByRole("button", { name: "打印结算单", exact: true })).toBeEnabled();
+  const downloadMenu = settlementPreviewActions.getByRole("button", { name: "下载结算资料", exact: true });
+
+  async function downloadSettlementMaterial(name: string) {
+    await downloadMenu.click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("menuitem", { name, exact: true }).click(),
+    ]);
+    return download;
+  }
+
+  const summary = await downloadSettlementMaterial("饲养费核算汇总表（PDF）");
+  expect(summary.suggestedFilename()).toBe(summaryName);
+  const summaryPath = await summary.path();
+  const summaryPdf = await readFile(summaryPath);
+  expect(summaryPdf.subarray(0, 5).toString()).toBe("%PDF-");
+  expect(pdfPageCount(summaryPath)).toBeGreaterThan(0);
+
+  const paperArchive = await downloadSettlementMaterial("纸质数量统计表附件");
+  expect(paperArchive.suggestedFilename()).toBe(`${pi}课题组-数量统计表（2026年11月）.zip`);
+  const paperEntries = zipEntries(await paperArchive.path());
+  expect(paperEntries.map(({ name }) => name).sort()).toEqual([firstName, secondName].sort());
+  expect(paperEntries.every(({ pdf }) => pdf)).toBe(true);
+
+  const combinedArchive = await downloadSettlementMaterial("打包下载（ZIP）");
+  expect(combinedArchive.suggestedFilename()).toMatch(/\.zip$/i);
+  const combinedEntries = zipEntries(await combinedArchive.path());
+  expect(combinedEntries.map(({ name }) => name).sort()).toEqual([firstName, secondName, summaryName].sort());
+  expect(combinedEntries.every(({ pdf }) => pdf)).toBe(true);
+  const expectedCombinedFiles = new Map(paperEntries.map(({ name, sha256 }) => [name, sha256]));
+  expectedCombinedFiles.set(summaryName, sha256(summaryPdf));
+  expect(new Map(combinedEntries.map(({ name, sha256 }) => [name, sha256]))).toEqual(expectedCombinedFiles);
+  await page.keyboard.press("Escape");
+  await expect(settlementPreview).toBeHidden();
 
   const settlementActions = page.getByRole("group", { name: "结算批量操作", exact: true });
   const settlementDownload = settlementActions.getByRole("button", { name: "下载附件", exact: true });
@@ -394,4 +434,22 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   const afterSave = await page.request.get(`/api/quantity-sheets/${item.id}/paper-attachment`);
   expect(afterSave.ok(), await afterSave.text()).toBe(true);
   expect(await afterSave.body()).toEqual(await beforeSave.body());
+
+  const legacySheet = { ...secondSheet, id: "paper-test-legacy-sheet", iacuc: "Z2026129", pi: "无纸质附件历史负责人" };
+  const legacySave = await page.request.post("/api/quantity-sheets", { data: { sheet: legacySheet } });
+  expect(legacySave.status(), await legacySave.text()).toBe(201);
+  await page.reload();
+  await openSavedQuantitySheets(page);
+  await page
+    .getByRole("row")
+    .filter({ hasText: legacySheet.iacuc })
+    .getByRole("button", { name: "预览", exact: true })
+    .click();
+  const legacyPreview = page.getByRole("dialog", { name: `${month} · ${legacySheet.iacuc}`, exact: true });
+  const legacyActions = legacyPreview.getByRole("group", { name: "数量统计表预览操作", exact: true });
+  await expect(legacyActions.getByRole("button", { name: "打印", exact: true })).toBeEnabled();
+  const missingPaperAction = legacyActions.getByRole("button", { name: "下载纸质附件", exact: true });
+  await expect(missingPaperAction).toBeVisible();
+  await expect(missingPaperAction).toBeDisabled();
+  await expect(missingPaperAction).toHaveAccessibleDescription("该数量统计表未上传纸质附件。");
 });

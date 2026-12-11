@@ -157,10 +157,10 @@ export function fetchSettlementCandidates(params: SettlementCandidateListParams,
   );
 }
 
-export function downloadSettlementPaperAttachments(month: string, pi: string) {
-  return requestDownload(
-    `/api/settlement-candidates/paper-attachments?${new URLSearchParams({ month, pi, scope: "statement" })}`,
-  );
+export function downloadSettlementPaperAttachments({ month, pi, documentVersion }: SettlementExportTarget) {
+  const query = new URLSearchParams({ month, pi, scope: "statement" });
+  if (documentVersion) query.set("documentVersion", documentVersion);
+  return requestDownload(`/api/settlement-candidates/paper-attachments?${query}`);
 }
 
 export async function fetchAllSettlementCandidates(params: SettlementCandidateListParams, signal?: AbortSignal) {

@@ -250,8 +250,8 @@ def open_paper_zip(output, *, grouped, attachment_directory=None):
         yield _PaperZip(archive, grouped=grouped, attachment_directory=attachment_directory)
 
 
-def write_paper_zip(rows, output):
-    with open_paper_zip(output, grouped=False) as archive:
+def write_paper_zip(rows, output, *, attachment_directory=None):
+    with open_paper_zip(output, grouped=False, attachment_directory=attachment_directory) as archive:
         for row in rows:
             archive.add_attachment(row)
 

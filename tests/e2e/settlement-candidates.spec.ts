@@ -630,6 +630,17 @@ test("settlement preview header keeps long IACUC lists and actions clear of the 
       animations: "disabled",
     });
   }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const download = preview.getByRole("button", { name: "下载结算资料", exact: true });
+  await download.press("Enter");
+  const menu = preview.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "饲养费核算汇总表（PDF）", exact: true })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: "纸质数量统计表附件", exact: true })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "打包下载（ZIP）", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(download).toBeFocused();
 });
 
 const noticeSheetId = "sheet-e2e-notice";

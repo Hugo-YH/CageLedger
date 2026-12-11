@@ -1,7 +1,7 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { Alert, Button } from "antd";
 import { Modal } from "../../../components/ui/Modal";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ApiError } from "../../../api/client";
 import type { QuantitySheet } from "../../../api/contracts";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
@@ -30,6 +30,8 @@ export function QuantityPreviewModal({
   const [rejectedVersion, setRejectedVersion] = useState<{ id: string; updatedAt: string }>();
   const stale = sheet && rejectedVersion?.id === sheet.id && rejectedVersion.updatedAt === sheet.updatedAt;
   const unavailable = loading || Boolean(error) || Boolean(stale);
+  const missingPaperAttachment = Boolean(sheet && !sheet.paperAttachment && !unavailable);
+  const paperAttachmentHintId = useId();
 
   async function exportSheet() {
     if (!sheet || unavailable) return;
@@ -42,6 +44,15 @@ export function QuantityPreviewModal({
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 409)
         setRejectedVersion({ id: sheet.id, updatedAt: sheet.updatedAt });
+    }
+  }
+
+  async function downloadPaperAttachment({ id, updatedAt }: QuantitySheet) {
+    try {
+      return await downloadQuantitySheetPaperAttachment(id, updatedAt);
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 409) setRejectedVersion({ id, updatedAt });
+      throw failure;
     }
   }
 
@@ -76,21 +87,12 @@ export function QuantityPreviewModal({
               >
                 导出 PDF
               </Button>
-              {sheet?.paperAttachment ? (
-                <PaperAttachmentDownloadButton
-                  icon={<ActionIcon name="download" />}
-                  disabled={unavailable}
-                  download={async () => {
-                    try {
-                      return await downloadQuantitySheetPaperAttachment(sheet.id, sheet.updatedAt);
-                    } catch (failure) {
-                      if (failure instanceof ApiError && failure.status === 409)
-                        setRejectedVersion({ id: sheet.id, updatedAt: sheet.updatedAt });
-                      throw failure;
-                    }
-                  }}
-                />
-              ) : null}
+              <PaperAttachmentDownloadButton
+                icon={<ActionIcon name="download" />}
+                disabled={unavailable}
+                aria-describedby={missingPaperAttachment ? paperAttachmentHintId : undefined}
+                download={sheet?.paperAttachment ? () => downloadPaperAttachment(sheet) : undefined}
+              />
             </>
           }
         />
@@ -120,6 +122,14 @@ export function QuantityPreviewModal({
       ) : null}
       {sheet?.lockedForSettlement && !error ? (
         <Alert type="info" showIcon title="该数量统计表已用于结算，不能编辑或删除。" />
+      ) : null}
+      {missingPaperAttachment ? (
+        <Alert
+          role="status"
+          type="info"
+          showIcon
+          title={<span id={paperAttachmentHintId}>该数量统计表未上传纸质附件。</span>}
+        />
       ) : null}
       {loading || (!sheet && !error) ? (
         <PageSkeleton compact label="数量统计表预览" rows={4} variant="detail" />

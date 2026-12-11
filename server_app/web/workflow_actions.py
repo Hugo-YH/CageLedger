@@ -57,6 +57,7 @@ from server_app.domains.iacuc.sync import (
     sync_project_derived_fields_after_iacuc_upload,
     write_experiment_applications,
 )
+from server_app.domains.quantity.paper_attachments import paper_metadata, statement_paper_attachment_rows
 from server_app.domains.reimbursement.facade import (
     delete_reimbursement_record,
     get_reimbursement_record_by_workflow_id,
@@ -358,6 +359,7 @@ class WorkflowActionsMixin:
         try:
             refresh_candidate_cache = clean_text(body.get("sourceType", "cage_map")) == "quantity_sheet"
             notice_only = body.get("view") == "notice" and not body.get("persist") and not body.get("initiate")
+            scope = {field: clean_text(body.get(field, "")) for field in ("month", "pi")}
             with connect_db() as conn:
                 if refresh_candidate_cache:
                     with billing_generation_stage("write_lock"):
@@ -370,8 +372,8 @@ class WorkflowActionsMixin:
                     with billing_generation_stage("candidate_snapshot"):
                         update_settlement_candidate_snapshot_from_statement(
                             conn,
-                            clean_text(body.get("month", "")),
-                            clean_text(body.get("pi", "")),
+                            scope["month"],
+                            scope["pi"],
                             statement,
                             "quantity_sheet",
                             statement.get("generatedAt", "") or now_iso(),
@@ -384,6 +386,11 @@ class WorkflowActionsMixin:
                 reimbursement = (
                     get_reimbursement_record_by_workflow_id(conn, statement.get("workflowId", ""))
                     if not notice_only and statement.get("workflowId")
+                    else None
+                )
+                paper_attachments = (
+                    [paper_metadata(row) for row in statement_paper_attachment_rows(conn, statement, scope)]
+                    if refresh_candidate_cache and not notice_only
                     else None
                 )
                 with billing_generation_stage("commit"):
@@ -402,6 +409,7 @@ class WorkflowActionsMixin:
                     "workflow": workflow,
                     "reimbursementItem": reimbursement_record_list_item(reimbursement) if reimbursement else None,
                     "auditLogs": audit_logs,
+                    **({"quantitySheetAttachments": paper_attachments} if paper_attachments is not None else {}),
                 },
                 HTTPStatus.CREATED,
             )

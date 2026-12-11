@@ -38,6 +38,26 @@ it("shows a contextual read failure and retry instead of an endless skeleton", (
   const actions = within(screen.getByRole("group", { name: "数量统计表预览操作" }));
   expect(actions.getByRole("button", { name: /打\s*印/ })).toBeDisabled();
   expect(actions.getByRole("button", { name: "导出 PDF" })).toBeDisabled();
+  expect(actions.getByRole("button", { name: "下载纸质附件" })).toBeDisabled();
+});
+
+it("keeps the paper download visible and describes when the loaded sheet has no attachment", () => {
+  const sheet = { id: "sheet-1", updatedAt: "old", paperAttachment: null } as QuantitySheet;
+  const onClose = vi.fn();
+  const { rerender } = render(<QuantityPreviewModal loading onClose={onClose} />);
+  const actions = within(screen.getByRole("group", { name: "数量统计表预览操作" }));
+  const download = actions.getByRole("button", { name: "下载纸质附件" });
+  const missingMessage = "该数量统计表未上传纸质附件。";
+  expect(download).toBeDisabled();
+  expect(screen.queryByText(missingMessage)).not.toBeInTheDocument();
+
+  rerender(<QuantityPreviewModal sheet={sheet} loading={false} onClose={onClose} />);
+  expect(download).toBeDisabled();
+  expect(download).toHaveAccessibleDescription(missingMessage);
+  expect(screen.getByText(missingMessage)).toBeVisible();
+  expect(actions.getByRole("button", { name: "导出 PDF" })).toBeEnabled();
+  fireEvent.click(download);
+  expect(downloadPaper).not.toHaveBeenCalled();
 });
 
 it("binds PDF and paper downloads to the reviewed version and requires a fresh preview after a conflict", async () => {

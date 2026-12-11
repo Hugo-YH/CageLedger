@@ -432,12 +432,13 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 - 录入页面保存时传入 `requirePaperAttachment: true`。写事务内确认本次有新附件或表内已有附件；缺少附件或试图移除唯一附件时返回 400。未提供此字段的旧客户端沿用原保存协议。
 - `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 接受原 JSON。上传多个附件时使用 multipart，`payload` 为原 JSON 字符串，按页面顺序追加多个同名 `file`。每张表接受 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计 30 MiB。照片需为单张静态图片。服务端校验内容并合成为一份 PDF，保留原 PDF 页数。补传替换已有 PDF。未提供文件或删除操作时保留已有附件。
 - `PUT /api/quantity-sheets/{id}` 传 `removePaperAttachment: true` 和准确的 `expectedUpdatedAt` 时移除已保存的整份合并 PDF，统计表仍保留。缺少版本、版本过期或统计表被结算锁定时返回 409。删除与上传不能在同一个请求提交，冲突返回 400。附件记录与审计在同一事务提交，旧文件在提交成功后清理，已固定附件版本的 ZIP 可继续完成。
-- `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算行走 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement`，已发起结算仅返回快照对应源表的附件，未发起采用当次月份及负责人范围。省略 `scope` 沿用旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。
+- `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算预览通过 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement&documentVersion=…` 下载本次预览对应来源表的纸质附件 ZIP，预览版本过期返回 409。省略 `documentVersion` 时，`scope=statement` 按有效结算快照或当前月份及负责人范围读取。省略 `scope` 时兼容旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。
 - 两个列表工具栏的「下载附件」和「批量下载附件」均使用 `POST /api/pdf-exports`，只提交实际选中项。表头全选覆盖当前筛选结果中的所有可选记录，包含其他页。任务沿用 `GET /api/pdf-export-jobs/{id}` 查询进度，完成后由 `GET /api/pdf-export-jobs/{id}/download` 下载 ZIP。
   - `{ kind: "quantity_paper_attachments", ids }` 按统计表 ID 打包已经上传并合成的纸质附件 PDF。跳过没有附件的表，全部所选表都没有附件时返回 404。
   - `{ kind: "settlement_paper_attachments", items: [{ month, pi, sourceType: "quantity_sheet" }] }` 按所选饲养费项打包汇总表 PDF 和相应来源表纸质附件。冻结账单复用同版本的导出缓存，实时账单核对计费内容及来源表后可复用普通导出或预热的缓存，未命中时按本次账单生成。来源表均无附件时仍包含该汇总表。相同原始 `pi` 组合的不同月份共用一个目录。技术服务费不在此导出范围。
-  - 空数组或无效参数返回 400。ZIP 内附件和汇总表沿用原文件名，重名追加序号。已有单行下载继续使用各自接口。
-- 数量统计表列表和详情返回 `paperAttachment` 及 `lockedForSettlement`，纯 ID 查询仍只返回 ID。结算列表饲养费行及流程详情通过 `quantitySheetAttachments` 标识来源附件。流程详情按当前版本的来源表关联；旧版本缺少来源 ID 时按所存月份、负责人和 IACUC 范围查找。可点击流程详情中的文件名，按 `sheetId` 下载单份附件 PDF。
+  - 预览菜单的单笔打包使用 `settlement_paper_attachments`，附 `single: true` 并传入唯一一个包含 `documentVersion` 的结算项。ZIP 直接包含汇总表 PDF 和各份纸质附件 PDF，版本过期返回 409，无附件返回 404。
+  - 空数组或无效参数返回 400。ZIP 内附件和汇总表沿用原文件名，重名追加序号。
+- 数量统计表列表和详情返回 `paperAttachment` 及 `lockedForSettlement`，纯 ID 查询仍只返回 ID。结算列表饲养费行、饲养费结算预览及流程详情通过 `quantitySheetAttachments` 标识来源附件。结算预览和流程详情按当前版本的来源表关联。旧版本缺少来源 ID 时按所存月份、负责人和 IACUC 范围查找。可点击流程详情中的文件名，按 `sheetId` 下载单份附件 PDF。
 - 已发起、已登记或已归档的有效结算版本保护其引用的统计表，保存、删除或转移镜像涉及这些表时返回 409。写事务中重新检查状态；撤回到已生成可恢复编辑与补传。附件随 `quantity_sheet_paper_attachments` 和数据目录中的 `files/quantity-sheets/` 一起备份。
 
 ## 流程与报销台账

@@ -1779,8 +1779,8 @@
           "method": "GET",
           "path": "/api/settlement-candidates/paper-attachments",
           "purpose": "下载结算来源的纸质数量统计表 ZIP",
-          "request": "month,pi；scope=statement 使用结算快照，缺省兼容同月同负责人",
-          "response": "单表 PDF 的 ZIP；无附件返回 404",
+          "request": "month,pi；scope=statement 使用结算快照，可同时传 documentVersion；缺省兼容同月同负责人",
+          "response": "单表 PDF 的 ZIP；无附件返回 404，预览版本过期返回 409",
           "protection": "download",
           "permission": "settlement_view"
         },
@@ -1832,7 +1832,7 @@
           "path": "/api/billing-statements/generate-by-pi",
           "purpose": "负责人结算预览或发起",
           "request": "month,pi,sourceType,persist,initiate等；预览可选 view=notice；发起可带审阅 sourceVersions",
-          "response": "{statement,lines,documentVersion,workflow,reimbursementItem,auditLogs}；view=notice 时返回通知摘要及 sourceVersions；来源变化 409",
+          "response": "{statement,lines,documentVersion,workflow,reimbursementItem,auditLogs}；饲养费预览附 quantitySheetAttachments；view=notice 时返回通知摘要及 sourceVersions；来源变化 409",
           "protection": "billing_generate"
         },
         {
@@ -1872,7 +1872,7 @@
           "method": "POST",
           "path": "/api/pdf-exports",
           "purpose": "排队导出 PDF 或纸质附件 ZIP",
-          "request": "{kind,ids或items}；数量表 PDF 可带 expectedVersions，结算 PDF 的 item 可带 documentVersion",
+          "request": "{kind,ids或items}；数量表 PDF 可带 expectedVersions，结算 PDF 的 item 可带 documentVersion，单笔打包传 single=true 及唯一 item 的 documentVersion",
           "response": "导出任务",
           "protection": "download",
           "notes": "批量纸质附件使用 `quantity_paper_attachments`（`ids`）或 `settlement_paper_attachments`（`items` 中的 `month`、`pi`、`sourceType: quantity_sheet`）。任务完成后下载 ZIP。空请求或无效参数返回 400，所选统计表均无纸质附件时返回 404，PDF 所见版本过期返回 409。"

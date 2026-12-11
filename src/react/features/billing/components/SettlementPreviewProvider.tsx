@@ -4,14 +4,18 @@ import { settlementCandidateScope } from "../../../../domain/settlementCandidate
 import { buildSettlementNoticeEmail, type SettlementNoticeEmail } from "../../../../domain/settlementNotice";
 import { ApiError } from "../../../api/client";
 import type { BillingStatementResponse, SessionUser, SettlementCandidate } from "../../../api/contracts";
-import { usePreviewSettlementNotice, useSettlementActions } from "../../../api/settlements";
+import {
+  downloadSettlementPaperAttachments,
+  usePreviewSettlementNotice,
+  useSettlementActions,
+} from "../../../api/settlements";
 import { useAdvanceWorkflow } from "../../../api/workflows";
 import { ModalPresence } from "../../../components/ui";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import type { usePdfExport } from "../hooks/usePdfExport";
 import { SettlementNoticeModal } from "./SettlementNoticeModal";
-import { SettlementPreviewModal } from "./SettlementPreviewModal";
+import { SettlementPreviewModal, type SettlementDownloadKind } from "./SettlementPreviewModal";
 import { canWithdrawCandidate, SettlementPreviewContext } from "./settlementPreviewContext";
 
 export function SettlementPreviewProvider({
@@ -42,6 +46,8 @@ export function SettlementPreviewProvider({
   const { preview, initiate } = useSettlementActions();
   const noticePreview = usePreviewSettlementNotice();
   const [previewPending, setPreviewPending] = useState(false);
+  const [paperDownloading, setPaperDownloading] = useState(false);
+  const paperDownloadInFlight = useRef(false);
   const isPending = previewPending || initiate.isPending;
   const advance = useAdvanceWorkflow();
   const request = useLatestRequest();
@@ -188,11 +194,30 @@ export function SettlementPreviewProvider({
     feedback.success("结算流程已撤回", `${candidate.pi} · ${candidate.month}，可重新发起结算。`);
   }
 
-  async function exportSelected(candidate: SettlementCandidate) {
-    setNotice("");
+  async function downloadSelected(candidate: SettlementCandidate, kind: SettlementDownloadKind) {
+    if (!result || pdfExporting || paperDownloadInFlight.current) return;
+    const item = { ...settlementCandidateScope(candidate, source), documentVersion: result.documentVersion };
+    if (kind !== "pdf" && (!item.documentVersion || !result.quantitySheetAttachments?.length)) return;
+    if (kind === "paper") {
+      paperDownloadInFlight.current = true;
+      setPaperDownloading(true);
+      try {
+        const filename = await downloadSettlementPaperAttachments(item);
+        feedback.success("纸质附件已开始下载", filename);
+      } catch (error) {
+        feedback.error("纸质附件下载失败", error instanceof Error ? error.message : "请稍后重试");
+      } finally {
+        paperDownloadInFlight.current = false;
+        if (mounted.current) setPaperDownloading(false);
+      }
+      return;
+    }
     try {
-      const scope = settlementCandidateScope(candidate, source);
-      await exportPdf({ kind: "billing_statement", items: [{ ...scope, documentVersion: result?.documentVersion }] });
+      await exportPdf(
+        kind === "zip"
+          ? { kind: "settlement_paper_attachments", items: [item], single: true }
+          : { kind: "billing_statement", items: [item] },
+      );
     } catch {
       // The shared PDF task owns the result.
     }
@@ -276,12 +301,12 @@ export function SettlementPreviewProvider({
             revertPending={advance.isPending}
             canWithdraw={canWithdrawCandidate(selected, user)}
             workflowStatus={selected.workflowStatus}
-            pdfExporting={pdfExporting}
+            downloadPending={pdfExporting || paperDownloading}
             result={result}
             selected={selected}
             onClose={close}
             afterClose={restoreFocus}
-            onExportPdf={() => void exportSelected(selected)}
+            onDownload={(kind) => void downloadSelected(selected, kind)}
             onRevert={(note) => revertFor(selected, note)}
             onStartSettlement={() => void prepareNoticeEmail(selected)}
           />

@@ -1,9 +1,9 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { PlayCircleOutlined } from "@ant-design/icons";
-import { Alert, Button, Tag, Typography } from "antd";
+import { DownOutlined, PlayCircleOutlined } from "@ant-design/icons";
+import { Alert, Button, Dropdown, Tag, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
 
 import type { BillingStatementResponse, SettlementCandidate } from "../../../api/contracts";
@@ -19,6 +19,8 @@ const workflowLabels = {
   statement_locked: "已归档结算流程",
 };
 
+export type SettlementDownloadKind = "pdf" | "paper" | "zip";
+
 export function SettlementPreviewModal({
   selected,
   result,
@@ -26,14 +28,14 @@ export function SettlementPreviewModal({
   error = "",
   onRetry,
   generatePending,
-  pdfExporting,
+  downloadPending,
   hasWorkflow,
   workflowStatus,
   revertPending,
   canWithdraw,
   onClose,
   afterClose,
-  onExportPdf,
+  onDownload,
   onRevert,
   onStartSettlement,
 }: {
@@ -43,14 +45,14 @@ export function SettlementPreviewModal({
   error?: string;
   onRetry?: () => void;
   generatePending: boolean;
-  pdfExporting: boolean;
+  downloadPending: boolean;
   hasWorkflow: boolean;
   workflowStatus?: string;
   revertPending: boolean;
   canWithdraw: boolean;
   onClose: () => void;
   afterClose?: () => void;
-  onExportPdf: () => void;
+  onDownload: (kind: SettlementDownloadKind) => void;
   onRevert: (note: string) => Promise<void>;
   onStartSettlement: () => void;
 }) {
@@ -58,6 +60,12 @@ export function SettlementPreviewModal({
   const previewMarkup = useMemo(() => (result ? settlementStatementHtml(result, false) : ""), [result]);
   const canInitiate = !hasWorkflow || workflowStatus === "statement_generated";
   const unavailable = loading || Boolean(error) || !result;
+  const technicalService = selected.feeType === "technical_service";
+  const hasPaper = Boolean(result?.documentVersion && result.quantitySheetAttachments?.length);
+  const noPaper = hasPaper ? undefined : "这份结算单关联的数量统计表未上传纸质附件";
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const downloadTrigger = useRef<HTMLButtonElement>(null);
+  const menuOpen = downloadOpen && !downloadPending && !unavailable;
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const displayedStatus =
     workflowStatus === "statement_archived" || workflowStatus === "statement_locked"
@@ -66,10 +74,11 @@ export function SettlementPreviewModal({
   return (
     <Modal
       open
+      keyboard={!menuOpen}
       rootClassName="app-modal-root settlement-preview-modal"
       title={
         <BillingPreviewTitle
-          title={`${formatPersonNames(selected.pi)} · ${selected.month} · ${selected.feeType === "technical_service" ? "技术服务费" : "饲养费"}`}
+          title={`${formatPersonNames(selected.pi)} · ${selected.month} · ${technicalService ? "技术服务费" : "饲养费"}`}
           actionLabel="结算单预览操作"
           status={
             canInitiate ? null : (
@@ -97,15 +106,62 @@ export function SettlementPreviewModal({
               >
                 打印结算单
               </Button>
-              <Button
-                icon={<ActionIcon name="download" />}
-                disabled={unavailable}
-                loading={pdfExporting}
-                aria-busy={pdfExporting}
-                onClick={onExportPdf}
-              >
-                导出 PDF
-              </Button>
+              {technicalService ? (
+                <Button
+                  icon={<ActionIcon name="download" />}
+                  disabled={unavailable}
+                  loading={downloadPending}
+                  aria-busy={downloadPending}
+                  onClick={() => onDownload("pdf")}
+                >
+                  导出 PDF
+                </Button>
+              ) : (
+                <Dropdown
+                  disabled={unavailable || downloadPending}
+                  getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-modal-container") ?? document.body}
+                  menu={{
+                    items: [
+                      { key: "pdf", label: "饲养费核算汇总表（PDF）", icon: <ActionIcon name="document" /> },
+                      {
+                        key: "paper",
+                        label: "纸质数量统计表附件",
+                        icon: <ActionIcon name="download" />,
+                        disabled: !hasPaper,
+                        title: noPaper,
+                      },
+                      {
+                        key: "zip",
+                        label: "打包下载（ZIP）",
+                        icon: <ActionIcon name="download" />,
+                        disabled: !hasPaper,
+                        title: noPaper,
+                      },
+                    ],
+                    onClick: ({ key }) => {
+                      setDownloadOpen(false);
+                      downloadTrigger.current?.focus();
+                      onDownload(key as SettlementDownloadKind);
+                    },
+                  }}
+                  onOpenChange={setDownloadOpen}
+                  open={menuOpen}
+                  placement="bottomRight"
+                  trigger={["click"]}
+                >
+                  <Button
+                    ref={downloadTrigger}
+                    aria-busy={downloadPending}
+                    aria-expanded={menuOpen}
+                    aria-haspopup="menu"
+                    disabled={unavailable}
+                    icon={<ActionIcon name="download" />}
+                    loading={downloadPending}
+                  >
+                    下载结算资料 <DownOutlined aria-hidden />
+                  </Button>
+                </Dropdown>
+              )}
               {canWithdraw && hasWorkflow && workflowStatus === "statement_sent" ? (
                 <Button
                   danger
