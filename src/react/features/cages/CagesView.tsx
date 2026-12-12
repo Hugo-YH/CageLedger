@@ -119,6 +119,7 @@ export function CagesView({
   const rackDetailsTrigger = useRef<HTMLElement | null>(null);
   const [expandedRoomId, setExpandedRoomId] = useState("");
   const fullscreen = Boolean(selectedRoomId && expandedRoomId === selectedRoomId && racks.length);
+  const touchMap = mobile || fullscreen;
   const expandMapButton = useRef<HTMLButtonElement>(null);
   const closeMapButton = useRef<HTMLButtonElement>(null);
   const restoreExpandFocus = useRef(false);
@@ -348,6 +349,7 @@ export function CagesView({
       if (map && destination) panRoomMap(map, destination);
       return;
     }
+    if (touchMap && normalSlotMode && !selectedSlot && level !== detailZoomLevel) setRackId("");
     mapTransition.current = { destination, previousBounds };
     setZoomLevel(level);
   }
@@ -377,7 +379,7 @@ export function CagesView({
   function showRackDetails(id = selectedRack?.id, trigger: HTMLElement | null = null) {
     if (!id) return;
     if (placements.some((placement) => placement.rackId === id)) {
-      if (batchMode || selectedTask) changeRack(id);
+      if (touchMap || batchMode || selectedTask) changeRack(id);
       setRackDetailsOpen(false);
       navigateRoomMap(detailZoomLevel, { rackId: id, focus: true });
     } else {
@@ -494,53 +496,53 @@ export function CagesView({
     : batchMode
       ? `多选录入 · ${selectedRack?.name ?? "请在房间图选择笼架"}`
       : "单笼录入";
-  const responsiveActions: ResponsiveAction[] = [
-    {
-      key: "placement-tasks",
-      label: data ? `待进驻 ${tasks.length}` : "待进驻",
-      icon: <ActionIcon name="select" />,
-      disabled: !data,
-      onClick: () => {
-        setLocatedTaskId("");
-        setTasksOpen(true);
-      },
+  const inRack = rackDetailsOpen || zoomLevel === detailZoomLevel;
+  const canStartBatch = roomSlots.size > 0 && (inRack || tasks.length > 0);
+  const placementAction: ResponsiveAction = {
+    key: "placement-tasks",
+    label: data ? `待进驻 ${tasks.length}` : "待进驻",
+    icon: <ActionIcon name="select" />,
+    disabled: !data,
+    onClick: () => {
+      setLocatedTaskId("");
+      setTasksOpen(true);
     },
-    selectedTask
-      ? {
-          key: "cancel-reservation",
-          label: "取消预留",
-          icon: <ActionIcon name="undo" />,
-          onClick: clearSelection,
-        }
-      : {
-          key: "batch-mode",
-          label: batchMode ? "退出多选" : "多选录入",
-          icon: <ActionIcon name={batchMode ? "clear" : "select"} />,
-          pressed: batchMode,
-          disabled: !data,
-          onClick: () => {
-            clearSelection();
-            setBatchMode((value) => !value);
-            if (!batchMode) {
-              setRackId("");
-              setRackDetailsOpen(false);
-            }
-          },
-        },
-    ...(batchMode
-      ? [
-          {
-            key: "select-rack",
-            label: "全选当前",
-            icon: <ActionIcon name="select" />,
-            disabled: !slots.length || roomQuery.isFetching,
-            onClick: (trigger: HTMLElement) => {
-              showRackDetails(undefined, trigger);
-              setSelectedSlotIds(slots.map((slot) => slot.id));
-            },
-          },
-        ]
-      : []),
+  };
+  const cancelReservationAction: ResponsiveAction = {
+    key: "cancel-reservation",
+    label: "取消预留",
+    icon: <ActionIcon name="undo" />,
+    onClick: clearSelection,
+  };
+  const batchModeAction: ResponsiveAction = {
+    key: "batch-mode",
+    label: batchMode ? "退出多选" : "多选录入",
+    icon: <ActionIcon name={batchMode ? "clear" : "select"} />,
+    pressed: batchMode,
+    disabled: !data && !batchMode,
+    onClick: () => {
+      clearSelection();
+      setBatchMode((value) => !value);
+      if (!batchMode && !(touchMap && inRack)) {
+        setRackId("");
+        setRackDetailsOpen(false);
+      }
+    },
+  };
+  const selectRackAction: ResponsiveAction = {
+    key: "select-rack",
+    label: "全选当前",
+    icon: <ActionIcon name="select" />,
+    disabled: !slots.length || roomQuery.isFetching,
+    onClick: (trigger) => {
+      showRackDetails(undefined, trigger);
+      setSelectedSlotIds(slots.map((slot) => slot.id));
+    },
+  };
+  const responsiveActions: ResponsiveAction[] = [
+    ...(!touchMap || tasks.length ? [placementAction] : []),
+    ...(selectedTask ? [cancelReservationAction] : !touchMap || batchMode || canStartBatch ? [batchModeAction] : []),
+    ...(batchMode ? [selectRackAction] : []),
   ];
   const primaryAction: MobilePageAction | null = selectedTask
     ? {
@@ -594,7 +596,6 @@ export function CagesView({
         <MobilePageActions
           actions={fullscreenActions}
           label="笼位图操作"
-          iconOnly
           context={
             batchMode || selectedTask ? (
               <>
@@ -746,11 +747,7 @@ export function CagesView({
                     <RoomRackMap
                       {...mapData}
                       placements={placements}
-                      selectedRackId={
-                        (batchMode || selectedTask) && (rackDetailsOpen || zoomLevel === detailZoomLevel)
-                          ? selectedRack?.id
-                          : undefined
-                      }
+                      selectedRackId={(batchMode || selectedTask) && inRack ? selectedRack?.id : undefined}
                       onSelect={(id, trigger) => {
                         expandRoomMap();
                         showRackDetails(id, trigger);

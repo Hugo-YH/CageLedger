@@ -1,4 +1,5 @@
 import { MoreOutlined } from "@ant-design/icons";
+import { FloatButton } from "antd";
 import { ActionSheet, DotLoading } from "antd-mobile";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -92,14 +93,12 @@ export function MobileActionMenu({
   label,
   context,
   floating = false,
-  iconOnly = false,
   buttonLabel,
   disabled,
   loading,
   icon,
 }: SheetProps & {
   floating?: boolean;
-  iconOnly?: boolean;
   buttonLabel?: string;
   disabled?: boolean;
   loading?: boolean;
@@ -117,25 +116,32 @@ export function MobileActionMenu({
     const overlay = registerMobileOverlay(close);
     return () => overlay.dispose();
   }, [open, close]);
-  const caption = floating ? "本页操作" : (buttonLabel ?? "更多");
+  const triggerProps = {
+    "aria-expanded": open,
+    "aria-controls": open ? menuId : undefined,
+    "aria-haspopup": "menu" as const,
+    icon: icon ?? <MoreOutlined aria-hidden />,
+    onClick: () => setOpen(!open),
+  };
   return (
     <>
-      <ResponsiveButton
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-haspopup="menu"
-        aria-label={floating ? caption : label}
-        data-icon-only={iconOnly ? "true" : undefined}
-        data-ui={floating ? "mobile-page-actions" : undefined}
-        disabled={disabled}
-        loading={loading}
-        icon={icon ?? <MoreOutlined aria-hidden />}
-        ref={trigger}
-        onClick={() => setOpen(!open)}
-        shape={iconOnly ? "circle" : floating ? "round" : "default"}
-      >
-        {iconOnly ? null : caption}
-      </ResponsiveButton>
+      {floating ? (
+        <FloatButton
+          {...triggerProps}
+          aria-label="本页操作"
+          data-ui="mobile-page-actions"
+          className="app-mobile-page-actions-trigger"
+          style={{ zIndex: "var(--z-float)" }}
+          styles={{ icon: { color: "var(--primary-text)" } }}
+          ref={(button) => {
+            trigger.current = button;
+          }}
+        />
+      ) : (
+        <ResponsiveButton {...triggerProps} aria-label={label} disabled={disabled} loading={loading} ref={trigger}>
+          {buttonLabel ?? "更多"}
+        </ResponsiveButton>
+      )}
       <ActionSheet
         visible={open}
         destroyOnClose
@@ -172,6 +178,7 @@ export function MobileActionMenu({
   );
 }
 
-export function MobilePageActions(props: SheetProps & { iconOnly?: boolean }) {
+export function MobilePageActions(props: SheetProps) {
+  if (!props.actions.some((action) => !action.disabled && !action.loading)) return null;
   return createPortal(<MobileActionMenu {...props} floating />, document.body);
 }

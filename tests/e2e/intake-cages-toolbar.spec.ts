@@ -196,7 +196,10 @@ for (const viewport of [
     await entry.getByRole("button", { name: "保存待接收批次", exact: true }).click({ trial: true });
 
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
-    await page.getByRole("checkbox", { name: `选择 ${batchNo}`, exact: true }).check();
+    const batchCheckbox = page.getByRole("checkbox", { name: `选择 ${batchNo}`, exact: true });
+    if (mobile) await page.locator(".mobile-select-record").filter({ has: batchCheckbox }).click();
+    else await batchCheckbox.check();
+    await expect(batchCheckbox).toBeChecked();
     const batches = page.getByRole("group", { name: "待接收批次批量操作", exact: true });
     await expectPageHeadingAlignment(batches);
     await captureToolbar(page, testInfo, "intake-selection", batches);
@@ -212,10 +215,8 @@ for (const viewport of [
         })
       ).ok(),
     ).toBe(true);
-    if (mobile) {
-      await page.getByRole("tab", { name: "更多", exact: true }).click();
-      await page.locator(".ant-mobile-navigation-sheet").getByText("笼位管理", { exact: true }).last().click();
-    } else await page.getByRole("menuitem", { name: /笼位管理/ }).click();
+    if (mobile) await page.getByRole("tab", { name: "笼位", exact: true }).click();
+    else await page.getByRole("menuitem", { name: /笼位管理/ }).click();
     await chooseCageRoom(page, "8014");
     const cages = page.getByRole("group", { name: "笼位图操作", exact: true });
     const roomMap = page.getByRole("region", { name: "房间笼架布局", exact: true });
@@ -240,7 +241,17 @@ for (const viewport of [
       }
       await expect(pageActions).toHaveCount(1);
       await expect(cages.getByRole("button")).toHaveCount(0);
-      await expect(pageActions).toHaveCSS("min-block-size", "44px");
+      await expect(pageActions).toHaveCSS("position", "fixed");
+      await expect(pageActions).toHaveText("");
+      const left = (await pageActions.boundingBox())!;
+      const right = (await page.getByRole("button", { name: "打开 CageLedger 助手" }).boundingBox())!;
+      const nav = (await page.locator('[data-ui="mobile-navigation"]').boundingBox())!;
+      expect(Math.min(left.width, left.height)).toBeGreaterThanOrEqual(44);
+      expect(left.x).toBeLessThanOrEqual(24);
+      expect(left.x + left.width).toBeLessThan(right.x);
+      expect(left.y).toBeCloseTo(right.y, 0);
+      expect(left.y + left.height).toBeLessThan(nav.y);
+      if (viewport.width === 390) await page.screenshot({ path: testInfo.outputPath("cages-actions-dark.png") });
       await pageActions.focus();
       await page.keyboard.press("Enter");
       const menu = page.getByRole("menu", { name: "笼位图操作", exact: true });
@@ -304,8 +315,9 @@ for (const viewport of [
     if (mobile) {
       await expect(exitFullscreen).toBeVisible();
       await expect(cageMenu).toContainText(`${batchNo} · 预留到 8014-01-A1`);
-      await confirm.scrollIntoViewIfNeeded();
+      await confirm.evaluate((item) => item.scrollIntoView({ block: "center", behavior: "instant" }));
       await expect(confirm).toBeInViewport({ ratio: 1 });
+      await confirm.click({ trial: true });
       await page.screenshot({ path: testInfo.outputPath("cages-reservation.png"), animations: "disabled" });
     } else await captureToolbar(page, testInfo, "cages-reservation", cages);
     await (await action(cages, "清空选择")).click();

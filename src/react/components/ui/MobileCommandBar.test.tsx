@@ -112,6 +112,29 @@ it("keeps the page title and selection together and folds filters without losing
   expect(input).toHaveValue("A-12");
 });
 
+it("removes an unavailable page menu but keeps a pending selection cancellable", async () => {
+  const clear = vi.fn();
+  const action = { key: "new", label: "新建", icon: <ActionIcon name="create" />, onClick: vi.fn() };
+  const trigger = () => screen.queryByRole("button", { name: "本页操作" });
+  const { rerender } = render(<CommandBar responsiveActions={[]} />);
+  expect(trigger()).toBeNull();
+  rerender(<CommandBar responsiveActions={[{ ...action, disabled: true }]} />);
+  expect(trigger()).toBeNull();
+  rerender(<CommandBar responsiveActions={[action]} />);
+  fireEvent.click(trigger()!);
+  expect(await screen.findByRole("menuitem", { name: "新建" })).toBeEnabled();
+  rerender(<CommandBar responsiveActions={[{ ...action, loading: true }]} />);
+  expect(trigger()).toBeNull();
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(action.onClick).not.toHaveBeenCalled();
+
+  rerender(<CommandBar responsiveActions={[]} selection={{ count: 0, pending: true, onClear: clear }} />);
+  expect(trigger()).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(trigger()!);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "清空选择" }));
+  expect(clear).toHaveBeenCalledOnce();
+});
+
 it("supports keyboard activation, skips disabled items and hands focus back to the real trigger", async () => {
   const create = vi.fn();
   const clear = vi.fn();

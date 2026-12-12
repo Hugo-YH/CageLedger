@@ -875,7 +875,7 @@
 }
 
 body:has([data-cage-map-fullscreen]) {
-  --mobile-page-actions-offset: 8px;
+  --mobile-navigation-space: env(safe-area-inset-bottom);
 
   overflow: hidden;
 }

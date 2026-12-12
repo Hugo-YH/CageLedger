@@ -185,6 +185,9 @@
 
 .mobile-command-sheet .adm-action-sheet-button-list {
   min-height: 0;
+
+  /* Keep the last action fully visible when a short viewport rounds the scroll offset. */
+  padding-block-end: 1px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -209,47 +212,13 @@
   flex: none;
 }
 
-/* Page actions sit beside the TabBar but remain a button outside the tablist. */
 @media (width < 768px) {
   [data-ui="mobile-navigation"] {
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
 
-  body:has([data-ui="mobile-page-actions"]) [data-ui="mobile-navigation"] {
-    padding-inline-start: calc(58px + env(safe-area-inset-left));
-  }
-
   [data-ui="mobile-navigation"] .adm-tab-bar-wrap {
     min-height: 55px;
-  }
-
-  .adm-button[data-ui="mobile-page-actions"]:not([data-icon-only]) {
-    position: fixed;
-    inset-block-end: env(safe-area-inset-bottom);
-    inset-inline-start: env(safe-area-inset-left);
-    z-index: var(--z-float);
-    height: 55px;
-    width: 58px;
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    color: var(--primary-text);
-    background: transparent;
-    font-size: 10px;
-    line-height: 15px;
-  }
-
-  .adm-button[data-ui="mobile-page-actions"]:not([data-icon-only]) > span {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .adm-button[data-ui="mobile-page-actions"] .mobile-command-icon {
-    font-size: 22px;
-    line-height: 24px;
   }
 }
 

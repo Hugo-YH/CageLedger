@@ -1393,7 +1393,7 @@ h3 {
   bottom: calc(var(--mobile-navigation-space, 0px) + var(--space-4));
 }
 
-.ant-shell:has(> .ant-workspace-assistant-trigger) .ant-workspace {
+:is(.ant-shell:has(> .ant-workspace-assistant-trigger), body:has(> [data-ui="mobile-page-actions"])) .ant-workspace {
   scroll-padding-block-end: calc(var(--mobile-navigation-space, 0px) + 64px);
 }
 
@@ -1415,9 +1415,12 @@ h3 {
 }
 
 @media (width < 768px) {
-  .ant-shell {
+  /* Page actions are portalled to the body, the assistant lives in the shell. */
+  body {
     --mobile-navigation-space: calc(56px + env(safe-area-inset-bottom));
+  }
 
+  .ant-shell {
     display: block;
     padding-bottom: var(--mobile-navigation-space);
   }
@@ -1428,7 +1431,7 @@ h3 {
     bottom: calc(var(--mobile-navigation-space) + var(--space-2));
   }
 
-  .ant-shell:has(> .ant-workspace-assistant-trigger) .ant-workspace {
+  :is(.ant-shell:has(> .ant-workspace-assistant-trigger), body:has(> [data-ui="mobile-page-actions"])) .ant-workspace {
     /* Keep the last action and the bottom edge of a fitted room map reachable. */
     --mobile-workspace-bottom-padding: calc(var(--cl-action-height-mobile) + 2 * var(--space-2));
   }

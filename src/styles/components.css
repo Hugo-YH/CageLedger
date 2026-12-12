@@ -633,17 +633,11 @@
   display: none;
 }
 
-[data-ui="mobile-page-actions"] {
-  position: fixed;
-  z-index: var(--z-float);
-  inset-inline-start: max(16px, env(safe-area-inset-left));
-  inset-block-end: calc(var(--mobile-page-actions-offset, 72px) + env(safe-area-inset-bottom));
-  min-block-size: 44px;
-  box-shadow: var(--shadow-pop);
-}
-
-[data-ui="mobile-page-actions"][data-icon-only] {
-  min-inline-size: 44px;
+button.app-mobile-page-actions-trigger[data-ui="mobile-page-actions"] {
+  inset-inline: max(var(--space-4), env(safe-area-inset-left)) auto;
+  bottom: calc(var(--mobile-navigation-space, env(safe-area-inset-bottom)) + var(--space-2));
+  width: var(--cl-action-height-mobile);
+  height: var(--cl-action-height-mobile);
 }
 
 .app-command-bar-filters .workspace-toolbar-field {
