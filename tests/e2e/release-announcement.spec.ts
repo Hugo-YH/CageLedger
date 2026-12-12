@@ -271,6 +271,7 @@ test("a long update list exposes every version, supports expansion, and opens th
   await testInfo.attach("missed-releases-long", { body: await page.screenshot(), contentType: "image/png" });
   await dialog.getByRole("button", { name: "查看完整更新记录", exact: true }).click();
   await expect(page).toHaveURL(/\/docs\/releases\//);
+  await expect(page.getByRole("heading", { level: 1, name: /更新日志/ })).toBeVisible();
   const history = await (await page.request.get("/api/release-announcements")).json();
   expect(history.acknowledgedVersions.sort()).toEqual([baseline, ...notes.map((note) => note.version)].sort());
 });

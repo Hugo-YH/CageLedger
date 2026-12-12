@@ -1199,7 +1199,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   gap: 12px;
 }
 
-.app-modal-root.settlement-notice-modal .settlement-notice-head {
+.app-modal-root.settlement-notice-modal:not(.cl-mobile-overlay) .settlement-notice-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1210,7 +1210,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   padding-right: 48px;
 }
 
-.app-modal-root.settlement-notice-modal .settlement-notice-subject {
+.app-modal-root.settlement-notice-modal:not(.cl-mobile-overlay) .settlement-notice-subject {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

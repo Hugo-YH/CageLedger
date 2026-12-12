@@ -3,6 +3,7 @@ import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveBut
 import { Alert, Typography } from "antd";
 import { useRef, useState } from "react";
 import { Modal } from "../../../components/ui/Modal";
+import { isMobileViewport } from "../../../components/ui/useOverlayLayout";
 
 import type { SettlementNoticeEmail } from "../../../../domain/settlementNotice";
 import { copyTextToClipboard } from "../../../utils/clipboard";
@@ -32,6 +33,7 @@ export function SettlementNoticeModal({
   const confirmation = useLatestRequest();
   const inFlight = useRef(false);
   const [copying, setCopying] = useState(false);
+  const [mobile] = useState(isMobileViewport);
 
   async function confirmAndCopy() {
     if (inFlight.current || pending || onRefresh) return;
@@ -52,10 +54,22 @@ export function SettlementNoticeModal({
     }
   }
 
+  const confirm = (
+    <Button
+      block={mobile}
+      icon={<ActionIcon name="copy" />}
+      disabled={Boolean(onRefresh)}
+      loading={pending || copying}
+      type="primary"
+      onClick={() => void confirmAndCopy()}
+    >
+      {confirmed ? "复制邮件" : "确认并复制"}
+    </Button>
+  );
   return (
     <Modal
       closable
-      footer={null}
+      footer={mobile ? confirm : null}
       open
       rootClassName="app-modal-root settlement-notice-modal"
       title={
@@ -63,15 +77,7 @@ export function SettlementNoticeModal({
           <Typography.Text className="settlement-notice-subject" strong>
             {email.subject}
           </Typography.Text>
-          <Button
-            icon={<ActionIcon name="copy" />}
-            disabled={Boolean(onRefresh)}
-            loading={pending || copying}
-            type="primary"
-            onClick={() => void confirmAndCopy()}
-          >
-            {confirmed ? "复制邮件" : "确认并复制"}
-          </Button>
+          {!mobile && confirm}
         </div>
       }
       width={720}

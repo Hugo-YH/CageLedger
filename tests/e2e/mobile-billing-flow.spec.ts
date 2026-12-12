@@ -273,6 +273,81 @@ if (process.env.UI_MOBILE_CAPTURE === "1") {
     await expect(workflows).toBeOK();
     expect((await workflows.json()).items).not.toContainEqual(expect.objectContaining({ pi: sheet.pi }));
   });
+  test("mobile billing flow issues only the reviewed version and withdraws it with a reason", async ({
+    page,
+  }, info) => {
+    await prepareCoverage(page, "admin");
+    const { snap } = coverageProbe(page, info, "flow");
+    const sheet = await savedSheet(page, 19);
+    await page.goto("/app");
+    await openNavigationEntry(page, "结算管理", "结算列表");
+    await filterSheets(page, [sheet], snap, "issue");
+    const row = records(page).filter({ hasText: sheet.pi });
+    await expect(row.getByText("未发起", { exact: true })).toBeVisible();
+    const writes: unknown[] = [];
+    const endpoint = "/api/billing-statements/generate-by-pi";
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === endpoint && request.method() === "POST" && request.postDataJSON().persist)
+        writes.push(request.postDataJSON());
+    });
+    await button(row, "预览结算单").click();
+    const preview = page.getByRole("dialog").filter({ has: page.locator('iframe[title="结算单预览"]') });
+    const [noticeResponse] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === endpoint && r.request().postDataJSON()?.view === "notice",
+      ),
+      button(preview, "发起结算流程").click(),
+    ]);
+    expect(noticeResponse.ok()).toBe(true);
+    const { sourceVersions } = await noticeResponse.json();
+    expect(sourceVersions).toBeTruthy();
+    const notice = page.getByRole("dialog").filter({ has: page.getByLabel("邮件正文") });
+    const confirm = button(notice, "确认并复制");
+    await expect(confirm).toBeInViewport();
+    await expect(notice.locator(".cl-mobile-panel-footer")).toContainText("确认并复制");
+    await expect.poll(() => confirm.evaluate((node) => node.clientWidth)).toBeGreaterThan(200);
+    const subject = await notice.locator(".settlement-notice-subject").innerText();
+    const body = await notice.getByLabel("邮件正文").innerText();
+    expect(body).toContain("应交总额为");
+    await snap("issue-notice", "结算通知待确认");
+    expect(writes).toHaveLength(0);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await confirm.click();
+    await expect(preview.getByText("已发起结算流程", { exact: true })).toBeVisible();
+    expect(writes).toEqual([
+      expect.objectContaining({ pi: sheet.pi, month: sheet.month, initiate: true, sourceVersions }),
+    ]);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(subject + "\n\n" + body);
+    await button(preview, "关闭").click();
+    await expect(row.getByText("已发起", { exact: true })).toBeVisible();
+    // Tracking excludes generated drafts, so retain the issued ID for the audit check.
+    const tracking = "/api/billing-workflows?month=" + sheet.month + "&limit=100";
+    const result = await page.request.get(tracking);
+    await expect(result).toBeOK();
+    const workflows: { pi: string; id: string }[] = (await result.json()).items;
+    const changed = workflows.filter((workflow) => workflow.pi === sheet.pi);
+    expect(changed).toHaveLength(1);
+    const id = changed[0].id;
+    await persisted(page, id, "statement_sent");
+    await page.getByText("全选当前筛选结果结算项", { exact: true }).click();
+    await button(page.getByLabel("结算批量操作", { exact: true }), "撤回").click();
+    const dialog = page.getByRole("dialog", { name: "批量撤回结算流程" });
+    const withdraw = button(dialog, "撤回 1 个流程");
+    await expect(withdraw).toBeDisabled();
+    await dialog.getByLabel("撤回原因").fill("隔离核算复查");
+    await expect(withdraw).toBeEnabled();
+    await snap("issue-withdraw", "撤回原因与确认");
+    await withdraw.click();
+    await expect(dialog).toBeHidden();
+    await expect(row.getByText("已生成", { exact: true })).toBeVisible();
+    const remaining = await page.request.get(tracking);
+    await expect(remaining).toBeOK();
+    expect((await remaining.json()).items).not.toContainEqual(expect.objectContaining({ id }));
+    const events = await persisted(page, id, "statement_generated");
+    expect(events[0]).toMatchObject({ note: "隔离核算复查" });
+    await snap("issue-withdrawn", "撤回后恢复已生成");
+  });
+
   test("mobile billing flow authorized lock", async ({ page }, info) => {
     await prepareCoverage(page, "lock");
     const { snap } = coverageProbe(page, info, "flow");
