@@ -60,7 +60,7 @@ export function coverageProbe(page: Page, info: TestInfo, role: string) {
           if (!visible(node)) continue;
           for (const value of node.classList) {
             if (
-              /^adm-(?:nav-bar|tab-bar|tabs|safe-area|list|card|tag|collapse|empty|search-bar|selector|check-list|picker|date-picker|popup|form|input|text-area|stepper|checkbox|radio|switch|button|action-sheet|dialog|toast|skeleton|error-block|pull-to-refresh|infinite-scroll|image-uploader|image-viewer|space|grid|notice-bar|badge|spin-loading|dot-loading|result|mask|progress-bar|divider|center-popup|ellipsis|segmented|popover)$/.test(
+              /^adm-(?:nav-bar|tab-bar|tabs|safe-area|list|card|tag|steps|collapse|empty|search-bar|selector|check-list|picker|date-picker|popup|form|input|text-area|stepper|checkbox|radio|switch|button|action-sheet|dialog|toast|skeleton|error-block|pull-to-refresh|infinite-scroll|image-uploader|image-viewer|space|grid|notice-bar|badge|spin-loading|dot-loading|result|mask|progress-bar|divider|center-popup|ellipsis|segmented|popover)$/.test(
                 value,
               )
             )

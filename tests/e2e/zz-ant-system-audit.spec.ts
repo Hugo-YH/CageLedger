@@ -149,19 +149,42 @@ for (const viewport of [
               }),
             toolbarButtonsMissingIcons: [
               ...(main?.querySelectorAll<HTMLElement>(
-                ".app-command-bar-actions .ant-btn, .app-command-bar-context .ant-btn",
+                ":is(.app-command-bar-actions, .app-command-bar-context, .mobile-command-context) :is(.ant-btn, .adm-button)",
               ) ?? []),
             ]
-              .filter((el) => el.getClientRects().length && !el.querySelector(".ant-btn-icon"))
+              .filter(
+                (el) =>
+                  el.getClientRects().length &&
+                  !el.querySelector(".ant-btn-icon, .mobile-command-icon, .adm-button-loading-wrapper"),
+              )
               .map((el) => el.getAttribute("aria-label") || el.textContent),
-            selectionLabels: [...document.querySelectorAll<HTMLElement>(".app-command-bar-context .ant-typography")]
+            selectionLabels: [
+              ...document.querySelectorAll<HTMLElement>(
+                ".app-command-bar-context .ant-typography, .mobile-command-selected .adm-tag",
+              ),
+            ]
               .filter((el) => el.textContent?.startsWith("已选"))
-              .map((el) => ({
-                text: el.textContent,
-                height: el.getBoundingClientRect().height,
-                lineHeight: parseFloat(getComputedStyle(el).lineHeight),
-              })),
-            separatePageHeaders: main?.querySelectorAll(".adm-nav-bar").length ?? 0,
+              .map((el) => {
+                const style = getComputedStyle(el);
+                const insets = [
+                  style.paddingTop,
+                  style.paddingBottom,
+                  style.borderTopWidth,
+                  style.borderBottomWidth,
+                ].reduce((sum, value) => sum + parseFloat(value), 0);
+                return {
+                  text: el.textContent,
+                  height: el.getBoundingClientRect().height - insets,
+                  lineHeight: parseFloat(style.lineHeight),
+                };
+              }),
+            separatePageHeaders: [...(main?.querySelectorAll(".adm-nav-bar") ?? [])].filter(
+              (node) => !node.closest('[data-ui="workspace-toolbar"]'),
+            ).length,
+            mobilePageHeaders:
+              main?.querySelectorAll(
+                '[data-ui="workspace-toolbar"][data-title-size="page"] .adm-nav-bar .app-command-bar-title-page',
+              ).length ?? 0,
             pageToolbar: (() => {
               const heading = main?.querySelector<HTMLElement>(".app-command-bar-title-page");
               const toolbar = heading?.closest<HTMLElement>('[data-ui="workspace-toolbar"]');
@@ -178,7 +201,7 @@ for (const viewport of [
             })(),
             mobileHeaderGap: (() => {
               const shell = document.querySelector('[data-ui="mobile-page"]');
-              const header = shell?.querySelector(".adm-nav-bar");
+              const header = shell?.querySelector(":scope > .adm-nav-bar");
               const body = shell?.querySelector(".ant-mobile-page-body");
               return header && body ? body.getBoundingClientRect().top - header.getBoundingClientRect().bottom : null;
             })(),
@@ -216,6 +239,9 @@ for (const viewport of [
           .toBeCloseTo(geometry.pageToolbar?.expectedWidth ?? 0, 0);
         const pageTitles = geometry.typography.filter((item) => item.className.includes("app-command-bar-title-page"));
         expect.soft(geometry.separatePageHeaders, `${label} has no separate page title bar`).toBe(0);
+        expect
+          .soft(geometry.mobilePageHeaders, `${label} mobile navigation title inside toolbar`)
+          .toBe(viewport.width < 768 ? 1 : 0);
         expect.soft(pageTitles.length, `${label} has one page title`).toBe(1);
         expect
           .soft(
@@ -341,7 +367,7 @@ test("quarantine detail actions share one toolbar and remain reachable while scr
     const metrics = await actions.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       const next = el.nextElementSibling!.getBoundingClientRect();
-      const controls = [...el.querySelectorAll<HTMLButtonElement>("button.ant-btn")]
+      const controls = [...el.querySelectorAll<HTMLButtonElement>("button.ant-btn, button.adm-button")]
         .filter((b) => b.getClientRects().length)
         .map((b) => {
           const r = b.getBoundingClientRect();
@@ -366,6 +392,7 @@ test("quarantine detail actions share one toolbar and remain reachable while scr
     });
     expect(metrics.gap).toBeGreaterThanOrEqual(16);
     expect(metrics.overflow).toBe(false);
+    expect(metrics.controls.length).toBeGreaterThanOrEqual(5);
     for (const control of metrics.controls) {
       expect(control.height).toBe(width < 768 ? 44 : 32);
       expect(control.radius).toBe("6px");

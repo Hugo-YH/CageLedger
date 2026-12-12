@@ -87,7 +87,10 @@ test(
     await expect(toolbar).toContainText("已选 0 项");
     const row = page.getByRole("article").filter({ hasText: "工具栏来源-31" });
     await expect(row).toHaveCount(1);
-    await row.getByRole("checkbox").check();
+    const selection = page.getByRole("checkbox", { name: "选择工具栏来源-31" });
+    await expect(selection).not.toBeChecked();
+    await row.locator("label").filter({ has: selection }).click();
+    await expect(selection).toBeChecked();
     await expect(toolbar).toContainText("已选 1 项");
     const poolHelp = page.getByRole("button", { name: "待检疫动物说明", exact: true });
     await expect(poolHelp).toHaveCSS("height", "44px");
