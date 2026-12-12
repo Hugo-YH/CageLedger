@@ -576,7 +576,7 @@ test("service column funnels filter all pages, combine selections, clear and res
   }
   await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
   await expect(page.locator("#service-filter-month")).toHaveCount(0);
-  await page.getByRole("button", { name: "right", exact: true }).click();
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
   await filterServiceColumn(page, "月份", ["2025-01", "2025-02"]);
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("1");

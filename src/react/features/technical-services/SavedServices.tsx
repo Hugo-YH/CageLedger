@@ -11,7 +11,8 @@ import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { useListPageBounds } from "../../hooks/useListPageBounds";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { ListViewControls, type ListDensity } from "../../components/ui/ListViewControls";
+import { useListPresentation } from "../../components/ui/useListPresentation";
+import { ListViewControls } from "../../components/ui/ListViewControls";
 import { useWorkspaceMemory, useWorkspaceScroll } from "../../state/workspaceMemory";
 import { useNavigationGuard } from "../../state/ui";
 import { ServiceEditor } from "./ServiceEditor";
@@ -19,6 +20,7 @@ import { ServiceDetails } from "./ServiceDetails";
 import { SavedServicesTable } from "./SavedServicesTable";
 import { PageSkeleton, PageState, Pager } from "../../components/WorkspaceUi";
 
+const optionalColumns = { facility: "服务设施", serviceDayCount: "服务日数", iacuc: "IACUC" };
 export function SavedServices() {
   const feedback = useOperationFeedback();
   const [page, setPage] = useWorkspaceMemory("technical-services:saved:page", 1);
@@ -39,7 +41,8 @@ export function SavedServices() {
     key: "month",
     dir: "desc",
   });
-  const [density, setDensity] = useWorkspaceMemory<ListDensity>("technical-services:saved:density", "middle");
+  const presentation = useListPresentation("technical-service-saved", optionalColumns, filters, sort);
+  const { density, setDensity } = presentation;
   const editButtonRefs = useRef(new Map<string, HTMLElement>());
   const listRegionRef = useRef<HTMLDivElement>(null);
   const completedEditId = useRef<string | null>(null);
@@ -168,6 +171,8 @@ export function SavedServices() {
         aria-busy={query.isFetching}
       >
         <ListViewControls
+          presentation={presentation}
+          refreshing={Boolean(data) && query.isFetching}
           filters={filters}
           valueLabels={{
             facility: { zhujiang: "珠江新城", bioisland: "生物岛" },
@@ -197,6 +202,7 @@ export function SavedServices() {
           <PageSkeleton label="技术服务明细" variant="table" embedded />
         ) : data ? (
           <SavedServicesTable
+            presentation={presentation}
             items={data.items}
             params={params}
             density={density}

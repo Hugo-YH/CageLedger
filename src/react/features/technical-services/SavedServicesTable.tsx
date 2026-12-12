@@ -4,8 +4,12 @@ import { Space, Tag } from "antd";
 import { formatPersonNames } from "../../../domain/personNames";
 import type { TechnicalServiceListItem } from "../../../contracts/technicalServices";
 import type { ServiceListParams } from "../../api/technicalServices";
+import { CellText } from "../../components/ui/CellText";
+import { formatAmount } from "../../components/money";
 import { DataTable } from "../../components/ui";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import type { ListPresentation } from "../../components/ui/useListPresentation";
 import type { ListDensity } from "../../components/ui/ListViewControls";
 import { ServiceColumnTitle } from "./ServiceColumnTitle";
 
@@ -13,6 +17,7 @@ export const SavedServicesTable = memo(function SavedServicesTable({
   items,
   params,
   density,
+  presentation,
   blocked,
   fetching,
   pending,
@@ -28,6 +33,7 @@ export const SavedServicesTable = memo(function SavedServicesTable({
 }: {
   items: TechnicalServiceListItem[];
   params: ServiceListParams;
+  presentation?: ListPresentation;
   density: ListDensity;
   blocked: boolean;
   fetching: boolean;
@@ -42,6 +48,7 @@ export const SavedServicesTable = memo(function SavedServicesTable({
   onEdit: (sheet: TechnicalServiceListItem) => void;
   onDelete: (sheet: TechnicalServiceListItem) => void;
 }) {
+  const mobile = useIsMobileLayout();
   function title(column: string, label: string) {
     return (
       <ServiceColumnTitle
@@ -58,7 +65,7 @@ export const SavedServicesTable = memo(function SavedServicesTable({
     <DataTable<TechnicalServiceListItem>
       resizeKey="technical-service-saved"
       mobileSummary={["serviceName", "month", "pi", "amount", "status"]}
-      refreshing={fetching}
+      refreshing={mobile || !presentation ? fetching : undefined}
       rowKey="id"
       loading={pending}
       dataSource={items}
@@ -70,9 +77,11 @@ export const SavedServicesTable = memo(function SavedServicesTable({
           />
         ),
       }}
-      scroll={{ x: 1200 }}
+
       pagination={false}
       size={density}
+      presentation={presentation}
+      sticky={!mobile && (params.limit ?? 10) > 10}
       onRow={(row) =>
         row.id === highlightedRowId && !reducedMotion
           ? {
@@ -84,47 +93,64 @@ export const SavedServicesTable = memo(function SavedServicesTable({
           : {}
       }
       columns={[
-        { title: title("month", "月份"), dataIndex: "month", width: 110 },
-        { title: title("iacuc", "IACUC"), dataIndex: "iacuc", width: 150 },
+        { title: title("month", "月份"), dataIndex: "month", width: 98 },
+        {
+          title: title("iacuc", "IACUC"),
+          dataIndex: "iacuc",
+          width: 116,
+          render: (value: string) => (mobile ? value : <CellText text={value || "-"} copyable={Boolean(value)} />),
+        },
         {
           title: title("pi", "项目负责人"),
           dataIndex: "pi",
-          width: 160,
-          render: (value: string) => formatPersonNames(value),
+          width: 128,
+          render: (value: string) =>
+            mobile ? (
+              formatPersonNames(value)
+            ) : (
+              <CellText text={formatPersonNames(value) || "-"} copyLabel="复制负责人" copyable={Boolean(value)} />
+            ),
         },
         {
-          title: title("facility", "服务设施"),
-          width: 130,
-          key: "facility",
-          render: (_, row) => (row.facility === "zhujiang" ? "珠江新城" : "生物岛"),
-        },
-        { title: title("serviceName", "服务项目"), dataIndex: "serviceName", width: 180 },
-        { title: title("serviceDayCount", "服务日数"), dataIndex: "serviceDayCount", width: 130 },
-        {
-          title: title("quantity", "计费数量"),
-          width: 130,
-          key: "quantity",
-          render: (_, row) => `${row.totalQuantity} ${row.unit}`,
+          title: title("serviceName", "服务项目"),
+          dataIndex: "serviceName",
+          width: 146,
+          render: (name: string) => (mobile ? name : <CellText text={name || "-"} />),
         },
         {
           title: title("amount", "金额（元）"),
-          width: 150,
+          width: 128,
           key: "amount",
           align: "right",
-          render: (_, row) => row.totalAmount.toFixed(2),
+          render: (_, row) => formatAmount(row.totalAmount),
         },
         {
           title: title("status", "状态"),
-          width: 130,
+          width: 112,
           key: "status",
           render: (_, row) => (
             <Tag color={row.protected ? "processing" : "default"}>{row.protected ? "已发起结算" : "可编辑"}</Tag>
           ),
         },
         {
+          title: title("facility", "服务设施"),
+          width: 108,
+          key: "facility",
+          render: (_, row) => (row.facility === "zhujiang" ? "珠江新城" : "生物岛"),
+        },
+        { title: title("serviceDayCount", "服务日数"), dataIndex: "serviceDayCount", width: 108, align: "right" },
+        {
+          title: title("quantity", "计费数量"),
+          width: 108,
+          align: "right",
+          key: "quantity",
+          render: (_, row) => `${row.totalQuantity} ${row.unit}`,
+        },
+        {
           title: "操作",
           key: "actions",
-          width: 240,
+          width: 232,
+          minWidth: 232,
           fixed: "right",
           render: (_, row) => (
             <Space size={8} className="technical-service-row-actions" aria-label={`${row.iacuc}操作`}>
