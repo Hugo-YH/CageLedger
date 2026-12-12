@@ -1,8 +1,9 @@
 import { MobileCardDetails, ScanIssue, ScanLoading } from "./ScanPresentation";
 import { formatPersonNames } from "../../../domain/personNames";
+import { speciesLabel } from "../../../domain/intake";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Descriptions, Tag } from "antd";
+import { Descriptions, Flex, Tag } from "antd";
 
 import { usePublicCageCard } from "../../api/cageCard";
 import { ApiError } from "../../api/client";
@@ -22,7 +23,7 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
     ["项目名称", item?.project],
     ["项目负责人", formatPersonNames(item?.pi)],
     ["实验负责人", formatPersonNames(item?.owner)],
-    ["动物品系", item?.strainStandard || item?.speciesLabel || item?.species],
+    ["动物品系", item?.strainStandard || item?.speciesLabel || speciesLabel(item?.species ?? "")],
     ["数量", item?.animalCount == null || item.animalCount === "" ? "" : `${item.animalCount} 只`],
     ["性别", item?.sex],
     ["出生日期/年龄", [item?.birthDate, item?.age].filter(Boolean).join(" · ")],
@@ -69,14 +70,28 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
         ) : (
           <>
             <div className="public-scan-header">
-              <div>
-                <span className="public-scan-eyebrow">当前状态</span>
+              <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                <span className="public-scan-eyebrow">
+                  {mobile || !item?.batchNo ? "当前状态" : `识别码 · ${item.qrId}`}
+                </span>
                 <h1>{item?.batchNo || item?.qrId || "笼卡详情"}</h1>
               </div>
               {mobile ? (
                 <MobileTag color="primary">{item?.statusLabel || "状态未知"}</MobileTag>
               ) : (
-                <Tag>{item?.statusLabel || "状态未知"}</Tag>
+                <Flex align="center" gap={12} style={{ flexShrink: 0 }}>
+                  <Tag role="status" color={item?.statusLabel ? "processing" : undefined}>
+                    {item?.statusLabel || "状态未知"}
+                  </Tag>
+                  <Button
+                    size="small"
+                    icon={<ActionIcon name="refresh" />}
+                    loading={details.isFetching}
+                    onClick={() => void details.refetch()}
+                  >
+                    刷新笼卡
+                  </Button>
+                </Flex>
               )}
             </div>
             {mobile ? (
@@ -84,10 +99,13 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
             ) : (
               <Descriptions
                 bordered
-                column={{ xs: 1, sm: 1, md: 2 }}
+                column={2}
+                size="small"
+                styles={{ label: { width: 120 }, content: { overflowWrap: "anywhere" } }}
                 items={rows.map(([label, value]) => ({
                   key: label,
                   label,
+                  span: label === "笼架/笼位" ? 2 : 1,
                   children: value === "" || value == null ? "-" : String(value),
                 }))}
               />

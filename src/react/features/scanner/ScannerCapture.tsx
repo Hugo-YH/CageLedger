@@ -106,7 +106,7 @@ export function ScannerCapture({ snapshot }: { snapshot: ScannerSnapshot }) {
   const status = !focus
     ? "已识别，画面已冻结"
     : phase === "aligned"
-      ? "二维码已校正，笼卡信息见下方"
+      ? "二维码已校正"
       : phase === "aligning"
         ? "正在放大校正二维码"
         : "已定位二维码，画面已冻结";

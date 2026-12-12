@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { PublicScanView } from "./PublicScanView";
@@ -98,4 +98,25 @@ it("shows a single mobile detail list and preserves zero and missing values", as
   expect(screen.getAllByText("-").length).toBeGreaterThan(0);
   expect(container.querySelector(".ant-descriptions")).toBeNull();
   expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it("refreshes the same public code on request and displays the localized species fallback", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const item = { qrId: "CARD-1", batchNo: "公开批次", species: "mouse" };
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ item: { ...item, statusLabel: "已打印" } }))
+    .mockResolvedValueOnce(Response.json({ item: { ...item, statusLabel: "已入驻" } }));
+  renderCard();
+  expect(await screen.findByText("已打印")).toBeVisible();
+  expect(screen.getByText("小鼠")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "刷新笼卡" }));
+  expect(await screen.findByText("已入驻")).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenLastCalledWith("/api/public/cage-card/CARD-1", expect.anything());
 });
