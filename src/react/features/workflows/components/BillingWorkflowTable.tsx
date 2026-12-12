@@ -113,29 +113,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           },
         ]
       : []),
-    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 94 },
-    {
-      key: "pi",
-      title: columnTitle("pi", "项目负责人"),
-      dataIndex: "pi",
-      width: 110,
-      render: (value: string) =>
-        mobile ? (
-          formatPersonNames(value)
-        ) : (
-          <CellText text={formatPersonNames(value) || "-"} copyLabel="复制负责人" copyable={Boolean(value)} />
-        ),
-    },
-    {
-      key: "iacuc",
-      title: columnTitle("iacuc", "IACUC"),
-      width: 84,
-      render: (_: unknown, item: BillingWorkflow) => (
-        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
-          {item.iacucs.join("、") || "-"}
-        </Typography.Paragraph>
-      ),
-    },
     {
       key: "feeType",
       title: mobile ? (
@@ -170,6 +147,29 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       width: 94,
       render: (_: unknown, item: BillingWorkflow) => (
         <FeeTypeTag feeType={item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding"} />
+      ),
+    },
+    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 94 },
+    {
+      key: "pi",
+      title: columnTitle("pi", "项目负责人"),
+      dataIndex: "pi",
+      width: 110,
+      render: (value: string) =>
+        mobile ? (
+          formatPersonNames(value)
+        ) : (
+          <CellText text={formatPersonNames(value) || "-"} copyLabel="复制负责人" copyable={Boolean(value)} />
+        ),
+    },
+    {
+      key: "iacuc",
+      title: columnTitle("iacuc", "IACUC"),
+      width: 84,
+      render: (_: unknown, item: BillingWorkflow) => (
+        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
+          {item.iacucs.join("、") || "-"}
+        </Typography.Paragraph>
       ),
     },
     {
@@ -281,8 +281,8 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
         resizeKey="billing-workflows"
         mobileSummary={[
           "pi",
-          "month",
           "feeType",
+          "month",
           "totalAmount",
           "progress",
           "archive",

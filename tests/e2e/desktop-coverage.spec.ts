@@ -208,10 +208,10 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       "technical-service-saved": ["月份", "项目负责人", "IACUC", "服务项目", "计费数量", "金额（元）", "状态"],
       "billing-settlement": ["结算月份", "项目负责人姓名", "IACUC", "费用类型", "金额", "结算状态", "登记人员", "操作"],
       "workflow-center": [
+        "费用类型",
         "结算月份",
         "项目负责人",
         "IACUC",
-        "费用类型",
         "结算金额",
         "办理进度",
         "归档",
@@ -312,7 +312,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
               ? ["日期", "房间", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "状态"]
               : view === "billing-settlement"
                 ? ["结算月份", "费用类型", "金额", "结算状态"]
-                : ["结算月份", "费用类型", "结算金额", "办理进度", "归档", "结算单", "报销单"],
+                : ["费用类型", "结算月份", "结算金额", "办理进度", "归档", "结算单", "报销单"],
         );
         await snap(view, label);
         await page.setViewportSize(viewport);
