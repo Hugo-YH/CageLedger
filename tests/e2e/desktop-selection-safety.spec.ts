@@ -1,6 +1,62 @@
 import { expect, openSettlementNavigation, test } from "./fixtures";
 
 if (process.env.UI_DESKTOP_CAPTURE === "1") {
+  test("rechecks earlier pages before a settlement write when a result leaves the filter", async ({ page }, info) => {
+    expect((await (await page.request.get("/api/health")).json()).database).toContain("cageledger-e2e-");
+    await expect(
+      await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
+    ).toBeOK();
+    const candidates = Array.from({ length: 31 }, (_, i) => ({
+      id: `cross-${i}`,
+      pi: `跨页负责人${i + 1}`,
+      month: "2026-09",
+      feeType: "feeding",
+      iacucs: ["T1000001"],
+      manager: "演示",
+      totalAmount: 130,
+      hasWorkflow: false,
+      workflowStatus: "statement_generated",
+    }));
+    const writes: string[] = [];
+    let checks = 0;
+    await page.route("**/api/billing-statements/**", (route) => {
+      writes.push(route.request().method());
+      return route.abort();
+    });
+    await page.route("**/api/settlement-candidates?*", (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const limit = Number(query.get("limit"));
+      const offset = Number(query.get("offset"));
+      if (limit === 100) checks += 1;
+      const current = offset || checks ? candidates.slice(1) : candidates;
+      return route.fulfill({
+        json: {
+          items: current.slice(offset, offset + limit),
+          page: { total: current.length, limit, offset },
+          filterOptions: {},
+        },
+      });
+    });
+    await page.goto("/app");
+    await openSettlementNavigation(page);
+    await page.getByRole("menuitem", { name: /结算列表/ }).click();
+    await page.getByRole("button", { name: "选择本页", exact: true }).click();
+    const toolbar = page.getByRole("group", { name: "结算批量操作", exact: true });
+    await expect(toolbar).toContainText("已选 10 项");
+    await page.locator(".ant-pagination-next").click();
+    await expect(page.getByRole("checkbox", { name: "选择 跨页负责人12 2026-09 结算项", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "批量发起结算", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "批量发起结算流程", exact: true });
+    await dialog.getByRole("button", { name: "发起 10 个流程", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(/跨页勾选的结算范围或内容已变化/)).toBeVisible();
+    await expect(toolbar).not.toContainText("已选 10 项");
+    await expect(page.getByRole("button", { name: "发起结算流程", exact: true })).toBeDisabled();
+    expect(checks).toBe(1);
+    expect(writes).toEqual([]);
+    await page.screenshot({ path: info.outputPath("flow-cross-page-settlement.png"), animations: "disabled" });
+  });
+
   test("removes a selected settlement that has left a complete result on refresh", async ({ page }, info) => {
     expect((await (await page.request.get("/api/health")).json()).database).toContain("cageledger-e2e-");
     const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });

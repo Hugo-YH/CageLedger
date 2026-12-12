@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { listAllSettlementCandidates } from "../../../api/settlements";
 import type { SettlementCandidate } from "../../../api/contracts";
 import { useSettlementSelection } from "./useSettlementSelection";
+import { useSettlementSelectionCheck } from "./useSettlementSelectionCheck";
 
 vi.mock("../../../api/settlements", () => ({ listAllSettlementCandidates: vi.fn() }));
 const items: SettlementCandidate[] = ["a", "b"].map((id) => ({
@@ -24,6 +25,103 @@ function delayedList() {
   vi.mocked(listAllSettlementCandidates).mockReturnValueOnce(promise);
   return { resolve };
 }
+
+describe("cross-page settlement actions", () => {
+  afterEach(() => {
+    cleanup();
+    vi.resetAllMocks();
+  });
+
+  function options() {
+    return {
+      params,
+      total: 2,
+      selected: [items[0]],
+      scope: null,
+      offPage: true,
+      blocked: false,
+      onFailure: vi.fn(),
+      onChanged: vi.fn(),
+    };
+  }
+
+  it("does not re-read a visible-only selection", async () => {
+    const action = vi.fn(async () => {});
+    const { result } = renderHook(() => useSettlementSelectionCheck({ ...options(), offPage: false }));
+    await act(() => result.current.run(action));
+    expect(action).toHaveBeenCalledOnce();
+    expect(listAllSettlementCandidates).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [items[1], items[1]],
+    [{ ...items[0], totalAmount: 11 }, items[1]],
+    [{ ...items[0], workflowStatus: "statement_sent" }, items[1]],
+    [{ ...items[0], iacucs: ["B"] }, items[1]],
+    [{ ...items[0], id: "replaced" }, items[1]],
+  ])("rejects changed rows and duplicate pages without any action (case %#)", async (first, second) => {
+    const props = options();
+    const action = vi.fn(async () => {});
+    vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce([first, second]);
+    const { result } = renderHook(() => useSettlementSelectionCheck(props));
+    await act(() => result.current.run(action));
+    expect(props.onChanged).toHaveBeenCalledOnce();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not withdraw after permission changes on a previously selected page", async () => {
+    const selected = [{ ...items[0], workflowId: "existing", canWithdraw: true }];
+    const props = { ...options(), selected };
+    const action = vi.fn(async () => {});
+    vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce([{ ...selected[0], canWithdraw: false }, items[1]]);
+    const { result } = renderHook(() => useSettlementSelectionCheck(props));
+    await act(() => result.current.run(action));
+    expect(props.onChanged).toHaveBeenCalledOnce();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("rechecks previously excluded rows when an all-filtered selection becomes incomplete", async () => {
+    const props = { ...options(), scope: new Set(["a", "b"]) };
+    const action = vi.fn(async () => {});
+    const { result } = renderHook(() => useSettlementSelectionCheck(props));
+    vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce([items[0], { ...items[1], totalAmount: null }]);
+    await act(() => result.current.run(action));
+    expect(action).toHaveBeenCalledOnce();
+    vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce(items);
+    await act(() => result.current.run(action));
+    expect(props.onChanged).toHaveBeenCalledOnce();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a failed read retryable, runs only once, and ignores stale responses", async () => {
+    const props = options();
+    const action = vi.fn(async () => {});
+    const { result, rerender } = renderHook(useSettlementSelectionCheck, { initialProps: props });
+    vi.mocked(listAllSettlementCandidates).mockRejectedValueOnce(new Error("offline"));
+    await act(() => result.current.run(action));
+    expect(props.onFailure).toHaveBeenCalledOnce();
+    expect(props.onChanged).not.toHaveBeenCalled();
+    const read = delayedList();
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.run(action);
+      void result.current.run(action);
+    });
+    expect(result.current.checking).toBe(true);
+    expect(listAllSettlementCandidates).toHaveBeenCalledTimes(2);
+    rerender({ ...props, params: { ...params, offset: 10 } });
+    expect(vi.mocked(listAllSettlementCandidates).mock.calls[1][1]?.aborted).toBe(true);
+    await act(async () => {
+      read.resolve(items);
+      await pending;
+    });
+    expect(action).not.toHaveBeenCalled();
+    vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce(items);
+    await act(() => result.current.run(action));
+    expect(action).toHaveBeenCalledOnce();
+    expect(result.current.checking).toBe(false);
+  });
+});
 
 describe("settlement selection", () => {
   afterEach(() => {

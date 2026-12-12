@@ -21,6 +21,7 @@ import { useRetainedListData } from "../../../hooks/useRetainedListData";
 import { PageSkeleton, Pager } from "../../../components/WorkspaceUi";
 import { usePdfExport } from "../hooks/usePdfExport";
 import { useSettlementSelection } from "../hooks/useSettlementSelection";
+import { sameSettlementCandidate, useSettlementSelectionCheck } from "../hooks/useSettlementSelectionCheck";
 import { BatchStartConfirmModal } from "./BatchStartConfirmModal";
 import { BatchWithdrawConfirmModal } from "./BatchWithdrawConfirmModal";
 import { SettlementBatchToolbar } from "./SettlementBatchToolbar";
@@ -117,6 +118,26 @@ export function SettlementCandidateList({
   const selectedIds = useMemo(() => new Set(selectedCandidates.map((item) => item.id)), [selectedCandidates]);
   const selectedOnPage = eligible.filter((item) => selectedIds.has(item.id)).length;
   const total = data?.page.total || 0;
+  const { checking, run: withCheckedSelection } = useSettlementSelectionCheck({
+    params,
+    total,
+    selected: selectedCandidates,
+    scope: selectedScope,
+    offPage: selectedOnPage !== selectedCandidates.length,
+    blocked: blocked || selectingAll || batch.isPending || source !== "quantity_sheet",
+    onChanged() {
+      clear();
+      setBatchConfirmOpen(false);
+      setBatchWithdrawOpen(false);
+      setBatchFailures([]);
+      setNotice("跨页勾选的结算范围或内容已变化，未执行操作。请核对后重新选择。");
+      void list.refetch();
+    },
+    onFailure() {
+      feedback.error("无法核对跨页结算项", "本次操作未执行，已保留勾选，请稍后重试。");
+    },
+  });
+  const commandsBlocked = blocked || batch.isPending || checking;
   const allFilteredSelected =
     selectingAll ||
     (total > 0 &&
@@ -145,16 +166,7 @@ export function SettlementCandidateList({
     const changed = selectedCandidates.filter((item) => {
       const row = latest.get(item.id);
       if (!row) return data.page.offset === 0 && data.items.length === data.page.total;
-      return (
-        row.totalAmount !== item.totalAmount ||
-        row.workflowId !== item.workflowId ||
-        row.workflowStatus !== item.workflowStatus ||
-        row.hasWorkflow !== item.hasWorkflow ||
-        row.canWithdraw !== item.canWithdraw ||
-        row.pi !== item.pi ||
-        row.month !== item.month ||
-        row.feeType !== item.feeType
-      );
+      return !sameSettlementCandidate(item, row);
     });
     if (changed.length) {
       removeCompleted(new Set(changed.map((item) => item.id)));
@@ -370,7 +382,7 @@ export function SettlementCandidateList({
                 total={eligible.length}
                 selected={selectedOnPage}
                 all={allFilteredSelected && !selectingAll}
-                disabled={blocked || batch.isPending || selectingAll}
+                disabled={commandsBlocked || selectingAll}
                 onChange={(checked) => selection.togglePage(eligible, checked)}
               />
             }
@@ -381,11 +393,12 @@ export function SettlementCandidateList({
             }}
             density={density}
             onDensity={setDensity}
-            disabled={batch.isPending}
+            disabled={batch.isPending || checking}
           />
         }
         allSelectedNonInitiative={allSelectedNonInitiative}
-        disabled={blocked || batch.isPending}
+        disabled={commandsBlocked}
+        checking={checking}
         batchStarting={batchStarting}
         batchWithdrawing={batchWithdrawing}
         pdfExporting={pdfExport.isExporting}
@@ -396,9 +409,9 @@ export function SettlementCandidateList({
         onClearSelection={selection.clear}
         withdrawableCount={withdrawableSelected.length}
         xlsxExporting={xlsxExporting}
-        onExportPdf={() => void exportCandidates(selectedCandidates)}
-        onExportXlsx={() => void exportCandidatesXlsx(selectedCandidates)}
-        onDownloadAttachments={() => void downloadSelectedAttachments()}
+        onExportPdf={() => void withCheckedSelection(() => exportCandidates(selectedCandidates))}
+        onExportXlsx={() => void withCheckedSelection(() => exportCandidatesXlsx(selectedCandidates))}
+        onDownloadAttachments={() => void withCheckedSelection(downloadSelectedAttachments)}
         onInitiate={() => setBatchConfirmOpen(true)}
         onWithdraw={() => setBatchWithdrawOpen(true)}
       />
@@ -413,7 +426,7 @@ export function SettlementCandidateList({
           params={params}
           selectedCandidates={selectedCandidates}
           selectingAll={selectingAll}
-          disabled={blocked || batch.isPending}
+          disabled={commandsBlocked}
           total={total}
           onFilter={onFilter}
           onSort={onSort}
@@ -444,22 +457,22 @@ export function SettlementCandidateList({
           selectedCandidates.filter((item) => !item.hasWorkflow || item.workflowStatus === "statement_generated").length
         }
         open={batchConfirmOpen}
-        pending={batchStarting}
+        pending={batchStarting || checking}
         disabled={blocked}
         onCancel={() => {
-          if (!batchStarting) setBatchConfirmOpen(false);
+          if (!batchStarting && !checking) setBatchConfirmOpen(false);
         }}
-        onConfirm={() => void runSelectedBatch("start")}
+        onConfirm={() => void withCheckedSelection(() => runSelectedBatch("start"))}
       />
       <BatchWithdrawConfirmModal
         count={withdrawableSelected.length}
         open={batchWithdrawOpen}
-        pending={batchWithdrawing}
+        pending={batchWithdrawing || checking}
         disabled={blocked}
         onCancel={() => {
           if (!batchWithdrawing) setBatchWithdrawOpen(false);
         }}
-        onConfirm={(note) => runSelectedBatch("withdraw", note)}
+        onConfirm={(note) => withCheckedSelection(() => runSelectedBatch("withdraw", note))}
       />
     </SettlementPreviewProvider>
   );

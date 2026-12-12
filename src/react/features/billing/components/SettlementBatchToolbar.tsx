@@ -10,6 +10,7 @@ export function SettlementBatchToolbar({
   filters,
   navigationAction,
   disabled = false,
+  checking = false,
   selectedCandidates,
   selectingAll,
   pdfExporting,
@@ -30,6 +31,7 @@ export function SettlementBatchToolbar({
   filters?: ReactNode;
   navigationAction?: ReactNode;
   disabled?: boolean;
+  checking?: boolean;
   selectedCandidates: readonly SettlementCandidate[];
   selectingAll: boolean;
   pdfExporting: boolean;
@@ -81,8 +83,8 @@ export function SettlementBatchToolbar({
                 ? `饲养费 ${selectedCount - technicalCount} 项、技术服务费 ${technicalCount} 项`
                 : undefined,
               onClear: onClearSelection,
-              pending: selectingAll || batchStarting || batchWithdrawing,
-              pendingText: selectingAll ? "正在读取筛选结果…" : undefined,
+              pending: checking || selectingAll || batchStarting || batchWithdrawing,
+              pendingText: checking ? "正在核对跨页结算项…" : selectingAll ? "正在读取筛选结果…" : undefined,
             }
           : undefined
       }
