@@ -1,20 +1,27 @@
-import { Space, Tag, type TableProps } from "antd";
+import { Space, type TableProps } from "antd";
 import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { CellText } from "../../../components/ui/CellText";
 import { ProjectPeopleCopyButton } from "../../../components/ProjectPeopleCopyButton";
 import { formatPersonNames } from "../../../../domain/personNames";
-import {
-  intakePurposeLabel,
-  isDirectSampling,
-  normalizeIntakeBatchNo,
-  normalizeIntakeOrderIdentifiers,
-} from "../../../../domain/intake";
+import { isDirectSampling, normalizeIntakeBatchNo, normalizeIntakeOrderIdentifiers } from "../../../../domain/intake";
 import type { IntakeBatchListItem, IntakeListParams } from "../../../api/contracts";
-import { IntakeStatusTag } from "./IntakeStatusTag";
 import { IntakeColumnTitle } from "./IntakeColumnTitle";
 
+export const intakeBatchFields = [
+  { key: "intakeDate", label: "日期", width: 92, wide: 100 },
+  { key: "purchaseOrderNo", label: "采购单号", width: 112, wide: 142 },
+  { key: "batchNo", label: "批次编号", width: 114, wide: 156 },
+  { key: "pi", label: "项目负责人", width: 106, wide: 118 },
+  { key: "owner", label: "实验负责人", width: 106, wide: 118 },
+  { key: "strainStandard", label: "品系", width: 60, wide: 86 },
+  { key: "quantity", label: "数量", width: 66, wide: 76 },
+  { key: "supplier", label: "购买单位", width: 94, wide: 100 },
+  { key: "cardCount", label: "笼卡", width: 66, wide: 74 },
+] as const;
+
 type ColumnOptions = {
+  wide: boolean;
   selectedIds: Set<string>;
   total: number;
   allFilteredSelected: boolean;
@@ -31,6 +38,7 @@ type ColumnOptions = {
 };
 
 export function intakeBatchColumns({
+  wide,
   selectedIds,
   total,
   allFilteredSelected,
@@ -48,9 +56,8 @@ export function intakeBatchColumns({
   return [
     {
       key: "selection",
-      width: 48,
-      minWidth: 48,
-      fixed: "left",
+      width: 40,
+      fixed: "start",
       title: (
         <SelectionCheckbox
           aria-label="全选筛选结果"
@@ -69,26 +76,12 @@ export function intakeBatchColumns({
         />
       ),
     },
-    ...(
-      [
-        { key: "intakeDate", label: "接收日期", width: 128 },
-        { key: "batchNo", label: "批次号", width: 200 },
-        { key: "pi", label: "项目负责人", width: 136 },
-        { key: "status", label: "状态", width: 96 },
-        { key: "owner", label: "实验负责人", width: 136 },
-        { key: "roomName", label: "房间", width: 96 },
-        { key: "strainStandard", label: "品系", width: 160 },
-        { key: "quantity", label: "数量", width: 88 },
-        { key: "cardCount", label: "笼卡", width: 96 },
-        { key: "intakePurpose", label: "接收用途", width: 120 },
-        { key: "supplier", label: "购买单位", width: 128 },
-        { key: "purchaseOrderNo", label: "采购单号", width: 168 },
-      ] as const
-    ).map(({ key, label, width }) => ({
+    ...intakeBatchFields.map(({ key, label, width, wide: expanded }) => ({
       key,
       dataIndex: key === "cardCount" ? "finalCardCount" : key,
-      width,
-      minWidth: key === "strainStandard" ? 64 : Math.min(width, 56 + label.length * 14),
+      width: wide ? expanded : width,
+      minWidth: Math.min(width, 56 + label.length * 14),
+      fixed: key === "cardCount" ? ("end" as const) : undefined,
       align: key === "quantity" || key === "cardCount" ? ("right" as const) : undefined,
       title:
         key === "strainStandard" ? (
@@ -104,12 +97,8 @@ export function intakeBatchColumns({
           />
         ),
       render: (_: unknown, item: IntakeBatchListItem) => {
-        if (key === "status") return <IntakeStatusTag status={item.status} />;
-        if (key === "intakePurpose")
-          return (
-            <Tag color={isDirectSampling(item) ? "blue" : undefined}>{intakePurposeLabel(item.intakePurpose)}</Tag>
-          );
         if (key === "cardCount") return isDirectSampling(item) ? "无需笼卡" : item.finalCardCount;
+        if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={actionBlocked} />;
         const value =
           key === "strainStandard"
             ? item.strainStandard || item.strainRaw
@@ -123,27 +112,19 @@ export function intakeBatchColumns({
               : "-"
             : key === "batchNo"
               ? normalizeIntakeBatchNo(value)
-              : key === "pi" || key === "owner"
+              : key === "pi"
                 ? formatPersonNames(String(value))
                 : String(value);
-        if (key === "owner") {
-          return <ProjectPeopleCopyButton item={item} disabled={actionBlocked} />;
-        }
-        return (
-          <CellText
-            text={text}
-            copyable={text !== "-" && ["batchNo", "purchaseOrderNo", "orderNo", "iacuc"].includes(key)}
-          />
-        );
+        return <CellText text={text} copyable={text !== "-" && (key === "batchNo" || key === "purchaseOrderNo")} />;
       },
     })),
     {
       key: "actions",
       title: "操作",
-      width: 128,
-      minWidth: 128,
+      width: wide ? 108 : 102,
+      minWidth: 102,
       align: "right",
-      fixed: "right",
+      fixed: "end",
       render: (_, item) => (
         <Space className="table-actions" size={8}>
           <Button size="small" disabled={actionBlocked} onClick={() => onEdit(item)}>

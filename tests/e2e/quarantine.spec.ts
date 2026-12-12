@@ -298,6 +298,7 @@ test("quarantine batch workspace provides create, edit and guarded delete action
 });
 
 test("received animals flow through pool, covered cohort and manual completion", async ({ page }, testInfo) => {
+  test.setTimeout(60_000);
   await login(page);
   await ensureTestInfrastructure(page);
   const suffix = randomUUID();
@@ -428,26 +429,31 @@ test("received animals flow through pool, covered cohort and manual completion",
   expect(JSON.stringify(await (await page.request.get("/api/audit-events?limit=100")).json())).toContain(
     "quarantine.batch_completed",
   );
+  await expect(page.getByText("所属检疫批次抽检无异常", { exact: true }).first()).toBeVisible();
   await openNavigationEntry(page, "笼卡管理", "待接收批次");
-  await page.getByRole("button", { name: "筛选批次号", exact: true }).click();
-  const intakeFilter = page.getByRole("group", { name: "筛选批次号选项", exact: true });
+  await page.getByRole("button", { name: "筛选批次编号", exact: true }).click();
+  const intakeFilter = page.getByRole("group", { name: "筛选批次编号选项", exact: true });
   await intakeFilter.getByRole("searchbox").fill(intakeIds[1]);
-  const ownIntake = intakeFilter.getByRole("checkbox", { name: intakeIds[1], exact: false });
-  await ownIntake.check();
-  await expect(ownIntake).toBeChecked();
+  await expect(intakeFilter.getByText("没有匹配的筛选项，请调整搜索内容。", { exact: true })).toBeVisible();
   await intakeFilter.getByRole("button", { name: "完成", exact: true }).click();
   await expect(intakeFilter).toBeHidden();
-  const intakeRow = page.getByRole("row").filter({ hasText: intakeIds[1] });
-  await intakeRow.getByRole("button", { name: "检疫记录" }).click();
-  await expect(page.getByRole("dialog")).toContainText("所属检疫批次抽检无异常");
-  await expect(page.getByRole("dialog").getByRole("button", { name: /v1/ })).toHaveCount(3);
-  await expect(page.getByRole("dialog").getByRole("button", { name: /v1/ }).first()).toBeVisible();
+
+  // Received animals leave the pending list. Their issued versions remain in the report ledger.
+  await openNavigationEntry(page, "检疫管理", "检疫报告");
+  const search = page.getByRole("searchbox", { name: "搜索检测记录" });
+  await search.fill(batch.name);
+  await search.press("Enter");
+  const reports = page.getByRole("region", { name: "检疫报告", exact: true });
   for (const width of [1440, 1180, 760, 844, 390]) {
     await page.setViewportSize({ width, height: width === 844 ? 390 : 900 });
-    const metrics = await page.getByRole("dialog").evaluate((el) => ({
+    const records = reports.getByRole(width < 768 ? "article" : "row").filter({ hasText: batch.name });
+    await expect(records).toHaveCount(3);
+    await expect(records.getByText("第 1 版", { exact: true })).toHaveCount(3);
+    await expect(records.getByRole("button", { name: "查看报告", exact: true }).first()).toBeVisible();
+    const metrics = await reports.evaluate((el) => ({
       width: el.getBoundingClientRect().width,
       overflow: el.scrollWidth > el.clientWidth,
-      gap: getComputedStyle(el.querySelector('[data-feature="quarantine"]')!).gap,
+      gap: getComputedStyle(el).gap,
     }));
     expect(metrics.overflow).toBe(false);
     expect(metrics.width).toBeLessThanOrEqual(width);

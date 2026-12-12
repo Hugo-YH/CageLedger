@@ -28,10 +28,13 @@ function columnFilters(request: Request) {
   return JSON.parse(new URL(request.url()).searchParams.get("columnFilters") || "{}") as Record<string, string[]>;
 }
 
-async function openTree(page: Page, label: string) {
+async function openTree(page: Page, label: string, mobile = false) {
   await page.getByRole("button", { name: `筛选${label}`, exact: true }).click();
-  const panel = page.getByRole("group", { name: `筛选${label}选项`, exact: true });
-  await expect(panel.getByRole("tree", { name: `${label}日期筛选`, exact: true })).toBeVisible();
+  const panel = mobile
+    ? page.getByRole("dialog", { name: `筛选${label}`, exact: true })
+    : page.getByRole("group", { name: `筛选${label}选项`, exact: true });
+  const treeName = label === "日期" ? "日期筛选" : `${label}日期筛选`;
+  await expect(panel.getByRole("tree", { name: treeName, exact: true })).toBeVisible();
   return panel;
 }
 
@@ -104,7 +107,7 @@ test(
         expect(response.ok()).toBe(true);
       }
       await openNavigationEntry(page, "笼卡管理", "待接收批次");
-      const panel = await openTree(page, "接收日期");
+      const panel = await openTree(page, "日期");
       await expect(panel.getByRole("checkbox", { name: /2026年/ })).toBeVisible();
       await expandYear(panel);
       const monthly = page.waitForRequest(
@@ -118,10 +121,10 @@ test(
       await expect(page.locator("tr", { hasText: `DATE-TREE-${stamp}-2` })).toHaveCount(0);
       await expect(panel).toBeVisible();
       await panel.getByRole("button", { name: "完成", exact: true }).click();
-      const trigger = page.getByRole("button", { name: "筛选接收日期", exact: true });
+      const trigger = page.getByRole("button", { name: "筛选日期", exact: true });
       await expect(trigger).toBeFocused();
 
-      const dayPanel = await openTree(page, "接收日期");
+      const dayPanel = await openTree(page, "日期");
       await dayPanel.getByRole("button", { name: "清空", exact: true }).click();
       await expect(dayPanel).toBeVisible();
       await expect(trigger).toHaveAttribute("aria-pressed", "false");
@@ -157,7 +160,7 @@ test(
       await expect(trigger).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator("tr", { hasText: `DATE-TREE-${stamp}-2` })).toBeVisible();
 
-      const pendingPanel = await openTree(page, "接收日期");
+      const pendingPanel = await openTree(page, "日期");
       await pendingPanel.getByRole("button", { name: "清空", exact: true }).click();
       const pending = page.waitForRequest(
         (request) =>
@@ -283,10 +286,12 @@ test(
     ]) {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ reducedMotion: width === 844 ? "reduce" : "no-preference" });
-      const trigger = page.getByRole("button", { name: "筛选接收日期", exact: true });
-      const panel = await openTree(page, "接收日期");
+      const trigger = page.getByRole("button", { name: "筛选日期", exact: true });
+      const mobile = width === 760;
+      const panel = await openTree(page, "日期", mobile);
       await panel.getByRole("button", { name: "清空", exact: true }).click();
-      await expect(trigger).toHaveAttribute("aria-pressed", "false");
+      if (mobile) await expect(panel.getByRole("button", { name: "应用", exact: true })).toBeEnabled();
+      else await expect(trigger).toHaveAttribute("aria-pressed", "false");
       const tree = panel.getByRole("tree");
       await tree.focus();
       await page.keyboard.press("Home");
@@ -340,7 +345,10 @@ test(
       await page.keyboard.press("Escape");
       await expect(panel).toBeHidden();
       await expect(trigger).toBeFocused();
-      await expect(trigger).toHaveAttribute("aria-pressed", "true");
+      if (mobile) {
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        await expect(trigger).toContainText("日期 · 2");
+      } else await expect(trigger).toHaveAttribute("aria-pressed", "true");
     }
   },
 );

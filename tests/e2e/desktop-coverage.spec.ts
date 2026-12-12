@@ -219,7 +219,18 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         "登记人员",
         "操作",
       ],
-      "intake-batches": ["接收日期", "批次号", "项目负责人", "状态"],
+      "intake-batches": [
+        "日期",
+        "采购单号",
+        "批次编号",
+        "项目负责人",
+        "实验负责人",
+        "品系",
+        "数量",
+        "购买单位",
+        "笼卡",
+        "操作",
+      ],
       "reception-list": [
         "接收日期",
         "采购单号",
@@ -258,18 +269,25 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         await expect(month).toHaveText(/^\d{4}-\d{2}$/);
         expect(await month.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       }
-      if (view === "workflow-center" || view === "billing-quantity-saved" || view === "reception-list") {
+      if (
+        view === "workflow-center" ||
+        view === "billing-quantity-saved" ||
+        view === "reception-list" ||
+        view === "intake-batches"
+      ) {
         await page.setViewportSize({ width: 1440, height: 900 });
         await snap(view, label);
         await page.setViewportSize(viewport);
       }
-      if (view === "billing-settlement" || view === "workflow-center") {
+      if (view === "billing-settlement" || view === "workflow-center" || view === "intake-batches") {
         await page.setViewportSize({ width: 390, height: 844 });
         const fields = page.getByRole("article").first().locator("dt:visible");
         await expect(fields).toHaveText(
-          view === "billing-settlement"
-            ? ["结算月份", "费用类型", "金额", "结算状态"]
-            : ["结算月份", "费用类型", "结算金额", "办理进度", "归档", "结算单", "报销单"],
+          view === "intake-batches"
+            ? ["日期", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "笼卡"]
+            : view === "billing-settlement"
+              ? ["结算月份", "费用类型", "金额", "结算状态"]
+              : ["结算月份", "费用类型", "结算金额", "办理进度", "归档", "结算单", "报销单"],
         );
         await snap(view, label);
         await page.setViewportSize(viewport);

@@ -142,8 +142,8 @@ for (const recognition of ["本地识别", "AI识别"] as const) {
       expect(item).toMatchObject({ intakeDate: "", endDate: "", husbandryDays: null, husbandryMonths: 1 });
       expect(item.cards.length).toBeGreaterThan(0);
       await openNavigationEntry(page, "笼卡管理", "待接收批次");
-      await page.getByRole("button", { name: "筛选接收日期", exact: true }).click();
-      const filter = page.getByRole("group", { name: "筛选接收日期选项", exact: true });
+      await page.getByRole("button", { name: "筛选日期", exact: true }).click();
+      const filter = page.getByRole("group", { name: "筛选日期选项", exact: true });
       await filter.getByRole("checkbox", { name: /待定/ }).click();
       await expect(filter.getByRole("checkbox", { name: /待定/ })).toBeChecked();
       await filter.getByRole("button", { name: "完成", exact: true }).click();

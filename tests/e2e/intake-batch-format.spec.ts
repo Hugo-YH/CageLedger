@@ -53,8 +53,8 @@ test("batch filter displays Chinese brackets for legacy options while retaining 
       await route.fulfill({ response, json: body });
     });
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
-    await page.getByRole("button", { name: "筛选批次号", exact: true }).click();
-    const filter = page.getByRole("group", { name: "筛选批次号选项", exact: true });
+    await page.getByRole("button", { name: "筛选批次编号", exact: true }).click();
+    const filter = page.getByRole("group", { name: "筛选批次编号选项", exact: true });
     for (const number of displayNumbers)
       await expect(filter.getByRole("checkbox", { name: number, exact: false })).toBeVisible();
     for (const number of legacyNumbers) await expect(filter.getByText(number, { exact: true })).toHaveCount(0);

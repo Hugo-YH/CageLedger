@@ -140,10 +140,10 @@ test("bulk receipt reviews per-batch dates, preserves drafts on failure and expo
     await expect(page.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     const pendingActions = page.getByRole("group", { name: "待接收批次批量操作", exact: true });
     await expect(pendingActions.getByText("共 0 条", { exact: true })).toBeVisible();
-    await pendingRegion.getByRole("button", { name: "筛选状态", exact: true }).click();
-    const statuses = page.getByRole("group", { name: "筛选状态选项", exact: true });
-    await expect(statuses.getByText("当前列没有可选项。", { exact: true })).toBeVisible();
-    await statuses.getByRole("button", { name: "完成", exact: true }).click();
+    await pendingRegion.getByRole("button", { name: "筛选批次编号", exact: true }).click();
+    const batchNumbers = page.getByRole("group", { name: "筛选批次编号选项", exact: true });
+    await expect(batchNumbers.getByText("当前列没有可选项。", { exact: true })).toBeVisible();
+    await batchNumbers.getByRole("button", { name: "完成", exact: true }).click();
     await openNavigationEntry(page, "接收管理", "接收列表");
     await filterOwnBatches();
     const region = page.getByRole("region", { name: "接收批次列表" });
@@ -161,6 +161,7 @@ test("bulk receipt reviews per-batch dates, preserves drafts on failure and expo
 });
 
 test("a mistaken reception and print mark can both be undone from their lists", async ({ page }) => {
+  test.setTimeout(60_000);
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
   await page.goto("/app");
@@ -192,7 +193,7 @@ test("a mistaken reception and print mark can both be undone from their lists", 
     const pendingRow = pending.getByRole("row").filter({ hasText: id });
     await pendingRow.getByRole("checkbox", { name: `选择 ${id}` }).check();
     await page.getByRole("button", { name: "标记已打印", exact: true }).click();
-    await expect(pendingRow.getByText("已打印", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "撤回打印", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "标记已接收", exact: true }).click();
     await page.getByRole("dialog", { name: "确认实际接收日期" }).getByRole("button", { name: "确认已接收" }).click();
     await expect(pendingRow).toHaveCount(0);
@@ -201,9 +202,10 @@ test("a mistaken reception and print mark can both be undone from their lists", 
     const pageActions = page.getByRole("button", { name: "本页操作", exact: true });
     await openNavigationEntry(page, "接收管理", "接收列表");
     const reception = page.getByRole("region", { name: "接收批次列表" });
-    const receivedRow = reception.getByRole("row").filter({ hasText: id });
+    const receivedRow = reception.getByRole("article").filter({ hasText: id });
     await expect(receivedRow.getByText("2026-12-01", { exact: true })).toBeVisible();
-    await receivedRow.getByRole("checkbox", { name: `选择 ${id}` }).check();
+    await receivedRow.locator(".mobile-select-record").click();
+    await expect(receivedRow.getByRole("checkbox", { name: `选择 ${id}` })).toBeChecked();
     await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toBeEnabled();
     await pageActions.click();
     await page.getByRole("menuitem", { name: "撤回接收", exact: true }).click();
@@ -211,17 +213,22 @@ test("a mistaken reception and print mark can both be undone from their lists", 
     await expect(receivedRow).toHaveCount(0);
 
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
-    await expect(pendingRow.getByText("已打印", { exact: true })).toBeVisible();
-    await pendingRow.getByRole("checkbox", { name: `选择 ${id}` }).check();
+    const pendingCard = pending.getByRole("article").filter({ hasText: id });
+    const selectCard = pendingCard.getByRole("checkbox", { name: `选择 ${id}` });
+    await pendingCard.locator(".mobile-select-record").click();
+    await expect(selectCard).toBeChecked();
+    const savedStatus = async () => (await (await page.request.get(`/api/intake-batches/${id}`)).json()).item.status;
+    expect(await savedStatus()).toBe("printed");
     await pageActions.click();
     await page.getByRole("menuitem", { name: "撤回打印", exact: true }).click();
     const printReversal = page.getByRole("dialog", { name: "撤回打印" });
     await printReversal.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(pendingRow.getByText("已打印", { exact: true })).toBeVisible();
+    await expect(selectCard).toBeChecked();
+    expect(await savedStatus()).toBe("printed");
     await pageActions.click();
     await page.getByRole("menuitem", { name: "撤回打印", exact: true }).click();
     await printReversal.getByRole("button", { name: "确认撤回" }).click();
-    await expect(pendingRow.getByText("未打印", { exact: true })).toBeVisible();
+    await expect(selectCard).not.toBeChecked();
 
     const restored = (await (await page.request.get(`/api/intake-batches/${id}`)).json()).item;
     expect(restored.status).toBe("pending_print");

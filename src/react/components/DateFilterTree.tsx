@@ -43,7 +43,7 @@ export function DateFilterTree({
       className="table-date-filter-tree"
       classNames={{ item: "table-date-filter-item", itemSwitcher: "table-date-filter-switcher" }}
       switcherIcon={<CaretDownOutlined aria-hidden />}
-      aria-label={`${label}日期筛选`}
+      aria-label={label.endsWith("日期") ? `${label}筛选` : `${label}日期筛选`}
       checkable
       checkStrictly
       selectable={false}

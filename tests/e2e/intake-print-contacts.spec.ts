@@ -115,7 +115,9 @@ test("ordinary cage cards use current researcher phones without writing them int
     await expect(popup.locator(".standard-card")).not.toContainText("13999999999");
     await popup.screenshot({ path: info.outputPath("ordinary-card-current-contacts.png") });
     await popup.close();
-    await expect(row).toContainText("已打印");
+    await expect
+      .poll(async () => (await (await page.request.get(`/api/intake-batches/${id}`)).json()).item.status)
+      .toBe("printed");
     const people = await (await page.request.get(`/api/researchers?q=${encodeURIComponent(names[0])}`)).json();
     const person = people.items[0];
     const updated = await page.request.put(`/api/researchers/${person.id}`, {

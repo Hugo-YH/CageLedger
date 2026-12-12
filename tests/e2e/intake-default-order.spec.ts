@@ -97,11 +97,11 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
     await expect.poll(visibleIds).toEqual(expected.slice(0, 10));
 
     const ascending = listResponse(page, 0, "asc");
-    await page.getByRole("button", { name: "接收日期，点击切换排序", exact: true }).click();
+    await page.getByRole("button", { name: "日期，点击切换排序", exact: true }).click();
     expect((await ascending).ok()).toBe(true);
     await expect.poll(visibleIds).toEqual(expected.slice(0, 10));
     const descending = listResponse(page, 0, "desc");
-    await page.getByRole("button", { name: "接收日期，点击切换排序", exact: true }).click();
+    await page.getByRole("button", { name: "日期，点击切换排序", exact: true }).click();
     expect((await descending).ok()).toBe(true);
     await expect.poll(visibleIds).toEqual([ids[1], ids[0], ...expected.slice(0, 8)]);
   } finally {

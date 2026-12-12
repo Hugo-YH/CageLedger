@@ -6,16 +6,11 @@ import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveBut
 import { Alert, Card, Flex, Space, Tag, Typography } from "antd";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { IntakeBatchListItem, IntakeBatchStatus, IntakeListParams } from "../../../api/contracts";
+import type { IntakeBatchListItem, IntakeListParams } from "../../../api/contracts";
 import { CommandBar, DataTable } from "../../../components/ui";
 import type { ResponsiveAction } from "../../../components/ui/CommandBar";
 import { EmptyState } from "../../../components/ui/EmptyState";
-import {
-  intakeStatusLabel,
-  intakePurposeLabel,
-  isDirectSampling,
-  canConfirmIntakeReceipt,
-} from "../../../../domain/intake";
+import { isDirectSampling, canConfirmIntakeReceipt } from "../../../../domain/intake";
 import { IntakeSummaryExport } from "./IntakeSummaryExport";
 import { IntakeStatistics } from "./IntakeStatistics";
 import { intakeBatchSummary } from "../intakeBatchSummary";
@@ -23,18 +18,17 @@ import { ListViewControls } from "../../../components/ui/ListViewControls";
 import { PageSelection } from "../../../components/ui/PageSelection";
 import { useListPresentation } from "../../../components/ui/useListPresentation";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { intakeBatchColumns } from "./intakeBatchColumns";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
+import { intakeBatchColumns, intakeBatchFields } from "./intakeBatchColumns";
 import { ProjectPeopleCopyProvider } from "../../../components/ProjectPeopleCopyButton";
 
-const optionalColumns = {
-  pi: "项目负责人",
-  owner: "实验负责人",
-  roomName: "房间",
-  strainStandard: "品系",
-  cardCount: "笼卡张数",
-  supplier: "购买单位",
-  purchaseOrderNo: "采购单号",
-};
+const intakeFilterLabels = Object.fromEntries(intakeBatchFields.map(({ key, label }) => [key, label]));
+const optionalColumns = Object.fromEntries(
+  intakeBatchFields
+    .filter(({ key }) => key !== "intakeDate" && key !== "batchNo" && key !== "quantity")
+    .map(({ key, label }) => [key, label]),
+);
+const mobileSummary = ["batchNo", ...intakeBatchFields.map(({ key }) => key).filter((key) => key !== "batchNo")];
 
 type IntakeBatchListProps = {
   total: number;
@@ -138,6 +132,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   onPageSize,
 }: IntakeBatchListProps) {
   const mobile = useIsMobileLayout();
+  const wide = useMediaQuery("(min-width: 1440px)");
   const presentation = useListPresentation("intake-batch", optionalColumns, filters, {
     key: params.sortKey,
     dir: params.sortDir,
@@ -188,6 +183,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
     },
   ].filter((action) => action !== false);
   const columns = intakeBatchColumns({
+    wide,
     selectedIds,
     total,
     allFilteredSelected,
@@ -323,6 +319,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           )}
           <DataTable
             presentation={presentation}
+            styles={{ header: { cell: { paddingInline: 4 } }, body: { cell: { paddingInline: 4 } } }}
             size={presentation.density}
             refreshing={mobile ? refreshing : undefined}
             rowClassName={(item) => (selectedIds.has(item.id) ? "intake-selected-row" : "")}
@@ -336,7 +333,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             }}
             pagination={false}
             resizeKey="intake-batch"
-            mobileSummary={["batchNo", "intakeDate", "pi", "status", "roomName", "quantity"]}
+            mobileSummary={mobileSummary}
             rowKey="id"
           />
         </div>
@@ -368,26 +365,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   );
 });
 
-const intakeFilterLabels: Record<string, string> = {
-  ...optionalColumns,
-  status: "状态",
-  intakePurpose: "接收用途",
-  batchNo: "批次编号",
-  orderNo: "订单编号",
-  iacuc: "IACUC",
-  intakeDate: "接收日期",
-  quantity: "数量",
-  printedAt: "打印时间",
-  receivedAt: "接收时间",
-  createdAt: "创建时间",
-};
-
 function intakeFilterValue(key: string, value: string) {
-  const label =
-    key === "status"
-      ? intakeStatusLabel(value as IntakeBatchStatus)
-      : key === "intakePurpose"
-        ? intakePurposeLabel(value)
-        : value || (key === "intakeDate" ? "待定" : "空白");
+  const label = value || (key === "intakeDate" ? "待定" : "空白");
   return label.length > 20 ? `${label.slice(0, 20)}…` : label;
 }

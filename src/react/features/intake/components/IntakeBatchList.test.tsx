@@ -87,9 +87,10 @@ const props = {
   filters,
 };
 
-it("starts with batch identification and status, then groups the animal and cage counts", () => {
+it("keeps exactly the nine pending-batch fields between selection and actions", () => {
   const columns = intakeBatchColumns({
     ...callbacks(),
+    wide: false,
     selectedIds: new Set(),
     total: 1,
     allFilteredSelected: false,
@@ -99,9 +100,19 @@ it("starts with batch identification and status, then groups the animal and cage
     params,
   });
   const keys = columns?.map((column) => column.key);
-  expect(keys?.slice(0, 5)).toEqual(["selection", "intakeDate", "batchNo", "pi", "status"]);
-  expect(keys?.slice(5, 10)).toEqual(["owner", "roomName", "strainStandard", "quantity", "cardCount"]);
-  expect(keys?.at(-1)).toBe("actions");
+  expect(keys).toEqual([
+    "selection",
+    "intakeDate",
+    "purchaseOrderNo",
+    "batchNo",
+    "pi",
+    "owner",
+    "strainStandard",
+    "quantity",
+    "supplier",
+    "cardCount",
+    "actions",
+  ]);
 });
 
 describe("IntakeBatchList render isolation", () => {
@@ -122,14 +133,17 @@ describe("IntakeBatchList render isolation", () => {
   it("skips unrelated parent updates and uses the latest committed callbacks", () => {
     const oldEdit = vi.fn();
     const newEdit = vi.fn();
+    const onDelete = vi.fn();
     const { rerender } = render(<IntakeBatchList {...props} {...callbacks()} onEdit={oldEdit} />);
     const initial = { ...counts };
-    rerender(<IntakeBatchList {...props} {...callbacks()} onEdit={newEdit} />);
+    rerender(<IntakeBatchList {...props} {...callbacks()} onEdit={newEdit} onDelete={onDelete} />);
     expect(counts.tables - initial.tables).toBe(0);
     expect(counts.cells - initial.cells).toBe(0);
     fireEvent.click(screen.getAllByRole("button", { name: /编\s*辑/ })[0]);
     expect(oldEdit).not.toHaveBeenCalled();
     expect(newEdit).toHaveBeenCalledWith(items[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /删\s*除/ })[0]);
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith(items[0]);
   });
 
   it("updates rows, selection and blocked controls when their inputs change", () => {
@@ -157,7 +171,7 @@ describe("IntakeBatchList render isolation", () => {
         {...props}
         {...callbacks()}
         items={page}
-        filters={{ intakePurpose: ["direct_sampling"] }}
+        filters={{ intakeDate: [""] }}
         selectedItems={[items[0], items[5]]}
         onToggleAll={onToggleAll}
         onTogglePage={onTogglePage}
@@ -168,7 +182,7 @@ describe("IntakeBatchList render isolation", () => {
     fireEvent.click(screen.getByRole("button", { name: "选择本页" }));
     expect(onTogglePage).toHaveBeenCalledExactlyOnceWith(page, true);
     expect(onToggleAll).not.toHaveBeenCalled();
-    expect(screen.getByText("接收用途：直接取材")).toBeInTheDocument();
+    expect(screen.getByText("日期：待定")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清空筛选" }));
     expect(onFiltersChange).toHaveBeenCalledExactlyOnceWith({});
   });

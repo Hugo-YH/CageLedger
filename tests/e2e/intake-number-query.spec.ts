@@ -51,8 +51,8 @@ test("intake keeps header number filters and legacy query compatibility without 
   await expect(choices).toHaveCount(3);
   for (const text of ["编号内 Z2025137", "审批 2026-10-14", "审批 2026-10-15", "第 06 批", "编号不可解析，保留原值"])
     await expect(page.getByText(text, { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "筛选批次号", exact: true }).click();
-  const filter = page.getByRole("group", { name: "筛选批次号选项", exact: true });
+  await page.getByRole("button", { name: "筛选批次编号", exact: true }).click();
+  const filter = page.getByRole("group", { name: "筛选批次编号选项", exact: true });
   const parsedNumber = "（Z2025137）2026101406";
   const parsedOption = filter.getByRole("checkbox", { name: parsedNumber, exact: false });
   await parsedOption.click();
@@ -60,12 +60,12 @@ test("intake keeps header number filters and legacy query compatibility without 
   await filter.getByRole("button", { name: "完成", exact: true }).click();
   await expect(choices).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: `选择 ${parsedNumber}`, exact: true })).toBeVisible();
-  await expect(page.getByRole("cell", { name: parsedNumber, exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: `查看完整内容：${parsedNumber}`, exact: true })).toHaveText(parsedNumber);
   await expect(page.getByRole("cell", { name: "2026-11-03", exact: true })).toBeVisible();
   await expect(filter).not.toBeVisible();
   await page.screenshot({ path: info.outputPath("number-query.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "筛选批次号", exact: true }).click();
+  await page.getByRole("button", { name: "筛选批次编号", exact: true }).click();
   await parsedOption.click();
   await expect(parsedOption).not.toBeChecked();
   const invalidNumber = "（Z2025137）2026022906";
@@ -75,7 +75,9 @@ test("intake keeps header number filters and legacy query compatibility without 
   await filter.getByRole("button", { name: "完成", exact: true }).click();
   await expect(choices).toHaveCount(1);
   await expect(page.getByRole("checkbox", { name: `选择 ${invalidNumber}`, exact: true })).toBeVisible();
-  await expect(page.getByRole("cell", { name: invalidNumber, exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: `查看完整内容：${invalidNumber}`, exact: true })).toHaveText(
+    invalidNumber,
+  );
 
   const numberFilters = { batchNumberIacuc: ["z2025137"], batchSequence: ["6"] };
   for (const [columnFilters, expectedIds] of [

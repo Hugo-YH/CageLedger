@@ -107,14 +107,14 @@ it("searches batch numbers across bracket styles and applies the original comple
       />
     </ConfigProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "筛选批次号" }));
-  const panel = await screen.findByRole("group", { name: "筛选批次号选项" });
+  fireEvent.click(screen.getByRole("button", { name: "筛选批次编号" }));
+  const panel = await screen.findByRole("group", { name: "筛选批次编号选项" });
   expect(useIntakeFilterOptions).toHaveBeenLastCalledWith(params, "batchNo", true);
   for (const label of ["（Z2025117）2026050808", "（Z2026026）2026042806", "（Z2025170）2026102902"])
     await waitFor(() => expect(within(panel).getByText(label, { exact: true })).toBeVisible());
   expect(within(panel).queryByText("(Z2025117)2026050808", { exact: true })).not.toBeInTheDocument();
   expect(within(panel).queryByText("(Z2026026)2026042806", { exact: true })).not.toBeInTheDocument();
-  const search = within(panel).getByRole("searchbox", { name: "搜索批次号筛选选项" });
+  const search = within(panel).getByRole("searchbox", { name: "搜索批次编号筛选选项" });
   const batchCheckboxes = () => within(panel).queryAllByRole("checkbox", { name: /Z20/ });
   for (const [code, suffix] of [
     ["Z2025117", "2026050808"],

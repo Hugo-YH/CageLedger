@@ -38,10 +38,10 @@ test("intake filters remain clickable while the list refreshes", async ({ page }
     await route.continue();
   });
 
-  await page.getByRole("button", { name: "状态，点击切换排序" }).click();
+  await page.getByRole("button", { name: "数量，点击切换排序" }).click();
   await requestStarted;
   await expect(page.getByRole("region", { name: "待接收批次列表" })).toHaveAttribute("aria-busy", "true");
-  await page.getByRole("button", { name: "筛选批次号" }).click();
+  await page.getByRole("button", { name: "筛选批次编号" }).click();
   await expect(page.getByPlaceholder("搜索当前列")).toBeVisible();
 
   releaseRefresh?.();
@@ -233,10 +233,13 @@ test("marking a saved batch as printed keeps its server version", async ({ page 
   await expect(page.getByRole("region", { name: "待接收批次列表" })).toBeVisible();
 
   const row = page.locator("tr", { hasText: batchNo }).first();
-  await expect(row).toContainText("未打印");
   await row.getByRole("checkbox", { name: `选择 ${batchNo}` }).check();
+  const receive = page.getByRole("button", { name: "标记已接收", exact: true });
+  await expect(receive).toBeDisabled();
+  await expect(page.getByRole("button", { name: "撤回打印", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "标记已打印", exact: true }).click();
-  await expect(row).toContainText("已打印");
+  await expect(receive).toBeEnabled();
+  await expect(page.getByRole("button", { name: "撤回打印", exact: true })).toBeEnabled();
 
   const response = await page.request.get(`/api/intake-batches/${batchId}`);
   const payload = await response.json();
