@@ -495,8 +495,6 @@
     animation: none !important;
   }
 
-  .dashboard-overview-card:hover,
-  .dashboard-facility-card:hover,
   .metric:hover,
   .chart-legend-item:hover,
   .summary-tile:hover,
@@ -510,19 +508,19 @@
 }
 
 @media (width >= 768px) {
-  .app-selection-count.ant-typography {
+  [data-ui="workspace-toolbar"] .app-selection-count.ant-typography {
     padding: 2px 8px;
     border-radius: var(--cl-radius-card);
     font-variant-numeric: tabular-nums;
     color: var(--muted);
   }
 
-  .app-selection-count[data-selected="true"].ant-typography {
+  [data-ui="workspace-toolbar"] .app-selection-count[data-selected="true"].ant-typography {
     background: var(--primary-soft);
     color: var(--primary-text);
   }
 
-  .app-data-table tr:focus-within > td.ant-table-cell {
+  [data-ui="data-table"] tr:focus-within > td.ant-table-cell {
     background: var(--cl-color-primary-bg);
   }
 
@@ -533,12 +531,12 @@
 }
 
 @media (width >= 768px) and (prefers-reduced-motion: no-preference) {
-  .desktop-navigation .ant-breadcrumb,
-  .app-list-view-controls .ant-tag {
+  [data-ui="desktop-navigation"] .ant-breadcrumb,
+  [data-ui="workspace"] .app-list-view-controls .ant-tag {
     animation: workspaceContextIn var(--motion-base) var(--ease-out);
   }
 
-  .app-selection-count.ant-typography {
+  [data-ui="workspace-toolbar"] .app-selection-count.ant-typography {
     transition:
       color var(--motion-fast) var(--ease-standard),
       background-color var(--motion-fast) var(--ease-standard);
@@ -1353,8 +1351,8 @@
 }
 
 @media (width >= 768px) {
-  .app-data-table .ant-table-sticky-holder {
-    top: var(--cl-workspace-toolbar-offset, 0) !important;
+  [data-ui="workspace"] .app-data-table .ant-table-sticky-holder {
+    top: var(--cl-table-sticky-inset, 0) !important;
     z-index: var(--z-raised);
     background: var(--surface);
   }

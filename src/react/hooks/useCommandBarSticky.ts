@@ -1,10 +1,12 @@
 import { useCallback } from "react";
+import { visualSystem } from "../../theme/visual-system.mjs";
 import { observeViewportResize } from "../components/ui/mobileViewport";
 
 type ScrollScope = {
   bars: Set<HTMLElement>;
   padding: string;
   offset: string;
+  tableInset: string;
 };
 const scopes = new Map<HTMLElement, ScrollScope>();
 
@@ -29,6 +31,7 @@ export function useCommandBarSticky(requested: boolean) {
           bars: new Set(),
           padding: owner.style.scrollPaddingTop,
           offset: owner.style.getPropertyValue("--cl-workspace-toolbar-offset"),
+          tableInset: owner.style.getPropertyValue("--cl-table-sticky-inset"),
         };
         scopes.set(owner, scope);
       }
@@ -48,21 +51,23 @@ export function useCommandBarSticky(requested: boolean) {
         eligible.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
         const active = eligible.at(-1);
         for (const item of scope.bars) item.dataset.sticky = String(item === active);
-        // The scrollport's padding already provides space above a sticky bar.
-        // Do not add another inset that shifts an unscrolled page heading.
+        // Sticky top is relative to the padded scrollport. Align the desktop
+        // toolbar with its edge so scrolled row actions cannot peek through.
         const ownerPadding = parseFloat(getComputedStyle(owner).paddingTop) || 0;
+        const inset =
+          window.innerWidth >= visualSystem.mobileBreakpoint ? -ownerPadding : Math.max(0, 8 - ownerPadding);
         for (const item of scope.bars) {
-          item.style.setProperty("--cl-command-bar-sticky-inset", `${Math.max(0, 8 - ownerPadding)}px`);
+          item.style.setProperty("--cl-command-bar-sticky-inset", `${inset}px`);
         }
-        // Sticky insets start below a scroll container's padding; anchor/validation
-        // scrolling starts at its scrollport edge, so reserve both coordinates.
-        const height = active
-          ? active.getBoundingClientRect().height + ownerPadding + (parseFloat(getComputedStyle(active).top) || 0) + 8
-          : 0;
+        // Navigation gets breathing room. A sticky table head must sit flush.
+        const barHeight = active?.getBoundingClientRect().height ?? 0;
+        const height = active ? barHeight + ownerPadding + inset + 8 : 0;
         if (height) {
+          owner.style.setProperty("--cl-table-sticky-inset", `${barHeight + inset}px`);
           owner.style.setProperty("--cl-workspace-toolbar-offset", `${height}px`);
           owner.style.scrollPaddingTop = `${height}px`;
         } else {
+          owner.style.setProperty("--cl-table-sticky-inset", scope.tableInset);
           owner.style.setProperty("--cl-workspace-toolbar-offset", scope.offset);
           owner.style.scrollPaddingTop = scope.padding;
         }
@@ -86,6 +91,7 @@ export function useCommandBarSticky(requested: boolean) {
         else bar.style.removeProperty("--cl-command-bar-sticky-inset");
         if (scope.bars.size) measure();
         else {
+          owner.style.setProperty("--cl-table-sticky-inset", scope.tableInset);
           owner.style.setProperty("--cl-workspace-toolbar-offset", scope.offset);
           owner.style.scrollPaddingTop = scope.padding;
           scopes.delete(owner);

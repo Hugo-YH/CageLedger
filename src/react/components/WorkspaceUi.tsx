@@ -248,9 +248,7 @@ export function Pager({
   );
 }
 
-export function formatMoney(value: number | string | undefined) {
-  return `¥${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+export { formatMoney } from "./money";
 export function formatDateTime(value: string | undefined) {
   if (!value) return "-";
   const date = new Date(value);
