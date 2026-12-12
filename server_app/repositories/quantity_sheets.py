@@ -17,6 +17,7 @@ QUANTITY_SHEET_LIST_COLUMNS = {
     "roomName": {"expr": "room_name", "order": "room_name"},
     "manager": {"expr": "manager", "order": "manager"},
     "pi": {"expr": "pi", "order": "pi"},
+    "owner": {"expr": "owner", "order": "owner"},
     "updatedAt": {"expr": "updated_at", "order": "updated_at"},
 }
 
@@ -132,7 +133,9 @@ def list_quantity_sheets_page(conn, filters, filtered_where, *, ids_only=False):
 
 def quantity_sheet_where(filters, filtered_where, exclude_column="", conn=None):
     if conn is not None:
-        filters = prepare_person_filters(conn, filters, "quantity_sheets", {"pi": "pi"}, exclude=exclude_column)
+        filters = prepare_person_filters(
+            conn, filters, "quantity_sheets", {"pi": "pi", "owner": "owner"}, exclude=exclude_column
+        )
     where, params = filtered_where(
         [
             ("month", "month = ?"),

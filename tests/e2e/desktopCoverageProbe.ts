@@ -228,7 +228,17 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
     // A fixed action column can cover the values while the document itself fits.
     // Compare the new desktop layout with the original layout using the same probe.
     const essential: Record<string, string[]> = {
-      "billing-quantity-saved": ["负责人", "IACUC", "状态", "更新时间", ...(size.width >= 1440 ? ["伦理到期日"] : [])],
+      "billing-quantity-saved": [
+        "月份",
+        "房间",
+        "项目负责人",
+        "实验负责人",
+        "IACUC",
+        "到期日",
+        "登记人员",
+        "更新时间",
+        "状态",
+      ],
       "billing-settlement": ["IACUC", "金额", "结算状态", "登记人员"],
       "workflow-center": ["办理进度", "归档", "结算金额", ...(size.width >= 1440 ? ["结算单", "报销单"] : [])],
       "technical-service-saved": ["金额（元）", "状态"],

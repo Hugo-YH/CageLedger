@@ -350,9 +350,8 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   }
 
   .quantity-saved-list .quantity-saved-table td .table-cell-text {
-    display: block;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -367,7 +366,7 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 }
 
 [data-feature="billing"] .quantity-saved-row-actions .ant-btn {
-  width: 64px;
+  width: 44px;
 }
 
 .quantity-saved-pagination {

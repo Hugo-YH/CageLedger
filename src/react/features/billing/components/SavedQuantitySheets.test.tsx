@@ -14,11 +14,14 @@ const state = vi.hoisted(() => {
   };
   return {
     list: {
-      data: { items: [{ id: "sheet-1", iacuc: "Z2026001" }] as QuantitySheet[], page: { total: 1 } },
+      data: {
+        items: [{ id: "sheet-1", iacuc: "Z2026001", pi: "王一", owner: "张二；李三" }] as QuantitySheet[],
+        page: { total: 1 },
+      },
       isFetching: false,
       isPending: false,
     },
-    iacucExpiry: { data: { items: [] as Array<{ iacuc: string; projectEndDate: string }> } },
+    iacucExpiry: { data: { items: [{ iacuc: " z2026001 ", projectEndDate: "2020-05-01" }] } },
     pdf,
     selection: {
       allFilteredSelected: false,
@@ -123,6 +126,9 @@ vi.mock("../../../components/ui", () => ({
       <div data-testid="quantity-table">
         {dataSource.map((item, index) => (
           <section key={item.id} aria-label={item.id}>
+            {columns.find(({ key }) => key === "pi")?.render?.(item.pi, item, index)}
+            {columns.find(({ key }) => key === "owner")?.render?.(item.owner, item, index)}
+            {columns.find(({ key }) => key === "projectEndDate")?.render?.(null, item, index)}
             {actions?.render?.(null, item, index)}
           </section>
         ))}
@@ -145,24 +151,31 @@ it("separates the IACUC, settlement lock and expiry and keeps editing on the sam
     expect(columns.map(({ key }) => key)).toEqual([
       "selection",
       "month",
-      "pi",
-      "iacuc",
       "roomName",
-      "lockedForSettlement",
+      "pi",
+      "owner",
+      "iacuc",
+      "projectEndDate",
       "manager",
       "updatedAt",
-      "projectEndDate",
+      "lockedForSettlement",
       "actions",
     ]);
     expect(state.tableRender.mock.lastCall?.[1]).toEqual([
       "iacuc",
       "month",
-      "pi",
       "roomName",
-      "lockedForSettlement",
+      "pi",
+      "owner",
       "projectEndDate",
+      "manager",
+      "updatedAt",
+      "lockedForSettlement",
     ]);
     const card = within(screen.getByRole("region", { name: "sheet-1" }));
+    expect(card.getByText("王一")).toBeVisible();
+    expect(card.getByText("张二、李三")).toBeVisible();
+    expect(card.getByText("2020-05-01 已到期")).toBeVisible();
     expect(card.getByRole("button", { name: "预览" })).toBeEnabled();
     expect(card.getByRole("button", { name: "删除" })).toBeEnabled();
     fireEvent.click(card.getByRole("button", { name: "编辑" }));

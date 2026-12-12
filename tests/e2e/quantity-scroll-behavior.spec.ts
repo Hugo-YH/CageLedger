@@ -11,6 +11,7 @@ test("native saved-list scrolling keeps the sticky toolbar and keyboard focus st
       iacuc: `NATIVE-${index}`,
       month: "2026-09",
       pi: "测试负责人",
+      owner: index % 2 ? "林晓" : "吴晓宁、周清、钱逸",
       manager: "测试登记",
       roomName: "隔离测试房间",
       updatedAt: "2026-09-30T08:00:00Z",
@@ -24,9 +25,11 @@ test("native saved-list scrolling keeps the sticky toolbar and keyboard focus st
   await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
   await openSavedQuantitySheets(page);
   await page.getByLabel("每页显示条数").click();
+  // Keep enough scroll distance for the wheel gesture even when every row fits on one line.
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(20);
+  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(50);
   await page.getByRole("checkbox", { name: "选择 NATIVE-0", exact: true }).check();
   const toolbar = page.locator(".quantity-saved-toolbar");
   await expect(toolbar).toHaveAttribute("data-sticky", "true");

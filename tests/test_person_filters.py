@@ -51,8 +51,16 @@ class PersonFilterTests(unittest.TestCase):
                 "intake_batches",
                 {"id": str(index), "pi": name, "owner": name, "status": "pending_print", "payload": payload},
             )
+            sheet = {**json.loads(payload), "owner": {0: "王一、赵二", 1: "王一", 2: "王一"}.get(index, name)}
             insert(
-                "quantity_sheets", {"id": str(index), "month": "2026-10", "pi": name, "owner": name, "payload": payload}
+                "quantity_sheets",
+                {
+                    "id": sheet["id"],
+                    "month": sheet["month"],
+                    "pi": name,
+                    "owner": sheet["owner"],
+                    "payload": json.dumps(sheet),
+                },
             )
             insert(
                 "billing_candidate_snapshots",
@@ -198,6 +206,25 @@ class PersonFilterTests(unittest.TestCase):
             self.assertEqual(result["page"]["total"], count)
         options = list_quantity_sheet_filter_options(self.conn, self.params(), filtered_where, "pi")
         self.assertEqual({o["value"] for o in options["items"]}, {"陈晓卿", "李壮", "陈晓卿甲"})
+
+    def test_quantity_owner_options_and_filtered_ids_use_the_same_saved_people(self):
+        filters = self.params(
+            columnFilters={"pi": ["陈晓卿"], "owner": ["王一"]}, sortKey="owner", sortDir="desc", limit=1
+        )
+        options = list_quantity_sheet_filter_options(self.conn, filters, filtered_where, "owner")
+        self.assertEqual(
+            {item["value"]: item["count"] for item in options["items"]},
+            {"王一": 2, "赵二": 1, "陈晓卿": 1, "李壮": 1},
+        )
+        for offset, (sheet_id, name) in enumerate([("0", "王一、赵二"), ("2", "王一")]):
+            params = {**filters, "offset": offset}
+            page = list_quantity_sheets_page(self.conn, params, filtered_where)
+            ids = list_quantity_sheets_page(self.conn, params, filtered_where, ids_only=True)
+            self.assertEqual(page["page"]["total"], 2)
+            self.assertEqual(page["items"][0]["owner"], name)
+            self.assertEqual(page["items"][0]["id"], sheet_id)
+            self.assertEqual(ids["items"], [{"id": sheet_id}])
+            self.assertEqual(ids["page"], page["page"])
 
     def test_cached_quantity_person_filter_does_not_repeat_the_name_lookup(self):
         filters = self.params(["陈晓卿"])

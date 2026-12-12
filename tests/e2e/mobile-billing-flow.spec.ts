@@ -103,7 +103,16 @@ async function quantityBatch(page: Page, sheets: Sheet[], snap: Snapshot) {
   await filterSheets(page, sheets, snap, "quantity");
   await expect(page.getByText(/^已选 \d+ 项/)).toHaveCount(0);
   const record = records(page).filter({ hasText: sheets[0].iacuc });
-  await expect(record.locator("dt:visible")).toHaveText(["月份", "负责人", "房间", "状态", "伦理到期日"]);
+  await expect(record.locator("dt:visible")).toHaveText([
+    "月份",
+    "房间",
+    "项目负责人",
+    "实验负责人",
+    "到期日",
+    "登记人员",
+    "更新时间",
+    "状态",
+  ]);
   await expect(record.getByText("结算锁定", { exact: true })).toBeVisible();
   for (const name of ["编辑", "删除"]) await expect(button(record, name)).toBeDisabled();
   await expect(button(record, "预览")).toBeEnabled();

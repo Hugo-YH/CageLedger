@@ -23,7 +23,7 @@ import { useSelectionScope } from "../../../hooks/useSelectionScope";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
 import { openQuantitySheetsPrint } from "../../../print/quantitySheets";
 import { usePdfExport } from "../hooks/usePdfExport";
-import { optionalColumns, useSavedQuantityColumns } from "../hooks/useSavedQuantityColumns";
+import { optionalColumns, quantityFilterLabels, useSavedQuantityColumns } from "../hooks/useSavedQuantityColumns";
 import { useSavedQuantityList } from "../hooks/useSavedQuantityList";
 import { useQuantitySheetSelection } from "../hooks/useQuantitySheetSelection";
 import { SavedQuantitySheetTable } from "./SavedQuantitySheetTable";
@@ -232,7 +232,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
               <ListViewControls
                 refreshing={list.isFetching}
                 filters={filters}
-                labels={optionalColumns}
+                labels={quantityFilterLabels}
                 disabled={blocked || selectingAll}
                 onFiltersChange={(next) => {
                   setFilters(next);

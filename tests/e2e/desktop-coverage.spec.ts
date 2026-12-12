@@ -195,13 +195,14 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     const leading: Partial<Record<WorkspaceView, string[]>> = {
       "billing-quantity-saved": [
         "月份",
-        "负责人",
-        "IACUC",
         "房间",
-        "状态",
+        "项目负责人",
+        "实验负责人",
+        "IACUC",
+        "到期日",
         "登记人员",
         "更新时间",
-        "伦理到期日",
+        "状态",
         "操作",
       ],
       "technical-service-saved": ["月份", "项目负责人", "IACUC", "服务项目", "计费数量", "金额（元）", "状态"],
@@ -268,6 +269,15 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         const month = page.locator(".quantity-saved-table tr[data-row-key] td:nth-child(2) .table-cell-text").first();
         await expect(month).toHaveText(/^\d{4}-\d{2}$/);
         expect(await month.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+        const room = page.locator(".quantity-saved-table tr[data-row-key] td:nth-child(3) .table-cell-text").first();
+        await expect(room).toHaveText("珠江新城小鼠饲养间");
+        expect(await room.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+        await expect(page.locator(".quantity-saved-table tr[data-row-key] td:nth-child(5)").first()).toHaveText(
+          "演示人员",
+        );
+        await page.getByRole("button", { name: "筛选实验负责人", exact: true }).click();
+        await expect(page.getByRole("checkbox", { name: /演示人员/ }).first()).toBeVisible();
+        await page.keyboard.press("Escape");
       }
       if (
         view === "workflow-center" ||
@@ -279,15 +289,22 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         await snap(view, label);
         await page.setViewportSize(viewport);
       }
-      if (view === "billing-settlement" || view === "workflow-center" || view === "intake-batches") {
+      if (
+        view === "billing-quantity-saved" ||
+        view === "billing-settlement" ||
+        view === "workflow-center" ||
+        view === "intake-batches"
+      ) {
         await page.setViewportSize({ width: 390, height: 844 });
         const fields = page.getByRole("article").first().locator("dt:visible");
         await expect(fields).toHaveText(
-          view === "intake-batches"
-            ? ["日期", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "笼卡"]
-            : view === "billing-settlement"
-              ? ["结算月份", "费用类型", "金额", "结算状态"]
-              : ["结算月份", "费用类型", "结算金额", "办理进度", "归档", "结算单", "报销单"],
+          view === "billing-quantity-saved"
+            ? ["月份", "房间", "项目负责人", "实验负责人", "到期日", "登记人员", "更新时间", "状态"]
+            : view === "intake-batches"
+              ? ["日期", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "笼卡"]
+              : view === "billing-settlement"
+                ? ["结算月份", "费用类型", "金额", "结算状态"]
+                : ["结算月份", "费用类型", "结算金额", "办理进度", "归档", "结算单", "报销单"],
         );
         await snap(view, label);
         await page.setViewportSize(viewport);

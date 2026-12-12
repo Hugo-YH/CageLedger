@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Space, Tag, Typography, type TableProps } from "antd";
+import type { ColumnType } from "antd/es/table";
 import { iacucExpiryStatus } from "../../../../domain/iacucValidity";
 import { formatPersonNames } from "../../../../domain/personNames";
 import type { QuantitySheetListItem } from "../../../api/contracts";
@@ -7,26 +8,29 @@ import { useIacucExpiry } from "../../../api/iacuc";
 import { CellText } from "../../../components/ui/CellText";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { QuantityColumnTitle } from "../components/QuantityColumnTitle";
 import type { useQuantitySheetSelection } from "./useQuantitySheetSelection";
 import type { useSavedQuantityList } from "./useSavedQuantityList";
 
 const quantityColumns = [
-  { key: "month", label: "月份", width: 72 },
-  { key: "pi", label: "负责人", width: 102 },
-  { key: "iacuc", label: "IACUC", width: 88 },
-  { key: "roomName", label: "房间", width: 108 },
-  { key: "lockedForSettlement", label: "状态", width: 80 },
-  { key: "manager", label: "登记人员", width: 94 },
-  { key: "updatedAt", label: "更新时间", width: 148 },
+  { key: "month", label: "月份", width: 64, wide: 68 },
+  { key: "roomName", label: "房间", width: 80, wide: 134 },
+  { key: "pi", label: "项目负责人", width: 104, wide: 106 },
+  { key: "owner", label: "实验负责人", width: 104, wide: 106 },
+  { key: "iacuc", label: "IACUC", width: 78, wide: 82 },
+  { key: "projectEndDate", label: "到期日", width: 88, wide: 122 },
+  { key: "manager", label: "登记人员", width: 88, wide: 90 },
+  { key: "updatedAt", label: "更新时间", width: 88, wide: 144 },
+  { key: "lockedForSettlement", label: "状态", width: 74, wide: 76 },
 ] as const;
 
-export const optionalColumns = {
-  roomName: "房间",
-  manager: "登记人员",
-  updatedAt: "更新时间",
-  projectEndDate: "伦理到期日",
-};
+export const quantityFilterLabels = Object.fromEntries(quantityColumns.map(({ key, label }) => [key, label]));
+export const optionalColumns = Object.fromEntries(
+  quantityColumns
+    .filter(({ key }) => ["roomName", "owner", "projectEndDate", "manager", "updatedAt"].includes(key))
+    .map(({ key, label }) => [key, label]),
+);
 
 export function useSavedQuantityColumns({
   listState,
@@ -52,6 +56,7 @@ export function useSavedQuantityColumns({
   const { filters, setFilters, params, setPage, setSort, blocked, data } = listState;
   const { selectingAll, toggle, toggleAll } = selection;
   const total = data?.page.total || 0;
+  const wide = useMediaQuery("(min-width: 1440px)");
   const iacucExpiry = useIacucExpiry();
   const iacucExpiryByCode = useMemo(
     () =>
@@ -62,6 +67,7 @@ export function useSavedQuantityColumns({
     () => [
       {
         key: "selection",
+        fixed: "start",
         width: 40,
         title: (
           <SelectionCheckbox
@@ -88,13 +94,33 @@ export function useSavedQuantityColumns({
           />
         ),
       },
-      ...quantityColumns.map(({ key, label, width }) => {
+      ...quantityColumns.map<ColumnType<QuantitySheetListItem>>(({ key, label, width: compact, wide: expanded }) => {
+        const width = wide ? expanded : compact;
+        if (key === "projectEndDate") {
+          return {
+            key,
+            title: label,
+            width,
+            render: (_, item) => {
+              const endDate = iacucExpiryByCode.get(item.iacuc.trim().toUpperCase());
+              if (!endDate) return "—";
+              const status = iacucExpiryStatus(endDate);
+              return (
+                <Tag color={status.color} style={{ whiteSpace: "normal", maxWidth: "100%" }}>
+                  {status.label}
+                </Tag>
+              );
+            },
+          };
+        }
         if (key === "lockedForSettlement") {
           return {
             key,
             title: label,
             width,
-            render: (_: unknown, item: QuantitySheetListItem) =>
+            fixed: "end",
+            minWidth: compact,
+            render: (_, item) =>
               item.lockedForSettlement ? (
                 <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag>
               ) : (
@@ -123,48 +149,38 @@ export function useSavedQuantityColumns({
             />
           ),
           render: (value: string, item: QuantitySheetListItem) => {
-            if (key === "updatedAt") return formatTime(item.updatedAt);
-            const text = (key === "pi" ? formatPersonNames(value) : value) || "-";
+            if (key === "updatedAt") return <span style={{ whiteSpace: "normal" }}>{formatTime(item.updatedAt)}</span>;
+            const text = (key === "pi" || key === "owner" ? formatPersonNames(value) : value) || "—";
             return mobile ? (
               <span title={text}>{text}</span>
             ) : (
-              <CellText text={text} copyable={key !== "month" && text !== "-"} copyLabel="复制完整内容" />
+              <CellText text={text} copyable={key !== "month" && text !== "—"} copyLabel="复制完整内容" />
             );
           },
         };
       }),
       {
-        key: "projectEndDate",
-        title: "伦理到期日",
-        width: 160,
-        render: (_, item) => {
-          const endDate = iacucExpiryByCode.get(item.iacuc.trim().toUpperCase());
-          if (!endDate) return "—";
-          const { color, label } = iacucExpiryStatus(endDate);
-          return <Tag color={color}>{label}</Tag>;
-        },
-      },
-      {
         key: "actions",
         title: "操作",
-        fixed: "right" as const,
-        width: 222,
-        minWidth: 222,
+        fixed: "end",
+        width: 148,
+        minWidth: 148,
         align: "right",
         render: (_, item) => {
           const writeDisabled = blocked || item.lockedForSettlement;
+          const buttonSize = mobile ? "middle" : "small";
           const preview = () => onPreview(item.id);
           const edit = () => onEdit(item.id);
           const confirmDelete = () => onDelete(item.id);
           return (
-            <Space aria-label={`${item.iacuc}操作`} className="quantity-saved-row-actions" size={8}>
-              <Button color="blue" variant="filled" disabled={blocked} onClick={preview}>
+            <Space aria-label={`${item.iacuc}操作`} className="quantity-saved-row-actions" size={mobile ? 8 : 4}>
+              <Button size={buttonSize} color="blue" variant="filled" disabled={blocked} onClick={preview}>
                 预览
               </Button>
-              <Button type="primary" disabled={writeDisabled} onClick={edit}>
+              <Button size={buttonSize} type="primary" disabled={writeDisabled} onClick={edit}>
                 编辑
               </Button>
-              <Button danger disabled={writeDisabled} onClick={confirmDelete}>
+              <Button size={buttonSize} danger disabled={writeDisabled} onClick={confirmDelete}>
                 删除
               </Button>
             </Space>
@@ -191,6 +207,7 @@ export function useSavedQuantityColumns({
       toggle,
       toggleAll,
       total,
+      wide,
     ],
   );
 }
