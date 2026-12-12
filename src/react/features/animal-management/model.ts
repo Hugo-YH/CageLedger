@@ -54,8 +54,7 @@ export function inspectionCatalogSummary(catalog: InspectionCatalogResponse): In
   };
 }
 
-export function categoryLabel(item: InspectionCatalogNode, nodes: InspectionCatalogNode[]) {
-  const byId = new Map(nodes.map((node) => [String(node.id), node]));
+function categoryLabel(item: InspectionCatalogNode, byId: ReadonlyMap<string, InspectionCatalogNode>) {
   let current = byId.get(String(item.parentId));
   let fallback = "其他检查项";
   while (current) {
@@ -67,10 +66,13 @@ export function categoryLabel(item: InspectionCatalogNode, nodes: InspectionCata
 }
 
 export function groupedItems(nodes: InspectionCatalogNode[], moduleCode: InspectionModuleCode) {
+  const byId = new Map(nodes.map((node) => [String(node.id), node]));
   const groups = new Map<string, InspectionCatalogNode[]>();
   for (const item of catalogItems(nodes, moduleCode)) {
-    const label = categoryLabel(item, nodes);
-    groups.set(label, [...(groups.get(label) || []), item]);
+    const label = categoryLabel(item, byId);
+    const group = groups.get(label);
+    if (group) group.push(item);
+    else groups.set(label, [item]);
   }
   return [...groups.entries()];
 }
@@ -177,6 +179,20 @@ export function inspectionOutcome(answer?: Pick<InspectionAnswer, "outcome" | "s
 
 export function inspectionAnswerKey(moduleCode: InspectionModuleCode, nodeCode: string) {
   return `${moduleCode}:${nodeCode}`;
+}
+
+/** Only the basic and advanced items require answers on submission. */
+export function requiredInspectionProgress(
+  modules: InspectionModuleCode[],
+  nodes: InspectionCatalogNode[],
+  answers: Record<string, InspectionAnswer>,
+) {
+  // The catalog can interleave categories. Follow the sections in the same order as InspectionModuleForm.
+  const required = modules.flatMap((code) =>
+    code === "abnormalAnimalAssessment" ? [] : groupedItems(nodes, code).flatMap(([, items]) => items),
+  );
+  const pending = required.filter((node) => !answers[inspectionAnswerKey(node.moduleCode, node.code)]);
+  return { total: required.length, confirmed: required.length - pending.length, firstPending: pending[0] };
 }
 
 let inMemoryResumeInspectionId = "";

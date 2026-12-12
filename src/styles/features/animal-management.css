@@ -55,14 +55,6 @@
   display: none;
 }
 
-.inspection-context-grid {
-  display: grid;
-  grid-template-columns: minmax(220px, 0.72fr) minmax(0, 2fr);
-  gap: 16px;
-  align-items: stretch;
-}
-
-.inspection-room-picker > label,
 .inspection-finding-fields > label,
 .list-toolbar > label,
 .inspection-finding-dialog label {
@@ -71,12 +63,6 @@
   color: var(--ink-muted);
   font-weight: 600;
   font-size: 14px;
-}
-
-.inspection-room-picker {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
 }
 
 .inspection-section + .inspection-section {

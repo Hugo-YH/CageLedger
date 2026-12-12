@@ -5,12 +5,15 @@ import { ResponsiveSelector as Selector } from "../../components/ui/ResponsiveSe
 import { Tag as MobileTag, Empty as MobileEmpty } from "antd-mobile";
 import { useSaveWorkspaceScroll, useWorkspaceMemory, useWorkspaceListScroll } from "../../state/workspaceMemory";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Alert, Card, Empty, Form, Tag } from "antd";
+import { Alert, Card, Empty, Segmented, Tag } from "antd";
 import type { InspectionModuleCode, SessionUser } from "../../api/contracts";
 import { useAnimalInspections } from "../../api/animalManagement";
 import { useInspectionPdfDownload } from "./useInspectionPdfDownload";
 import { PageSkeleton, PageState, Pager, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { ActionButton } from "../../components/ui/ActionButton";
+import { CellText } from "../../components/ui/CellText";
+import { ListViewControls } from "../../components/ui/ListViewControls";
+import { useListPresentation } from "../../components/ui/useListPresentation";
 import { MobilePage } from "../../components/ui/MobilePage";
 import { DataTable, ListRefreshStatus, ModalPresence, RowActions } from "../../components/ui";
 import { queryKeys } from "../../api/queryKeys";
@@ -23,6 +26,7 @@ import { InspectionDetailDialog } from "./InspectionDetailDialog";
 import { pageSize, moduleLabel, formatDate } from "./inspectionListFormatting";
 
 const listKey = "animal-inspection-records";
+const optionalColumns = { moduleCodes: "评估模块", creator: "巡检人", updatedAt: "更新时间" };
 const statusOptions = [
   { label: "草稿", value: "draft" },
   { label: "已提交", value: "submitted" },
@@ -43,6 +47,8 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
   const [sortKey, setSortKey] = useWorkspaceMemory(`${listKey}:sortKey`, "updatedAt");
   const [sortDir, setSortDir] = useWorkspaceMemory<"asc" | "desc">(`${listKey}:sortDir`, "desc");
   const [selectedId, setSelectedId] = useState("");
+  const applied = { room: room ? [room] : [], status: status ? [status] : [] };
+  const presentation = useListPresentation(listKey, optionalColumns, applied, { key: sortKey, dir: sortDir });
   const params = { limit: pageSize, offset, room, status, sortKey, sortDir };
   const query = useAnimalInspections(params);
   const retained = useRetainedListData(query, queryKeys.animalInspections(params), "inspection-records");
@@ -69,6 +75,14 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
     setOffset(0);
   }
 
+  function sortOrder(key: string) {
+    return key !== sortKey ? null : sortDir === "asc" ? ("ascend" as const) : ("descend" as const);
+  }
+
+  function textCell(value: string) {
+    return isMobile ? value : <CellText text={value || "—"} />;
+  }
+
   const refreshStatus = <ListRefreshStatus active={query.isFetching} />;
   const feedback = (
     <>
@@ -92,9 +106,10 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
     <Select
       aria-label="饲养间"
       allowClear
-      className="min-select-control"
+      className={isMobile ? "min-select-control" : "inspection-list-room"}
       options={(retained.data?.filterOptions.rooms || []).map((item) => ({ label: item, value: item }))}
       placeholder="全部饲养间"
+      showSearch={isMobile ? undefined : { optionFilterProp: "label" }}
       style={isMobile ? { width: "100%" } : undefined}
       value={room || undefined}
       onChange={(value) => {
@@ -128,19 +143,30 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
       </div>
     </div>
   ) : (
-    <Form className="inspection-list-filters" component="div" layout="inline">
-      <Form.Item label="饲养间">{roomFilter}</Form.Item>
-      <Form.Item label="状态">
-        <Select
-          allowClear
-          className="min-select-control"
-          options={statusOptions}
-          placeholder="全部状态"
-          value={status || undefined}
-          onChange={changeStatus}
-        />
-      </Form.Item>
-    </Form>
+    <ListViewControls
+      filters={applied}
+      labels={{ room: "饲养间", status: "状态" }}
+      valueLabels={{ status: Object.fromEntries(statusOptions.map(({ value, label }) => [value, label])) }}
+      emptyHint="全部巡检记录"
+      onFiltersChange={(next) => {
+        setRoom(next.room?.[0] || "");
+        changeStatus(next.status?.[0]);
+      }}
+      density={presentation.density}
+      onDensity={presentation.setDensity}
+      presentation={presentation}
+      scope={
+        <>
+          {roomFilter}
+          <Segmented<string>
+            aria-label="状态"
+            options={[{ label: "全部状态", value: "" }, ...statusOptions]}
+            value={status}
+            onChange={changeStatus}
+          />
+        </>
+      }
+    />
   );
   const Panel = isMobile ? "div" : Card;
   const Blank = isMobile ? MobileEmpty : Empty;
@@ -187,18 +213,34 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                 mobileSummary={["room", "status", "moduleCodes", "creator", "updatedAt", "findings"]}
                 className="inspection-table"
                 resizeKey="inspection-records"
+                presentation={presentation}
+                size={presentation.density}
+                sortDirections={["ascend", "descend", "ascend"]}
+                tableLayout="fixed"
                 columns={[
-                  { title: "饲养间", dataIndex: "roomName", key: "room", sorter: true },
+                  {
+                    title: "饲养间",
+                    dataIndex: "roomName",
+                    key: "room",
+                    sorter: true,
+                    sortOrder: sortOrder("room"),
+                    width: 152,
+                    render: textCell,
+                  },
                   {
                     title: "评估模块",
                     dataIndex: "moduleCodes",
-                    render: (codes: InspectionModuleCode[]) => codes.map(moduleLabel).join("、"),
+                    width: 176,
+                    render: (codes: InspectionModuleCode[]) => textCell(codes.map(moduleLabel).join("、")),
                   },
                   {
                     title: "状态",
                     dataIndex: "status",
                     key: "status",
                     sorter: true,
+                    sortOrder: sortOrder("status"),
+                    width: 104,
+                    minWidth: 96,
                     render: (value: string) =>
                       isMobile ? (
                         <MobileTag color={value === "draft" ? "warning" : "success"}>
@@ -208,14 +250,37 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                         <Tag color={value === "draft" ? "gold" : "green"}>{value === "draft" ? "草稿" : "已提交"}</Tag>
                       ),
                   },
-                  { title: "巡检人", dataIndex: "createdByName", key: "creator", sorter: true },
-                  { title: "更新时间", dataIndex: "updatedAt", key: "updatedAt", sorter: true, render: formatDate },
-                  { title: "异常", key: "findings", render: (_, item) => `${item.findingSummary?.total || 0} 项` },
+                  {
+                    title: "巡检人",
+                    dataIndex: "createdByName",
+                    key: "creator",
+                    sorter: true,
+                    sortOrder: sortOrder("creator"),
+                    width: 120,
+                    render: textCell,
+                  },
+                  {
+                    title: "更新时间",
+                    dataIndex: "updatedAt",
+                    key: "updatedAt",
+                    sorter: true,
+                    sortOrder: sortOrder("updatedAt"),
+                    width: 168,
+                    render: formatDate,
+                  },
+                  {
+                    title: "异常",
+                    key: "findings",
+                    width: 88,
+                    align: "right",
+                    render: (_, item) => `${item.findingSummary?.total || 0} 项`,
+                  },
                   {
                     title: "操作",
                     key: "actions",
                     fixed: "right",
                     width: 256,
+                    minWidth: 256,
                     render: (_, item) => (
                       <RowActions
                         ariaLabel={`${item.roomName}巡检记录更多操作`}
@@ -223,17 +288,23 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                           {
                             icon: <ActionIcon name="download" />,
                             key: `export-${item.id}`,
-                            label: pdf.pendingId === item.id ? "正在导出 PDF…" : "导出 PDF",
+                            label: isMobile && pdf.pendingId === item.id ? "正在导出 PDF…" : "导出 PDF",
+                            loading: !isMobile && pdf.pendingId === item.id,
                             disabled: retained.blocked || Boolean(pdf.pendingId),
                             onClick: () => void pdf.download(item.id),
                           },
                         ]}
                       >
-                        <Button disabled={retained.blocked} onClick={() => setSelectedId(item.id)}>
+                        <Button
+                          size={isMobile ? undefined : "small"}
+                          disabled={retained.blocked}
+                          onClick={() => setSelectedId(item.id)}
+                        >
                           详情
                         </Button>
                         {item.status === "draft" && item.createdBy === user.id ? (
                           <Button
+                            size={isMobile ? undefined : "small"}
                             disabled={retained.blocked}
                             onClick={() => {
                               setResumeInspectionId(item.id);
@@ -248,10 +319,19 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                   },
                 ]}
                 dataSource={items}
-                locale={{ emptyText: <Blank description="暂无巡检记录" /> }}
+                locale={{
+                  emptyText: (
+                    <Blank
+                      description={
+                        !isMobile && !retained.blocked && (room || status)
+                          ? "没有符合当前筛选的巡检记录"
+                          : "暂无巡检记录"
+                      }
+                    />
+                  ),
+                }}
                 pagination={false}
                 rowKey="id"
-                scroll={{ x: 920 }}
                 onChange={(_, __, sorter) => {
                   const result = Array.isArray(sorter) ? sorter[0] : sorter;
                   const key = String(result?.columnKey || "");

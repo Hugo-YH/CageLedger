@@ -1,10 +1,11 @@
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
+import { ResponsiveInput } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useMemo, useState } from "react";
 import type { Key } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Alert, Card, Form, Segmented, Space, Tag, Tree, TreeSelect, Typography } from "antd";
+import { Alert, Card, Empty, Form, Segmented, Space, Tag, Tree, TreeSelect, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 
 import { createClientId } from "../../../domain/id";
@@ -43,6 +44,15 @@ function parentPaths(nodes: ParentOption[], path = ""): Array<{ value: string; l
   });
 }
 
+function searchTree(nodes: CatalogTreeNode[], search: string): CatalogTreeNode[] {
+  if (!search) return nodes;
+  return nodes.flatMap((node) => {
+    if (node.title.toLowerCase().includes(search) || node.key.toLowerCase().includes(search)) return [node];
+    const children = searchTree(node.children ?? [], search);
+    return children.length ? [{ ...node, children }] : [];
+  });
+}
+
 export function InspectionCatalogEditor({
   draft,
   onExit,
@@ -67,6 +77,8 @@ export function InspectionCatalogEditor({
   }));
   const [savedUpdatedAt, setSavedUpdatedAt] = useState(draft.version.updatedAt);
   const [moduleFilter, setModuleFilter] = useState<string>("");
+  const [query, setQuery] = useState("");
+  const search = mobile ? "" : query.trim().toLowerCase();
   const [formState, setFormState] = useState<{ node: InspectionCatalogNode; isNew: boolean } | null>(null);
   const [selectedCode, setSelectedCode] = useState<string>("");
   const [addOpen, setAddOpen] = useState(false);
@@ -83,6 +95,7 @@ export function InspectionCatalogEditor({
       catalogTreeData(working.modules, working.nodes, (moduleFilter || undefined) as InspectionModuleCode | undefined),
     [working.modules, working.nodes, moduleFilter],
   );
+  const results = useMemo(() => searchTree(treeData, search), [treeData, search]);
   const parentOptions = useMemo(
     () => selectableParents(catalogTreeData(working.modules, working.nodes, addModule)[0]?.children ?? []),
     [working.modules, working.nodes, addModule],
@@ -227,12 +240,26 @@ export function InspectionCatalogEditor({
           </Typography.Text>
         }
         filters={
-          <Segmented
-            className="inspection-editor-module-filter"
-            options={moduleOptions}
-            value={moduleFilter}
-            onChange={(value) => setModuleFilter(String(value))}
-          />
+          <>
+            <Segmented
+              aria-label="筛选巡检模块"
+              className="inspection-editor-module-filter"
+              options={moduleOptions}
+              value={moduleFilter}
+              onChange={(value) => setModuleFilter(String(value))}
+            />
+            {!mobile && (
+              <ResponsiveInput
+                aria-label="查找目录条目"
+                className="inspection-editor-search"
+                placeholder="输入名称或编号查找条目"
+                prefix={<ActionIcon name="search" />}
+                allowClear
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            )}
+          </>
         }
         actions={
           <>
@@ -264,16 +291,21 @@ export function InspectionCatalogEditor({
       />
       <Card className="animal-ant-card inspection-editor-panel">
         <div className="inspection-editor-body">
-          <Tree
-            className="inspection-editor-tree"
-            treeData={treeData}
-            defaultExpandAll
-            showLine
-            selectable
-            selectedKeys={selectedCode ? [selectedCode] : []}
-            titleRender={treeTitle}
-            onSelect={handleTreeSelect}
-          />
+          {results.length ? (
+            <Tree
+              key={search}
+              className="inspection-editor-tree"
+              treeData={results}
+              defaultExpandAll
+              showLine
+              selectable
+              selectedKeys={selectedCode ? [selectedCode] : []}
+              titleRender={treeTitle}
+              onSelect={handleTreeSelect}
+            />
+          ) : (
+            <Empty description="当前模块没有匹配的条目" />
+          )}
         </div>
         <ModalPresence>
           {formState ? (

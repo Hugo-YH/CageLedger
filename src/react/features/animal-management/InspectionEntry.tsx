@@ -1,6 +1,6 @@
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ResponsiveSelector as MobileSelector } from "../../components/ui/ResponsiveSelector";
 import { Card as MobileCard, Form as MobileForm } from "antd-mobile";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
@@ -16,7 +16,7 @@ import type { WorkspaceView } from "../../state/ui";
 import { FindingCaptureDialog, ReferenceImageDialog, type ReferencePreview } from "./InspectionDialogs";
 import { InspectionModuleForm } from "./InspectionModuleForms";
 import { useInspectionEntryEditor } from "./useInspectionEntryEditor";
-import { inspectionAnswerKey, inspectionFacilityLabel, MODULE_LABELS } from "./model";
+import { inspectionAnswerKey, inspectionFacilityLabel, MODULE_LABELS, requiredInspectionProgress } from "./model";
 
 const moduleOrder: InspectionModuleCode[] = ["basicAssessment", "advancedAssessment", "abnormalAnimalAssessment"];
 
@@ -28,6 +28,7 @@ const MODULE_ANNOTATIONS: Partial<Record<InspectionModuleCode, string>> = {
 
 export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) => void }) {
   const isMobile = useIsMobileLayout();
+  const revealPending = useRef<() => void>(null);
   const [findingDraft, setFindingDraft] = useState<InspectionCatalogNode | null>(null);
   const [referencePreview, setReferencePreview] = useState<ReferencePreview | null>(null);
   const {
@@ -74,6 +75,7 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
 
   if (catalog.isLoading || bootstrap.isLoading || !ready) return <PageSkeleton label="巡检工作区" variant="form" />;
 
+  const progress = isMobile ? undefined : requiredInspectionProgress(modules, catalogNodes, answers);
   const facilityField = (
     <Select
       aria-label="设施"
@@ -96,6 +98,7 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
       disabled={!facility}
       className="inspection-room-select"
       id="inspection-room"
+      showSearch={isMobile ? undefined : { optionFilterProp: "label" }}
       options={[
         { label: facility ? "请选择饲养间" : "请先选择设施", value: "" },
         ...facilityRooms.map((room) => ({ label: room.name, value: room.id })),
@@ -140,8 +143,12 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
             </MobileForm>
           ) : (
             <Form className="inspection-room-picker" component="div" layout="vertical">
-              <Form.Item label="设施">{facilityField}</Form.Item>
-              <Form.Item label="饲养间">{roomField}</Form.Item>
+              <Form.Item label="设施" htmlFor="inspection-facility" required>
+                {facilityField}
+              </Form.Item>
+              <Form.Item label="饲养间" htmlFor="inspection-room" required>
+                {roomField}
+              </Form.Item>
             </Form>
           )}
           {isMobile ? (
@@ -168,6 +175,11 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
           key={moduleCode}
           moduleCode={moduleCode}
           nodes={catalogNodes}
+          pending={
+            progress?.firstPending?.moduleCode === moduleCode
+              ? { node: progress.firstPending, reveal: revealPending }
+              : undefined
+          }
           onAnswer={updateAnswer}
           onMarkNormal={markNodesNormal}
           onFinding={setFindingDraft}
@@ -236,18 +248,42 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
         ariaLabel="巡检录入操作"
         title="动物巡检"
         sticky
+        context={
+          progress && (
+            <span className="inspection-entry-progress" aria-live="polite">
+              {progress.total > 0 ? (
+                <Tag color={progress.firstPending ? "processing" : "success"}>
+                  必填结论已确认 {progress.confirmed}/{progress.total}
+                </Tag>
+              ) : modules.includes("abnormalAnimalAssessment") ? (
+                "按需记录异常动物评估"
+              ) : modules.length ? (
+                "当前模块暂无巡检条目"
+              ) : (
+                "请选择评估模块"
+              )}
+            </span>
+          )
+        }
         actions={
-          <AsyncActionButton
-            icon={<ActionIcon name="save" />}
-            className="secondary inspection-save-draft"
-            type="button"
-            pending={save.isPending}
-            pendingLabel="保存中..."
-            disabled={busy || submit.isPending || uploadingPhotos || pendingPhotos.length > 0}
-            onClick={() => void saveDraft()}
-          >
-            保存草稿
-          </AsyncActionButton>
+          <>
+            {progress?.firstPending && (
+              <Button icon={<ActionIcon name="search" />} onClick={() => revealPending.current?.()}>
+                定位待确认项
+              </Button>
+            )}
+            <AsyncActionButton
+              icon={<ActionIcon name="save" />}
+              className="secondary inspection-save-draft"
+              type="button"
+              pending={save.isPending}
+              pendingLabel="保存中..."
+              disabled={busy || submit.isPending || uploadingPhotos || pendingPhotos.length > 0}
+              onClick={() => void saveDraft()}
+            >
+              保存草稿
+            </AsyncActionButton>
+          </>
         }
         primaryAction={
           <AsyncActionButton

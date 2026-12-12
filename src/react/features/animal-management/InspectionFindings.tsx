@@ -1,28 +1,34 @@
-import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useState } from "react";
 import { ResponsiveSelector as Selector } from "../../components/ui/ResponsiveSelector";
 import { Card as MobileCard, Empty as MobileEmpty, List as MobileList, Tag as MobileTag } from "antd-mobile";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Card, Empty, Form, Tag } from "antd";
+import { Card, Empty, Segmented, Tag } from "antd";
 import type { InspectionFindingSummary } from "../../api/contracts";
 import { useAnimalFindings } from "../../api/animalManagement";
 import { PageSkeleton, PageState, Pager, WorkspaceToolbar } from "../../components/WorkspaceUi";
 import { MobilePage } from "../../components/ui/MobilePage";
+import { CellText } from "../../components/ui/CellText";
+import { ListViewControls } from "../../components/ui/ListViewControls";
+import { useListPresentation } from "../../components/ui/useListPresentation";
 import { DataTable, ListRefreshStatus, ModalPresence } from "../../components/ui";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import type { WorkspaceView } from "../../state/ui";
 import { FindingDialog } from "./InspectionFindingDialog";
-import { FINDING_STATUS_LABELS, findingLocation } from "./model";
+import { FINDING_STATUS_LABELS, findingLocation, MODULE_LABELS } from "./model";
 import { InspectionListError } from "./InspectionListError";
 import { pageSize, findingStatusColor } from "./inspectionListFormatting";
+
+const optionalColumns = { moduleCode: "评估模块", responsibleName: "责任人" };
 
 export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceView) => void }) {
   const isMobile = useIsMobileLayout();
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState("");
+  const applied = { status: status ? [status] : [] };
+  const presentation = useListPresentation("inspection-findings", optionalColumns, applied);
   const [selected, setSelected] = useState<InspectionFindingSummary | null>(null);
   const params = { limit: pageSize, offset, status };
   const query = useAnimalFindings(params);
@@ -48,20 +54,24 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
       onChange={([value]) => changeStatus(value)}
     />
   ) : (
-    <Form className="inspection-list-filters" component="div" layout="inline">
-      <Form.Item label="处置状态">
-        <Select
-          allowClear
-          className="min-select-control"
-          options={statuses}
-          placeholder="全部状态"
-
-          value={status || undefined}
+    <ListViewControls
+      filters={applied}
+      labels={{ status: "处置状态" }}
+      valueLabels={{ status: FINDING_STATUS_LABELS }}
+      emptyHint="全部异常处置项"
+      onFiltersChange={(next) => changeStatus(next.status?.[0])}
+      density={presentation.density}
+      onDensity={presentation.setDensity}
+      presentation={presentation}
+      scope={
+        <Segmented<string>
+          aria-label="处置状态"
+          options={[{ label: "全部状态", value: "" }, ...statuses]}
+          value={status}
           onChange={changeStatus}
         />
-      </Form.Item>
-      {refreshStatus}
-    </Form>
+      }
+    />
   );
   if (isMobile) {
     const findings = retained.data?.items || [];
@@ -157,7 +167,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
           feature: "animal-management",
         }}
       >
-        <WorkspaceToolbar title="异常处置" ariaLabel="异常处置" filters={filters} />
+        <WorkspaceToolbar title="异常处置" ariaLabel="异常处置" context={refreshStatus} filters={filters} />
         {feedback}
         <Card className="animal-ant-card inspection-list-panel">
           {!retained.data ? (
@@ -171,24 +181,67 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
               <DataTable
                 className="inspection-table"
                 resizeKey="inspection-findings"
+                presentation={presentation}
+                size={presentation.density}
+                tableLayout="fixed"
                 columns={[
-                  { title: "饲养间", dataIndex: "roomName" },
-                  { title: "异常项目", dataIndex: "nodeCode" },
-                  { title: "位置/动物", render: (_, item) => findingLocation(item) },
+                  {
+                    title: "饲养间",
+                    dataIndex: "roomName",
+                    width: 136,
+                    render: (value: string) => <CellText text={value || "—"} />,
+                  },
+                  {
+                    title: "评估模块",
+                    dataIndex: "moduleCode",
+                    width: 160,
+                    render: (_, item) => <CellText text={MODULE_LABELS[item.moduleCode] || "—"} />,
+                  },
+                  {
+                    title: "异常项目",
+                    dataIndex: "nodeCode",
+                    width: 176,
+                    render: (value: string) => (
+                      <CellText text={value || "—"} copyable={Boolean(value)} copyLabel="复制异常项目编号" />
+                    ),
+                  },
+                  {
+                    title: "位置/动物",
+                    key: "location",
+                    width: 184,
+                    render: (_, item) => <CellText text={findingLocation(item)} />,
+                  },
                   {
                     title: "状态",
+                    key: "status",
+                    width: 96,
+                    minWidth: 88,
                     render: (_, item) => (
                       <Tag color={findingStatusColor(item.status)}>{FINDING_STATUS_LABELS[item.status]}</Tag>
                     ),
                   },
-                  { title: "复查日期", dataIndex: "recheckDueAt", render: (value: string | undefined) => value || "-" },
+                  {
+                    title: "责任人",
+                    dataIndex: "responsibleName",
+                    width: 112,
+                    render: (value: string | undefined) => <CellText text={value || "—"} />,
+                  },
+                  {
+                    title: "复查日期",
+                    dataIndex: "recheckDueAt",
+                    width: 124,
+                    render: (value: string | undefined) => value || "-",
+                  },
                   {
                     title: "操作",
+                    key: "actions",
                     fixed: "right",
-                    width: 96,
+                    width: 88,
+                    minWidth: 80,
                     render: (_, item) => (
                       <Button
                         type="primary"
+                        size="small"
                         disabled={retained.blocked}
                         onClick={() => {
                           if (!retained.blocked) setSelected(item);
@@ -200,10 +253,15 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                   },
                 ]}
                 dataSource={retained.data?.items || []}
-                locale={{ emptyText: <Empty description="当前没有异常处置项" /> }}
+                locale={{
+                  emptyText: (
+                    <Empty
+                      description={!retained.blocked && status ? "没有符合当前筛选的异常处置项" : "当前没有异常处置项"}
+                    />
+                  ),
+                }}
                 pagination={false}
                 rowKey="id"
-                scroll={{ x: 760 }}
               />
               <Pager
                 onPage={(next) => setOffset((next - 1) * page.limit)}

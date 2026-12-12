@@ -1,3 +1,26 @@
+.inspection-published-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
+.inspection-published-list {
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.inspection-published-item + .inspection-published-item {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.animal-management-workspace .inspection-editor-search {
+  width: min(280px, 100%);
+}
+
 .inspection-editor-body {
   border: 1px solid var(--line);
   border-radius: 8px;

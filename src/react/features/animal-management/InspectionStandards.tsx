@@ -12,10 +12,12 @@ import {
 } from "../../api/animalManagement";
 import { PageSkeleton, PageState } from "../../components/WorkspaceUi";
 import { CommandBar } from "../../components/ui";
+import { ModalPresence } from "../../components/ui/ModalPresence";
 import { MobilePage } from "../../components/ui/MobilePage";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import type { WorkspaceView } from "../../state/ui";
 import { InspectionCatalogEditor } from "./InspectionCatalogEditor";
+import { InspectionPublishedItems, type PublishedModule } from "./InspectionPublishedItems";
 import { InspectionVersionHistoryModal } from "./InspectionVersionHistoryModal";
 import { inspectionCatalogSummary } from "./model";
 
@@ -37,6 +39,7 @@ export function InspectionStandards({
   const isAdmin = user.role === "admin";
   const [editing, setEditing] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [published, setPublished] = useState<PublishedModule | null>(null);
   const catalog = useAnimalInspectionCatalogSummary(inspectionCatalogSummary);
   const draftStatus = useAnimalInspectionCatalogDraftStatus(isAdmin);
   const draft = useAnimalInspectionCatalogDraft(isAdmin && editing);
@@ -73,7 +76,7 @@ export function InspectionStandards({
           action={<Button onClick={() => void draftStatus.refetch()}>重试</Button>}
         />
       ) : null}
-      {draftStatus.data?.hasDraft ? (
+      {isAdmin && draftStatus.data?.hasDraft ? (
         <Alert
           className="inspection-draft-banner"
           type="info"
@@ -81,7 +84,12 @@ export function InspectionStandards({
           title="存在未发布的草稿"
           description="当前目录已有保存但未发布的修改，发布后录入表单与标准页将同步更新。"
           action={
-            <Button icon={<ActionIcon name="edit" />} size="small" type="primary" onClick={() => setEditing(true)}>
+            <Button
+              icon={<ActionIcon name="edit" />}
+              size="small"
+              type={isMobile ? "primary" : "default"}
+              onClick={() => setEditing(true)}
+            >
               继续编辑
             </Button>
           }
@@ -134,7 +142,9 @@ export function InspectionStandards({
             <Descriptions.Item label="导入时间">
               {catalog.data.version.imported_at.replace("T", " ").slice(0, 16)}
             </Descriptions.Item>
-            <Descriptions.Item label="来源">{catalog.data.version.source}</Descriptions.Item>
+            <Descriptions.Item label="来源" span={2}>
+              {catalog.data.version.source}
+            </Descriptions.Item>
           </Descriptions>
         )}
         <Alert
@@ -163,17 +173,32 @@ export function InspectionStandards({
           <Row className="inspection-standard-list" gutter={[16, 16]}>
             {catalog.data.modules.map((module) => (
               <Col key={module.code} lg={8} md={12} xs={24}>
-                <Card size="small">
-                  <Typography.Text type="secondary">巡检模块</Typography.Text>
-                  <Typography.Title level={4}>{module.name}</Typography.Title>
+                <Card size="small" classNames={{ body: "inspection-standard-body" }}>
+                  <Typography.Title level={4} style={{ margin: 0 }}>
+                    {module.name}
+                  </Typography.Title>
                   <Typography.Paragraph type="secondary">{module.description}</Typography.Paragraph>
-                  <Tag color="blue">{catalog.data.moduleItemCounts[module.code]} 个巡检条目</Tag>
+                  <div className="inspection-standard-actions">
+                    <Tag color="blue">{catalog.data.moduleItemCounts[module.code]} 个巡检条目</Tag>
+                    <Button
+                      icon={<ActionIcon name="document" />}
+                      aria-label={`查看${module.name}条目`}
+                      onClick={() =>
+                        setPublished({ code: module.code, name: module.name, version: catalog.data.version.version })
+                      }
+                    >
+                      查看条目
+                    </Button>
+                  </div>
                 </Card>
               </Col>
             ))}
           </Row>
         )}
       </Panel>
+      <ModalPresence>
+        {published ? <InspectionPublishedItems module={published} onClose={() => setPublished(null)} /> : null}
+      </ModalPresence>
       {isAdmin ? <InspectionVersionHistoryModal open={versionsOpen} onClose={() => setVersionsOpen(false)} /> : null}
     </>
   );

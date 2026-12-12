@@ -396,12 +396,7 @@
 }
 
 @media (width <= 1000px) {
-  .inspection-context-grid,
   .inspection-node {
-    grid-template-columns: 1fr;
-  }
-
-  .inspection-module-picker {
     grid-template-columns: 1fr;
   }
 }

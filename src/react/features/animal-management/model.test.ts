@@ -7,6 +7,7 @@ import {
   inspectionAnswerKey,
   inspectionFacilityLabel,
   inspectionOutcome,
+  requiredInspectionProgress,
   resumeInspectionId,
   setResumeInspectionId,
 } from "./model";
@@ -56,6 +57,40 @@ describe("animal inspection model", () => {
     expect(inspectionAnswerKey("abnormalAnimalAssessment", "abnormal_01_01")).toBe(
       "abnormalAnimalAssessment:abnormal_01_01",
     );
+  });
+
+  it("counts the selected required modules in form order, including legacy answers but excluding optional checks", () => {
+    const optional: InspectionCatalogNode = { ...nodes[1], moduleCode: "abnormalAnimalAssessment", code: "optional" };
+    const all = [optional, ...nodes];
+    const result = requiredInspectionProgress(
+      ["advancedAssessment", "abnormalAnimalAssessment", "basicAssessment"],
+      all,
+      {
+        "basicAssessment:basic_01_01": { moduleCode: "basicAssessment", nodeCode: "basic_01_01", score: 1 },
+      },
+    );
+    expect(result).toEqual({ confirmed: 1, total: 2, firstPending: nodes[2] });
+    expect(requiredInspectionProgress(["abnormalAnimalAssessment"], all, {})).toEqual({
+      total: 0,
+      confirmed: 0,
+      firstPending: undefined,
+    });
+  });
+
+  it("finishes the current section before advancing when the catalog interleaves categories", () => {
+    const otherCategory = { ...nodes[0], id: "other", code: "basic_02", name: "活动" };
+    const otherFirst = { ...nodes[1], id: "other-first", parentId: "other", code: "basic_02_01", name: "活动情况" };
+    const second = { ...nodes[1], id: "second", code: "basic_01_02", name: "饲养空间" };
+    const interleaved = [nodes[0], otherCategory, nodes[1], otherFirst, second];
+    const firstAnswer = { moduleCode: nodes[1].moduleCode, nodeCode: nodes[1].code, score: 3 } as const;
+    const answers = { "basicAssessment:basic_01_01": firstAnswer };
+    expect(requiredInspectionProgress(["basicAssessment"], interleaved, answers).firstPending).toBe(second);
+    expect(
+      requiredInspectionProgress(["basicAssessment"], interleaved, {
+        ...answers,
+        "basicAssessment:basic_01_02": { ...firstAnswer, nodeCode: second.code },
+      }).firstPending,
+    ).toBe(otherFirst);
   });
 
   it("shows facility names in Chinese", () => {

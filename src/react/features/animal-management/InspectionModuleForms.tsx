@@ -1,8 +1,7 @@
-import { memo, useMemo } from "react";
+import { memo, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Card, Collapse, Space, Tag, type CollapseProps } from "antd";
 import { RightOutlined } from "@ant-design/icons";
-import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 import type { InspectionAnswer, InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { HelpTooltip } from "../../components/Tooltip";
@@ -23,26 +22,23 @@ const MODULE_ANNOTATIONS: Partial<Record<InspectionModuleCode, string>> = {
 
 const inspectionCollapseStyles = { title: { flex: 1, minWidth: 0 } };
 
-// In header mode rc-collapse makes its icon a second, unnamed button. Keep
-// the mobile chevron inside the keyboard-operable title, separate from extra.
+// Keep one named disclosure per heading, separate from the bulk action.
 function InspectionCollapse({ items, ...props }: CollapseProps) {
-  const mobile = useIsMobileLayout();
-  const panels = mobile
-    ? items?.map((item) => ({
-        ...item,
-        showArrow: false,
-        label: (
-          <>
-            {item.label}
-            <RightOutlined aria-hidden className="inspection-disclosure-chevron" />
-          </>
-        ),
-      }))
-    : items;
+  const panels = items?.map((item) => ({
+    ...item,
+    showArrow: false,
+    label: (
+      <>
+        {item.label}
+        <RightOutlined aria-hidden className="inspection-disclosure-chevron" />
+      </>
+    ),
+  }));
   return (
     <Collapse
       {...props}
       items={panels}
+      classNames={{ title: "inspection-section-toggle" }}
       collapsible="header"
       expandIconPlacement="end"
       size="small"
@@ -54,6 +50,7 @@ function InspectionCollapse({ items, ...props }: CollapseProps) {
 export function InspectionModuleForm({
   moduleCode,
   nodes,
+  pending,
   answerMap,
   onAnswer,
   onMarkNormal,
@@ -62,6 +59,7 @@ export function InspectionModuleForm({
 }: {
   moduleCode: InspectionModuleCode;
   nodes: InspectionCatalogNode[];
+  pending?: { node: InspectionCatalogNode; reveal: Ref<() => void> };
   answerMap: Record<string, InspectionAnswer>;
   onAnswer: (node: InspectionCatalogNode, patch: Partial<InspectionAnswer>) => void;
   onMarkNormal: (nodes: InspectionCatalogNode[]) => void;
@@ -115,6 +113,7 @@ export function InspectionModuleForm({
               answerMap={answerMap}
               category={category}
               items={items}
+              revealPending={pending && items.includes(pending.node) ? pending.reveal : undefined}
               key={category}
               moduleCode={moduleCode}
               onAnswer={onAnswer}
@@ -200,6 +199,7 @@ function InspectionSection({
   items,
   moduleCode,
   answerMap,
+  revealPending,
   onAnswer,
   onMarkNormal,
   onFinding,
@@ -207,6 +207,7 @@ function InspectionSection({
 }: {
   category: string;
   items: InspectionCatalogNode[];
+  revealPending?: Ref<() => void>;
   moduleCode: InspectionModuleCode;
   answerMap: Record<string, InspectionAnswer>;
   onAnswer: (node: InspectionCatalogNode, patch: Partial<InspectionAnswer>) => void;
@@ -215,10 +216,31 @@ function InspectionSection({
   onReference: (preview: ReferencePreview) => void;
 }) {
   const { findings, stateLabel, stateTone } = sectionState(items, moduleCode, answerMap);
+  const section = useRef<HTMLElement>(null);
+  const [active, setActive] = useState<string[]>([]);
+  useImperativeHandle(
+    revealPending,
+    () => () => {
+      setActive(["items"]);
+      requestAnimationFrame(() => {
+        const target = section.current?.querySelector<HTMLElement>("[data-needs-answer]") ?? section.current;
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView?.({ block: "center" });
+      });
+    },
+    [],
+  );
   return (
-    <section className={`inspection-section ${findings ? "has-findings" : ""}`} aria-label={category}>
+    <section
+      ref={section}
+      tabIndex={-1}
+      className={`inspection-section ${findings ? "has-findings" : ""}`}
+      aria-label={category}
+    >
       <InspectionCollapse
         className="inspection-section-collapse"
+        activeKey={active}
+        onChange={setActive}
         items={[
           {
             key: "items",
@@ -365,7 +387,12 @@ const InspectionItem = memo(function InspectionItem({
   const outcome = answer ? inspectionOutcome(answer) : undefined;
   const images = node.config?.referenceImages || [];
   return (
-    <article className={`inspection-node ${outcome === "abnormal" ? "has-finding" : ""}`}>
+    <article
+      className={`inspection-node ${outcome === "abnormal" ? "has-finding" : ""}`}
+      data-needs-answer={!answer || undefined}
+      tabIndex={-1}
+      aria-label={node.name}
+    >
       <div className="inspection-node-main">
         <div className="inspection-node-title">
           <strong>{node.name}</strong>

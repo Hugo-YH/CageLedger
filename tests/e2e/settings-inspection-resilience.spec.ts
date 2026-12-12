@@ -82,10 +82,14 @@ async function captureFormEvidence(page: Page, testInfo: TestInfo, name: string,
               target.getByLabel("处置状态", { exact: true }),
             ]
           : [owner, target.locator(".ant-picker"), target.locator(".ant-select")];
-      for (const control of controls) {
+      // Mobile date/status pickers are action buttons (44px). The name field
+      // keeps the 40px text-input contract. Desktop controls share 32px.
+      for (const [index, control] of controls.entries()) {
+        const expectedHeight = width >= 768 ? 32 : index === 0 ? 40 : 44;
+        if (width < 768 && index > 0) await expect(control).toHaveAttribute("data-ui", "mobile-field-trigger");
         await expect
           .poll(() => control.evaluate((el) => parseFloat(getComputedStyle(el).height)))
-          .toBeCloseTo(width < 768 ? 40 : 32, 1);
+          .toBeCloseTo(expectedHeight, 1);
       }
     }
     const styles = await target.evaluate((root) =>

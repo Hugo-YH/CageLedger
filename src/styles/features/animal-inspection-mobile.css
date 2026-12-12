@@ -72,17 +72,6 @@
     flex: 1;
   }
 
-  .animal-management-workspace .inspection-list-filters,
-  .animal-management-workspace .inspection-list-filters .ant-space {
-    width: 100%;
-  }
-
-  .animal-management-workspace .inspection-list-filters .ant-form-item,
-  .animal-management-workspace .inspection-list-filters .ant-select {
-    width: 100%;
-    margin-inline-end: 0;
-  }
-
   .inspection-section-collapse > .ant-collapse-item > .ant-collapse-header {
     padding: 8px 12px;
   }
@@ -117,14 +106,14 @@
   gap: 12px;
 }
 
-[data-ui="mobile-page"] :is(.inspection-room-picker, .inspection-list-filters) {
+[data-ui="mobile-page"] .inspection-room-picker {
   display: grid;
   width: 100%;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
   gap: 8px;
 }
 
-[data-ui="mobile-page"] :is(.inspection-room-picker, .inspection-list-filters) > .ant-form-item {
+[data-ui="mobile-page"] .inspection-room-picker > .ant-form-item {
   min-width: 0;
   margin: 0;
 }
