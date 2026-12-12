@@ -8,6 +8,7 @@ import type { SettlementCandidate } from "../../../api/contracts";
 
 export function SettlementBatchToolbar({
   filters,
+  pageChoice,
   navigationAction,
   disabled = false,
   checking = false,
@@ -29,6 +30,7 @@ export function SettlementBatchToolbar({
   onClearSelection,
 }: {
   filters?: ReactNode;
+  pageChoice?: ReactNode;
   navigationAction?: ReactNode;
   disabled?: boolean;
   checking?: boolean;
@@ -54,6 +56,16 @@ export function SettlementBatchToolbar({
     () => selectedCandidates.filter((item) => item.feeType === "technical_service").length,
     [selectedCandidates],
   );
+  const showBatch = Boolean(
+    selectedCount ||
+    selectingAll ||
+    checking ||
+    pdfExporting ||
+    xlsxExporting ||
+    attachmentsDownloading ||
+    batchStarting ||
+    batchWithdrawing,
+  );
   const empty = disabled || !selectedCount || selectingAll;
   return (
     <CommandBar
@@ -71,9 +83,12 @@ export function SettlementBatchToolbar({
         batchWithdrawing,
       )}
       context={
-        <HelpPopover label="结算合表说明">
-          同一负责人、同一月份、同一费用类型下的多个伦理号自动合表。饲养费与技术服务费分别出单。
-        </HelpPopover>
+        <>
+          <HelpPopover label="结算合表说明">
+            同一负责人、同一月份、同一费用类型下的多个伦理号自动合表。饲养费与技术服务费分别出单。勾选后可发起结算、导出或下载附件。全选涵盖当前筛选结果中可选的结算项。
+          </HelpPopover>
+          {pageChoice}
+        </>
       }
       selection={
         selectedCount || selectingAll
@@ -91,61 +106,69 @@ export function SettlementBatchToolbar({
       actions={
         <>
           {navigationAction}
-          <Tooltip title={selectedCount && !withdrawableCount ? "所选结算项没有可撤回的流程或无撤回权限" : undefined}>
+          {showBatch && (
+            <Tooltip title={selectedCount && !withdrawableCount ? "所选结算项没有可撤回的流程或无撤回权限" : undefined}>
+              <span>
+                <Button
+                  icon={<UndoOutlined aria-hidden />}
+                  danger
+                  loading={batchWithdrawing}
+                  disabled={empty || !withdrawableCount}
+                  onClick={onWithdraw}
+                >
+                  {withdrawableCount > 1 ? "批量撤回" : "撤回"}
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+        </>
+      }
+      responsiveActions={
+        showBatch
+          ? [
+              {
+                key: "export-settlement-pdf",
+                icon: <DownloadOutlined aria-hidden />,
+                label: selectedCount > 1 ? "批量导出 PDF" : "导出 PDF",
+                loading: pdfExporting,
+                disabled: empty,
+                onClick: onExportPdf,
+              },
+              {
+                key: "export-settlement-xlsx",
+                icon: <FileTextOutlined aria-hidden />,
+                label: selectedCount > 1 ? "批量导出 Excel" : "导出 Excel",
+                loading: xlsxExporting,
+                disabled: empty,
+                onClick: onExportXlsx,
+              },
+              {
+                key: "download-settlement-attachments",
+                icon: <ActionIcon name="download" />,
+                label: attachmentCandidateCount > 1 ? "批量下载附件" : "下载附件",
+                loading: attachmentsDownloading,
+                disabled: empty || !attachmentCandidateCount || attachmentsDownloading,
+                onClick: onDownloadAttachments,
+              },
+            ]
+          : []
+      }
+      primaryAction={
+        showBatch && (
+          <Tooltip title={allSelectedNonInitiative ? "所选结算项均已发起或已登记" : undefined}>
             <span>
               <Button
-                icon={<UndoOutlined aria-hidden />}
-                danger
-                loading={batchWithdrawing}
-                disabled={empty || !withdrawableCount}
-                onClick={onWithdraw}
+                icon={<PlayCircleOutlined aria-hidden />}
+                loading={batchStarting}
+                type="primary"
+                disabled={empty || allSelectedNonInitiative}
+                onClick={onInitiate}
               >
-                {withdrawableCount > 1 ? "批量撤回" : "撤回"}
+                {selectedCount > 1 ? "批量发起结算" : "发起结算流程"}
               </Button>
             </span>
           </Tooltip>
-        </>
-      }
-      responsiveActions={[
-        {
-          key: "export-settlement-pdf",
-          icon: <DownloadOutlined aria-hidden />,
-          label: selectedCount > 1 ? "批量导出 PDF" : "导出 PDF",
-          loading: pdfExporting,
-          disabled: empty,
-          onClick: onExportPdf,
-        },
-        {
-          key: "export-settlement-xlsx",
-          icon: <FileTextOutlined aria-hidden />,
-          label: selectedCount > 1 ? "批量导出 Excel" : "导出 Excel",
-          loading: xlsxExporting,
-          disabled: empty,
-          onClick: onExportXlsx,
-        },
-        {
-          key: "download-settlement-attachments",
-          icon: <ActionIcon name="download" />,
-          label: attachmentCandidateCount > 1 ? "批量下载附件" : "下载附件",
-          loading: attachmentsDownloading,
-          disabled: empty || !attachmentCandidateCount || attachmentsDownloading,
-          onClick: onDownloadAttachments,
-        },
-      ]}
-      primaryAction={
-        <Tooltip title={allSelectedNonInitiative ? "所选结算项均已发起或已登记" : undefined}>
-          <span>
-            <Button
-              icon={<PlayCircleOutlined aria-hidden />}
-              loading={batchStarting}
-              type="primary"
-              disabled={empty || allSelectedNonInitiative}
-              onClick={onInitiate}
-            >
-              {selectedCount > 1 ? "批量发起结算" : "发起结算流程"}
-            </Button>
-          </span>
-        </Tooltip>
+        )
       }
     />
   );

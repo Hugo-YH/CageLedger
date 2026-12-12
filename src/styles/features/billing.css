@@ -1401,12 +1401,6 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
     scroll-padding-top: 56px;
   }
 
-  .react-quantity-layout .quantity-scroll-hint {
-    margin-inline-start: 8px;
-    color: var(--muted);
-    font-size: var(--adm-font-size-5);
-  }
-
   .react-quantity-layout .quantity-entry-table.animal-details-hidden {
     min-width: 244px;
 

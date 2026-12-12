@@ -138,9 +138,7 @@ it("supports keyboard activation, skips disabled items and hands focus back to t
   expect(pending).toHaveAttribute("aria-busy", "true");
   fireEvent.click(pending);
   expect(refresh).not.toHaveBeenCalled();
-  const disabled = within(menu).getByRole("menuitem", { name: "清空选择" });
-  expect(disabled).toHaveAttribute("aria-disabled", "true");
-  fireEvent.click(disabled);
+  expect(within(menu).queryByRole("menuitem", { name: "清空选择" })).toBeNull();
   expect(clear).not.toHaveBeenCalled();
   fireEvent.keyDown(option, { key: "ArrowDown" });
   const cancel = within(menu).getByRole("menuitem", { name: "取消" });
@@ -172,23 +170,17 @@ it("dismisses the row action sheet with Escape without executing a destructive a
   expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
-it("keeps server values when clearing one translated chip and exposes the active card density", () => {
+it("keeps server values when clearing one translated chip without display preferences", () => {
   const onFiltersChange = vi.fn();
-  const onDensity = vi.fn();
   render(
     <ListViewControls
       filters={{ month: ["2026-12"], status: ["editable"] }}
       valueLabels={{ status: { editable: "可编辑" } }}
       onFiltersChange={onFiltersChange}
-      onDensity={onDensity}
-      density="middle"
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "清除筛选 月份：2026-12" }));
   expect(onFiltersChange).toHaveBeenCalledWith({ status: ["editable"] });
   fireEvent.click(screen.getByRole("button", { name: "清除全部筛选" }));
   expect(onFiltersChange).toHaveBeenLastCalledWith({});
-  expect(screen.getByRole("button", { name: "标准" })).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(screen.getByRole("button", { name: "紧凑" }));
-  expect(onDensity).toHaveBeenCalledWith("small");
 });

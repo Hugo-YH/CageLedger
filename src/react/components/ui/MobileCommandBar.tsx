@@ -67,10 +67,14 @@ export function MobileCommandBar({
           {context}
           {selection && (
             <span className="mobile-command-selected" aria-live="polite">
-              <Tag className="mobile-command-tag" fill="outline" color={selection.count ? "primary" : "default"}>
-                已选 {selection.count} 项
-              </Tag>
-              {selection.description}
+              {selection.count > 0 && (
+                <>
+                  <Tag className="mobile-command-tag" fill="outline" color="primary">
+                    已选 {selection.count} 项
+                  </Tag>
+                  {selection.description}
+                </>
+              )}
               {selection.pending && (selection.pendingText || "正在处理…")}
             </span>
           )}

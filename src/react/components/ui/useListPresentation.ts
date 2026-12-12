@@ -33,13 +33,13 @@ export function useListPresentation(
   labels: Record<string, string>,
   filters: Record<string, string[]>,
   sort?: Sort,
+  defaultDescendingColumn?: string,
 ) {
   const account = useContext(TableAccount);
   const mobile = useIsMobileLayout();
   const key = "cageledger:list-layout:v1:" + JSON.stringify([account, list]);
   const initial = useMemo(() => (account ? readPreference(key, labels) : standard), [account, key, labels]);
   const [value, setValue] = useWorkspaceMemory(key, initial);
-  const [phoneDensity, setPhoneDensity] = useWorkspaceMemory<ListDensity>(list + ":mobile-density", "middle");
   const sortKey = sort?.key;
   const sortDir = sort?.dir;
   // Keep memoized tables stable when a surrounding dialog or task changes.
@@ -56,12 +56,14 @@ export function useListPresentation(
       }
     }
     return {
-      density: mobile ? phoneDensity : value.density,
-      setDensity: (density: ListDensity) => (mobile ? setPhoneDensity(density) : save({ ...value, density })),
+      density: mobile ? standard.density : value.density,
+      setDensity: (density: ListDensity) => save({ ...value, density }),
       labels,
       mandatory,
       hidden,
-      sort: sortKey ? { key: sortKey, dir: sortDir } : undefined,
+      sort: sortKey
+        ? { key: sortKey, dir: sortDir, isDefault: sortKey === defaultDescendingColumn && sortDir === "desc" }
+        : undefined,
       show(id: string, visible: boolean) {
         if (!Object.hasOwn(labels, id) || mandatory(id)) return;
         save({
@@ -71,7 +73,7 @@ export function useListPresentation(
       },
       restore: () => save(standard),
     };
-  }, [account, filters, key, labels, mobile, phoneDensity, setPhoneDensity, setValue, sortKey, sortDir, value]);
+  }, [account, defaultDescendingColumn, filters, key, labels, mobile, setValue, sortKey, sortDir, value]);
 }
 
 export type ListPresentation = ReturnType<typeof useListPresentation>;

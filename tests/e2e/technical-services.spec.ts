@@ -2,14 +2,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import {
-  ensureTestInfrastructure,
-  expect,
-  openNavigationEntry,
-  openWorkflowCenter,
-  selectAntOptionByKeyboard,
-  test,
-} from "./fixtures";
+import { ensureTestInfrastructure, expect, openNavigationEntry, openWorkflowCenter, test } from "./fixtures";
 
 async function loginAndSeed(page: Page) {
   await page.goto("/app");
@@ -214,7 +207,8 @@ test("technical service UI saves 4 days / 10 eyes / 300 yuan and shares workflow
   await openWorkflowCenter(page);
   await filterServiceColumn(page, "项目负责人", ["技术服务验收负责人"]);
   await expect(page.getByRole("row").filter({ hasText: "技术服务验收负责人" })).toContainText("技术服务费");
-  await selectAntOptionByKeyboard(page, page.getByRole("combobox", { name: "费用类型" }), 2);
+  await page.getByRole("button", { name: "筛选费用类型", exact: true }).click();
+  await page.getByRole("menuitem", { name: "技术服务费", exact: true }).click();
   await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
   await filterServiceColumn(page, "月份", ["2026-10"]);
   await page
@@ -225,9 +219,7 @@ test("technical service UI saves 4 days / 10 eyes / 300 yuan and shares workflow
   await expect(page.getByLabel("计费数量 1", { exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await openWorkflowCenter(page);
-  await expect(
-    page.locator(".ledger-section .ant-select").filter({ has: page.getByRole("combobox", { name: "费用类型" }) }),
-  ).toContainText("技术服务费");
+  await expect(page.getByLabel("已应用筛选")).toContainText("费用类型：技术服务费");
 
   const exported = await page.request.post("/api/billing-monthly-summary/export", { data: { month: "2026-10" } });
   expect(exported.ok(), await exported.text()).toBeTruthy();

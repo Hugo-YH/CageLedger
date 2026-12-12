@@ -111,7 +111,7 @@ it("keeps task notifications clear of desktop actions until a running selection 
   rerender(view(0, true));
   expect(toolbar).toHaveAttribute("data-selection-pending", "true");
   rerender(view(0, false));
-  expect(toolbar).not.toHaveAttribute("data-selection-pending");
+  expect(screen.queryByRole("group", { name: "批量处理" })).not.toBeInTheDocument();
 });
 
 it("registers delayed actions, hands sticky ownership back, and restores scroll offsets when actions disappear", () => {

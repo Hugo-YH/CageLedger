@@ -214,7 +214,7 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
 
   const quantityActions = page.getByRole("group", { name: "已保存统计表操作", exact: true });
   const downloadAttachment = quantityActions.getByRole("button", { name: "下载附件", exact: true });
-  await expect(downloadAttachment).toBeDisabled();
+  await expect(downloadAttachment).toHaveCount(0);
   await firstRow.getByRole("checkbox").check();
   await expect(downloadAttachment).toBeEnabled();
   await page.getByRole("checkbox", { name: `选择 ${otherIacuc}`, exact: true }).check();
@@ -280,7 +280,7 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
 
   const settlementActions = page.getByRole("group", { name: "结算批量操作", exact: true });
   const settlementDownload = settlementActions.getByRole("button", { name: "下载附件", exact: true });
-  await expect(settlementDownload).toBeDisabled();
+  await expect(settlementDownload).toHaveCount(0);
   await candidate.getByRole("checkbox").check();
   const otherCandidate = page.getByRole("row").filter({ hasText: otherPi }).getByRole("checkbox");
   await otherCandidate.check();

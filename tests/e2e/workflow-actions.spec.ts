@@ -12,6 +12,7 @@ async function mockPagedWorkflows(page: Page) {
       iacucs: [],
       totalAmount: 0,
       workflowStatus: "statement_sent",
+      sourceType: index === 11 ? "pi_merged_technical_service" : "feeding",
     };
   });
   await page.route("**/api/billing-workflows?*", (route) => {
@@ -19,6 +20,7 @@ async function mockPagedWorkflows(page: Page) {
     const filters = JSON.parse(params.get("columnFilters") || "{}") as Record<string, string[]>;
     const filtered = workflows.filter(
       (item) =>
+        (!params.get("sourceType") || params.get("sourceType") === item.sourceType) &&
         (!filters.pi?.length || filters.pi.includes(item.pi)) &&
         (!filters.month?.length || filters.month.includes(item.month)),
     );
@@ -133,7 +135,7 @@ for (const status of ["statement_sent", "statement_archived", "statement_locked"
   });
 }
 
-test("revoke keeps the reason on failure and ignores the success callback of a closed modal", async ({ page }) => {
+test("revoke keeps the reason on failure and protects the pending retry until success", async ({ page }) => {
   const workflow = {
     id: "mock-revoke",
     pi: "撤回负责人",
@@ -155,8 +157,9 @@ test("revoke keeps the reason on failure and ignores the success callback of a c
   await openWorkflowCenter(page);
   const row = page.getByRole("row").filter({ hasText: "撤回负责人" });
   const trigger = row.getByRole("button", { name: "撤回", exact: true });
-  await expect(row.getByRole("button")).toHaveText(["登记", "撤回", "锁定"]);
-  for (const button of await row.getByRole("button").all()) {
+  const actions = row.locator(".workflow-row-actions").getByRole("button");
+  await expect(actions).toHaveText(["登记", "撤回", "锁定"]);
+  for (const button of await actions.all()) {
     await expect(button).toHaveCSS("height", "32px");
     await expect(button).toHaveCSS("width", "64px");
   }
@@ -175,10 +178,15 @@ test("revoke keeps the reason on failure and ignores the success callback of a c
   await submit.click();
   await expect.poll(() => writes).toBe(2);
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /取\s*消/ })).toBeDisabled();
+  await expect(dialog.getByLabel("撤回原因")).toBeDisabled();
+  await expect(dialog.getByLabel("撤回原因")).toHaveValue("核对材料后重新发起");
+  expect(writes).toBe(2);
+  await pending?.fulfill({ json: { ok: true, item: workflow } });
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await pending?.fulfill({ json: { ok: true, item: workflow } });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("撤回原因")).toHaveValue("");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
@@ -224,7 +232,7 @@ test("batch locking keeps selected workflows across pages, page sizes and sortin
   await confirmation.getByRole("button", { name: "批量锁定", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   await toolbar.getByRole("button", { name: "清空选择", exact: true }).click();
-  await expect(toolbar).toContainText("已选 0 项");
+  await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
   await expect(toolbar).toContainText("正在处理");
   releaseFirst();
   await expect(page.getByRole("status").filter({ hasText: "已锁定 2 条结算流程。" })).toBeVisible();
@@ -254,7 +262,7 @@ test("applying a workflow filter clears the selection and discards an unconfirme
   await expect(toolbar).toContainText("已选 1 项");
   await option.click();
   await expect(option).toBeChecked();
-  await expect(toolbar).toContainText("已选 0 项");
+  await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
   await expect(page.getByText("范围已变化，已清空选择", { exact: true })).toBeVisible();
   await expect(confirmation).toBeHidden();
   await expect(toolbar.getByRole("button", { name: "批量锁定", exact: true })).toHaveCount(0);
@@ -268,6 +276,42 @@ test("applying a workflow filter clears the selection and discards an unconfirme
   expect(writes).toEqual(["mock-page-12"]);
 });
 
+test("fee type uses one desktop filter and clears selection without changing the default order", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockPagedWorkflows(page);
+  await openWorkflowCenter(page);
+  const month = page.getByRole("columnheader").filter({ hasText: "结算月份" });
+  const toolbar = page.getByRole("group", { name: "结算流程批量操作", exact: true });
+  await expect(month).toHaveAttribute("aria-sort", "descending");
+  await expect(month).not.toHaveClass(/app-table-user-sort/);
+  await expect(page.getByRole("combobox", { name: "费用类型" })).toHaveCount(0);
+  await expect(page.getByText("紧凑", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("default.png"), animations: "disabled" });
+  await page.getByRole("checkbox", { name: "选择 分页负责人 01 2026-08 结算流程", exact: true }).check();
+  await expect(toolbar).toContainText("已选 1 项");
+  await page.getByRole("button", { name: "筛选费用类型", exact: true }).click();
+  await page.getByRole("menuitem", { name: "技术服务费", exact: true }).click();
+  await expect(page.getByLabel("已应用筛选")).toContainText("费用类型：技术服务费");
+  await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(1);
+  await expect(
+    page.getByRole("checkbox", { name: "选择 分页负责人 12 2026-08 结算流程", exact: true }),
+  ).not.toBeChecked();
+  await expect(toolbar.getByText(/^已选/)).toHaveCount(0);
+  await expect(toolbar.getByRole("button", { name: "批量锁定" })).toHaveCount(0);
+  await page.getByRole("button", { name: "清除列筛选" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(10);
+  await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
+  await page.getByRole("button", { name: "结算月份，点击切换排序" }).click();
+  await expect(month).toHaveAttribute("aria-sort", "ascending");
+  await expect(month).toHaveClass(/app-table-user-sort/);
+  const sorted = month.getByRole("button", { name: "结算月份，点击切换排序" });
+  expect(await sorted.evaluate((button) => button.scrollWidth - button.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("sorted.png"), animations: "disabled" });
+});
+
 test(
   "desktop list restores paging sorting density and filters across business navigation without selections",
   compatibilityCase("workflow-context"),
@@ -275,7 +319,9 @@ test(
     await mockPagedWorkflows(page);
     await openWorkflowCenter(page);
     const panel = page.getByRole("region", { name: "结算流程列表", exact: true });
+    await page.getByRole("button", { name: /^列设置/ }).click();
     await page.getByText("紧凑", { exact: true }).click();
+    await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
     await page.getByRole("button", { name: "项目负责人，点击切换排序", exact: true }).click();
     await panel.locator(".ant-pagination-next").click();
     await page.getByRole("checkbox", { name: "选择 分页负责人 11 2026-08 结算流程", exact: true }).check();
@@ -284,7 +330,7 @@ test(
     await expect(
       page.getByRole("checkbox", { name: "选择 分页负责人 11 2026-08 结算流程", exact: true }),
     ).not.toBeChecked();
-    await expect(page.getByRole("radio", { name: "紧凑", exact: true })).toBeChecked();
+    await expect(page.locator(".ant-table-small").first()).toBeVisible();
     await expect(panel.locator(".ant-table")).toHaveClass(/ant-table-small/);
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("2");
     await page.getByRole("button", { name: "筛选项目负责人", exact: true }).click();
@@ -297,7 +343,7 @@ test(
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 12");
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("1");
     await page.getByRole("button", { name: "清除列筛选", exact: true }).click();
-    await expect(page.getByLabel("已应用筛选")).toContainText("全部结果");
+    await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
     await expect(panel.getByRole("checkbox", { name: /选择 分页负责人/ })).toHaveCount(10);
   },
 );
@@ -352,7 +398,7 @@ test(
     const retryConfirm = popup.getByRole("button", { name: /批量锁定$/ });
     await expect(retryConfirm).not.toHaveClass(/ant-btn-loading/);
     await retryConfirm.click();
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     expect(writes).toEqual(["mock-page-01", "mock-page-02", "mock-page-02"]);
   },
 );
@@ -458,6 +504,6 @@ test("lock operators select only eligible statuses and changing month clears sel
   await month.click();
   await expect(month).toBeChecked();
   await filter.getByRole("button", { name: "完成", exact: true }).click();
-  await expect(toolbar).toContainText("已选 0 项");
+  await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "批量锁定", exact: true })).toHaveCount(0);
 });

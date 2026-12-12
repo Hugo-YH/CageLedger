@@ -103,7 +103,6 @@ export function RecordWorklist({
       listKey={listKey}
       optionalColumns={reports ? optionalReportColumns : optionalRecordColumns}
       applied={applied}
-      hint={reports ? "已出具报告 · 按报告编号和版本查看" : "全部记录 · 按检测日期筛选"}
       refreshing={query.isFetching}
       mobileSummary={
         reports

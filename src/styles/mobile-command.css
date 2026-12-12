@@ -40,7 +40,6 @@
 .mobile-command-context,
 .mobile-command-row,
 .mobile-command-selected,
-.mobile-command-list-tools,
 .mobile-command-chips {
   display: flex;
   flex-wrap: wrap;
@@ -147,19 +146,6 @@
 .mobile-command-sheet [role="menuitem"]:focus-visible {
   outline: 2px solid var(--primary-text);
   outline-offset: -2px;
-}
-
-.mobile-command-list-tools {
-  justify-content: space-between;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-
-.mobile-command-list-controls .adm-button[aria-pressed="true"] {
-  --background-color: var(--primary-soft);
-  --text-color: var(--primary-text);
-
-  font-weight: var(--weight-strong);
 }
 
 .mobile-command-chips {

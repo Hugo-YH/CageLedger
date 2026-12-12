@@ -215,14 +215,6 @@
     min-width: 0;
     overflow: visible;
   }
-
-  [data-ui="workspace"] .ant-table-wrapper:has(.ant-table-content[style*="overflow"])::before {
-    content: "左右滑动查看完整表格";
-    display: block;
-    font-size: 12px;
-    color: var(--muted);
-    padding-block: 4px;
-  }
 }
 
 .mobile-record-list[data-density="small"] {
@@ -353,15 +345,6 @@
 
 .mobile-stages-table > div {
   min-width: 720px;
-}
-
-.mobile-scroll-hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.mobile-record-list .mobile-scroll-hint {
-  margin-bottom: -6px;
 }
 
 .mobile-cell-text.adm-button {

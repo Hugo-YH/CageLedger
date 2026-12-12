@@ -427,6 +427,7 @@ function Workspace({ user }: { user: SessionUser }) {
             {user.role === "admin" ? "管理员 · 全部饲养间" : `房间管理员 · ${user.roomIds.length} 个饲养间`}
           </Typography.Text>
           <div className="ant-sidebar-account-actions">
+            <div ref={setAssistantSlot} className="ant-sidebar-assistant" />
             <Button
               aria-label="刷新页面"
               title="刷新页面"
@@ -452,15 +453,7 @@ function Workspace({ user }: { user: SessionUser }) {
       </Layout.Sider>
       <Layout className="ant-workspace-layout">
         <Layout.Content className="workspace ant-workspace" data-ui="workspace">
-          {!isMobileLayout && (
-            <DesktopNavigation
-              assistantSlot={setAssistantSlot}
-              items={items}
-              current={ui.activeView}
-              visible={visible}
-              onNavigate={choosePage}
-            />
-          )}
+          {!isMobileLayout && <DesktopNavigation items={items} visible={visible} onNavigate={choosePage} />}
           <ActiveWorkspaceView
             view={ui.activeView}
             user={user}
@@ -502,6 +495,7 @@ function Workspace({ user }: { user: SessionUser }) {
             key={`${user.id}:${assistantAccess.data?.dataScope}`}
             mobile={isMobileLayout}
             desktopSlot={assistantSlot}
+            desktopCollapsed={ui.sidebarCollapsed}
             canLocate={canLocate}
             room={ui.activeView === "cages" ? assistantRoom : undefined}
             locate={locate}

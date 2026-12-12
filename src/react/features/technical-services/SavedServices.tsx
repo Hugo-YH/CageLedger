@@ -41,8 +41,8 @@ export function SavedServices() {
     key: "month",
     dir: "desc",
   });
-  const presentation = useListPresentation("technical-service-saved", optionalColumns, filters, sort);
-  const { density, setDensity } = presentation;
+  const presentation = useListPresentation("technical-service-saved", optionalColumns, filters, sort, "month");
+  const { density } = presentation;
   const editButtonRefs = useRef(new Map<string, HTMLElement>());
   const listRegionRef = useRef<HTMLDivElement>(null);
   const completedEditId = useRef<string | null>(null);
@@ -171,7 +171,6 @@ export function SavedServices() {
         aria-busy={query.isFetching}
       >
         <ListViewControls
-          presentation={presentation}
           refreshing={Boolean(data) && query.isFetching}
           filters={filters}
           valueLabels={{
@@ -194,8 +193,6 @@ export function SavedServices() {
             setFilters(next);
             setPage(1);
           }}
-          density={density}
-          onDensity={setDensity}
           disabled={query.isFetching || mutation.isPending}
         />
         {loading ? (
@@ -223,6 +220,7 @@ export function SavedServices() {
       </div>
       {data ? (
         <Pager
+          presentation={presentation}
           page={Math.floor((data?.page.offset ?? 0) / (data?.page.limit || pageSize)) + 1}
           pageSize={data?.page.limit || pageSize}
           pages={pages}

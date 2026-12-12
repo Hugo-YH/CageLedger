@@ -37,6 +37,7 @@ const state = vi.hoisted(() => {
   };
 });
 
+vi.mock("../../../components/ui/ColumnSettings", () => ({ ColumnSettings: () => null }));
 vi.mock("../../../components/ui/ListViewControls", () => ({ ListViewControls: () => null }));
 vi.mock("antd", () => ({
   ConfigProvider: { useConfig: () => ({ componentDisabled: false }) },

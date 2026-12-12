@@ -167,7 +167,7 @@ test("statistics includes cross-page selection and copies a next-week housing br
   rows[1] = { ...rows[1], iacuc: rows[0].iacuc };
   await prepare(page, rows);
   const trigger = page.getByRole("button", { name: "统计", exact: true });
-  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveCount(0);
   for (const index of [0, 1, 2, 3, 4, 5])
     await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
   await page.locator(".ant-pagination-next").click();

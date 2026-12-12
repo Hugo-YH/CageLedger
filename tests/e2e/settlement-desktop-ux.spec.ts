@@ -63,7 +63,9 @@ test(
     const data = await mockCandidates(page);
     await openSettlement(page);
     const panel = page.getByRole("region", { name: "结算管理列表", exact: true });
+    await page.getByRole("button", { name: /^列设置/ }).click();
     await page.getByText("紧凑", { exact: true }).click();
+    await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
     await page.getByRole("button", { name: "项目负责人姓名，点击切换排序", exact: true }).click();
     await page.getByLabel("每页显示条数").click();
     await page.keyboard.press("ArrowUp");
@@ -76,7 +78,7 @@ test(
     await expect(checkbox).not.toBeChecked();
     await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
     await expect(page.locator(".ant-pagination-options")).toContainText("5 条/页");
-    await expect(page.getByRole("radio", { name: "紧凑", exact: true })).toBeChecked();
+    await expect(page.locator(".ant-table-small").first()).toBeVisible();
     expect(data.lastQuery().get("sortKey")).toBe("pi");
     expect(data.lastQuery().get("sortDir")).toBe("asc");
     await page.getByRole("button", { name: "筛选项目负责人姓名", exact: true }).click();
@@ -169,7 +171,7 @@ for (const width of [1180, 1440]) {
             const headers = [...element.querySelectorAll<HTMLElement>("thead th")];
             const amount = headers.find((header) => header.innerText.includes("金额"))!;
             const actions = headers.find((header) => header.innerText === "操作")!;
-            const text = document.querySelector<HTMLElement>("[aria-label='已应用筛选'] .ant-typography")!;
+            const text = document.querySelector<HTMLElement>("[aria-label='列表总数']")!;
             const icon = element.querySelector<HTMLElement>(".filterable-column-title button:last-child .anticon")!;
             const colors = (target: HTMLElement) => {
               const layers = [];
@@ -193,6 +195,9 @@ for (const width of [1180, 1440]) {
             };
           });
           expect(geometry.pageWidth).toBeLessThanOrEqual(width);
+          if (view === "workflow" && width === 1440) {
+            expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+          }
           expect(geometry.amount.left).toBeGreaterThanOrEqual(geometry.table.left - 1);
           expect(geometry.amount.right).toBeLessThanOrEqual(geometry.actions.left + 1);
           expect(geometry.actions.right).toBeLessThanOrEqual(geometry.table.right + 1);

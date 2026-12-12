@@ -509,7 +509,6 @@
 }
 
 @media (width >= 768px) and (prefers-reduced-motion: no-preference) {
-  [data-ui="desktop-navigation"] .ant-breadcrumb,
   [data-ui="workspace"] .app-list-view-controls .ant-tag {
     animation: workspaceContextIn var(--motion-base) var(--ease-out);
   }
@@ -1323,8 +1322,8 @@
   }
 }
 
-.app-list-view-controls [data-ui="list-refresh"][data-active="false"],
-.app-list-view-controls [data-ui="list-refresh"][data-active="true"] + .ant-typography {
+.app-command-bar-filters:empty,
+.app-list-view-controls:not(:has(> :not([data-ui="list-refresh"][data-active="false"]))) {
   display: none;
 }
 
@@ -1345,10 +1344,6 @@
 @media (width < 768px) {
   .app-list-view-controls {
     padding-block: 0;
-  }
-
-  .app-list-view-controls [data-applied-filters="false"] {
-    display: none;
   }
 }
 

@@ -8,7 +8,7 @@ import { BillingWorkflowPanel } from "./BillingWorkflowPanel";
 import { WorkflowLockContext } from "./workflowLockContext";
 
 const api = vi.hoisted(() => ({ batch: vi.fn(), advance: vi.fn(), refetch: vi.fn() }));
-const feedback = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn() }));
+const feedback = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), message: { info: vi.fn() } }));
 const tasks = vi.hoisted(() => ({
   start: vi.fn(),
   update: vi.fn(),
@@ -27,10 +27,11 @@ const items = ["one", "two"].map(
 );
 let resultPage = items;
 let fetching = false;
+vi.mock("../../../hooks/useIsMobileLayout", () => ({ useIsMobileLayout: () => false }));
 vi.mock("../../../hooks/useOperationFeedback", () => ({ useOperationFeedback: () => feedback }));
 vi.mock("../../../components/TaskFeedbackContext", () => ({ useTaskFeedback: () => tasks }));
 vi.mock("../../../hooks/useListPageBounds", () => ({ useListPageBounds: () => {} }));
-vi.mock("../../../hooks/useSelectionScope", () => ({ useSelectionScope: () => {} }));
+
 vi.mock("../../../state/workspaceMemory", () => ({
   useWorkspaceMemory: (_key: string, initial: unknown) => useState(initial),
   useWorkspaceScroll: () => {},
@@ -58,14 +59,7 @@ vi.mock("../../../components/ui", () => ({
   ),
   HelpPopover: () => null,
 }));
-vi.mock("../../../components/ui/ResponsiveSelect", () => ({
-  ResponsiveSelect: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <select aria-label="费用类型" value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">全部费用</option>
-      <option value="feeding">饲养费</option>
-    </select>
-  ),
-}));
+vi.mock("../../../components/ui/ResponsiveSelect", () => ({ ResponsiveSelect: () => null }));
 vi.mock("../../../components/BatchFailureDetails", () => ({
   BatchFailureDetails: ({ failures }: { failures: string[] }) => (
     <ul>
@@ -81,10 +75,18 @@ vi.mock("./WorkflowDetailModal", () => ({ WorkflowDetailModal: () => null }));
 vi.mock("./WorkflowReimbursementRecordingModal", () => ({ WorkflowReimbursementRecordingModal: () => null }));
 vi.mock("./WorkflowRevokeModal", () => ({ WorkflowRevokeModal: () => null }));
 vi.mock("./BillingWorkflowTable", () => ({
-  BillingWorkflowTable: ({ onToggleAllLockable }: { onToggleAllLockable: () => void }) => {
+  BillingWorkflowTable: ({
+    onToggleAllLockable,
+    onSourceChange,
+  }: {
+    onToggleAllLockable: () => void;
+    onSourceChange: (source: string) => void;
+  }) => {
     const lock = useContext(WorkflowLockContext);
     return (
       <>
+        <button onClick={onSourceChange.bind(null, "feeding")}>只看饲养费</button>
+        <button onClick={onSourceChange.bind(null, "")}>全部费用</button>
         <button onClick={onToggleAllLockable}>选择两条</button>
         <button
           onClick={() =>
@@ -180,8 +182,9 @@ it("keeps failed batch details without restoring selection after changing the fe
     }),
   );
   selectBatch();
-  fireEvent.change(screen.getByRole("combobox", { name: "费用类型" }), { target: { value: "feeding" } });
-  fireEvent.change(screen.getByRole("combobox", { name: "费用类型" }), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "只看饲养费" }));
+  expect(feedback.message.info).toHaveBeenCalledWith("范围已变化，已清空选择");
+  fireEvent.click(screen.getByRole("button", { name: "全部费用" }));
   finish({ completed: [], failures: [{ item: { workflowId: "two" }, message: "没有锁定权限" }] });
   await screen.findByText("负责人乙（没有锁定权限）");
   expect(screen.queryByRole("button", { name: /^批量锁定$/ })).not.toBeInTheDocument();

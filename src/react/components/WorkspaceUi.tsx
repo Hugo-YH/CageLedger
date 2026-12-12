@@ -1,3 +1,5 @@
+import { ColumnSettings } from "./ui/ColumnSettings";
+import type { ListPresentation } from "./ui/useListPresentation";
 import { ResponsivePagination as Pagination } from "./ui/ResponsivePagination";
 import { ActionIcon } from "./ui/ActionIcon";
 import { ErrorBlock } from "antd-mobile";
@@ -212,6 +214,7 @@ export function ConfirmDialog({
 }
 
 export function Pager({
+  presentation,
   page,
   pages,
   total,
@@ -221,6 +224,7 @@ export function Pager({
   itemLabel = "条",
 }: {
   page: number;
+  presentation?: ListPresentation;
   pages: number;
   total: number;
   onPage: (page: number) => void;
@@ -232,6 +236,7 @@ export function Pager({
     <Flex align="center" className="pager" justify="space-between" role="navigation" wrap>
       <Typography.Text type="secondary" aria-label="列表总数">
         共 {total} {itemLabel}
+        {presentation && <ColumnSettings view={presentation} />}
       </Typography.Text>
       <div className="pager-scroll">
         <Pagination

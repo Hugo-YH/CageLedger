@@ -128,7 +128,6 @@ export function ResearchersView({ user }: { user: SessionUser }) {
             <ListViewControls
               filters={filters}
               labels={{ q: "关键词", department: "部门" }}
-              emptyHint="全部实验人员"
               onFiltersChange={(next) => {
                 if (!next.q) {
                   setQ("");
@@ -136,9 +135,6 @@ export function ResearchersView({ user }: { user: SessionUser }) {
                 }
                 chooseDepartment(next.department?.[0]);
               }}
-              density={presentation.density}
-              onDensity={presentation.setDensity}
-              presentation={presentation}
               refreshing={Boolean(data && list.isFetching)}
             />
           )}

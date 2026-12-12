@@ -267,8 +267,6 @@ export function DataQualityView() {
                         setFilters(next);
                         setPage(1);
                       }}
-                      density={presentation.density}
-                      onDensity={presentation.setDensity}
                       refreshing={list.isFetching}
                     />
                   )}
@@ -289,6 +287,7 @@ export function DataQualityView() {
                     locale={{ emptyText: mobile ? emptyTitle : <EmptyState title={emptyTitle} /> }}
                   />
                   <Pager
+                    presentation={presentation}
                     page={retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page}
                     pageSize={retained.data?.page.limit || pageSize}
                     pages={Math.max(Math.ceil(total / (retained.data?.page.limit || pageSize)), 1)}

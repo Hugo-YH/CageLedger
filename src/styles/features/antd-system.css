@@ -486,16 +486,27 @@ body:has(
   justify-content: flex-end;
 }
 
-.app-data-table th[aria-sort] .table-sort-button {
-  color: var(--primary-text);
+/* Keep the indicator inside the sort target and clear of the filter button. */
+.app-data-table th.app-table-user-sort :is(.filterable-column-title, .table-sort-button) {
+  gap: 0;
 }
 
-.app-data-table th[aria-sort="ascending"] .table-sort-button::after {
-  content: "↑";
+.app-data-table th.app-table-user-sort .table-filter-button {
+  margin-inline-start: 0;
 }
 
-.app-data-table th[aria-sort="descending"] .table-sort-button::after {
-  content: "↓";
+.app-data-table th.app-table-user-sort .table-sort-button::after {
+  flex: 0 0 8px;
+  font-size: 10px;
+  text-align: center;
+}
+
+.app-data-table th.app-table-user-sort[aria-sort="ascending"] .table-sort-button::after {
+  content: "▴";
+}
+
+.app-data-table th.app-table-user-sort[aria-sort="descending"] .table-sort-button::after {
+  content: "▾";
 }
 
 .app-data-table .table-filter-button {

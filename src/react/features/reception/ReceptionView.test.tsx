@@ -180,7 +180,7 @@ it("shows the list without directories, previews frozen versions, and keeps sele
   expect(screen.queryByText(record.orderNo!)).not.toBeInTheDocument();
   expect(screen.getByTitle(record.supplier)).toHaveTextContent("江苏集萃");
   expect(requestJson).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "导出Excel" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "导出Excel" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: `选择 ${record.batchNo}` }));
   fireEvent.click(screen.getByRole("button", { name: "导出Excel" }));
   const dialog = await screen.findByRole("dialog", { name: "导出接收记录 Excel" });
@@ -343,7 +343,7 @@ it("aborts a closed preview, ignores its late response, and clears selection whe
   applicationVersion = "app-v2";
   fireEvent.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() => expect(screen.getByRole("checkbox", { name: `选择 ${record.batchNo}` })).not.toBeChecked());
-  expect(screen.getByRole("button", { name: "导出Excel" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "导出Excel" })).not.toBeInTheDocument();
 });
 
 it("retries a failed read-only preview with a new signal and accepts a summary without export rows", async () => {

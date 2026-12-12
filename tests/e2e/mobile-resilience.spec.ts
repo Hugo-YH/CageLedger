@@ -187,6 +187,9 @@ if (process.env.UI_MOBILE_CAPTURE === "1") {
     await row.scrollIntoViewIfNeeded();
     await expect(button(row, "编辑")).toBeEnabled();
     await snap("text-150", "320 宽，长负责人名称和 150% 列表正文");
+    await expect(button(page, "本页操作")).toHaveCount(0);
+    await row.locator(".mobile-select-record").click();
+    await expect(page.getByText("已选 1 项", { exact: true })).toBeVisible();
     await button(page, "本页操作").click();
     await backFrom(page, page.getByRole("menu"));
     await page.getByRole("tab", { name: "更多", exact: true }).click();

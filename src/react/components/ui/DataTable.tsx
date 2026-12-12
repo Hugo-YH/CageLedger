@@ -1,3 +1,4 @@
+import { ColumnSettings } from "./ColumnSettings";
 import { useTableIdentity, type ListPresentation } from "./useListPresentation";
 import { isValidElement, useMemo } from "react";
 import type { KeyboardEvent, SyntheticEvent, ThHTMLAttributes } from "react";
@@ -141,6 +142,7 @@ function ResizableDataTable<RecordType extends object>({
   const { widths: overrides, resize } = useColumnWidths(resizeKey);
   const hidden = presentation?.hidden;
   const sortKey = presentation?.sort?.key;
+  const defaultOrder = presentation?.sort?.isDefault;
   const sortDirection = presentation?.sort?.dir;
   const { mergedColumns, totalWidth, hasFluidWidth } = useMemo(() => {
     let totalWidth = 0;
@@ -185,6 +187,9 @@ function ResizableDataTable<RecordType extends object>({
           return {
             ...existingProps,
             style: { ...existingProps.style, textAlign: semanticAlign ?? "left" },
+            ...(sortKey === colKey && !defaultOrder
+              ? { className: [existingProps.className, "app-table-user-sort"].filter(Boolean).join(" ") }
+              : {}),
             ...(sortKey === colKey
               ? { "aria-sort": sortDirection === "asc" ? ("ascending" as const) : ("descending" as const) }
               : {}),
@@ -216,12 +221,13 @@ function ResizableDataTable<RecordType extends object>({
         ? [...resolvedColumns.slice(0, rightFixedIndex), flexSpacer, ...resolvedColumns.slice(rightFixedIndex)]
         : resolvedColumns;
     return { mergedColumns, totalWidth: Math.ceil(totalWidth), hasFluidWidth };
-  }, [overrides, props.columns, resize, hidden, sortKey, sortDirection]);
+  }, [overrides, props.columns, resize, hidden, sortKey, sortDirection, defaultOrder]);
 
   const mergedComponents = useMemo(
     () => ({ ...components, header: { cell: ResizableHeaderCell, ...components?.header } }),
     [components],
   );
+  const pager = props.pagination;
   const selectionWidth = props.rowSelection ? (pixelWidth(props.rowSelection.columnWidth) ?? 32) : 0;
   const expansionWidth =
     props.expandable?.expandedRowRender && props.expandable.showExpandColumn !== false
@@ -241,6 +247,19 @@ function ResizableDataTable<RecordType extends object>({
       {refreshing !== undefined && <ListRefreshStatus active={refreshing} />}
       <Table<RecordType>
         {...props}
+        pagination={
+          presentation && pager
+            ? {
+                ...pager,
+                showTotal: (total, range) => (
+                  <>
+                    {pager.showTotal?.(total, range)}
+                    <ColumnSettings view={presentation} />
+                  </>
+                ),
+              }
+            : pager
+        }
         className={tableClassName}
         columns={mergedColumns}
         components={mergedComponents}

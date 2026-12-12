@@ -5,17 +5,21 @@ import { prepareCoverage } from "./mobileCoverageData";
 
 const destination = "已保存数量统计表";
 const picker = (page: Page) => page.getByRole("combobox", { name: "搜索并前往页面", exact: true });
-const position = (page: Page) => page.getByRole("navigation", { name: "当前位置", exact: true });
+const title = (page: Page) => page.locator('[data-ui="workspace"] .app-command-bar-title-page').first();
 const origin = (page: Page) => page.getByRole("button", { name: "刷新页面", exact: true });
 const capture = (page: Page, info: TestInfo, name: string) =>
   page.screenshot({ path: info.outputPath("flow-" + name + ".png") });
 
 async function search(page: Page, term: string) {
+  await expect(picker(page)).toHaveCount(0);
   await origin(page).focus();
+  const initialY = (await title(page).boundingBox())?.y;
   await page.keyboard.press("Control+k");
   const input = picker(page);
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-expanded", "true");
+  await expect(input).toBeInViewport({ ratio: 1 });
+  expect((await title(page).boundingBox())?.y).toBe(initialY);
   await input.fill(term);
   return page.locator(".ant-select-dropdown:visible");
 }
@@ -24,11 +28,7 @@ async function enterSavedList(page: Page) {
   const popup = await search(page, destination);
   await expect(popup.locator(".ant-select-item-option-content")).toHaveText(["饲养费管理 / " + destination]);
   await page.keyboard.press("Enter");
-  // The leave-confirmation modal can make the rest of the page inert.
-  await expect(page.locator('[data-ui="desktop-navigation"] [role="combobox"]')).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
+  await expect(page.locator('[data-ui="desktop-navigation"]')).toHaveCount(0);
 }
 
 async function watchMotion(page: Page) {
@@ -40,8 +40,6 @@ async function watchMotion(page: Page) {
         const { target, animationName, elapsedTime } = raw as AnimationEvent;
         if (!(target instanceof HTMLElement)) return;
         let part = "";
-        if (target.matches(".desktop-navigation .ant-breadcrumb") && target.textContent?.includes("已保存数量统计表"))
-          part = "breadcrumb";
         if (target.matches(".ant-popover") && target.querySelector('[data-ui="data-table-filter"]')) part = "filter";
         if (target.matches(".ant-select-dropdown")) part = "picker";
         if (target.matches(".ant-modal")) part = "dialog";
@@ -61,20 +59,22 @@ async function watchMotion(page: Page) {
 }
 
 async function measureHeader(page: Page) {
-  const metrics = await page.locator('[data-ui="desktop-navigation"]').evaluate((root) => {
-    const crumb = root.querySelector("nav")!.getBoundingClientRect();
-    const search = root.querySelector(".ant-select")!.getBoundingClientRect();
+  const metrics = await page.locator('[data-ui="workspace"]').evaluate((root) => {
+    const sidebar = document.querySelector('[data-ui="sidebar"]')!.getBoundingClientRect();
+    const bar = root.querySelector('[data-ui="workspace-toolbar"]')!.getBoundingClientRect();
     return {
       width: innerWidth,
       height: innerHeight,
       pixelRatio: devicePixelRatio,
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
-      gap: search.left - crumb.right,
-      rightMargin: innerWidth - search.right,
+      gap: bar.left - sidebar.right,
+      top: bar.top - root.getBoundingClientRect().top,
+      rightMargin: innerWidth - bar.right,
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
   expect(metrics.gap).toBeGreaterThanOrEqual(0);
+  expect(metrics.top).toBeLessThanOrEqual(24);
   expect(metrics.rightMargin).toBeGreaterThanOrEqual(0);
   expect(metrics.overflow).toBeLessThanOrEqual(1);
   return metrics;
@@ -95,7 +95,18 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         await page.emulateMedia({ reducedMotion, colorScheme: role === "staff" ? "dark" : "light" });
         await prepareCoverage(page, role);
         await page.goto("/app");
-        await expect(position(page)).toContainText("总览");
+        await expect(title(page)).toHaveText("实验动物笼位管理与计费系统");
+        await expect(page.getByRole("navigation", { name: "当前位置" })).toHaveCount(0);
+        const sidebar = page.locator('[data-ui="sidebar"]');
+        const assistant = sidebar.getByRole("button", { name: "打开 CageLedger 助手" });
+        await expect(assistant).toBeInViewport({ ratio: 1 });
+        await sidebar.getByRole("button", { name: "隐藏导航栏" }).click();
+        await expect(sidebar).toHaveCSS("width", "64px");
+        await expect(assistant).toHaveText("");
+        await expect(assistant).toBeInViewport({ ratio: 1 });
+        await capture(page, info, role + "-collapsed");
+        await sidebar.getByRole("button", { name: "展开导航栏" }).click();
+        await expect(sidebar).toHaveCSS("width", "248px");
         const popup = await search(page, "工作人员管理");
         if (role === "admin") {
           await expect(popup.locator(".ant-select-item-option-content")).toHaveText([
@@ -110,13 +121,13 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         }
         await capture(page, info, role + "-permissions");
         await page.keyboard.press("Escape");
-        await expect(picker(page)).toHaveAttribute("aria-expanded", "false");
+        await expect(picker(page)).toHaveCount(0);
         await expect(origin(page)).toBeFocused();
-        await expect(position(page)).toContainText("总览");
+        await expect(title(page)).toHaveText("实验动物笼位管理与计费系统");
 
         const motion = await watchMotion(page);
         await enterSavedList(page);
-        await expect(position(page)).toContainText(/工作台.*饲养费管理.*已保存数量统计表/);
+        await expect(title(page)).toHaveText(destination);
         const list = page.locator(".quantity-saved-list");
         const trigger = list.getByRole("button", { name: "筛选IACUC", exact: true });
         await trigger.focus();
@@ -154,12 +165,10 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         if (header.reduced) {
           expect(events.filter((event) => event.elapsedMs > 1)).toEqual([]);
         } else {
-          for (const part of ["breadcrumb", "filter"]) {
-            expect(events).toContainEqual(expect.objectContaining({ part, type: "animationstart" }));
-            expect(
-              events.some((event) => event.part === part && event.type === "animationend" && event.elapsedMs > 1),
-            ).toBe(true);
-          }
+          expect(events).toContainEqual(expect.objectContaining({ part: "filter", type: "animationstart" }));
+          expect(
+            events.some((event) => event.part === "filter" && event.type === "animationend" && event.elapsedMs > 1),
+          ).toBe(true);
         }
       },
     );
@@ -180,7 +189,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       await draft.fill(text);
       await page.keyboard.press("Control+k");
       await expect(draft).toBeFocused();
-      await expect(picker(page)).toHaveAttribute("aria-expanded", "false");
+      await expect(picker(page)).toHaveCount(0);
       const motion = await watchMotion(page);
       await enterSavedList(page);
       const guard = page.getByRole("dialog", { name: "离开并放弃未保存的修改？", exact: true });
@@ -197,14 +206,14 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       await capture(page, info, "draft-guard");
       await page.keyboard.press("Enter");
       await expect(guard).toBeHidden();
-      await expect(position(page)).toContainText("预约消息识别");
+      await expect(page.locator('[data-ui="workspace"]').getByText("预约消息识别", { exact: true })).toBeVisible();
       await expect(draft).toHaveValue(text);
       await expect(origin(page)).toBeFocused();
       await capture(page, info, "draft-retained");
       await enterSavedList(page);
       await guard.getByRole("button", { name: "放弃修改并离开", exact: true }).click();
       await expect(guard).toBeHidden();
-      await expect(position(page)).toContainText(destination);
+      await expect(title(page)).toHaveText(destination);
       await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]").first()).toBeVisible();
       await expect(draft).toHaveCount(0);
       await capture(page, info, "scale-125");

@@ -42,7 +42,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await page.getByRole("button", { name: "选择本页", exact: true }).click();
     await expect(toolbar).toContainText("已选 10 项");
     await page.getByRole("button", { name: "取消本页选择", exact: true }).click();
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await row.getByRole("checkbox").check();
     await page.locator(".ant-pagination-item-2").click();
     await expect(row).toHaveCount(0);
@@ -65,7 +65,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     ).toHaveCount(1);
     const filterMs = Date.now() - filtering;
     await filter.getByRole("button", { name: "完成", exact: true }).click();
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await capture("filtered");
     await row.getByRole("button", { name: "预览", exact: true }).click();
     const preview = page.getByRole("dialog").filter({ has: page.locator(".quantity-stat-preview") });
@@ -111,9 +111,9 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await expect(retained).toBeOK();
     expect(await retained.body()).toEqual(await original.body());
     await capture("submitted");
-    await page.getByText("紧凑", { exact: true }).first().click();
     const settings = page.getByRole("button", { name: /^列设置/ });
     await settings.click();
+    await page.getByText("紧凑", { exact: true }).click();
     const choices = page.getByRole("group", { name: "可选列" });
     const manager = choices.getByRole("checkbox", { name: "登记人员" });
     await manager.uncheck();

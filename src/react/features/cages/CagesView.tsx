@@ -562,13 +562,16 @@ export function CagesView({
       : null;
   const fullscreenActions = [
     ...responsiveActions,
-    {
-      key: "clear-selection",
-      label: "清空选择",
-      icon: <ActionIcon name="clear" />,
-      disabled: !hasSelection && !reserve.isPending,
-      onClick: clearSelection,
-    },
+    ...(hasSelection || reserve.isPending
+      ? [
+          {
+            key: "clear-selection",
+            label: "清空选择",
+            icon: <ActionIcon name="clear" />,
+            onClick: clearSelection,
+          },
+        ]
+      : []),
     ...(primaryAction ? [primaryAction] : []),
   ];
   const moveSource = move && sourceForSlot(move.source.fromSlotId);
@@ -596,9 +599,11 @@ export function CagesView({
             batchMode || selectedTask ? (
               <>
                 <div>{toolbarContext}</div>
-                <div aria-live="polite">
-                  已选 {selectedCount} 项{reserve.isPending ? " · 正在处理…" : ""}
-                </div>
+                {(selectedCount > 0 || reserve.isPending) && (
+                  <div aria-live="polite">
+                    已选 {selectedCount} 项{reserve.isPending ? " · 正在处理…" : ""}
+                  </div>
+                )}
               </>
             ) : undefined
           }

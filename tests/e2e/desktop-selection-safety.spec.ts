@@ -51,7 +51,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await expect(dialog).toBeHidden();
     await expect(page.getByText(/跨页勾选的结算范围或内容已变化/)).toBeVisible();
     await expect(toolbar).not.toContainText("已选 10 项");
-    await expect(page.getByRole("button", { name: "发起结算流程", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "发起结算流程", exact: true })).toHaveCount(0);
     expect(checks).toBe(1);
     expect(writes).toEqual([]);
     await page.screenshot({ path: info.outputPath("flow-cross-page-settlement.png"), animations: "disabled" });
@@ -112,7 +112,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     }
     await expect(row).toHaveCount(0);
     await expect(page.getByText("暂无匹配的结算项", { exact: true })).toBeVisible();
-    await expect(start).toBeDisabled();
+    await expect(start).toHaveCount(0);
     await expect(page.getByText(/已选 1 项/)).toHaveCount(0);
     await expect(page.getByText("已选全部可选结果", { exact: true })).toHaveCount(0);
     expect(writes).toEqual([]);

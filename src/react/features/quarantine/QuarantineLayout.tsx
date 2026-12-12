@@ -44,8 +44,6 @@ export function QuarantineList<T extends object>({
   label,
   optionalColumns,
   applied,
-  hint,
-  scope,
   refreshing,
   mobileSummary,
   scroll,
@@ -55,8 +53,6 @@ export function QuarantineList<T extends object>({
   label: string;
   optionalColumns: Record<string, string>;
   applied: Record<string, AppliedFilter>;
-  hint: string;
-  scope?: ReactNode;
   refreshing: boolean;
   mobileSummary?: readonly string[];
 }) {
@@ -79,12 +75,7 @@ export function QuarantineList<T extends object>({
         onFiltersChange={(next) => {
           for (const [key, filter] of entries) if (!Object.hasOwn(next, key)) filter.clear();
         }}
-        emptyHint={hint}
-        scope={scope}
-        presentation={presentation}
         refreshing={refreshing}
-        density={presentation.density}
-        onDensity={presentation.setDensity}
       />
       <div role="region" aria-label={label} aria-busy={refreshing} tabIndex={0} className="quarantine-table-region">
         <DataTable<T>
@@ -109,12 +100,7 @@ export function QuarantineTable<T extends object>({
   if (mobile && mobileSummary && props.loading && !props.dataSource?.length)
     return <PageSkeleton embedded variant="table" label="列表" />;
   if (mobile && mobileSummary) return <MobileRecordList {...props} mobileSummary={mobileSummary} />;
-  return (
-    <>
-      {mobile && <div className="quarantine-table-notice">左右滑动表格可查看其余列</div>}
-      <Table<T> {...props} />
-    </>
-  );
+  return <Table<T> {...props} />;
 }
 
 export function QuarantineDateRange({

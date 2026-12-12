@@ -47,12 +47,8 @@ test("short desktop windows retain account information and keep both actions on 
       expect(action.bottom).toBeLessThanOrEqual(geometry.height);
       expect(action.height).toBe(32);
     }
-    if (viewport.height <= 500) {
-      expect(geometry.actions[0].top).toBeCloseTo(geometry.actions[1].top, 0);
-      expect(geometry.menuHeight).toBeGreaterThan(190);
-    } else {
-      expect(geometry.actions[0].bottom).toBeLessThan(geometry.actions[1].top);
-    }
+    expect(geometry.actions[0].top).toBeCloseTo(geometry.actions[1].top, 0);
+    if (viewport.height <= 500) expect(geometry.menuHeight).toBeGreaterThan(190);
     await page.screenshot({
       path: info.outputPath(`desktop-${viewport.width}x${viewport.height}.png`),
       animations: "disabled",

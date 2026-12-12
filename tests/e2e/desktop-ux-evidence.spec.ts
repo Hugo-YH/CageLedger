@@ -35,7 +35,9 @@ for (const width of [1180, 1440]) {
         animations: "disabled",
       });
       if (process.env.CAGELEDGER_EVIDENCE_PHASE === "after") {
+        await page.getByRole("button", { name: /^列设置/ }).click();
         await page.getByText("紧凑", { exact: true }).click();
+        await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
         await expect(page.locator(".app-data-table .ant-table")).toHaveClass(/ant-table-small/);
         await page.screenshot({
           path: `/tmp/cageledger-ux-evidence/compact-${width}-${colorScheme}.png`,

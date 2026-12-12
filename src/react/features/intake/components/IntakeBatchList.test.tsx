@@ -9,7 +9,12 @@ import { IntakeBatchList } from "./IntakeBatchList";
 
 const counts = vi.hoisted(() => ({ tables: 0, cells: 0 }));
 vi.mock("../../../components/ui", () => ({
-  CommandBar: ({ primaryAction }: { primaryAction?: React.ReactNode }) => <>{primaryAction}</>,
+  CommandBar: ({ primaryAction, context }: { primaryAction?: React.ReactNode; context?: React.ReactNode }) => (
+    <>
+      {context}
+      {primaryAction}
+    </>
+  ),
   DataTable: ({ columns, dataSource }: TableProps<IntakeBatchListItem>) => {
     counts.tables += 1;
     return (
@@ -141,7 +146,7 @@ describe("IntakeBatchList render isolation", () => {
         onFiltersChange={onFiltersChange}
       />,
     );
-    expect(screen.getByText("本页已选 1/2")).toBeInTheDocument();
+    expect(screen.queryByText(/本页已选/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "选择本页" }));
     expect(onTogglePage).toHaveBeenCalledExactlyOnceWith(page, true);
     expect(onToggleAll).not.toHaveBeenCalled();

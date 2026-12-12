@@ -94,7 +94,7 @@ test("saved quantity selection preserves all paginated results with at most thre
   expect(maximum).toBe(3);
   expect(offsets).toEqual([0, 100, 200, 300]);
   await page.getByRole("checkbox", { name: "全选当前筛选结果统计表", exact: true }).uncheck();
-  await expect(toolbar.getByText("已选 0 项", { exact: true })).toBeVisible();
+  await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
 });
 
 test("a copied quantity PDF recovers a status request and downloads after leaving its page", async ({ page }) => {

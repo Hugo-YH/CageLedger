@@ -168,8 +168,10 @@ test("saved technical service list restores desktop filters, density, pagination
   await applyServiceFilter(page, "服务设施", "珠江新城");
   await expect(list.getByLabel("已应用筛选")).toContainText(`月份：${LIST_MONTH}`);
   await expect(list.getByLabel("已应用筛选")).toContainText("服务设施：珠江新城");
-  await list.getByText("紧凑", { exact: true }).click();
-  await expect(list.getByRole("radio", { name: "紧凑", exact: true })).toBeChecked();
+  await page.getByRole("button", { name: /^列设置/ }).click();
+  await page.getByText("紧凑", { exact: true }).click();
+  await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
+  await expect(page.locator(".ant-table-small").first()).toBeVisible();
   await list.getByRole("button", { name: "项目负责人，点击切换排序", exact: true }).click();
   await expect.poll(() => lastServiceQuery.get("sortKey")).toBe("pi");
   await expect.poll(() => lastServiceQuery.get("sortDir")).toBe("asc");
@@ -191,7 +193,7 @@ test("saved technical service list restores desktop filters, density, pagination
   await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
 
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
-  await expect(list.getByRole("radio", { name: "紧凑", exact: true })).toBeChecked();
+  await expect(page.locator(".ant-table-small").first()).toBeVisible();
   await expect(list.getByLabel("已应用筛选")).toContainText(`月份：${LIST_MONTH}`);
   await expect(list.getByLabel("已应用筛选")).toContainText("服务设施：珠江新城");
   expect(lastServiceQuery.get("sortKey")).toBe("pi");
@@ -218,7 +220,7 @@ test("saved technical service list restores desktop filters, density, pagination
   await expect(applied).not.toContainText(`月份：${LIST_MONTH}`);
   await expect(applied).toContainText("服务设施：珠江新城");
   await applied.getByRole("button", { name: "清除全部筛选", exact: true }).click();
-  await expect(applied).toContainText("全部结果");
+  await expect(applied).toHaveCount(0);
 });
 
 test("service review shows expandable project information and preserves totals across desktop layouts", async ({

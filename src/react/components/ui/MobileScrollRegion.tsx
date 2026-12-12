@@ -31,7 +31,7 @@ export function MobileScrollRegion({
   return (
     <>
       {scrollable && (
-        <div className="mobile-scroll-hint" id={id}>
+        <div className="app-visually-hidden" id={id}>
           {hint}
         </div>
       )}

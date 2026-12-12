@@ -58,11 +58,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
       filters={applied}
       labels={{ status: "处置状态" }}
       valueLabels={{ status: FINDING_STATUS_LABELS }}
-      emptyHint="全部异常处置项"
       onFiltersChange={(next) => changeStatus(next.status?.[0])}
-      density={presentation.density}
-      onDensity={presentation.setDensity}
-      presentation={presentation}
       scope={
         <Segmented<string>
           aria-label="处置状态"
@@ -140,6 +136,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                   <MobileEmpty description="当前没有异常处置项" />
                 )}
                 <Pager
+                  presentation={presentation}
                   onPage={(next) => setOffset((next - 1) * page.limit)}
                   page={current}
                   pageSize={page.limit}
@@ -264,6 +261,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                 rowKey="id"
               />
               <Pager
+                presentation={presentation}
                 onPage={(next) => setOffset((next - 1) * page.limit)}
                 page={current}
                 pageSize={page.limit}

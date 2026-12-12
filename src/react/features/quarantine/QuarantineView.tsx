@@ -336,7 +336,7 @@ export function QuarantineView({
           {!editor && !batchId && isBatchManagement && (
             <CommandBar
               title={title}
-              description="登记覆盖来源、跟踪检测进展并确认整批检疫完成。"
+              description="登记覆盖来源、跟踪检测进展并确认整批检疫完成。检测进度按已出具记录统计。"
               context={
                 batchPage && (
                   <Tag>
@@ -413,7 +413,6 @@ export function QuarantineView({
                   },
                 },
               }}
-              hint="全部批次 · 检测进度按已出具记录统计"
               locale={{
                 emptyText: (
                   <EmptyState

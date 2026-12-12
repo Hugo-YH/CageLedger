@@ -61,10 +61,16 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
     dir: "desc",
   });
   const [pageNumber, setPageNumber] = useWorkspaceMemory("feedback:page", 1);
-  const presentation = useListPresentation("feedback-list", optionalColumns, columnFilters, {
-    key: sort.key === "title" ? "content" : sort.key === "author" ? "createdBy" : sort.key,
-    dir: sort.dir,
-  });
+  const presentation = useListPresentation(
+    "feedback-list",
+    optionalColumns,
+    columnFilters,
+    {
+      key: sort.key === "title" ? "content" : sort.key === "author" ? "createdBy" : sort.key,
+      dir: sort.dir,
+    },
+    "number",
+  );
   const [pageSize, setPageSize] = useWorkspaceMemory("feedback:pageSize", 20);
   const [drawer, setDrawer] = useState<"create" | "detail" | null>(null);
   const systemInfo = useSystemInfo(drawer === "create");
@@ -308,9 +314,6 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
                     setColumnFilters(next);
                     setPageNumber(1);
                   }}
-                  density={presentation.density}
-                  onDensity={presentation.setDensity}
-                  presentation={presentation}
                   refreshing={list.isFetching}
                 />
               )}
@@ -338,6 +341,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
                 onRow={(item) => ({ onDoubleClick: () => openDetail(item.id) })}
               />
               <Pager
+                presentation={presentation}
                 page={shownPage}
                 pageSize={shownSize}
                 pages={Math.max(1, Math.ceil(total / shownSize))}

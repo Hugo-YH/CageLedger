@@ -1,12 +1,15 @@
 import { SettingOutlined, UndoOutlined } from "@ant-design/icons";
-import { Button, Checkbox, Flex, Popover, Typography } from "antd";
+import { Button, Checkbox, Flex, Popover, Segmented, Tooltip, Typography } from "antd";
 import { useRef, useState } from "react";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import type { ListPresentation } from "./useListPresentation";
 
 export function ColumnSettings({ view }: { view: ListPresentation }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const mobile = useIsMobileLayout();
+  if (mobile) return null;
   return (
     <Popover
       open={open}
@@ -16,8 +19,8 @@ export function ColumnSettings({ view }: { view: ListPresentation }) {
         if (shown && document.activeElement === trigger.current)
           panel.current?.querySelector<HTMLElement>("input:enabled,button:enabled")?.focus({ preventScroll: true });
       }}
-      placement="bottomRight"
-      title="显示可选列"
+      placement="topLeft"
+      title="表格显示"
       content={
         <Flex
           ref={panel}
@@ -32,6 +35,15 @@ export function ColumnSettings({ view }: { view: ListPresentation }) {
             trigger.current?.focus({ preventScroll: true });
           }}
         >
+          <Segmented
+            aria-label="表格密度"
+            options={[
+              { label: "标准", value: "middle" },
+              { label: "紧凑", value: "small" },
+            ]}
+            value={view.density}
+            onChange={view.setDensity}
+          />
           {Object.entries(view.labels).map(([id, label]) => (
             <Checkbox
               key={id}
@@ -50,19 +62,22 @@ export function ColumnSettings({ view }: { view: ListPresentation }) {
         </Flex>
       }
     >
-      <Button
-        onKeyDown={(e) => {
-          if (open && e.key === "Escape") {
-            e.stopPropagation();
-            setOpen(false);
-          }
-        }}
-        ref={trigger}
-        icon={<SettingOutlined aria-hidden />}
-        aria-expanded={open}
-      >
-        列设置{view.hidden.length ? " · " + view.hidden.length : ""}
-      </Button>
+      <Tooltip title="表格显示设置" trigger={open ? [] : ["focus", "hover"]}>
+        <Button
+          size="small"
+          type="text"
+          aria-label="列设置与表格密度"
+          onKeyDown={(e) => {
+            if (open && e.key === "Escape") {
+              e.stopPropagation();
+              setOpen(false);
+            }
+          }}
+          ref={trigger}
+          icon={<SettingOutlined aria-hidden />}
+          aria-expanded={open}
+        />
+      </Tooltip>
     </Popover>
   );
 }

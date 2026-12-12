@@ -94,10 +94,10 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         filters.getByText("草稿", { exact: true }).click(),
       ]);
       expect(result.ok()).toBe(true);
-      await filters.getByText("紧凑", { exact: true }).click();
-      await expect(panel.locator(".ant-table-small")).toBeVisible();
-      const settings = filters.getByRole("button", { name: /^列设置/ });
+      const settings = page.getByRole("button", { name: /^列设置/ });
       await settings.click();
+      await page.getByText("紧凑", { exact: true }).click();
+      await expect(panel.locator(".ant-table-small")).toBeVisible();
       const choices = page.getByRole("group", { name: "可选列" });
       await expect(choices.getByRole("checkbox", { name: /更新时间/ })).toBeDisabled();
       const optional = choices.getByRole("checkbox", { name: "评估模块" });
@@ -107,7 +107,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       await optional.press("Escape");
       await expect(settings).toBeFocused();
       await filters.getByRole("button", { name: "清除全部筛选" }).click();
-      await expect(filters.getByText("全部巡检记录", { exact: true })).toBeVisible();
+      await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
     });
     await test.step("locate the first pending answer without changing its conclusion", async () => {
       await openNavigationEntry(page, "动物管理", "动物巡检");

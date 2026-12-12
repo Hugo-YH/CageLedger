@@ -1,3 +1,4 @@
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useTaskFeedback } from "../../../components/TaskFeedbackContext";
@@ -38,6 +39,7 @@ import { WorkflowLockContext } from "./workflowLockContext";
 
 const EMPTY_WORKFLOWS: BillingWorkflow[] = [];
 const workflowFilterLabels = {
+  sourceType: "费用类型",
   month: "月份",
   pi: "负责人",
   iacuc: "IACUC",
@@ -48,6 +50,7 @@ const workflowFilterLabels = {
 
 const optionalColumns = { iacuc: "IACUC", manager: "登记人员" };
 export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const tasks = useTaskFeedback();
   const batchTask = useRef<{ id: string; total: number } | null>(null);
@@ -59,9 +62,16 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
     dir: "desc",
   });
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("workflow:filters", {});
-  const presentation = useListPresentation("workflow", optionalColumns, filters, sort);
-  const { density, setDensity } = presentation;
+  const presentation = useListPresentation("workflow", optionalColumns, filters, sort, "month");
+  const { density } = presentation;
   const [sourceType, setSourceType] = useWorkspaceMemory("workflow:feeType", "");
+  const changeSource = useCallback(
+    (value: string) => {
+      setSourceType(value);
+      setPage(1);
+    },
+    [setPage, setSourceType],
+  );
   const selectionScope = JSON.stringify([user.id, sourceType, filters]);
   const scopeRevision = useRef(0);
   useLayoutEffect(() => {
@@ -279,43 +289,41 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         ariaLabel="结算流程批量操作"
         filters={
           <ListViewControls
-            presentation={presentation}
             refreshing={Boolean(data) && query.isFetching}
             clearLabel="清除列筛选"
-            emptyHint={sourceType ? "当前费用类型 · 点击表头漏斗筛选" : undefined}
-            filters={filters}
-            scope={user.billingLockAllowed && <Tag>本页可锁定 {lockableItems.length} 项</Tag>}
+            filters={!mobile && sourceType ? { ...filters, sourceType: [sourceType] } : filters}
             labels={workflowFilterLabels}
-            valueLabels={{ progress: workflowProgressLabels, archive: workflowArchiveLabels }}
-            onFiltersChange={(next) => {
+            valueLabels={{
+              sourceType: { feeding: "饲养费", pi_merged_technical_service: "技术服务费" },
+              progress: workflowProgressLabels,
+              archive: workflowArchiveLabels,
+            }}
+            onFiltersChange={({ sourceType: selectedType, ...next }) => {
+              if (!mobile) setSourceType(selectedType?.[0] ?? "");
               setFilters(next);
               setPage(1);
             }}
-            density={density}
-            onDensity={setDensity}
             disabled={batchLocking || lockAction.pending}
           />
         }
         context={
           <>
             <HelpPopover label="单据跟踪说明">
-              饲养费与技术服务费分别出单，共用流程：发起结算流程、交回登记、锁定归档；解锁后恢复未归档，经手人或锁定授权账号可撤回。
+              饲养费与技术服务费分别出单，共用流程：发起结算流程、交回登记、锁定归档；解锁后恢复未归档，经手人或锁定授权账号可撤回。点击表头漏斗筛选。表头勾选仅选择本页可锁定单据，翻页保留已选项。
             </HelpPopover>
             {data && <Tag color="blue">{total} 条结算流程</Tag>}
-            <Select
-              aria-label="费用类型"
-              value={sourceType}
-              onChange={(value) => {
-                setSourceType(value);
-                setPage(1);
-                clearSelection();
-              }}
-              options={[
-                { value: "", label: "全部费用" },
-                { value: "feeding", label: "饲养费" },
-                { value: "pi_merged_technical_service", label: "技术服务费" },
-              ]}
-            />
+            {mobile && (
+              <Select
+                aria-label="费用类型"
+                value={sourceType}
+                onChange={changeSource}
+                options={[
+                  { value: "", label: "全部费用" },
+                  { value: "feeding", label: "饲养费" },
+                  { value: "pi_merged_technical_service", label: "技术服务费" },
+                ]}
+              />
+            )}
           </>
         }
         selection={
@@ -388,6 +396,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             density={density}
             filters={filters}
             sourceType={sourceType}
+            onSourceChange={changeSource}
             selectedLockable={selectedLockable}
             allLockableSelected={allLockableSelected}
             hasLockableItems={Boolean(lockableItems.length)}
@@ -403,6 +412,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
       ) : null}
       {data && (
         <Pager
+          presentation={presentation}
           itemLabel="条"
           page={Math.floor(data.page.offset / data.page.limit) + 1}
           pageSize={data.page.limit}

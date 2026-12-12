@@ -24,6 +24,7 @@
 | [数据架构与 SQLite 优化](analysis/2026-12-09-database-architecture.md)  | 数据模型、表关系、迁移保护、恢复验证和性能对照                                                                |
 | [运行日志专项优化](analysis/2026-12-09-runtime-log-optimization.md)     | 反馈同步、写锁、结算及目录请求的日志归因和复测                                                                |
 | [工作台轮询和长尾延迟](analysis/2026-12-12-runtime-log-optimization.md) | 生产请求分布、总览冷热对照、后台故障退避和复测边界                                                            |
+| [日常任务与界面精简](analysis/2026-12-12-workspace-simplification.md)   | OA、医院 HRP、科研管理和实验动物管理的公开资料与日常工作对照                                                  |
 | [桌面工作台](contracts/desktop-workspace.md)                            | [路由与角色](analysis/2026-12-12-desktop-coverage.md) · [验证记录](analysis/2026-12-12-desktop-validation.md) |
 | [移动工作台](contracts/mobile-workspace.md)                             | [路由与角色](analysis/2026-12-12-mobile-coverage.md) · [验证记录](analysis/2026-12-12-mobile-validation.md)   |
 | [媒体维护](media/README.md)                                             | 截图采集、原创图示、图注与引用来源的统一维护                                                                  |

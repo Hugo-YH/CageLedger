@@ -173,7 +173,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await page.keyboard.press("Escape");
     await expect(list.getByRole("button", { name: "筛选IACUC", exact: true })).toBeFocused();
     await expect(rows).toHaveCount(1);
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await expect(header).not.toBeChecked();
     const filterMs = Date.now() - startFilter;
     expect(unexpected).toEqual([]);

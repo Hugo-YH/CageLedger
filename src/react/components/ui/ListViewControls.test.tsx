@@ -13,8 +13,6 @@ it("labels domain values without sending display labels back as API filters", ()
       labels={{ facility: "服务设施", status: "状态" }}
       valueLabels={{ facility: { zhujiang: "珠江新城" }, status: { editable: "可编辑" } }}
       onFiltersChange={onFiltersChange}
-      density="middle"
-      onDensity={vi.fn()}
     />,
   );
   expect(screen.getByText("状态：可编辑")).toBeVisible();
@@ -23,20 +21,18 @@ it("labels domain values without sending display labels back as API filters", ()
   expect(onFiltersChange).toHaveBeenCalledWith({ status: ["editable"] });
 });
 
-it("retains existing labels, filter clearing and density actions without value mappings", () => {
+it("shows only applied filters and clears the list without persistent tips", () => {
   const onFiltersChange = vi.fn();
-  const onDensity = vi.fn();
-  render(
-    <ListViewControls
-      filters={{ month: ["2026-10"] }}
-      onFiltersChange={onFiltersChange}
-      density="middle"
-      onDensity={onDensity}
-    />,
-  );
+  render(<ListViewControls filters={{ month: ["2026-10"] }} onFiltersChange={onFiltersChange} />);
   expect(screen.getByText("月份：2026-10")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "清除全部筛选" }));
   expect(onFiltersChange).toHaveBeenCalledWith({});
-  fireEvent.click(screen.getByRole("radio", { name: "紧凑" }));
-  expect(onDensity).toHaveBeenCalledWith("small");
+});
+
+it("leaves an unfiltered list free of idle tools without losing real search controls", () => {
+  const { container, rerender } = render(<ListViewControls filters={{ status: [] }} onFiltersChange={vi.fn()} />);
+  expect(container).toBeEmptyDOMElement();
+  rerender(<ListViewControls filters={{}} onFiltersChange={vi.fn()} scope={<button>查找记录</button>} />);
+  expect(screen.getByRole("button", { name: "查找记录" })).toBeVisible();
+  expect(screen.queryByLabelText("已应用筛选")).toBeNull();
 });

@@ -30,11 +30,12 @@ export function CommandBar({
   primaryAction,
   lowFrequencyActions = [],
   responsiveActions,
-  selection,
+  selection: selectionState,
   className = "",
   ariaLabel = "工作区操作",
   sticky = false,
 }: CommandBarProps) {
+  const selection = selectionState?.count || selectionState?.pending ? selectionState : undefined;
   const moreActionsRef = useRef<HTMLButtonElement>(null);
   const mobile = useIsMobileLayout();
   const usePageMenu = mobile && responsiveActions !== undefined;
@@ -109,9 +110,9 @@ export function CommandBar({
               {context}
               {selection ? (
                 <Typography.Text aria-live="polite" className="app-selection-count" data-selected={selection.count > 0}>
-                  {`已选 ${selection.count} 项`}
-                  {selection.description ? `：${selection.description}` : ""}
-                  {selection.pending ? ` · ${selection.pendingText || "正在处理…"}` : ""}
+                  {selection.count > 0 &&
+                    `已选 ${selection.count} 项${selection.description ? "：" + selection.description : ""}`}
+                  {selection.pending && `${selection.count ? " · " : ""}${selection.pendingText || "正在处理…"}`}
                 </Typography.Text>
               ) : null}
             </div>

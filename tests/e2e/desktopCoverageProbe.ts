@@ -173,7 +173,7 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
         const commands = all(main, '[data-ui="workspace-toolbar"]');
         return {
           title: title?.textContent,
-          desktopNavigation: Boolean(document.querySelector('[data-ui="desktop-navigation"]')),
+          desktopNavigation: Boolean(document.querySelector('[data-ui="sidebar"]')?.getBoundingClientRect().width),
           initialOverflow,
           chartResizeWaitMs,
           chartResize: watchCharts ? { initialCharts, charts, stableFrames } : undefined,

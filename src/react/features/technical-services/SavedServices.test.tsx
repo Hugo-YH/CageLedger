@@ -5,6 +5,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Antd from "antd";
 import type * as Ui from "../../components/ui";
+import type { ListPresentation } from "../../components/ui/useListPresentation";
 
 import type { TechnicalServiceSheet } from "../../../contracts/technicalServices";
 import { WorkspaceMemory } from "../../state/workspaceMemory";
@@ -159,20 +160,34 @@ vi.mock("../../components/ui", async (importOriginal) => {
   };
 });
 
-vi.mock("../../components/WorkspaceUi", () => ({
-  PageSkeleton: ({ label }: { label: string }) => <div>{label}加载中</div>,
-  PageState: ({ title, retry }: { title: string; retry: () => void }) => (
-    <div>
-      {title}
-      <button onClick={retry}>重新加载</button>
-    </div>
-  ),
-  Pager: ({ page, onPage }: { page: number; onPage: (next: number) => void }) => (
-    <button type="button" onClick={() => onPage(page + 1)}>
-      第 {page} 页
-    </button>
-  ),
-}));
+vi.mock("../../components/WorkspaceUi", async () => {
+  const { ColumnSettings } = await import("../../components/ui/ColumnSettings");
+  return {
+    PageSkeleton: ({ label }: { label: string }) => <div>{label}加载中</div>,
+    PageState: ({ title, retry }: { title: string; retry: () => void }) => (
+      <div>
+        {title}
+        <button onClick={retry}>重新加载</button>
+      </div>
+    ),
+    Pager: ({
+      page,
+      onPage,
+      presentation,
+    }: {
+      page: number;
+      onPage: (next: number) => void;
+      presentation: ListPresentation;
+    }) => (
+      <>
+        <ColumnSettings view={presentation} />
+        <button type="button" onClick={() => onPage(page + 1)}>
+          第 {page} 页
+        </button>
+      </>
+    ),
+  };
+});
 
 function sheet(id: string, protectedSheet = false): TechnicalServiceSheet {
   return {
@@ -224,6 +239,14 @@ function view(memory = new Map<string, unknown>()) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   api.items = [sheet("open"), sheet("protected", true)];
   api.isError = false;
   api.isFetching = false;
@@ -240,6 +263,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -350,7 +374,8 @@ describe("SavedServices", () => {
     fireEvent.click(screen.getByRole("button", { name: "清除全部筛选" }));
     await waitFor(() => expect(screen.queryByText("月份：2026-10")).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("radio", { name: "紧凑" }));
+    fireEvent.click(screen.getByRole("button", { name: /^列设置/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: "紧凑" }));
     fireEvent.click(screen.getByRole("button", { name: "第 1 页" }));
     rendered.unmount();
     view(rendered.memory);
@@ -376,17 +401,17 @@ describe("SavedServices", () => {
     fireEvent.click(edit);
     fireEvent.click(screen.getByRole("button", { name: "完成保存" }));
 
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(operationFeedback.success).not.toHaveBeenCalledWith("技术服务明细已保存", expect.anything());
     await waitFor(() => expect(edit).toHaveFocus());
 
     api.isError = true;
     rendered.rerender(workspace(rendered.memory, rendered.client));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("明细列表读取失败"));
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     api.isError = false;
     rendered.rerender(workspace(rendered.memory, rendered.client));
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
     api.mutation.mockRejectedValueOnce(new Error("删除失败"));
     fireEvent.click(screen.getAllByRole("button", { name: /删\s*除/ })[0]);
@@ -398,7 +423,7 @@ describe("SavedServices", () => {
       kind: "delete",
       sheet: expect.objectContaining({ id: "open", updatedAt: "2026-10-17T00:00:00Z" }),
     });
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /删\s*除/ })[1]).toBeDisabled();
     fireEvent.click(
       within(screen.getByText("删除技术服务明细").closest(".ant-modal")!).getByRole("button", { name: /取\s*消/ }),

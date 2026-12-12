@@ -37,7 +37,7 @@ test("settlement filters remain clickable while the list refreshes", async ({ pa
     page
       .locator(".ant-popover")
       .getByText("同一负责人、同一月份、同一费用类型下的多个伦理号自动合表。饲养费与技术服务费分别出单。", {
-        exact: true,
+        exact: false,
       }),
   ).toBeVisible();
   await help.press("Escape");
@@ -46,7 +46,7 @@ test("settlement filters remain clickable while the list refreshes", async ({ pa
     page.getByRole("group", { name: "结算批量操作", exact: true }).getByText("共 0 项", { exact: true }),
   ).toHaveCount(0);
   const toolbar = page.getByRole("group", { name: "结算批量操作", exact: true });
-  await expect(toolbar.getByRole("button", { name: "撤回", exact: true })).toBeDisabled();
+  await expect(toolbar.getByRole("button", { name: "撤回", exact: true })).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "结算批量操作更多操作", exact: true })).toHaveCount(0);
 
   let releaseRefresh: (() => void) | undefined;
@@ -233,7 +233,7 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   for (const checkbox of await page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ }).all()) {
     await expect(checkbox).not.toBeChecked();
   }
-  await expect(bulkToolbar.getByRole("button", { name: "导出 PDF", exact: true })).toBeDisabled();
+  await expect(bulkToolbar.getByRole("button", { name: "导出 PDF", exact: true })).toHaveCount(0);
   await row.getByRole("checkbox", { name: `选择 E2E 合表负责人 ${month} 结算项` }).check();
   const downloadPromise = page.waitForEvent("download");
   await page.getByLabel("结算批量操作", { exact: true }).getByRole("button", { name: "导出 PDF", exact: true }).click();

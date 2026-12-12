@@ -186,13 +186,21 @@ if (process.env.UI_MOBILE_CAPTURE === "1") {
       await page.getByRole("tab", { name: "更多", exact: true }).waitFor({ state: width < 768 ? "visible" : "hidden" });
       await ready(page);
       await expect(list.getByText("Z2099125", { exact: true }).first()).toBeVisible();
+      if (width >= 768) {
+        // Ten rows now fit in the desktop viewport. Measure the same 20-row workload as the desktop probe.
+        const rows = list.locator("tr.ant-table-row");
+        await expect(rows).toHaveCount(10);
+        await page.getByLabel("每页显示条数", { exact: true }).first().click();
+        await page.getByRole("option", { name: "20 条/页", exact: true }).click();
+        await expect(rows).toHaveCount(20);
+      }
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       // Keep the first pass separate so initial reflow does not bias the repeat measurements.
       const first = await measureScroll(list);
       const samples = [];
       for (let i = 0; i < 5; i++) samples.push(await measureScroll(list));
       expect(samples.every((sample) => sample.distance > 0 && sample.frames === 32)).toBe(true);
-      results.push({ width, height, first, samples });
+      results.push({ width, height, records: width >= 768 ? 20 : 10, first, samples });
     }
     await writeFile(info.outputPath("scroll-repeats.json"), JSON.stringify(results, null, 2));
   });

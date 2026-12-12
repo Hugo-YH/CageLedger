@@ -1,3 +1,4 @@
+import { ColumnSettings } from "../../../components/ui/ColumnSettings";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { CellText } from "../../../components/ui/CellText";
 import { PageSelection } from "../../../components/ui/PageSelection";
@@ -56,7 +57,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const { setPage, setPageSize, sort, setSort, filters, setFilters, params, list, data, blocked, loading } =
     useSavedQuantityList();
   const mobile = useIsMobileLayout();
-  const presentation = useListPresentation("quantity-saved", optionalColumns, filters, sort);
+  const presentation = useListPresentation("quantity-saved", optionalColumns, filters, sort, "month");
   const selection = useQuantitySheetSelection();
   const { selected, selectingAll, clear, toggle, toggleAll } = selection;
   const selectedIds = useMemo(() => new Set(selected), [selected]);
@@ -218,6 +219,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
     ],
   );
 
+  const showBatch = Boolean(selected.length || printPending || pdfExport.isExporting || attachmentExport.isExporting);
   async function printSelected() {
     setPrintPending(true);
     try {
@@ -261,49 +263,71 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
           pending: selectingAll || printPending || pdfExport.isExporting || attachmentExport.isExporting,
         }}
         context={
-          <Tag color="blue">
-            {!data
-              ? "列表未加载"
-              : selectingAll
-                ? `正在选择全部 ${total} 条`
-                : list.isError || list.isPlaceholderData
-                  ? `上次结果共 ${total} 条`
-                  : `共 ${total} 条`}
-          </Tag>
+          <>
+            <Tag color="blue">
+              {!data
+                ? "列表未加载"
+                : selectingAll
+                  ? `正在选择全部 ${total} 条`
+                  : list.isError || list.isPlaceholderData
+                    ? `上次结果共 ${total} 条`
+                    : `共 ${total} 条`}
+            </Tag>
+            {total > items.length && (
+              <PageSelection
+                total={items.length}
+                selected={pageSelected}
+                all={allFilteredSelected && !selectingAll}
+                disabled={blocked || selectingAll}
+                onChange={(checked) =>
+                  selection.togglePage(
+                    items.map(({ id }) => id),
+                    checked,
+                  )
+                }
+              />
+            )}
+          </>
         }
         actions={navigationAction}
-        responsiveActions={[
-          {
-            key: "print-quantity-sheets",
-            icon: <ActionIcon name="print" />,
-            label: printPending ? "正在准备打印…" : "打印数量统计表",
-            disabled: !selected.length || blocked || selectingAll || printPending,
-            loading: printPending,
-            onClick: () => void printSelected(),
-          },
-          {
-            key: "download-quantity-attachments",
-            icon: <ActionIcon name="download" />,
-            label: selected.length > 1 ? "批量下载附件" : "下载附件",
-            disabled: !selected.length || blocked || selectingAll || attachmentExport.isExporting,
-            loading: attachmentExport.isExporting,
-            onClick: () => void downloadSelectedAttachments(),
-          },
-        ]}
+        responsiveActions={
+          showBatch
+            ? [
+                {
+                  key: "print-quantity-sheets",
+                  icon: <ActionIcon name="print" />,
+                  label: printPending ? "正在准备打印…" : "打印数量统计表",
+                  disabled: !selected.length || blocked || selectingAll || printPending,
+                  loading: printPending,
+                  onClick: () => void printSelected(),
+                },
+                {
+                  key: "download-quantity-attachments",
+                  icon: <ActionIcon name="download" />,
+                  label: selected.length > 1 ? "批量下载附件" : "下载附件",
+                  disabled: !selected.length || blocked || selectingAll || attachmentExport.isExporting,
+                  loading: attachmentExport.isExporting,
+                  onClick: () => void downloadSelectedAttachments(),
+                },
+              ]
+            : []
+        }
         primaryAction={
-          <ActionButton
-            icon={<ActionIcon name="download" />}
-            disabled={!selected.length || blocked || pdfExport.isExporting || selectingAll}
-            loading={pdfExport.isExporting}
-            tone="primary"
-            onClick={() => void exportSelected()}
-          >
-            {pdfExport.isExporting
-              ? exportProgress(pdfExport.job?.completed, pdfExport.job?.total)
-              : selected.length > 1
-                ? "批量导出 PDF"
-                : "导出 PDF"}
-          </ActionButton>
+          showBatch && (
+            <ActionButton
+              icon={<ActionIcon name="download" />}
+              disabled={!selected.length || blocked || pdfExport.isExporting || selectingAll}
+              loading={pdfExport.isExporting}
+              tone="primary"
+              onClick={() => void exportSelected()}
+            >
+              {pdfExport.isExporting
+                ? exportProgress(pdfExport.job?.completed, pdfExport.job?.total)
+                : selected.length > 1
+                  ? "批量导出 PDF"
+                  : "导出 PDF"}
+            </ActionButton>
+          )
         }
       />
       <section className="panel quantity-saved-panel">
@@ -339,23 +363,6 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
                   setFilters(next);
                   setPage(1);
                 }}
-                density={presentation.density}
-                onDensity={presentation.setDensity}
-                presentation={presentation}
-                scope={
-                  <PageSelection
-                    total={items.length}
-                    selected={pageSelected}
-                    all={allFilteredSelected && !selectingAll}
-                    disabled={blocked || selectingAll}
-                    onChange={(checked) =>
-                      selection.togglePage(
-                        items.map(({ id }) => id),
-                        checked,
-                      )
-                    }
-                  />
-                }
               />
             )}
             <div
@@ -380,6 +387,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
                   ? `第 ${data.page.offset + 1}–${data.page.offset + items.length} 条，`
                   : ""}
                 共 {total} 条
+                <ColumnSettings view={presentation} />
               </Typography.Text>
               <div className="quantity-saved-pagination-scroll">
                 <Pagination

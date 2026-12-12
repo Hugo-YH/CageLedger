@@ -95,12 +95,14 @@ function queryError(error: unknown): QueryFailure {
 export function AssistantDrawer({
   mobile,
   desktopSlot,
+  desktopCollapsed,
   canLocate,
   locate,
   room,
 }: {
   mobile: boolean;
   desktopSlot?: HTMLElement | null;
+  desktopCollapsed?: boolean;
   canLocate: (target: AssistantTarget) => boolean;
   locate: (target: AssistantTarget) => Promise<boolean>;
   room?: AssistantRoom;
@@ -346,11 +348,12 @@ export function AssistantDrawer({
   const desktopTrigger = (
     <Button
       aria-label="打开 CageLedger 助手"
-      className="ant-workspace-assistant-trigger"
+      title="打开 CageLedger 助手"
+      block={Boolean(desktopSlot)}
       icon={<RobotOutlined aria-hidden />}
       onClick={() => setOpen(true)}
     >
-      助手
+      {desktopCollapsed ? null : "助手"}
     </Button>
   );
   return (

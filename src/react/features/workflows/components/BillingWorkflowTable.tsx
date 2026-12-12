@@ -1,7 +1,8 @@
 import { formatPersonNames } from "../../../../domain/personNames";
 import { workflowArchiveLabels, workflowProgressLabels } from "../../../../domain/workflowStatus";
 import { memo } from "react";
-import { Empty, Space, Tag, Typography } from "antd";
+import { Button, Dropdown, Empty, Space, Tag, Typography } from "antd";
+import { FilterOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
 import { CellText } from "../../../components/ui/CellText";
@@ -28,6 +29,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   presentation,
   filters,
   sourceType,
+  onSourceChange,
   selectedLockable,
   allLockableSelected,
   hasLockableItems,
@@ -48,6 +50,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   density: ListDensity;
   filters: Record<string, string[]>;
   sourceType?: string;
+  onSourceChange: (value: string) => void;
   selectedLockable: string[];
   allLockableSelected: boolean;
   hasLockableItems: boolean;
@@ -104,18 +107,46 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       : []),
     {
       key: "feeType",
-      title: "费用类型",
-      width: 100,
+      title: mobile ? (
+        "费用类型"
+      ) : (
+        <span className={`filterable-column-title${sourceType ? " is-filtered" : ""}`}>
+          <span>费用类型</span>
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              selectable: true,
+              selectedKeys: [sourceType || "all"],
+              items: [
+                { key: "all", label: "全部费用" },
+                { key: "feeding", label: "饲养费" },
+                { key: "pi_merged_technical_service", label: "技术服务费" },
+              ],
+              onClick: ({ key }) => onSourceChange(key === "all" ? "" : key),
+            }}
+          >
+            <Button
+              type="text"
+              size="small"
+              className="table-filter-button"
+              icon={<FilterOutlined />}
+              aria-label="筛选费用类型"
+              aria-pressed={Boolean(sourceType)}
+            />
+          </Dropdown>
+        </span>
+      ),
+      width: 104,
       render: (_: unknown, item: BillingWorkflow) => (
         <FeeTypeTag feeType={item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding"} />
       ),
     },
-    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 116 },
+    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 108 },
     {
       key: "pi",
       title: columnTitle("pi", "项目负责人"),
       dataIndex: "pi",
-      width: 134,
+      width: 120,
       render: (value: string) =>
         mobile ? (
           formatPersonNames(value)
@@ -133,7 +164,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
     {
       key: "progress",
       title: columnTitle("progress", "办理进度"),
-      width: 148,
+      width: 130,
       render: (_: unknown, item: BillingWorkflow) => {
         const showReturns = item.workflowStatus === "statement_archived" || item.workflowStatus === "statement_locked";
         if (!showReturns) {
@@ -157,7 +188,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
     {
       key: "archive",
       title: columnTitle("archive", "归档"),
-      width: 96,
+      width: 78,
       render: (_: unknown, item: BillingWorkflow) => {
         const archived = item.workflowStatus === "statement_locked";
         return (
@@ -170,7 +201,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
     {
       key: "iacuc",
       title: columnTitle("iacuc", "IACUC"),
-      width: 124,
+      width: 110,
       render: (_: unknown, item: BillingWorkflow) => (
         <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
           {item.iacucs.join("、") || "-"}
@@ -218,7 +249,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           emptyText: (
             <Empty
               description={
-                Object.values(filters).some((values) => values.length)
+                sourceType || Object.values(filters).some((values) => values.length)
                   ? "没有符合当前筛选的结算流程"
                   : "当前没有结算流程"
               }

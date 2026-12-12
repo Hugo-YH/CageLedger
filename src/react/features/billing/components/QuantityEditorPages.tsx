@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent } from "react";
+import { memo, useId, type KeyboardEvent } from "react";
 
 import type { QuantitySheetOpeningBalance, QuantitySheetRow } from "../../../api/contracts";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
@@ -55,20 +55,26 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   onEdited?: () => void;
 }) {
   const mobile = useIsMobileLayout();
+  const scrollHint = useId();
   const shortViewport = useMediaQuery("(max-height: 500px)");
   const pageCount = Math.max(Math.ceil(rows.length / QUANTITY_ROWS_PER_PAGE), 1);
   return (
     <div className="quantity-entry-wrap">
+      {mobile && animalDetails && (
+        <span className="app-visually-hidden" id={scrollHint}>
+          左右滑动查看完整明细
+        </span>
+      )}
       {Array.from({ length: pageCount }, (_, pageIndex) => {
         const pageStart = pageIndex * QUANTITY_ROWS_PER_PAGE;
         return (
           <div className="quantity-template-page" data-quantity-section={`page-${pageIndex + 1}`} key={pageIndex}>
             <div className="quantity-template-page-title">第 {pageIndex + 1} 页</div>
-            {mobile && animalDetails && <span className="quantity-scroll-hint">左右滑动查看完整明细</span>}
             <div
               className="table-wrap"
               data-ui="data-table"
               role="region"
+              aria-describedby={mobile && animalDetails ? scrollHint : undefined}
               tabIndex={0}
               aria-label={`数量统计表第 ${pageIndex + 1} 页录入区`}
             >

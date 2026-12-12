@@ -87,7 +87,7 @@ test("direct sampling is recognized, saved without cards, confirmed and included
     expect(result.tasks).toEqual([]);
     await expect(receiptDialog).toBeHidden();
     await expect(row).toHaveCount(0);
-    await expect(page.getByText("已选 0 项", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     const read = await page.request.get(`/api/intake-batches/${id}`);
     const data = await read.json();
     expect(data.item ?? data).toMatchObject({

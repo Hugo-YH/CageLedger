@@ -52,7 +52,7 @@ test("reception list uses received batches, previews sources and downloads the r
     await expect(historicalRow).toContainText("原记录，待确认");
     await expect(region.getByText(pendingId, { exact: true })).toHaveCount(0);
     await expect(region.getByText("预约旧负责人不能回填", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toHaveCount(0);
     await region.getByRole("checkbox", { name: `选择 ${id}`, exact: true }).check();
     expect(await region.evaluate((node) => node.getBoundingClientRect().right <= innerWidth)).toBe(true);
     await region.getByRole("button", { name: "筛选批次编号", exact: true }).click();
@@ -62,7 +62,7 @@ test("reception list uses received batches, previews sources and downloads the r
     await expect(option).toBeChecked();
     await filter.getByRole("button", { name: "完成", exact: true }).click();
     await expect(region.getByRole("checkbox", { name: `选择 ${id}`, exact: true })).not.toBeChecked();
-    await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toHaveCount(0);
     await expect(region.getByRole("checkbox", { name: `选择 ${id}`, exact: true })).toBeEnabled();
     await region.getByRole("checkbox", { name: `选择 ${id}`, exact: true }).check();
     await page.screenshot({ path: testInfo.outputPath("reception-desktop-1200.png"), animations: "disabled" });

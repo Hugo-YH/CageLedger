@@ -67,31 +67,13 @@ for (const viewport of [
       expect(geometry.nestedCard).toBe(false);
       expect(geometry.pageOverflow).toBe(false);
       if (title === "单据跟踪") {
-        const clear = toolbar.getByRole("button", { name: "清空选择", exact: true });
-        if (viewport.width < 768) {
-          await expect(clear).toHaveCount(0);
-          const pageActions = page.getByRole("button", { name: "本页操作", exact: true });
-          await expect(pageActions).toHaveCount(1);
-          await pageActions.click();
-          const clearItem = page.getByRole("menuitem", { name: "清空选择", exact: true });
-          await expect(clearItem).toHaveAttribute("aria-disabled", "true");
-          await page.keyboard.press("Escape");
-          await expect(clearItem).toBeHidden();
-          await expect(pageActions).toBeFocused();
-        } else {
-          const placement = await clear.evaluate((element) => {
-            const bar = element.closest('[data-ui="workspace-toolbar"]')!;
-            return {
-              inActions: Boolean(element.closest(".app-command-bar-actions")),
-              right: element.getBoundingClientRect().right,
-              expectedRight:
-                bar.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(bar).paddingRight) - 1,
-            };
-          });
-          expect(placement.inActions).toBe(true);
-          expect(placement.right).toBeCloseTo(placement.expectedRight, 0);
-          await expect(clear).toBeDisabled();
-        }
+        await expect(toolbar.getByRole("button", { name: "清空选择" })).toHaveCount(0);
+        await expect(toolbar.getByText(/^已选 /)).toHaveCount(0);
+        await expect(page.getByText(/本页可锁定|点击表头漏斗筛选/)).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "本页操作", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "筛选费用类型", exact: true })).toHaveCount(
+          viewport.width < 768 ? 0 : 1,
+        );
       }
       const hint = toolbar.getByRole("button", { name: help, exact: true });
       await hint.click();

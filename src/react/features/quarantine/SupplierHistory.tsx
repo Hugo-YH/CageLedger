@@ -169,7 +169,6 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
           listKey="supplier-history"
           label="供应商历史分组"
           optionalColumns={optionalColumns}
-          hint="按供应商、检测方法及初复检分组，展开可查看明细"
           refreshing={query.isFetching}
           applied={{
             supplier: {

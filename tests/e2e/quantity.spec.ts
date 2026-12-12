@@ -466,7 +466,7 @@ test(
     await page.locator(".quantity-saved-table thead").getByLabel("全选当前筛选结果统计表").check();
     const toolbar = page.getByRole("group", { name: "已保存统计表操作", exact: true });
     const selectionSummary = toolbar.getByText(/^已选 \d+ 项$/);
-    await expect(selectionSummary).not.toHaveText("已选 0 项");
+    await expect(selectionSummary).toBeVisible();
     const selectedCount = Number((await selectionSummary.innerText()).match(/\d+/)?.[0]);
     const totalCount = Number((await toolbar.locator(".ant-tag").innerText()).match(/\d+/)?.[0]);
     // Other specs create and delete sheets against the shared test database. The selected
@@ -490,9 +490,9 @@ test(
     await iacucFilter.click();
     await expect(iacucFilter).toBeChecked();
     await filterPanel.getByRole("button", { name: "完成", exact: true }).click();
-    await expect(selectionSummary).toHaveText("已选 0 项");
+    await expect(selectionSummary).toHaveCount(0);
     await expect(page.getByText("范围已变化，已清空选择", { exact: true })).toBeVisible();
-    await expect(toolbar.getByRole("button", { name: "清空选择", exact: true })).toBeDisabled();
+    await expect(toolbar.getByRole("button", { name: "清空选择", exact: true })).toHaveCount(0);
     await page.getByRole("checkbox", { name: "选择 E2E-IACUC-BULK-1", exact: true }).check();
     await toolbar.getByRole("button", { name: "清空选择", exact: true }).click();
     await expect(page.getByRole("checkbox", { name: "选择 E2E-IACUC-BULK-1", exact: true })).not.toBeChecked();

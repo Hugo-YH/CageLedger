@@ -1,3 +1,4 @@
+import { ColumnSettings } from "../../components/ui/ColumnSettings";
 import { ResponsivePagination as Pagination } from "../../components/ui/ResponsivePagination";
 import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
@@ -80,10 +81,16 @@ export function ReceptionView() {
   const [sortKey, setSortKey] = useWorkspaceMemory<ReceptionSortKey>("reception-list:sortKey", "receiptDate");
   const [sortDir, setSortDir] = useWorkspaceMemory<"asc" | "desc">("reception-list:sortDir", "desc");
   const [columnFilters, setColumnFilters] = useWorkspaceMemory<Record<string, string[]>>("reception-list:filters", {});
-  const presentation = useListPresentation("reception-list", optionalColumns, columnFilters, {
-    key: sortKey,
-    dir: sortDir,
-  });
+  const presentation = useListPresentation(
+    "reception-list",
+    optionalColumns,
+    columnFilters,
+    {
+      key: sortKey,
+      dir: sortDir,
+    },
+    "receiptDate",
+  );
   const [selected, setSelected] = useState<ReceptionRecord[]>([]);
   const [selectionVersion, setSelectionVersion] = useState("");
   const [exportRequest, setExportRequest] = useState<ReceptionExportRequest | null>(null);
@@ -211,7 +218,7 @@ export function ReceptionView() {
         <SelectionCheckbox
           aria-label={`选择 ${item.batchNo}`}
           checked={selectedIds.has(item.id)}
-          disabled={selectionBlocked || (!selectedIds.has(item.id) && selected.length >= selectionLimit)}
+          disabled={selectionBlocked}
           onChange={(checked) =>
             updateSelection(checked ? [...selected, item] : selected.filter((row) => row.id !== item.id))
           }
@@ -339,7 +346,7 @@ export function ReceptionView() {
         ariaLabel="接收列表操作"
         title="接收列表"
         sticky="selection"
-        description={`仅展示已接收批次${isMobile ? `，每次最多选择 ${selectionLimit} 个` : ""}。项目和负责人按 IACUC 匹配动物实验申请汇总表；导出预填内容需要人工核对。`}
+        description={`仅展示已接收批次，每次最多选择 ${selectionLimit} 个。项目和负责人按 IACUC 匹配动物实验申请汇总表；导出预填内容需要人工核对。`}
         context={
           data ? (
             <Tag>
@@ -383,23 +390,25 @@ export function ReceptionView() {
           ) : null
         }
         primaryAction={
-          <Button
-            icon={<ActionIcon name="download" />}
-            type="primary"
-            disabled={selectionBlocked || !selected.length}
-            onClick={() =>
-              setExportRequest({
-                ids: selected.map((item) => item.id),
-                expectedVersions: Object.fromEntries(selected.map((item) => [item.id, item.updatedAt])),
-                expectedApplicationVersion: applicationVersion,
-                expectedRegistrationVersions: Object.fromEntries(
-                  selected.map((item) => [item.id, item.registrationUpdatedAt ?? null]),
-                ),
-              })
-            }
-          >
-            导出Excel
-          </Button>
+          selected.length > 0 && (
+            <Button
+              icon={<ActionIcon name="download" />}
+              type="primary"
+              disabled={selectionBlocked || !selected.length}
+              onClick={() =>
+                setExportRequest({
+                  ids: selected.map((item) => item.id),
+                  expectedVersions: Object.fromEntries(selected.map((item) => [item.id, item.updatedAt])),
+                  expectedApplicationVersion: applicationVersion,
+                  expectedRegistrationVersions: Object.fromEntries(
+                    selected.map((item) => [item.id, item.registrationUpdatedAt ?? null]),
+                  ),
+                })
+              }
+            >
+              导出Excel
+            </Button>
+          )
         }
       />
       <div className="workspace-body">
@@ -452,19 +461,11 @@ export function ReceptionView() {
                           key === "projectMatched" ? projectLabels : { "": "未填写" },
                         ]),
                       )}
-                      density={presentation.density}
-                      onDensity={presentation.setDensity}
-                      presentation={presentation}
                       refreshing={query.isFetching}
                       onFiltersChange={(next) => {
                         setColumnFilters(next);
                         setOffset(0);
                       }}
-                      scope={
-                        <Typography.Text type="secondary" role="status">
-                          本页已选 {pageSelected}/{items.length} · 每次最多选择 {selectionLimit} 个
-                        </Typography.Text>
-                      }
                     />
                   )}
                   <ProjectPeopleCopyProvider>
@@ -494,6 +495,7 @@ export function ReceptionView() {
                   <Typography.Text className="reception-page-summary" type="secondary">
                     {items.length ? `第 ${page.offset + 1}–${page.offset + items.length} 条，` : ""}共 {page.total}{" "}
                     个批次
+                    <ColumnSettings view={presentation} />
                   </Typography.Text>
                   <Pagination
                     current={Math.floor(page.offset / page.limit) + 1}

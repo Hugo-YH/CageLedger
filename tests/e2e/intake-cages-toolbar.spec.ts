@@ -201,7 +201,7 @@ for (const viewport of [
     await expectPageHeadingAlignment(batches);
     await captureToolbar(page, testInfo, "intake-selection", batches);
     await (await action(batches, "清空选择")).click();
-    await expect(batches).toContainText("已选 0 项");
+    await expect(batches.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await expect(batches).toHaveCSS("position", "relative");
 
     expect((await page.request.post("/api/intake-batches/mark-printed", { data: { ids: [batchId] } })).ok()).toBe(true);
@@ -284,7 +284,7 @@ for (const viewport of [
     await secondRack.click();
     await expect(secondRack).toHaveAttribute("aria-pressed", "true");
     await expect(await cagePrimary("批量编辑")).toBeDisabled();
-    await expect(mobile ? cageMenu : cages).toContainText("已选 0 项");
+    await expect((mobile ? cageMenu : cages).getByText(/^已选 \d+ 项/)).toHaveCount(0);
     if (mobile) await page.keyboard.press("Escape");
     await resetZoom();
     await (await action(cages, /待进驻/)).click();

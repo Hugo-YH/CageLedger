@@ -1,3 +1,4 @@
+import { ColumnSettings } from "../../../components/ui/ColumnSettings";
 import { ResponsivePagination as Pagination } from "../../../components/ui/ResponsivePagination";
 import { BarChartOutlined } from "@ant-design/icons";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
@@ -158,7 +159,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
       icon: <ActionIcon name="download" />,
       onClick: () => setSummaryOpen(true),
     },
-    {
+    selectedItems.length > 0 && {
       key: "statistics",
       label: "统计",
       icon: <BarChartOutlined aria-hidden />,
@@ -217,6 +218,15 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
               <Typography.Text type="secondary" role="status">
                 可接收 {receivable} 个批次
               </Typography.Text>
+            )}
+            {total > items.length && (
+              <PageSelection
+                total={items.length}
+                selected={pageSelected}
+                all={allFilteredSelected && !selectingAll}
+                disabled={selectionBlocked}
+                onChange={(checked) => onTogglePage(items, checked)}
+              />
             )}
           </>
         }
@@ -298,9 +308,6 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         >
           {!mobile && (
             <ListViewControls
-              presentation={presentation}
-              density={presentation.density}
-              onDensity={presentation.setDensity}
               refreshing={refreshing}
               filters={filters}
               labels={intakeFilterLabels}
@@ -312,15 +319,6 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
               )}
               onFiltersChange={onFiltersChange}
               clearLabel="清空筛选"
-              scope={
-                <PageSelection
-                  total={items.length}
-                  selected={pageSelected}
-                  all={allFilteredSelected && !selectingAll}
-                  disabled={selectionBlocked}
-                  onChange={(checked) => onTogglePage(items, checked)}
-                />
-              }
             />
           )}
           <DataTable
@@ -346,6 +344,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           <Typography.Text type="secondary">
             {items.length > 0 ? `第 ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + items.length} 条，` : ""}共{" "}
             {total} 条
+            <ColumnSettings view={presentation} />
           </Typography.Text>
           <div className="intake-pagination-scroll">
             <Pagination

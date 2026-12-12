@@ -147,14 +147,10 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
       filters={applied}
       labels={{ room: "饲养间", status: "状态" }}
       valueLabels={{ status: Object.fromEntries(statusOptions.map(({ value, label }) => [value, label])) }}
-      emptyHint="全部巡检记录"
       onFiltersChange={(next) => {
         setRoom(next.room?.[0] || "");
         changeStatus(next.status?.[0]);
       }}
-      density={presentation.density}
-      onDensity={presentation.setDensity}
-      presentation={presentation}
       scope={
         <>
           {roomFilter}
@@ -339,6 +335,7 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                 }}
               />
               <Pager
+                presentation={presentation}
                 onPage={(next) => setOffset((next - 1) * page.limit)}
                 page={current}
                 pageSize={page.limit}

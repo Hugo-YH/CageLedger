@@ -137,7 +137,7 @@ test("bulk receipt reviews per-batch dates, preserves drafts on failure and expo
     await expect(dialog).toBeHidden();
     const pendingRegion = page.getByRole("region", { name: "待接收批次列表" });
     for (const id of ids) await expect(pendingRegion.locator("tr", { hasText: id })).toHaveCount(0);
-    await expect(page.getByText("已选 0 项", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     const pendingActions = page.getByRole("group", { name: "待接收批次批量操作", exact: true });
     await expect(pendingActions.getByText("共 0 条", { exact: true })).toBeVisible();
     await pendingRegion.getByRole("button", { name: "筛选状态", exact: true }).click();

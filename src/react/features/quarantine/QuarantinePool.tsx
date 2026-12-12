@@ -101,7 +101,9 @@ export function QuarantinePool({
         context={
           <>
             {!isMobile && (
-              <HelpPopover label="检疫批次说明">登记覆盖来源、跟踪检测进展并确认整批检疫完成。</HelpPopover>
+              <HelpPopover label="检疫批次说明">
+                登记覆盖来源、跟踪检测进展并确认整批检疫完成。检测进度按已出具记录统计。
+              </HelpPopover>
             )}
             <Space size={4}>
               {!isMobile && retained.data && (
@@ -110,7 +112,7 @@ export function QuarantinePool({
                 </Tag>
               )}
               <HelpPopover label="待检疫动物说明">
-                日期按最早实际接收记录筛选，无实收日期的旧记录会注明。勾选覆盖动物建立检疫批次，再登记实际抽样；确认完成后，未直接采样的覆盖动物也统一标记已检疫。
+                可跨页勾选到货批次。日期按最早实际接收记录筛选，无实收日期的旧记录会注明。勾选覆盖动物建立检疫批次，再登记实际抽样；确认完成后，未直接采样的覆盖动物也统一标记已检疫。
               </HelpPopover>
             </Space>
           </>
@@ -233,14 +235,6 @@ export function QuarantinePool({
           label="待检疫动物列表"
           optionalColumns={optionalColumns}
           refreshing={query.isFetching}
-          hint="勾选待检疫的到货批次，可跨页选择"
-          scope={
-            !retained.blocked && (
-              <span role="status">
-                本页已选 {count}/{eligible.length} 条可选记录
-              </span>
-            )
-          }
           applied={{
             state: {
               label: "范围",

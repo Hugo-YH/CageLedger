@@ -46,8 +46,8 @@ export function SettlementCandidateList({
     dir: "asc" | "desc";
   }>("settlement:sort", { key: "month", dir: "desc" });
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("settlement:filters", {});
-  const presentation = useListPresentation("settlement", optionalColumns, filters, sort);
-  const { density, setDensity } = presentation;
+  const presentation = useListPresentation("settlement", optionalColumns, filters, sort, "month");
+  const { density } = presentation;
   const scopeRef = useRef(JSON.stringify(filters));
   useEffect(() => {
     scopeRef.current = JSON.stringify(filters);
@@ -370,29 +370,28 @@ export function SettlementCandidateList({
         />
       ) : null}
       <SettlementBatchToolbar
+        pageChoice={
+          pages > 1 && (
+            <PageSelection
+              total={eligible.length}
+              selected={selectedOnPage}
+              all={allFilteredSelected && !selectingAll}
+              disabled={commandsBlocked || selectingAll}
+              onChange={(checked) => selection.togglePage(eligible, checked)}
+            />
+          )
+        }
         navigationAction={navigationAction}
         filters={
           <ListViewControls
-            presentation={presentation}
             refreshing={Boolean(data) && list.isFetching}
             labels={{ feeType: "费用类型" }}
             valueLabels={{ feeType: { feeding: "饲养费", technical_service: "技术服务费" } }}
-            scope={
-              <PageSelection
-                total={eligible.length}
-                selected={selectedOnPage}
-                all={allFilteredSelected && !selectingAll}
-                disabled={commandsBlocked || selectingAll}
-                onChange={(checked) => selection.togglePage(eligible, checked)}
-              />
-            }
             filters={filters}
             onFiltersChange={(next) => {
               setFilters(next);
               setPage(1);
             }}
-            density={density}
-            onDensity={setDensity}
             disabled={batch.isPending || checking}
           />
         }
@@ -438,6 +437,7 @@ export function SettlementCandidateList({
       ) : null}
       {data ? (
         <Pager
+          presentation={presentation}
           itemLabel="项"
           page={Math.floor((data?.page.offset ?? 0) / (data?.page.limit || pageSize)) + 1}
           pageSize={data?.page.limit || pageSize}

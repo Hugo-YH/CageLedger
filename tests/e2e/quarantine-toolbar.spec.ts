@@ -33,7 +33,7 @@ test(
     const toolbar = page.getByRole("group", { name: "待检疫列表操作", exact: true });
     const filters = page.getByRole("group", { name: "待检疫列表操作筛选", exact: true });
     await expect(toolbar).toHaveCount(1);
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await expect(toolbar).toHaveCSS("position", "relative");
     await page
       .getByRole("row")
@@ -84,7 +84,7 @@ test(
     await page.getByRole("button", { name: "本页操作", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "新建空白检疫批次", exact: true })).toBeEnabled();
     await page.getByRole("menuitem", { name: "清空选择", exact: true }).click();
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     const row = page.getByRole("article").filter({ hasText: "工具栏来源-31" });
     await expect(row).toHaveCount(1);
     const selection = page.getByRole("checkbox", { name: "选择工具栏来源-31" });
@@ -104,7 +104,7 @@ test(
     for (const name of ["检疫池接收起始日期", "检疫池接收结束日期"]) {
       await page.getByRole("textbox", { name, exact: true }).fill("2026-09-09");
       await page.getByRole("textbox", { name, exact: true }).press("Enter");
-      await expect(toolbar).toContainText("已选 0 项");
+      await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
       await expect(page.getByText("范围已变化，已清空选择", { exact: true }).last()).toBeVisible();
       await expect(toolbar).toHaveCSS("position", "relative");
       await page
@@ -120,8 +120,8 @@ test(
       .filter({ visible: true })
       .getByText("全部已接收动物", { exact: true })
       .click();
-    await expect(toolbar).toContainText("已选 0 项");
+    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
-    await expect(toolbar.getByRole("button", { name: "清空选择", exact: true })).toBeDisabled();
+    await expect(toolbar.getByRole("button", { name: "清空选择", exact: true })).toHaveCount(0);
   },
 );
