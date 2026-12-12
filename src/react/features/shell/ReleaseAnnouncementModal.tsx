@@ -1,6 +1,8 @@
 import { CalendarOutlined, CheckCircleOutlined } from "@ant-design/icons";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Alert, Collapse, Flex, Space, Tag, Typography } from "antd";
+import { Collapse as MobileCollapse, Tag as MobileTag } from "antd-mobile";
+import { isMobileViewport } from "../../components/ui/useOverlayLayout";
 import { Modal } from "../../components/ui/Modal";
 import { useEffect, useRef, useState } from "react";
 
@@ -86,46 +88,84 @@ export function ReleaseAnnouncementModal({ actorId }: { actorId: string }) {
     >
       <Flex vertical gap={16} data-ui="release-announcement">
         {acknowledgement.isError ? <Alert type="error" showIcon title="确认未成功，请重试。" /> : null}
-        <Collapse
-          key={notes.map((note) => note.version).join(",")}
-          defaultActiveKey={notes
-            .filter((note, index) => notes.length <= 3 || note.version.endsWith(".0") || index === notes.length - 1)
-            .map((note) => note.version)}
-          items={notes.map((note) => ({
-            key: note.version,
-            label: (
-              <Typography.Text strong>
-                {note.version} · {note.title}
-              </Typography.Text>
-            ),
-            children: (
-              <Flex vertical gap={16}>
-                <Space size={8} wrap>
-                  {note.build ? <Tag color="blue">Build {note.build}</Tag> : null}
-                  {note.releasedAt ? (
-                    <Typography.Text type="secondary">
-                      <CalendarOutlined aria-hidden /> {note.releasedAt}
-                    </Typography.Text>
-                  ) : null}
-                </Space>
-                <ul className="release-announcement-items">
-                  {note.items.map((item) => (
-                    <li key={item}>
-                      <CheckCircleOutlined aria-hidden />
-                      <Typography.Text>{item}</Typography.Text>
-                    </li>
-                  ))}
-                </ul>
-                {note.note || note.notes ? (
-                  <Typography.Paragraph className="release-announcement-note" type="secondary">
-                    {note.note || note.notes}
-                  </Typography.Paragraph>
-                ) : null}
-              </Flex>
-            ),
-          }))}
-        />
+        <ReleasePanels key={notes.map((note) => note.version).join(",")} notes={notes} />
       </Flex>
     </Modal>
+  );
+}
+
+function ReleasePanels({ notes }: { notes: typeof SYSTEM_RELEASE_NOTES }) {
+  // Keep the same panel renderer and expansion state until the dialog closes.
+  const [mobile] = useState(isMobileViewport);
+  const defaultActiveKey = notes
+    .filter((note, index) => notes.length <= 3 || note.version.endsWith(".0") || index === notes.length - 1)
+    .map((note) => note.version);
+  const [expanded, setExpanded] = useState(defaultActiveKey);
+  const items = notes.map((note) => ({
+    key: note.version,
+    label: (
+      <Typography.Text strong>
+        {note.version} · {note.title}
+      </Typography.Text>
+    ),
+    children: (
+      <Flex vertical gap={16}>
+        <Space size={8} wrap>
+          {note.build ? (
+            mobile ? (
+              <MobileTag color="primary">Build {note.build}</MobileTag>
+            ) : (
+              <Tag color="blue">Build {note.build}</Tag>
+            )
+          ) : null}
+          {note.releasedAt ? (
+            <Typography.Text type="secondary">
+              <CalendarOutlined aria-hidden /> {note.releasedAt}
+            </Typography.Text>
+          ) : null}
+        </Space>
+        <ul className="release-announcement-items">
+          {note.items.map((item) => (
+            <li key={item}>
+              <CheckCircleOutlined aria-hidden />
+              <Typography.Text>{item}</Typography.Text>
+            </li>
+          ))}
+        </ul>
+        {note.note || note.notes ? (
+          <Typography.Paragraph className="release-announcement-note" type="secondary">
+            {note.note || note.notes}
+          </Typography.Paragraph>
+        ) : null}
+      </Flex>
+    ),
+  }));
+  if (!mobile) return <Collapse defaultActiveKey={defaultActiveKey} items={items} />;
+  return (
+    <MobileCollapse activeKey={expanded} onChange={setExpanded}>
+      {items.map((item) => (
+        <MobileCollapse.Panel
+          key={item.key}
+          destroyOnClose
+          title={
+            <span
+              role="button"
+              tabIndex={0}
+              aria-expanded={expanded.includes(item.key)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  event.currentTarget.click();
+                }
+              }}
+            >
+              {item.label}
+            </span>
+          }
+        >
+          {item.children}
+        </MobileCollapse.Panel>
+      ))}
+    </MobileCollapse>
   );
 }

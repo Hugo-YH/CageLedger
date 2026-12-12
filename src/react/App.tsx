@@ -1,9 +1,10 @@
-import { ActionIcon } from "./components/ui/ActionIcon";
 import { lazy, Suspense, useEffect } from "react";
-import { ResponsiveButton as Button } from "./components/ui/ResponsiveButton";
-import { Result } from "antd";
+import { Skeleton } from "antd-mobile";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { AppLoadError } from "./components/AppLoadError";
+import { useIsMobileLayout } from "./hooks/useIsMobileLayout";
+import { useMediaQuery } from "./hooks/useMediaQuery";
 import { ApiError } from "./api/client";
 import { sessionScope, useSession } from "./api/session";
 import { watchSessionChanges } from "./api/sessionNotices";
@@ -20,13 +21,19 @@ const ReactWorkspace = lazy(() =>
 );
 
 function LoadingScreen() {
+  const mobile = useIsMobileLayout();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
     <main className="react-boot-screen" aria-busy="true" aria-live="polite">
       <img src="/cageledger-icon.svg" width={54} height={54} alt="" />
       <div>
         <strong>CageLedger</strong>
         <span className="app-visually-hidden">正在加载实验室运营台</span>
-        <div className="react-boot-indicator" aria-hidden="true" />
+        {mobile ? (
+          <Skeleton className="react-boot-indicator" animated={!reducedMotion} aria-hidden="true" />
+        ) : (
+          <div className="react-boot-indicator" aria-hidden="true" />
+        )}
       </div>
     </main>
   );
@@ -48,27 +55,15 @@ function AuthenticatedApp() {
 
   if (session.isPending) return <LoadingScreen />;
   if (!session.data && session.error && (!(session.error instanceof ApiError) || session.error.status !== 401)) {
-    return <ServiceError />;
+    return (
+      <AppLoadError
+        title="无法连接 CageLedger 服务"
+        detail="请检查网络连接后重新加载。若仍无法访问，请联系系统管理员。"
+      />
+    );
   }
   if (!session.data?.user) return <LoginView />;
   return <ReactWorkspace key={sessionScope(session.data.user)} user={session.data.user} />;
-}
-
-function ServiceError() {
-  return (
-    <main className="react-load-error" role="alert">
-      <Result
-        status="error"
-        subTitle="请检查网络连接后重新加载；若仍无法访问，请联系系统管理员。"
-        title="无法连接 CageLedger 服务"
-        extra={
-          <Button icon={<ActionIcon name="refresh" />} type="primary" onClick={() => window.location.reload()}>
-            重新加载
-          </Button>
-        }
-      />
-    </main>
-  );
 }
 
 function isPublicScanRoute() {

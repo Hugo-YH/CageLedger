@@ -172,6 +172,26 @@ async function loginWithBaseline(page: Page, baseline: string) {
   await expect(page.getByRole("dialog", { name: "系统更新", exact: true })).toBeVisible();
 }
 
+test("mobile release panels toggle by keyboard and touch before acknowledging", async ({ page }, info) => {
+  const previous = SYSTEM_RELEASE_NOTES.find((note) => note.version !== APP_VERSION)!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginWithBaseline(page, previous.version);
+  const dialog = page.getByRole("dialog", { name: "系统更新", exact: true });
+  const heading = dialog.getByRole("button", { name: `${APP_VERSION} · ${CURRENT_RELEASE_NOTE.title}` });
+  await expect(dialog.locator(".adm-collapse")).toBeVisible();
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await heading.press("Enter");
+  await expect(heading).toHaveAttribute("aria-expanded", "false");
+  await heading.click();
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await expect(dialog.getByText(CURRENT_RELEASE_NOTE.items[0], { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("release-expanded-390.png"), animations: "disabled" });
+  await dialog.getByRole("button", { name: "我知道了", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const history = await (await page.request.get("/api/release-announcements")).json();
+  expect(history.acknowledgedVersions).toContain(APP_VERSION);
+});
+
 test("missed releases share one dialog and only become acknowledged after a successful retry", async ({
   page,
 }, testInfo) => {
