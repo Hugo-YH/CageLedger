@@ -242,7 +242,18 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
       "billing-settlement": ["IACUC", "金额", "结算状态", "登记人员"],
       "workflow-center": ["办理进度", "归档", "结算金额", ...(size.width >= 1440 ? ["结算单", "报销单"] : [])],
       "technical-service-saved": ["金额（元）", "状态"],
-      "intake-batches": ["采购单号", "批次编号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "笼卡"],
+      "intake-batches": [
+        "日期",
+        "房间",
+        "采购单号",
+        "批次编号",
+        "项目负责人",
+        "实验负责人",
+        "品系",
+        "数量",
+        "购买单位",
+        "笼卡",
+      ],
       "reception-list": ["采购单号", "批次编号", "实验负责人", "品系", "数量", "购买单位", "合格证状态"],
     };
     if (geometry.desktopNavigation && size.width >= 1280 && essential[view]) {

@@ -87,7 +87,7 @@ const props = {
   filters,
 };
 
-it("keeps exactly the nine pending-batch fields between selection and actions", () => {
+it("keeps exactly the ten pending-batch fields between selection and actions", () => {
   const columns = intakeBatchColumns({
     ...callbacks(),
     wide: false,
@@ -103,6 +103,7 @@ it("keeps exactly the nine pending-batch fields between selection and actions", 
   expect(keys).toEqual([
     "selection",
     "intakeDate",
+    "roomName",
     "purchaseOrderNo",
     "batchNo",
     "pi",

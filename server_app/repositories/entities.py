@@ -160,7 +160,9 @@ def intake_batch_where(filters, filtered_where, exclude_column="", conn=None):
             continue
         spec = INTAKE_BATCH_LIST_COLUMNS.get(key)
         cleaned = [
-            str(value).strip() for value in values if str(value).strip() or (key == "intakeDate" and value == "")
+            str(value).strip()
+            for value in values
+            if str(value).strip() or (key in {"intakeDate", "roomName"} and value == "")
         ]
         if not cleaned:
             continue

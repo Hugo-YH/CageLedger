@@ -10,13 +10,14 @@ import { IntakeColumnTitle } from "./IntakeColumnTitle";
 
 export const intakeBatchFields = [
   { key: "intakeDate", label: "日期", width: 92, wide: 100 },
-  { key: "purchaseOrderNo", label: "采购单号", width: 112, wide: 142 },
-  { key: "batchNo", label: "批次编号", width: 114, wide: 156 },
-  { key: "pi", label: "项目负责人", width: 106, wide: 118 },
-  { key: "owner", label: "实验负责人", width: 106, wide: 118 },
-  { key: "strainStandard", label: "品系", width: 60, wide: 86 },
-  { key: "quantity", label: "数量", width: 66, wide: 76 },
-  { key: "supplier", label: "购买单位", width: 94, wide: 100 },
+  { key: "roomName", label: "房间", width: 64, wide: 86 },
+  { key: "purchaseOrderNo", label: "采购单号", width: 92, wide: 120 },
+  { key: "batchNo", label: "批次编号", width: 94, wide: 128 },
+  { key: "pi", label: "项目负责人", width: 104, wide: 112 },
+  { key: "owner", label: "实验负责人", width: 104, wide: 112 },
+  { key: "strainStandard", label: "品系", width: 46, wide: 66 },
+  { key: "quantity", label: "数量", width: 64, wide: 70 },
+  { key: "supplier", label: "购买单位", width: 90, wide: 100 },
   { key: "cardCount", label: "笼卡", width: 66, wide: 74 },
 ] as const;
 

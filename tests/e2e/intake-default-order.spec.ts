@@ -65,6 +65,7 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
       rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("data-row-key")));
     await expect.poll(visibleIds).toEqual(expected.slice(0, 20));
     await expect(list.getByText("待定", { exact: true })).toHaveCount(20);
+    await expect(rows.first().locator("td").nth(2)).toHaveText("8014");
 
     const second = listResponse(page, 20);
     await page.locator(".intake-list-pagination .ant-pagination-item-2").click();

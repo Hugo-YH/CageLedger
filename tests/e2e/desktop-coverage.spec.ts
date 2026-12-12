@@ -222,6 +222,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       ],
       "intake-batches": [
         "日期",
+        "房间",
         "采购单号",
         "批次编号",
         "项目负责人",
@@ -265,6 +266,13 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       const names = (await headers.allInnerTexts()).map((text) => text.trim()).filter(Boolean);
       expect.soft(names.slice(0, expected.length), label).toEqual(expected);
       await snap(view, label);
+      if (view === "intake-batches") {
+        const room = page.locator(".intake-batch-table tr[data-row-key] td:nth-child(3)").first();
+        await expect(room).toHaveText("-");
+        await page.getByRole("button", { name: "筛选房间", exact: true }).click();
+        await expect(page.getByRole("checkbox", { name: /空白/ }).first()).toBeVisible();
+        await page.keyboard.press("Escape");
+      }
       if (view === "billing-quantity-saved") {
         const month = page.locator(".quantity-saved-table tr[data-row-key] td:nth-child(2) .table-cell-text").first();
         await expect(month).toHaveText(/^\d{4}-\d{2}$/);
@@ -301,7 +309,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
           view === "billing-quantity-saved"
             ? ["月份", "房间", "项目负责人", "实验负责人", "到期日", "登记人员", "更新时间", "状态"]
             : view === "intake-batches"
-              ? ["日期", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "笼卡"]
+              ? ["日期", "房间", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "笼卡"]
               : view === "billing-settlement"
                 ? ["结算月份", "费用类型", "金额", "结算状态"]
                 : ["结算月份", "费用类型", "结算金额", "办理进度", "归档", "结算单", "报销单"],

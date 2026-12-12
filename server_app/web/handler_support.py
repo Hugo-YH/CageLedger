@@ -88,11 +88,17 @@ class HandlerSupportMixin:
         return ""
 
     def list_filters(self, default_limit=10000, max_limit=10000):
-        query = parse_qs(urlparse(self.path).query)
+        url = urlparse(self.path)
+        query = parse_qs(url.query)
 
         def value(key):
             return query.get(key, [""])[0]
 
+        empty_columns = {"intakeDate", "month", "updatedAt"}
+        if url.path in {"/api/intake-batches", "/api/intake-batches/filter-options"} or (
+            url.path == "/api/filter-options" and value("list") == "intake-batches"
+        ):
+            empty_columns.add("roomName")
         column_filters = {}
         raw_column_filters = value("columnFilters") or value("filters")
         if raw_column_filters:
@@ -107,7 +113,7 @@ class HandlerSupportMixin:
                         cleaned = [
                             clean_text(item)
                             for item in values
-                            if clean_text(item) or (column in {"intakeDate", "month", "updatedAt"} and item == "")
+                            if clean_text(item) or (column in empty_columns and item == "")
                         ]
                     else:
                         cleaned = [clean_text(values)] if clean_text(values) else []
