@@ -38,7 +38,7 @@ from server_app.repositories.person_names import split_person_names
 from server_app.repositories.workflow_documents import protected_quantity_sheet_ids
 from server_app.runtime_logging import emit_event
 from server_app.shared import clean_text, new_id, now_iso
-from server_app.shared.concurrency import begin_write, require_current_version
+from server_app.shared.concurrency import StaleWriteError, begin_write, require_current_version
 
 
 def write_experiment_applications(conn, items, imported_at):
@@ -316,6 +316,10 @@ def save_principal_identity(conn, payload, actor, pi_name):
         (item for item in read_principal_identity_payloads(conn) if clean_text(item.get("pi", "")) == pi_name),
         None,
     )
+    # A newly listed principal has no saved identity yet. An explicit empty
+    # version describes that snapshot. Legacy callers omit the field entirely.
+    if payload.get("expectedUpdatedAt") == "" and existing and existing.get("updatedAt"):
+        raise StaleWriteError("项目负责人配置已被其他操作更新，请刷新后重新编辑。")
     require_current_version(existing or {}, payload.get("expectedUpdatedAt"), "项目负责人配置")
     now = now_iso()
     item = {

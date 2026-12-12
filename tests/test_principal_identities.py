@@ -91,6 +91,21 @@ class PrincipalIdentityTests(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM principal_identities").fetchone()[0], 0)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM audit_events").fetchone()[0], 0)
 
+    def test_first_edit_rejects_another_initial_snapshot_without_a_second_write_or_audit(self):
+        original = {"principalType": "pi", "expectedUpdatedAt": ""}
+        saved, _ = save_principal_identity(self.conn, original, ACTOR, "甲")
+        self.conn.commit()
+        before = self.conn.total_changes
+        with self.assertRaises(StaleWriteError):
+            save_principal_identity(self.conn, {**original, "principalType": "independent"}, ACTOR, "甲")
+        self.conn.rollback()
+        self.assertEqual(self.conn.total_changes, before)
+        self.assertEqual(list_principal_identities(self.conn), [saved])
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM audit_events").fetchone()[0], 1)
+        # Old clients with no version field retain their original API.
+        updated, _ = save_principal_identity(self.conn, {"principalType": "independent"}, ACTOR, "甲")
+        self.assertEqual(updated["principalType"], "independent")
+
     def test_personal_save_keeps_version_audit_and_single_member_canonicalization(self):
         item, events = save_principal_identity(self.conn, {"principalType": "pi"}, ACTOR, " 甲 ")
         self.conn.commit()
