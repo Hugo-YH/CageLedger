@@ -216,18 +216,13 @@ export function setResumeInspectionId(id: string) {
   }
 }
 
-export function findingLocation(
-  item: Pick<InspectionFinding, "rackHint" | "cageNumber" | "locationHint" | "animalIdentifier">,
-) {
-  return (
-    [
-      item.rackHint && `笼架 ${item.rackHint}`,
-      item.cageNumber && `笼号 ${item.cageNumber}`,
-      item.locationHint,
-      item.animalIdentifier,
-    ]
-      .filter(Boolean)
-      .filter((value, index, values) => values.indexOf(value) === index)
-      .join(" / ") || "-"
-  );
+export function findingLocation({
+  rackHint,
+  cageNumber,
+  locationHint,
+}: Pick<InspectionFinding, "rackHint" | "cageNumber" | "locationHint">) {
+  const parts = [rackHint && `笼架 ${rackHint}`, cageNumber && `笼号 ${cageNumber}`].filter(Boolean);
+  // Older inspections can have a free-text hint independent of the rack and cage.
+  if (locationHint && !parts.includes(locationHint) && locationHint !== parts.join(" · ")) parts.push(locationHint);
+  return parts.join(" · ");
 }

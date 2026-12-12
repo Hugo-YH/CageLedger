@@ -71,13 +71,17 @@ export function FindingDialog({ finding, onClose }: { finding: InspectionFinding
         </Space>
       )}
     >
-      <Descriptions className="inspection-action-summary" column={{ xs: 1, sm: 2 }} size="small">
-        <Descriptions.Item label="饲养间">{finding.roomName}</Descriptions.Item>
-        <Descriptions.Item label="异常项目">{finding.nodeCode}</Descriptions.Item>
-        <Descriptions.Item label="定位信息" span={{ xs: 1, sm: 2 }}>
-          {findingLocation(finding)}
-        </Descriptions.Item>
-      </Descriptions>
+      <Descriptions
+        className="inspection-action-summary"
+        column={{ xs: 1, sm: 2 }}
+        size="small"
+        items={[
+          { key: "roomName", label: "饲养间", children: finding.roomName },
+          { key: "nodeCode", label: "异常项目", children: finding.nodeCode },
+          { key: "location", label: "位置", children: findingLocation(finding) || "—" },
+          { key: "animalIdentifier", label: "动物标识", children: finding.animalIdentifier || "—" },
+        ]}
+      />
       <Form className="inspection-action-form" layout="vertical" disabled={action.pending}>
         <Form.Item label="处置状态" htmlFor={`${formId}-status`}>
           <Select<FindingStatus>

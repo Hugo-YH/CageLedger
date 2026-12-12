@@ -484,7 +484,8 @@ function RequestBreakdownCard({ performance }: { performance: SystemPerformance 
             <thead>
               <tr>
                 <th scope="col">类别与资源</th>
-                <th scope="col">请求 / 慢请求</th>
+                <th scope="col">请求总数</th>
+                <th scope="col">慢请求</th>
                 <th scope="col">应用 P95</th>
                 <th scope="col">端到端 P95</th>
                 <th scope="col">响应体积</th>
@@ -514,7 +515,8 @@ function RequestBreakdownRow({ item }: { item: SystemRequestBreakdown }) {
           <code>{item.route}</code>
         </span>
       </th>
-      <td>{`${formatCount(item.total)} / ${formatCount(item.slow)}`}</td>
+      <td>{formatCount(item.total)}</td>
+      <td>{formatCount(item.slow)}</td>
       <td>{formatMilliseconds(item.applicationP95Ms)}</td>
       <td>{formatMilliseconds(item.p95Ms)}</td>
       <td>{formatBytes(item.responseBytes)}</td>

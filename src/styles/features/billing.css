@@ -349,15 +349,6 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
     padding: 4px 16px 16px;
   }
 
-  .quantity-saved-table .quantity-iacuc-cell {
-    max-width: 100%;
-  }
-
-  [data-feature="billing"] .quantity-iacuc-cell .ant-space-item {
-    min-width: 0;
-    max-width: 100%;
-  }
-
   .quantity-saved-list .quantity-saved-table td .table-cell-text {
     display: block;
     text-overflow: ellipsis;

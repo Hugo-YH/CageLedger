@@ -90,29 +90,30 @@ export function DataQualityView() {
     );
   }
   const columns: TableColumnsType<DataQualityFinding> = [
-    { key: "code", title: title("code"), width: 204, render: (_, item) => item.codeLabel },
+    { key: "code", title: title("code"), width: 168, render: (_, item) => item.codeLabel },
+    { dataIndex: "summary", title: "问题描述", width: 204 },
     {
-      key: "summary",
-      title: "问题与关联记录",
-      width: 420,
+      dataIndex: "entityId",
+      title: "关联记录",
+      width: 140,
       render: (_, item) => (
-        <Flex vertical gap={4}>
-          <Typography.Text>{item.summary}</Typography.Text>
-          <Typography.Text type="secondary" className="data-quality-record">
-            {item.entityTypeLabel} · {item.entityId}
-          </Typography.Text>
-          {item.referenceId ? (
-            <Typography.Text type="secondary" className="data-quality-record">
-              引用记录 · {item.referenceId}
-            </Typography.Text>
-          ) : null}
-        </Flex>
+        <Typography.Text className="data-quality-record">
+          {item.entityTypeLabel} · {item.entityId}
+        </Typography.Text>
+      ),
+    },
+    {
+      dataIndex: "referenceId",
+      title: "引用记录",
+      width: 136,
+      render: (_, item) => (
+        <Typography.Text className="data-quality-record">{item.referenceId || "未记录"}</Typography.Text>
       ),
     },
     {
       key: "reviewStatus",
       title: title("reviewStatus"),
-      width: 132,
+      width: 120,
       render: (_, item) =>
         mobile ? (
           <MobileTag color={item.reviewStatus === "needs_review" ? "warning" : "default"} fill="outline">
@@ -125,7 +126,7 @@ export function DataQualityView() {
     {
       key: "actions",
       title: "操作",
-      width: 88,
+      width: 76,
       minWidth: 72,
       fixed: "right",
       render: (_, item) => (
@@ -271,7 +272,7 @@ export function DataQualityView() {
                     />
                   )}
                   <DataTable
-                    mobileSummary={["code", "summary", "reviewStatus"]}
+                    mobileSummary={["code", "summary", "entityId", "referenceId", "reviewStatus"]}
                     aria-label="数据核查问题"
                     className="app-data-table"
                     refreshing={mobile ? list.isFetching : undefined}

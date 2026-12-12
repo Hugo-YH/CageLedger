@@ -28,6 +28,7 @@ export const SavedQuantitySheetTable = memo(function SavedQuantitySheetTable({
       rowHoverable={!presentation}
       sticky={Boolean(presentation && pageSize > 10)}
       className="quantity-saved-table"
+      styles={{ header: { cell: { paddingInline: 6 } }, body: { cell: { paddingInline: 6 } } }}
       columns={columns}
       dataSource={items}
       locale={{
@@ -37,7 +38,7 @@ export const SavedQuantitySheetTable = memo(function SavedQuantitySheetTable({
       }}
       pagination={false}
       resizeKey="quantity-saved"
-      mobileSummary={["iacuc", "month", "pi", "roomName"]}
+      mobileSummary={["iacuc", "month", "pi", "roomName", "lockedForSettlement", "projectEndDate"]}
       rowKey="id"
     />
   );

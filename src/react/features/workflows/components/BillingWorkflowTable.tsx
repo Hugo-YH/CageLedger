@@ -1,7 +1,14 @@
 import { formatPersonNames } from "../../../../domain/personNames";
-import { workflowArchiveLabels, workflowProgressLabels } from "../../../../domain/workflowStatus";
+import {
+  documentReturnLabels,
+  statementReturnState,
+  reimbursementReturnState,
+  workflowArchiveLabels,
+  workflowUnlockStatus,
+  workflowProgressLabels,
+} from "../../../../domain/workflowStatus";
 import { memo } from "react";
-import { Button, Dropdown, Empty, Space, Tag, Typography } from "antd";
+import { Button, Dropdown, Empty, Tag, Typography } from "antd";
 import { FilterOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
@@ -91,7 +98,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
                 onChange={onToggleAllLockable}
               />
             ),
-            width: 44,
+            width: 40,
             render: (_: unknown, item: BillingWorkflow) => (
               <WorkflowLockCheckbox
                 aria-label={`选择 ${item.pi} ${item.month} 结算流程`}
@@ -105,12 +112,12 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           },
         ]
       : []),
-    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 108 },
+    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 94 },
     {
       key: "pi",
       title: columnTitle("pi", "项目负责人"),
       dataIndex: "pi",
-      width: 108,
+      width: 110,
       render: (value: string) =>
         mobile ? (
           formatPersonNames(value)
@@ -121,7 +128,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
     {
       key: "iacuc",
       title: columnTitle("iacuc", "IACUC"),
-      width: 96,
+      width: 84,
       render: (_: unknown, item: BillingWorkflow) => (
         <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
           {item.iacucs.join("、") || "-"}
@@ -159,7 +166,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           </Dropdown>
         </span>
       ),
-      width: 100,
+      width: 94,
       render: (_: unknown, item: BillingWorkflow) => (
         <FeeTypeTag feeType={item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding"} />
       ),
@@ -168,37 +175,22 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       key: "totalAmount",
       title: columnTitle("totalAmount", "结算金额"),
       align: "right" as const,
-      width: 106,
+      width: 94,
       render: (_: unknown, item: BillingWorkflow) => formatMoney(item.totalAmount ?? 0),
     },
     {
       key: "progress",
       title: columnTitle("progress", "办理进度"),
-      width: 118,
+      width: 94,
       render: (_: unknown, item: BillingWorkflow) => {
-        const showReturns = item.workflowStatus === "statement_archived" || item.workflowStatus === "statement_locked";
-        if (!showReturns) {
-          return (
-            <Tag color={workflowTagColor(item.workflowStatus)}>
-              {workflowProgressLabels[item.workflowStatus] || item.workflowStatus}
-            </Tag>
-          );
-        }
-        const reimbursementRequired = item.reimbursementRequired ?? Number(item.totalAmount || 0) > 0;
-        return (
-          <Space size={4} orientation="vertical">
-            <Tag color={item.signedStatementReturned ? tagColors.document.statement : tagColors.status.default}>
-              {item.signedStatementReturned ? "结算单 已交回" : "结算单 未交回"}
-            </Tag>
-            {reimbursementRequired ? <ReimbursementReturnTag workflow={item} /> : null}
-          </Space>
-        );
+        const progress = item.workflowStatus === "statement_locked" ? workflowUnlockStatus(item) : item.workflowStatus;
+        return <Tag color={workflowTagColor(progress)}>{workflowProgressLabels[progress] || progress}</Tag>;
       },
     },
     {
       key: "archive",
       title: columnTitle("archive", "归档"),
-      width: 76,
+      width: 66,
       render: (_: unknown, item: BillingWorkflow) => {
         const archived = item.workflowStatus === "statement_locked";
         return (
@@ -209,17 +201,44 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       },
     },
     {
+      key: "signedStatementReturned",
+      title: columnTitle("signedStatementReturned", "结算单"),
+      width: 80,
+      render: (_: unknown, item: BillingWorkflow) => {
+        const state = statementReturnState(item);
+        if (state === "unrecorded")
+          return <Typography.Text type="secondary">{documentReturnLabels[state]}</Typography.Text>;
+        return (
+          <Tag color={state === "returned" ? tagColors.document.statement : tagColors.status.default}>
+            <span className="app-visually-hidden">结算单 </span>
+            {documentReturnLabels[state]}
+          </Tag>
+        );
+      },
+    },
+    {
+      key: "reimbursementFormReturned",
+      title: columnTitle("reimbursementFormReturned", "报销单"),
+      width: 80,
+      render: (_: unknown, item: BillingWorkflow) => {
+        const state = reimbursementReturnState(item);
+        if (state === "not_required" || state === "unrecorded")
+          return <Typography.Text type="secondary">{documentReturnLabels[state]}</Typography.Text>;
+        return <ReimbursementReturnTag inColumn workflow={item} />;
+      },
+    },
+    {
       key: "manager",
       title: columnTitle("manager", "登记人员"),
-      width: 110,
+      width: 94,
       render: (_: unknown, item: BillingWorkflow) => item.manager || "-",
     },
     {
       key: "actions",
       title: "操作",
       fixed: "right" as const,
-      width: user.billingLockAllowed ? 232 : 164,
-      minWidth: user.billingLockAllowed ? 224 : 156,
+      width: user.billingLockAllowed ? 220 : 152,
+      minWidth: user.billingLockAllowed ? 220 : 152,
       render: (_: unknown, item: BillingWorkflow) => (
         <WorkflowTableActions
           item={item}
@@ -240,6 +259,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
         refreshing={mobile || !presentation ? refreshing : undefined}
         aria-busy={refreshing}
         className="antd-data-table reimbursement-table"
+        styles={{ header: { cell: { paddingInline: 6 } }, body: { cell: { paddingInline: 6 } } }}
         size={density}
         presentation={presentation}
         sticky={!mobile && pageSize > 10}
@@ -258,7 +278,16 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
         }}
         pagination={false}
         resizeKey="billing-workflows"
-        mobileSummary={["pi", "month", "feeType", "totalAmount", "progress", "archive"]}
+        mobileSummary={[
+          "pi",
+          "month",
+          "feeType",
+          "totalAmount",
+          "progress",
+          "archive",
+          "signedStatementReturned",
+          "reimbursementFormReturned",
+        ]}
         rowKey="id"
       />
     </div>

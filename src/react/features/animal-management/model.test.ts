@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InspectionCatalogNode } from "../../api/contracts";
 import {
   abnormalAnimalBodyRegions,
+  findingLocation,
   groupedItems,
   inspectionAnswerKey,
   inspectionFacilityLabel,
@@ -26,6 +27,20 @@ const nodes: InspectionCatalogNode[] = [
 ];
 
 describe("animal inspection model", () => {
+  it("shows a finding location once and keeps the animal identifier separate", () => {
+    const position = { rackHint: "02", cageNumber: "B1", animalIdentifier: "AR-01" };
+    const locationHint = findingLocation(position);
+    expect(locationHint).toBe("笼架 02 · 笼号 B1");
+    expect(findingLocation({ ...position, locationHint })).toBe(locationHint);
+    expect(findingLocation({ ...position, locationHint: "笼号 B1" })).toBe(locationHint);
+    expect(findingLocation({ ...position, rackHint: "", cageNumber: "" })).toBe("");
+  });
+
+  it("preserves historical free-text location hints without parsing them as animal identifiers", () => {
+    expect(findingLocation({ locationHint: "西侧 / 第三排" })).toBe("西侧 / 第三排");
+    expect(findingLocation({ cageNumber: "C2", locationHint: "靠窗" })).toBe("笼号 C2 · 靠窗");
+  });
+
   it("keeps the resume hint usable when storage operations are denied", () => {
     const denied = () => {
       throw new DOMException("Storage denied", "SecurityError");

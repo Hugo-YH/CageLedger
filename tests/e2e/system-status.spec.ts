@@ -50,6 +50,15 @@ test("administrator can inspect and refresh process metrics", async ({ page }, i
   await expect(page.getByRole("heading", { name: "请求分布", exact: true, level: 3 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "最近 24 小时性能记录", exact: true, level: 3 })).toBeVisible();
   await expect(page.getByRole("table", { name: "HTTP 请求分布" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "HTTP 请求分布" }).getByRole("columnheader")).toHaveText([
+    "类别与资源",
+    "请求总数",
+    "慢请求",
+    "应用 P95",
+    "端到端 P95",
+    "响应体积",
+    "错误",
+  ]);
   await expect(page.getByText("PDF 队列", { exact: true })).toBeVisible();
   await expect(page.getByLabel("PDF 缓存容量占用")).toBeVisible();
   const processHelp = page.getByRole("button", { name: "当前服务进程说明", exact: true });

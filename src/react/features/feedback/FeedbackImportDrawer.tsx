@@ -61,23 +61,14 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
   };
   const columns: TableColumnsType<FeedbackImportCandidate> = [
     ...(mobile ? [selectionColumn] : []),
-    { title: "工单", dataIndex: "number", width: 90, render: (number: number) => `#${number}` },
-    { title: "标题", dataIndex: "title", width: 280 },
-    {
-      title: "类型 / 模块",
-      key: "module",
-      width: 180,
-      render: (_, item) => (
-        <Space orientation="vertical" size={4}>
-          <Tag>{KIND[item.kind]}</Tag>
-          <span>{item.module}</span>
-        </Space>
-      ),
-    },
+    { title: "工单", dataIndex: "number", width: 76, render: (number: number) => `#${number}` },
+    { title: "标题", dataIndex: "title", width: 236 },
+    { title: "类型", dataIndex: "kind", width: 96, render: (_, item) => <Tag>{KIND[item.kind]}</Tag> },
+    { title: "模块", dataIndex: "module", width: 120 },
     {
       title: "提出人",
       dataIndex: "reporter",
-      width: 140,
+      width: 128,
       render: (_, item) => (
         <>
           <span>{item.reporter || "—"}</span>
@@ -87,20 +78,17 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
         </>
       ),
     },
+    { title: "状态", dataIndex: "status", width: 96, render: (_, item) => STATUS[item.status] },
     {
-      title: "状态 / 导入情况",
-      key: "status",
-      width: 210,
-      render: (_, item) => (
-        <Space orientation="vertical" size={4}>
-          <span>{STATUS[item.status]}</span>
-          {item.reason ? (
-            <Typography.Text type="secondary">{item.reason}</Typography.Text>
-          ) : (
-            <Tag color="blue">可导入</Tag>
-          )}
-        </Space>
-      ),
+      title: "导入情况",
+      dataIndex: "importable",
+      width: 148,
+      render: (_, item) =>
+        item.importable ? (
+          <Tag color="blue">可导入</Tag>
+        ) : (
+          <Typography.Text type="secondary">{item.reason || "不可导入"}</Typography.Text>
+        ),
     },
   ];
 
@@ -271,7 +259,7 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
           )
         ) : preview.data ? (
           <DataTable
-            mobileSummary={["title", "number", "module", "status"]}
+            mobileSummary={["title", "number", "kind", "module", "status", "importable"]}
             columns={columns}
             dataSource={candidates}
             rowKey="number"

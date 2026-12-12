@@ -67,6 +67,8 @@ export interface BillingWorkflow {
   registeredAt: string;
   archivedAt: string;
   lockedFromStatus?: string;
+  statementReturnStatus?: "returned" | "pending" | "unrecorded";
+  reimbursementReturnStatus?: "returned" | "pending" | "unrecorded" | "not_required";
   signedStatementReturned?: boolean;
   signedStatementNote?: string;
   reimbursementFormReturned?: boolean;

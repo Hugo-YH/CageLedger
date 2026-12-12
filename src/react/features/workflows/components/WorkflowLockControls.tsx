@@ -1,3 +1,4 @@
+import { workflowUnlockStatus } from "../../../../domain/workflowStatus";
 import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { useContext } from "react";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
@@ -20,12 +21,7 @@ export function WorkflowLockButton({ item }: { item: BillingWorkflow }) {
   const { pending, activeId, onAdvance } = useWorkflowLock();
   const sent = item.workflowStatus === "statement_sent";
   const locked = item.workflowStatus === "statement_locked";
-  const unlockStatus =
-    item.unlockStatus ??
-    (item.lockedFromStatus === "statement_archived" ||
-    (item.lockedFromStatus !== "statement_sent" && item.signedStatementReturned)
-      ? "statement_archived"
-      : "statement_sent");
+  const unlockStatus = workflowUnlockStatus(item);
   const unlockLabel = unlockStatus === "statement_archived" ? "已登记" : "已发起";
   const action = locked ? "解锁" : "锁定";
   const description = locked

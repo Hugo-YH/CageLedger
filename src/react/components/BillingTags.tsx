@@ -12,8 +12,19 @@ export function FeeTypeTag({ feeType }: { feeType?: "feeding" | "technical_servi
   );
 }
 
-export function ReimbursementReturnTag({ workflow }: { workflow: ReimbursementReturnWorkflow }) {
+export function ReimbursementReturnTag({
+  workflow,
+  inColumn = false,
+}: {
+  workflow: ReimbursementReturnWorkflow;
+  inColumn?: boolean;
+}) {
   // Keep the existing status calculation and labels; normalize only its display color.
-  const status = reimbursementReturnStatus(workflow);
-  return <Tag color={status.color === "blue" ? tagColors.document.reimbursement : status.color}>{status.label}</Tag>;
+  const status = reimbursementReturnStatus(workflow, inColumn);
+  return (
+    <Tag color={status.color === "blue" ? tagColors.document.reimbursement : status.color}>
+      {inColumn && <span className="app-visually-hidden">报销单 </span>}
+      {status.label}
+    </Tag>
+  );
 }

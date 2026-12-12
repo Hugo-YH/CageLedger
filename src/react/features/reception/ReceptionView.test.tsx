@@ -248,10 +248,11 @@ it("asks for the original source before opening a file picker and keeps the list
 });
 
 it.each([
-  { status: "confirmed" as const, quantity: 12, label: "已确认登记", displayed: true, action: "查看/编辑" },
-  { status: "stale" as const, quantity: 9, label: "待重新核对", displayed: true, action: "重新核对" },
-  { status: "unconfirmed" as const, quantity: 0, label: "未确认登记", displayed: false, action: "合格证识别" },
-  { status: "confirmed" as const, quantity: null, label: "已确认登记", displayed: false, action: "查看/编辑" },
+  { status: "confirmed" as const, quantity: 12, label: "已确认登记", displayed: "12 只", action: "查看/编辑" },
+  { status: "stale" as const, quantity: 9, label: "待重新核对", displayed: "9 只（待核对）", action: "重新核对" },
+  { status: "unconfirmed" as const, quantity: 0, label: "未确认登记", displayed: "—", action: "合格证识别" },
+  { status: "confirmed" as const, quantity: null, label: "已确认登记", displayed: "—", action: "查看/编辑" },
+  { status: "confirmed" as const, quantity: 0, label: "已确认登记", displayed: "0 只", action: "查看/编辑" },
 ])(
   "distinguishes reservation fields from registered quantities for $status ($quantity)",
   async ({ status, quantity, label, displayed, action }) => {
@@ -261,7 +262,14 @@ it.each([
       if (new URL(String(url), "http://localhost").pathname !== "/api/receptions") return result;
       return {
         ...(result as ReceptionListResponse),
-        items: [{ ...record, registrationStatus: status, registeredQuantity: quantity }],
+        items: [
+          {
+            ...record,
+            registrationStatus: status,
+            registeredQuantity: quantity,
+            certificateCount: status === "unconfirmed" ? 0 : 2,
+          },
+        ],
       };
     });
     render(view());
@@ -271,17 +279,27 @@ it.each([
     // nested sort/filter control in the Ant Design headers.
     const headers = screen.getAllByRole("columnheader").map((header) => header.textContent ?? "");
     expect(headers.slice(1, 5)).toEqual(["接收日期", "批次编号", "项目负责人", "合格证状态"]);
-    expect(headers.slice(5, 11)).toEqual(["实验负责人", "房间", "品系", "预约数量", "IACUC编号", "项目匹配"]);
+    expect(headers.slice(5, 13)).toEqual([
+      "实验负责人",
+      "预约数量",
+      "登记数量",
+      "原件份数",
+      "房间",
+      "品系",
+      "IACUC编号",
+      "项目匹配",
+    ]);
     expect(headers.some((text) => text.includes("预约性别"))).toBe(false);
     expect(headers.some((text) => text.includes("预约规格"))).toBe(false);
     expect(headers).toEqual(expect.arrayContaining([expect.stringContaining("采购单号")]));
     expect(headers.some((text) => text.includes("订单编号"))).toBe(false);
-    expect(screen.getByText(label)).toBeInTheDocument();
     const row = screen.getByText(record.batchNo).closest("tr")!;
     expect(within(row).getByRole("button", { name: action })).toBeEnabled();
-    if (displayed) expect(screen.getByText(`登记 ${quantity} 只`)).toBeInTheDocument();
-    else expect(screen.queryByText(/^登记 .* 只$/)).not.toBeInTheDocument();
-    expect(screen.queryByText("登记数量")).not.toBeInTheDocument();
+    const value = (name: string) => row.cells[headers.indexOf(name)].textContent;
+    expect(value("合格证状态")).toBe(label);
+    expect(value("预约数量")).toBe("6 只");
+    expect(value("登记数量")).toBe(displayed);
+    expect(value("原件份数")).toBe(status === "unconfirmed" ? "0 份" : "2 份");
   },
 );
 

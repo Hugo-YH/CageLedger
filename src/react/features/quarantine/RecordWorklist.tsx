@@ -18,7 +18,7 @@ import { CommandBar } from "../../components/ui";
 import { methodLabels, quarantineTestStateColor } from "./shared";
 import { tagColors } from "../../../theme/visual-system.mjs";
 
-const sampleColumns = { samples: "样本 / 项目", suppliers: "供应商" };
+const sampleColumns = { samples: "样本数", projectCount: "项目数", suppliers: "供应商" };
 const optionalRecordColumns = { ...sampleColumns, updatedAt: "最近更新" };
 const optionalReportColumns = { ...sampleColumns, issuer: "出具人", updatedAt: "出具时间" };
 
@@ -107,7 +107,7 @@ export function RecordWorklist({
       refreshing={query.isFetching}
       mobileSummary={
         reports
-          ? ["report", "testDate", "batchName", "method", "state"]
+          ? ["report", "version", "testDate", "batchName", "method", "state"]
           : ["batchName", "testDate", "method", "state", "result"]
       }
       rowKey="id"
@@ -142,22 +142,26 @@ export function RecordWorklist({
         ...(reports
           ? [
               {
-                title: "报告编号 / 版本",
+                title: "报告编号",
                 key: "report",
                 width: 208,
                 minWidth: 136,
                 render: (_: unknown, row: QuarantineRecordRow) => (
-                  <Space orientation="vertical" size={0}>
-                    <Typography.Text strong>
-                      {mobile ? (
-                        row.number
-                      ) : (
-                        <CellText text={row.number || "—"} copyable={Boolean(row.number)} copyLabel="复制报告编号" />
-                      )}
-                    </Typography.Text>
-                    <Typography.Text type="secondary">第 {row.version} 版</Typography.Text>
-                  </Space>
+                  <Typography.Text strong>
+                    {mobile ? (
+                      row.number || "—"
+                    ) : (
+                      <CellText text={row.number || "—"} copyable={Boolean(row.number)} copyLabel="复制报告编号" />
+                    )}
+                  </Typography.Text>
                 ),
+              },
+              {
+                title: "版本",
+                key: "version",
+                width: 80,
+                minWidth: 72,
+                render: (_: unknown, row: QuarantineRecordRow) => (row.version == null ? "—" : `第 ${row.version} 版`),
               },
             ]
           : []),
@@ -213,14 +217,8 @@ export function RecordWorklist({
                   ),
               },
             ]),
-        {
-          title: "样本 / 项目",
-          key: "samples",
-          align: "right",
-          width: 112,
-          minWidth: 96,
-          render: (_, row) => `${row.sampleCount} / ${row.projectCount}`,
-        },
+        { title: sampleColumns.samples, key: "samples", dataIndex: "sampleCount", align: "right", width: 80 },
+        { title: sampleColumns.projectCount, dataIndex: "projectCount", align: "right", width: 80 },
         {
           title: "供应商",
           key: "suppliers",

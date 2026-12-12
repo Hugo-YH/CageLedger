@@ -20,6 +20,7 @@ ADMIN = {"id": "admin", "username": "admin", "displayName": "系统管理员", "
 
 class BillingWorkflowListTests(unittest.TestCase):
     def setUp(self):
+        invalidate_data_cache_prefixes("billing_workflows::")
         self.conn = sqlite3.connect(":memory:")
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
@@ -27,6 +28,7 @@ class BillingWorkflowListTests(unittest.TestCase):
 
     def tearDown(self):
         self.conn.close()
+        invalidate_data_cache_prefixes("billing_workflows::")
 
     def _insert_workflow(
         self,
@@ -54,7 +56,7 @@ class BillingWorkflowListTests(unittest.TestCase):
             "currentVersionNo": 1,
             "pi": pi,
             "manager": manager,
-            "totalAmount": amount,
+            **({"totalAmount": amount} if amount is not None else {}),
             **(workflow_fields or {}),
         }
         version = {
@@ -279,6 +281,101 @@ class BillingWorkflowListTests(unittest.TestCase):
         self.assertNotIn(
             "statement_generated",
             {item["value"] for item in list_billing_workflow_filter_options(self.conn, {}, "progress")},
+        )
+
+    def test_return_columns_distinguish_unknown_historical_flags_and_zero_amounts(self):
+        cases = [
+            ("sent", "statement_sent", 20, True, False, "unrecorded", "unrecorded"),
+            ("current", "statement_archived", 20, True, False, "returned", "pending"),
+            ("archived", "statement_locked", 20, 0, 1, "pending", "returned"),
+            ("missing", "statement_archived", 20, None, None, "unrecorded", "unrecorded"),
+            ("no-amount", "statement_locked", None, None, None, "unrecorded", "unrecorded"),
+            ("invalid", "statement_locked", 20, "false", "1", "unrecorded", "unrecorded"),
+            ("unknown", "statement_locked", 20, 2, 0, "unrecorded", "pending"),
+            ("free", "statement_archived", 0, 1, False, "returned", "not_required"),
+            ("free-sent", "statement_sent", 0, None, None, "unrecorded", "not_required"),
+        ]
+        for identity, status, amount, signed, form, _, _ in cases:
+            fields = {"signedStatementReturned": signed, "reimbursementFormReturned": form}
+            if identity == "missing":
+                del fields["signedStatementReturned"]
+            self._insert_workflow(
+                identity,
+                f"v-{identity}",
+                "2026-07",
+                identity,
+                "登记员",
+                "Z2026001",
+                amount,
+                status,
+                workflow_fields=fields,
+            )
+        self.assertEqual(
+            {
+                row["id"]: (row["statementReturnStatus"], row["reimbursementReturnStatus"])
+                for row in self._list()["items"]
+            },
+            {identity: (statement, form) for identity, *_, statement, form in cases},
+        )
+
+        for identity, *_, statement, form in cases:
+            detail = get_billing_workflow_detail(self.conn, identity)
+            self.assertEqual((detail["statementReturnStatus"], detail["reimbursementReturnStatus"]), (statement, form))
+
+    def test_return_filters_sort_and_aggregate_before_pagination(self):
+        for identity, status, amount, signed, form in (
+            ("generated", "statement_generated", 50, False, False),
+            ("sent", "statement_sent", 50, False, False),
+            ("pending", "statement_archived", 50, True, False),
+            ("partial", "statement_locked", 50, True, True),
+            ("free", "statement_archived", 0, True, False),
+            ("technical", "statement_locked", 50, False, True),
+        ):
+            self._insert_workflow(
+                identity,
+                f"v-{identity}",
+                "2026-07",
+                identity,
+                "登记员",
+                "Z2026001",
+                amount,
+                status,
+                source_type="pi_merged_technical_service" if identity == "technical" else "pi_merged_quantity_sheet",
+                workflow_fields={
+                    "signedStatementReturned": signed,
+                    "reimbursementFormReturned": form,
+                    "receivedAmount": 10 if form else 0,
+                },
+            )
+        signed, form = "signedStatementReturned", "reimbursementFormReturned"
+        combined = {signed: ["returned"], form: ["pending", "returned"]}
+        result = self._list(columnFilters=combined, sortKey=form, sortDir="asc", limit=1)
+        self.assertEqual(result["page"]["total"], 2)
+        self.assertEqual([item["id"] for item in result["items"]], ["pending"])
+        self.assertEqual(self._list(columnFilters=combined, sortKey=form, sortDir="desc")["items"][0]["id"], "partial")
+        only_returned = {form: ["returned"], "archive": ["archived"]}
+        rows = self._list(columnFilters=only_returned, sortKey=signed, sortDir="asc")["items"]
+        self.assertEqual([item["id"] for item in rows], ["technical", "partial"])
+        iacuc_filters = {**combined, "archive": ["archived"], "progress": ["statement_archived"]}
+        self.assertEqual(
+            list_billing_workflow_filter_options(self.conn, {"columnFilters": iacuc_filters}, "iacuc"),
+            [{"value": "Z2026001", "label": "Z2026001", "count": 1}],
+        )
+        self.assertCountEqual(
+            list_billing_workflow_filter_options(self.conn, {"columnFilters": combined}, form),
+            [
+                {"value": "pending", "label": "未交回", "count": 1},
+                {"value": "returned", "label": "已交回", "count": 1},
+                {"value": "not_required", "label": "无需报销", "count": 1},
+            ],
+        )
+        filters = {"sourceType": "feeding", "columnFilters": {signed: ["pending"]}}
+        self.assertCountEqual(
+            list_billing_workflow_filter_options(self.conn, filters, signed),
+            [
+                {"value": "unrecorded", "label": "未登记", "count": 1},
+                {"value": "returned", "label": "已交回", "count": 3},
+            ],
         )
 
     def test_sent_workflow_can_revert_to_generated(self):

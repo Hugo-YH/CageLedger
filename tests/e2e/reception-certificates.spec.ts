@@ -221,7 +221,10 @@ test("certificate original, manual confirmation and export use the real backend 
     await confirm.click();
     await expect(drawer).toBeHidden();
     expect(writes).toBe(1);
-    await expect(row.getByText("登记 21 只", { exact: true })).toBeVisible();
+    const registeredColumn = await region
+      .getByRole("columnheader", { name: /登记数量/ })
+      .evaluate((header: HTMLTableCellElement) => header.cellIndex);
+    await expect(row.locator("td").nth(registeredColumn)).toHaveText("21 只");
     await row.getByRole("button", { name: "查看/编辑", exact: true }).click();
     await expect(drawer.getByRole("textbox", { name: "明细1 合格证编号", exact: true })).toHaveValue("CERT-E2E-001");
     await expect(drawer.getByRole("spinbutton", { name: "明细1 证载数量", exact: true })).toHaveValue("13");

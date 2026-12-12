@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { QuarantineOverview, QuarantineTestDetail } from "../../../contracts/quarantine";
 import { ApiError, requestJson } from "../../api/client";
 import { queryKeys } from "../../api/queryKeys";
 import { UiProvider } from "../../state/ui";
 import { QuarantineView } from "./QuarantineView";
+import type * as Worklist from "./RecordWorklist";
 import { emptyTest } from "./shared";
 
 vi.mock("../../api/client", async (importOriginal) => ({
@@ -81,6 +83,78 @@ afterEach(() => {
   vi.mocked(requestJson).mockReset();
 });
 
+function renderWorkspace(content: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UiProvider>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <main style={{ overflowY: "auto" }}>{content}</main>
+          </App>
+        </ConfigProvider>
+      </UiProvider>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+function cellText(row: HTMLTableRowElement, name: string) {
+  const header = screen.getByRole("columnheader", { name: (label) => label.startsWith(name) }).closest("th")!;
+  return row.cells[header.cellIndex].textContent;
+}
+
+it.each([false, true])(
+  "separates sample and project counts and preserves report identity (reports=%s)",
+  async (reports) => {
+    const { RecordWorklist } = await vi.importActual<typeof Worklist>("./RecordWorklist");
+    vi.mocked(requestJson).mockResolvedValue({
+      items: [
+        {
+          id: "entry",
+          batchId: batch.id,
+          batchName: batch.name,
+          testId: record.id,
+          method: "parasite",
+          state: "issued",
+          sampleCount: 0,
+          projectCount: 7,
+          suppliers: [],
+          ...(reports && { number: "Q20261212", version: 2 }),
+        },
+      ],
+      summary: { total: 1, draft: 0, issued: 1 },
+      page: { offset: 0, limit: 30, total: 1 },
+    });
+    const onOpen = vi.fn();
+    renderWorkspace(<RecordWorklist reports={reports} onOpen={onOpen} onNew={vi.fn()} />);
+    const open = await screen.findByRole("button", { name: reports ? "查看报告" : "查看检测记录" });
+    const row = open.closest("tr")!;
+    expect(cellText(row, "样本数")).toBe("0");
+    expect(cellText(row, "项目数")).toBe("7");
+    if (reports) {
+      expect(cellText(row, "报告编号")).toBe("Q20261212");
+      expect(cellText(row, "版本")).toBe("第 2 版");
+    }
+    fireEvent.click(open);
+    expect(onOpen).toHaveBeenCalledWith(batch.id, record.id, ...(reports ? ["entry"] : []));
+  },
+);
+
+it("shows separate total and issued record counts in the batch list", async () => {
+  vi.mocked(requestJson).mockImplementation((url) => {
+    const items = String(url).startsWith("/api/quarantine/batches?")
+      ? [{ ...batch, recordCount: 3, issuedCount: 0 }]
+      : [];
+    return Promise.resolve({ items, page: { offset: 0, limit: 30, total: items.length } });
+  });
+  renderWorkspace(<QuarantineView mode="quarantine-batches" />);
+  fireEvent.click(screen.getByRole("tab", { name: "检疫批次列表" }));
+  const row = (await screen.findByText(batch.name)).closest("tr")!;
+  expect(cellText(row, "检测记录数")).toBe("3");
+  expect(cellText(row, "已出具数")).toBe("0");
+});
+
 async function openRecord() {
   let recordError: Error | null = null;
   let batchError: Error | null = null;
@@ -94,20 +168,7 @@ async function openRecord() {
     }
     return Promise.reject(new Error(`Unexpected read: ${url}`));
   });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <UiProvider>
-        <ConfigProvider theme={{ token: { motion: false } }}>
-          <App>
-            <main style={{ overflowY: "auto" }}>
-              <QuarantineView mode="quarantine-parasite" />
-            </main>
-          </App>
-        </ConfigProvider>
-      </UiProvider>
-    </QueryClientProvider>,
-  );
+  const client = renderWorkspace(<QuarantineView mode="quarantine-parasite" />);
   fireEvent.click(screen.getByRole("button", { name: "查看检测记录" }));
   await screen.findByText("记录备注：检测记录内容");
 

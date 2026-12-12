@@ -15,7 +15,7 @@ vi.mock("../../components/WorkspaceUi", () => ({
   PageState: ({ title }: { title: string }) => <div>{title}</div>,
   Pager: ({ onPage }: { onPage: (page: number) => void }) => <button onClick={() => onPage(2)}>下一页</button>,
 }));
-vi.mock("../../components/ui", () => ({
+vi.mock("../../components/ui", async () => ({
   ActionButton: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button onClick={onClick}>{children}</button>
   ),
@@ -25,13 +25,7 @@ vi.mock("../../components/ui", () => ({
       {actions}
     </div>
   ),
-  DataTable: ({ dataSource }: { dataSource: Array<{ id: string; summary: string }> }) => (
-    <div>
-      {dataSource.map((item) => (
-        <div key={item.id}>{item.summary}</div>
-      ))}
-    </div>
-  ),
+  DataTable: (await import("../../components/ui/DataTable")).DataTable,
   ModalPresence: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("./components/DataQualityDetail", () => ({ DataQualityDetail: () => null }));
@@ -43,6 +37,14 @@ afterEach(() => {
 });
 
 it("shows latest issues despite a failed directory and pins its scan for pagination", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addListener: () => {},
@@ -71,7 +73,18 @@ it("shows latest issues despite a failed directory and pins its scan for paginat
       new Response(
         JSON.stringify({
           scan,
-          items: [{ id: second ? "b" : "a", summary: second ? "固定留档第二页" : "固定留档第一页" }],
+          items: [
+            {
+              id: second ? "b" : "a",
+              summary: second ? "固定留档第二页" : "固定留档第一页",
+              codeLabel: "进驻接收明细关联缺失",
+              entityTypeLabel: "进驻任务",
+              entityId: "task-1",
+              referenceId: second ? "" : "receipt-1",
+              reviewStatus: "needs_review",
+              reviewStatusLabel: "待核对",
+            },
+          ],
           page: { limit: 10, offset: second ? 10 : 0, total: 11, hasMore: !second },
           filterOptions: { code: [], reviewStatus: [] },
         }),
@@ -86,9 +99,12 @@ it("shows latest issues despite a failed directory and pins its scan for paginat
     </QueryClientProvider>,
   );
   expect(await screen.findByText("固定留档第一页")).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "进驻任务 · task-1" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "receipt-1" })).toBeVisible();
   expect(await screen.findByText("核查留档目录加载失败，仍可查看当前留档")).toBeTruthy();
   fireEvent.click(screen.getByText("下一页"));
   expect(await screen.findByText("固定留档第二页")).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "未记录" })).toBeVisible();
   await waitFor(() =>
     expect(requests.some((url) => url.includes("/scans/first/issues?") && url.includes("offset=10"))).toBe(true),
   );

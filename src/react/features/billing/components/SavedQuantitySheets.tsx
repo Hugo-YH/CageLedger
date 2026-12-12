@@ -36,15 +36,16 @@ import { QuantityPreviewModal } from "./QuantityPreviewModal";
 
 const EMPTY_SHEETS: QuantitySheetListItem[] = [];
 const quantityColumns = [
-  { key: "month", label: "月份", width: 80 },
-  { key: "pi", label: "负责人", width: 120 },
-  { key: "iacuc", label: "IACUC", width: 96 },
-  { key: "roomName", label: "房间", width: 122 },
-  { key: "manager", label: "登记人员", width: 106 },
-  { key: "updatedAt", label: "更新时间", width: 158 },
+  { key: "month", label: "月份", width: 72 },
+  { key: "pi", label: "负责人", width: 102 },
+  { key: "iacuc", label: "IACUC", width: 88 },
+  { key: "roomName", label: "房间", width: 108 },
+  { key: "lockedForSettlement", label: "状态", width: 80 },
+  { key: "manager", label: "登记人员", width: 94 },
+  { key: "updatedAt", label: "更新时间", width: 148 },
 ] as const;
 
-const optionalColumns = { roomName: "房间", manager: "登记人员", updatedAt: "更新时间" };
+const optionalColumns = { roomName: "房间", manager: "登记人员", updatedAt: "更新时间", projectEndDate: "伦理到期日" };
 export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   onEdit,
   navigationAction,
@@ -128,52 +129,66 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
           />
         ),
       },
-      ...quantityColumns.map(({ key, label, width }) => ({
-        key,
-        dataIndex: key,
-        width,
-        title: (
-          <QuantityColumnTitle
-            column={key}
-            label={label}
-            params={params}
-            values={filters[key] || []}
-            onSort={() => {
-              setSort((current) => ({ key, dir: current.key === key && current.dir === "asc" ? "desc" : "asc" }));
-              setPage(1);
-            }}
-            onFilter={(values) => {
-              setFilters((current) => ({ ...current, [key]: values }));
-              setPage(1);
-            }}
-          />
-        ),
-        render: (value: string, item: QuantitySheetListItem) => {
-          if (key === "updatedAt") return formatTime(item.updatedAt);
-          const text = (key === "pi" ? formatPersonNames(value) : value) || "-";
-          if (key === "iacuc") {
-            const projectEndDate = iacucExpiryByCode.get(item.iacuc.trim().toUpperCase());
-            return (
-              <Space size={4} wrap className="quantity-iacuc-cell">
-                {mobile ? <span title={text}>{text}</span> : <CellText text={text} copyable />}
-                {projectEndDate ? <IacucExpiryTag endDate={projectEndDate} /> : null}
-                {item.lockedForSettlement ? <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag> : null}
-              </Space>
+      ...quantityColumns.map(({ key, label, width }) => {
+        if (key === "lockedForSettlement") {
+          return {
+            key,
+            title: label,
+            width,
+            render: (_: unknown, item: QuantitySheetListItem) =>
+              item.lockedForSettlement ? (
+                <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag>
+              ) : (
+                <Typography.Text type="secondary">可编辑</Typography.Text>
+              ),
+          };
+        }
+        return {
+          key,
+          dataIndex: key,
+          width,
+          title: (
+            <QuantityColumnTitle
+              column={key}
+              label={label}
+              params={params}
+              values={filters[key] || []}
+              onSort={() => {
+                setSort((current) => ({ key, dir: current.key === key && current.dir === "asc" ? "desc" : "asc" }));
+                setPage(1);
+              }}
+              onFilter={(values) => {
+                setFilters((current) => ({ ...current, [key]: values }));
+                setPage(1);
+              }}
+            />
+          ),
+          render: (value: string, item: QuantitySheetListItem) => {
+            if (key === "updatedAt") return formatTime(item.updatedAt);
+            const text = (key === "pi" ? formatPersonNames(value) : value) || "-";
+            return mobile ? (
+              <span title={text}>{text}</span>
+            ) : (
+              <CellText text={text} copyable={key !== "month" && text !== "-"} copyLabel="复制完整内容" />
             );
-          }
-          return mobile ? (
-            <span title={text}>{text}</span>
-          ) : (
-            <CellText text={text} copyable={key !== "month" && text !== "-"} copyLabel="复制完整内容" />
-          );
+          },
+        };
+      }),
+      {
+        key: "projectEndDate",
+        title: "伦理到期日",
+        width: 160,
+        render: (_, item) => {
+          const endDate = iacucExpiryByCode.get(item.iacuc.trim().toUpperCase());
+          return endDate ? <IacucExpiryTag endDate={endDate} /> : "—";
         },
-      })),
+      },
       {
         key: "actions",
         title: "操作",
         fixed: "right" as const,
-        width: 232,
-        minWidth: 232,
+        width: 222,
+        minWidth: 222,
         align: "right",
         render: (_, item) => {
           const writeDisabled = blocked || item.lockedForSettlement;

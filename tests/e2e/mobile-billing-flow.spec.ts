@@ -81,20 +81,29 @@ function archiveFiles(path: string): FileDigest[] {
 async function quantityBatch(page: Page, sheets: Sheet[], snap: Snapshot) {
   await openSavedQuantitySheets(page);
   const all = page.getByText("全选当前筛选结果统计表", { exact: true });
+  // A preceding workflow test may leave additional sheets protected by a settlement.
+  const response = await page.request.get("/api/quantity-sheets?limit=10&offset=0");
+  await expect(response).toBeOK();
+  const {
+    page: { total },
+  }: { page: { total: number } } = await response.json();
+  expect(total).toBeGreaterThanOrEqual(26);
+  const pages = Math.ceil(total / 10);
   await expect(records(page)).toHaveCount(10);
-  await expect(button(page, "第 1 页，共 3 页")).toBeVisible();
+  await expect(button(page, `第 1 页，共 ${pages} 页`)).toBeVisible();
   await expect(button(page, "本页操作")).toHaveCount(0);
   await expect(button(page, "清空选择")).toHaveCount(0);
   await all.click();
-  await expect(page.getByText("已选 26 项", { exact: true })).toBeVisible();
+  await expect(page.getByText(`已选 ${total} 项`, { exact: true })).toBeVisible();
   await button(page, "下一页").click();
-  await expect(button(page, "第 2 页，共 3 页")).toBeVisible();
+  await expect(button(page, `第 2 页，共 ${pages} 页`)).toBeVisible();
   await expect(records(page).locator("input[type=checkbox]:checked")).toHaveCount(10);
   await button(page, "上一页").click();
-  await expect(button(page, "第 1 页，共 3 页")).toBeVisible();
+  await expect(button(page, `第 1 页，共 ${pages} 页`)).toBeVisible();
   await filterSheets(page, sheets, snap, "quantity");
   await expect(page.getByText(/^已选 \d+ 项/)).toHaveCount(0);
   const record = records(page).filter({ hasText: sheets[0].iacuc });
+  await expect(record.locator("dt:visible")).toHaveText(["月份", "负责人", "房间", "状态", "伦理到期日"]);
   await expect(record.getByText("结算锁定", { exact: true })).toBeVisible();
   for (const name of ["编辑", "删除"]) await expect(button(record, name)).toBeDisabled();
   await expect(button(record, "预览")).toBeEnabled();

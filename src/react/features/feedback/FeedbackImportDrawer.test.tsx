@@ -89,6 +89,16 @@ it("keeps nonimportable rows disabled and blocks duplicate submits", async () =>
   );
   open();
   expect(screen.getByText("目标仓库：http://100.64.0.2:3333/owner/repo")).toBeVisible();
+  expect(
+    screen
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent)
+      .filter(Boolean),
+  ).toEqual(["工单", "标题", "类型", "模块", "提出人", "状态", "导入情况"]);
+  expect(screen.getByRole("cell", { name: "故障" })).toBeVisible();
+  expect(screen.getAllByRole("cell", { name: "笼卡" })).toHaveLength(2);
+  expect(screen.getByRole("cell", { name: "已解决" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "已关联到系统反馈" })).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "选择工单 #2" })).toBeDisabled();
   const submit = screen.getByRole("button", { name: "导入所选（1）" });
   fireEvent.click(submit);

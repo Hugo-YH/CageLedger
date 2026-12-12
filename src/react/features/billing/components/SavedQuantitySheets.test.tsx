@@ -132,7 +132,7 @@ vi.mock("../../../components/ui", () => ({
   ModalPresence: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-it("puts the IACUC and PI before the month and keeps editing on the same mobile record", () => {
+it("separates the IACUC, settlement lock and expiry and keeps editing on the same mobile record", () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   const onEdit = vi.fn();
   try {
@@ -148,11 +148,20 @@ it("puts the IACUC and PI before the month and keeps editing on the same mobile 
       "pi",
       "iacuc",
       "roomName",
+      "lockedForSettlement",
       "manager",
       "updatedAt",
+      "projectEndDate",
       "actions",
     ]);
-    expect(state.tableRender.mock.lastCall?.[1]).toEqual(["iacuc", "month", "pi", "roomName"]);
+    expect(state.tableRender.mock.lastCall?.[1]).toEqual([
+      "iacuc",
+      "month",
+      "pi",
+      "roomName",
+      "lockedForSettlement",
+      "projectEndDate",
+    ]);
     const card = within(screen.getByRole("region", { name: "sheet-1" }));
     expect(card.getByRole("button", { name: "预览" })).toBeEnabled();
     expect(card.getByRole("button", { name: "删除" })).toBeEnabled();

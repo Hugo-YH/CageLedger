@@ -56,7 +56,9 @@ IACUC 状态在数据库有索引记录时只查询数量和最近导入时间�
 
 内部 `statement_archived` 表示已登记且未归档，`statement_locked` 才表示已锁定且已归档；历史状态继续只按原兼容规则读取。当前阶段和授权以 workflow service、权限投影及实际 UI 为准，不按英文常量名称推断产品文案。
 
-`GET /api/billing-workflows` 支持按 `columnFilters.progress`（办理阶段代码）和 `columnFilters.archive`（`unarchived`、`archived`）同时筛选，并允许 `sortKey=progress|archive`。锁定记录按锁定前的办理阶段参与进度筛选。共用 `/api/filter-options?list=billing-workflows` 支持这两列，按其他已选条件及费用类型汇总候选。原 `status` 筛选保留原始流程状态口径。
+`GET /api/billing-workflows` 支持用 `columnFilters` 组合筛选办理阶段（`progress`）、归档（`archive`）、结算单交回（`signedStatementReturned`）和报销单交回（`reimbursementFormReturned`）。四个列键均可用于 `sortKey` 和 `/api/filter-options?list=billing-workflows`。候选按其他已选条件及费用类型汇总。锁定记录按锁定前的办理阶段参与进度筛选。归档值为 `unarchived` 或 `archived`。原 `status` 保留原始流程状态口径。
+
+分页记录与单据详情的 `workflow` 对象新增 `statementReturnStatus` 和 `reimbursementReturnStatus`，原布尔字段保持兼容。筛选值与这两个状态字段一致。已登记或已锁定且有明确交回标记的记录为 `returned`（已交回）或 `pending`（未交回），兼容历史整数 1 和 0。其余为 `unrecorded`（未登记）。明确无需报销的非正金额优先返回 `not_required`。未全额缴费仍按实际交回状态筛选。
 
 ## 多人负责人展示与筛选
 
@@ -451,22 +453,22 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 
 ## 流程与报销台账
 
-| 方法     | 路径                                              | 请求或参数                                                     | 响应                                                                                                                |
-| -------- | ------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/api/billing-workflows`                          | 分页、排序、`columnFilters`（月份/状态/负责人/登记人员/IACUC） | 分页流程；未指定状态时默认排除已生成（单据跟踪只展示已发起之后）                                                    |
-| `GET`    | `/api/billing-workflows/{id}`                     | 空                                                             | `{ workflow, versions, events }`                                                                                    |
-| `GET`    | `/api/billing-workflows/{id}/funding-options`     | 空                                                             | 关联 IACUC 最新经费本候选项、该 PI 全部已登记经费本号及其来源描述；优先独立 `fundCode`，否则从项目来源/支撑经费提取 |
-| `GET`    | `/api/billing-workflows/{id}/lines`               | `versionId`                                                    | 指定版本明细                                                                                                        |
-| `GET`    | `/api/billing-workflows/{id}/attachments.zip`     | 空                                                             | 下载该流程的已登记扫描件和关联纸质数量统计表 ZIP；无附件返回 404                                                    |
-| `POST`   | `/api/billing-workflows/advance`                  | `{ workflowId, toStatus, note?, registration? }`               | workflow、event、auditLogs；`registration` 含结算单/报销单交回开关、报销单号与金额，实收金额由后端按报销单自动汇总  |
-| `POST`   | `/api/billing-workflows/{id}/reimbursement-forms` | `{ reimbursementForms: [{ formNo, amount }] }`                 | 已登记或已归档流程按现有授权补录报销单，追加到现有报销单并重算实收金额                                              |
-| `DELETE` | `/api/billing-workflows/{id}`                     | `{ note }`（管理员兼容空请求）                                 | 删除结果和审计                                                                                                      |
-| `GET`    | `/api/reimbursement-records`                      | `status`、`month`、`pi`、`onlyUnpaid`、分页                    | 分页台账                                                                                                            |
-| `GET`    | `/api/reimbursement-records/{id}`                 | 空                                                             | item、workflow、versions、events、history                                                                           |
-| `PUT`    | `/api/reimbursement-records/{id}`                 | 台账可编辑字段                                                 | 更新后的完整详情                                                                                                    |
-| `DELETE` | `/api/reimbursement-records/{id}`                 | 空                                                             | `{ ok: true }`                                                                                                      |
-| `POST`   | `/api/reimbursement-records/import-monthly`       | Excel 文件                                                     | 导入摘要                                                                                                            |
-| `POST`   | `/api/reimbursement-records/import-arrears`       | Excel 文件                                                     | 导入摘要                                                                                                            |
+| 方法     | 路径                                              | 请求或参数                                                                            | 响应                                                                                                                |
+| -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/billing-workflows`                          | 分页、排序、`columnFilters`（月份/状态/负责人/登记人员/IACUC/进度/归档/两种单据交回） | 分页流程；未指定状态时默认排除已生成（单据跟踪只展示已发起之后）                                                    |
+| `GET`    | `/api/billing-workflows/{id}`                     | 空                                                                                    | `{ workflow, versions, events }`                                                                                    |
+| `GET`    | `/api/billing-workflows/{id}/funding-options`     | 空                                                                                    | 关联 IACUC 最新经费本候选项、该 PI 全部已登记经费本号及其来源描述；优先独立 `fundCode`，否则从项目来源/支撑经费提取 |
+| `GET`    | `/api/billing-workflows/{id}/lines`               | `versionId`                                                                           | 指定版本明细                                                                                                        |
+| `GET`    | `/api/billing-workflows/{id}/attachments.zip`     | 空                                                                                    | 下载该流程的已登记扫描件和关联纸质数量统计表 ZIP；无附件返回 404                                                    |
+| `POST`   | `/api/billing-workflows/advance`                  | `{ workflowId, toStatus, note?, registration? }`                                      | workflow、event、auditLogs；`registration` 含结算单/报销单交回开关、报销单号与金额，实收金额由后端按报销单自动汇总  |
+| `POST`   | `/api/billing-workflows/{id}/reimbursement-forms` | `{ reimbursementForms: [{ formNo, amount }] }`                                        | 已登记或已归档流程按现有授权补录报销单，追加到现有报销单并重算实收金额                                              |
+| `DELETE` | `/api/billing-workflows/{id}`                     | `{ note }`（管理员兼容空请求）                                                        | 删除结果和审计                                                                                                      |
+| `GET`    | `/api/reimbursement-records`                      | `status`、`month`、`pi`、`onlyUnpaid`、分页                                           | 分页台账                                                                                                            |
+| `GET`    | `/api/reimbursement-records/{id}`                 | 空                                                                                    | item、workflow、versions、events、history                                                                           |
+| `PUT`    | `/api/reimbursement-records/{id}`                 | 台账可编辑字段                                                                        | 更新后的完整详情                                                                                                    |
+| `DELETE` | `/api/reimbursement-records/{id}`                 | 空                                                                                    | `{ ok: true }`                                                                                                      |
+| `POST`   | `/api/reimbursement-records/import-monthly`       | Excel 文件                                                                            | 导入摘要                                                                                                            |
+| `POST`   | `/api/reimbursement-records/import-arrears`       | Excel 文件                                                                            | 导入摘要                                                                                                            |
 
 附件 ZIP 和流程详情使用相同的已登记附件及纸质表来源，沿用登录鉴权。ZIP 内沿用原文件名称和格式，重名时追加序号。当前版本失效返回 409，附件暂时不可读返回 503。
 

@@ -21,7 +21,7 @@ import { FINDING_STATUS_LABELS, findingLocation, MODULE_LABELS } from "./model";
 import { InspectionListError } from "./InspectionListError";
 import { pageSize, findingStatusColor } from "./inspectionListFormatting";
 
-const optionalColumns = { moduleCode: "评估模块", responsibleName: "责任人" };
+const optionalColumns = { animalIdentifier: "动物标识", moduleCode: "评估模块", responsibleName: "责任人" };
 
 export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceView) => void }) {
   const isMobile = useIsMobileLayout();
@@ -107,6 +107,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                         description={
                           <>
                             {findingLocation(item)}
+                            {item.animalIdentifier && <div>动物标识 {item.animalIdentifier}</div>}
                             {item.recheckDueAt && <div>复查日期 {item.recheckDueAt}</div>}
                           </>
                         }
@@ -185,25 +186,33 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                   {
                     title: "饲养间",
                     dataIndex: "roomName",
-                    width: 136,
+                    width: 120,
                     render: (value: string) => <CellText text={value || "—"} />,
                   },
                   {
-                    title: "位置/动物",
+                    title: "位置",
                     key: "location",
-                    width: 184,
-                    render: (_, item) => <CellText text={findingLocation(item)} />,
+                    width: 130,
+                    render: (_, item) => <CellText text={findingLocation(item) || "—"} />,
+                  },
+                  {
+                    title: "动物标识",
+                    dataIndex: "animalIdentifier",
+                    width: 106,
+                    render: (value?: string) => (
+                      <CellText text={value || "—"} copyable={Boolean(value)} copyLabel="复制动物标识" />
+                    ),
                   },
                   {
                     title: "评估模块",
                     dataIndex: "moduleCode",
-                    width: 160,
+                    width: 100,
                     render: (_, item) => <CellText text={MODULE_LABELS[item.moduleCode] || "—"} />,
                   },
                   {
                     title: "异常项目",
                     dataIndex: "nodeCode",
-                    width: 176,
+                    width: 120,
                     render: (value: string) => (
                       <CellText text={value || "—"} copyable={Boolean(value)} copyLabel="复制异常项目编号" />
                     ),
@@ -211,7 +220,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                   {
                     title: "状态",
                     key: "status",
-                    width: 96,
+                    width: 88,
                     minWidth: 88,
                     render: (_, item) => (
                       <Tag color={findingStatusColor(item.status)}>{FINDING_STATUS_LABELS[item.status]}</Tag>
@@ -220,20 +229,20 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                   {
                     title: "责任人",
                     dataIndex: "responsibleName",
-                    width: 112,
+                    width: 84,
                     render: (value: string | undefined) => <CellText text={value || "—"} />,
                   },
                   {
                     title: "复查日期",
                     dataIndex: "recheckDueAt",
-                    width: 124,
+                    width: 114,
                     render: (value: string | undefined) => value || "-",
                   },
                   {
                     title: "操作",
                     key: "actions",
                     fixed: "right",
-                    width: 88,
+                    width: 80,
                     minWidth: 80,
                     render: (_, item) => (
                       <Button

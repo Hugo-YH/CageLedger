@@ -13,6 +13,7 @@ import type { UploadFile } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
 
 import type { InspectionAnswer, InspectionCatalogNode } from "../../api/contracts";
+import { findingLocation } from "./model";
 
 export type ReferencePreview = {
   images: Array<{ url: string; desc?: string }>;
@@ -72,7 +73,7 @@ export function FindingCaptureDialog({
   const confirmFinding = () =>
     onConfirm({
       answer: {
-        locationHint: formatLocationHint(rackHint, cageNumber),
+        locationHint: findingLocation({ rackHint, cageNumber }),
         rackHint,
         cageNumber,
         animalIdentifier,
@@ -321,8 +322,4 @@ export function ReferenceImageDialog({ preview, onClose }: { preview: ReferenceP
       </Image.PreviewGroup>
     </Modal>
   );
-}
-
-function formatLocationHint(rackHint: string, cageNumber: string) {
-  return [rackHint && `笼架 ${rackHint}`, cageNumber && `笼号 ${cageNumber}`].filter(Boolean).join(" · ");
 }

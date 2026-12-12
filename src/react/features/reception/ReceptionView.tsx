@@ -46,18 +46,20 @@ import { ReceptionCertificateSourceModal } from "./ReceptionCertificateSourceMod
 const selectionLimit = 200;
 const emptyFilterValues: string[] = [];
 const columnDefinitions: Array<{
-  key: ReceptionSortKey | "registrationStatus" | "strain";
+  key: ReceptionSortKey | "registrationStatus" | "registeredQuantity" | "certificateCount" | "strain";
   label: string;
   width: number;
 }> = [
-  { key: "receiptDate", label: "接收日期", width: 128 },
-  { key: "batchNo", label: "批次编号", width: 168 },
-  { key: "pi", label: "项目负责人", width: 132 },
-  { key: "registrationStatus", label: "合格证状态", width: 148 },
-  { key: "owner", label: "实验负责人", width: 132 },
+  { key: "receiptDate", label: "接收日期", width: 108 },
+  { key: "batchNo", label: "批次编号", width: 144 },
+  { key: "pi", label: "项目负责人", width: 114 },
+  { key: "registrationStatus", label: "合格证状态", width: 104 },
+  { key: "owner", label: "实验负责人", width: 122 },
+  { key: "quantity", label: "预约数量", width: 96 },
+  { key: "registeredQuantity", label: "登记数量", width: 88 },
+  { key: "certificateCount", label: "原件份数", width: 88 },
   { key: "roomName", label: "房间", width: 96 },
   { key: "strain", label: "品系", width: 160 },
-  { key: "quantity", label: "预约数量", width: 104 },
   { key: "iacuc", label: "IACUC编号", width: 128 },
   { key: "projectMatched", label: "项目匹配", width: 120 },
   { key: "supplier", label: "购买单位", width: 144 },
@@ -67,6 +69,7 @@ const labels = Object.fromEntries(columnDefinitions.map(({ key, label }) => [key
 const optionalColumns = {
   pi: labels.pi,
   owner: labels.owner,
+  certificateCount: labels.certificateCount,
   roomName: labels.roomName,
   strain: labels.strain,
   supplier: labels.supplier,
@@ -171,28 +174,6 @@ export function ReceptionView() {
     }
   }
 
-  const renderRegistrationStatus: ColumnType<ReceptionRecord>["render"] = (_, item) => (
-    <Space orientation="vertical" size={0}>
-      <Tag
-        color={
-          item.registrationStatus === "confirmed" ? "green" : item.registrationStatus === "stale" ? "gold" : undefined
-        }
-      >
-        {item.registrationStatus === "confirmed"
-          ? "已确认登记"
-          : item.registrationStatus === "stale"
-            ? "待重新核对"
-            : "未确认登记"}
-      </Tag>
-      <Space wrap size={8}>
-        <Typography.Text type="secondary">{item.certificateCount ?? 0} 份原件</Typography.Text>
-        {(item.registrationStatus === "confirmed" || item.registrationStatus === "stale") &&
-        item.registeredQuantity != null ? (
-          <Typography.Text>登记 {item.registeredQuantity} 只</Typography.Text>
-        ) : null}
-      </Space>
-    </Space>
-  );
   const columns: TableProps<ReceptionRecord>["columns"] = [
     {
       key: "selection",
@@ -227,7 +208,36 @@ export function ReceptionView() {
     },
     ...columnDefinitions.map<ColumnType<ReceptionRecord>>(({ key, label, width }) => {
       if (key === "registrationStatus")
-        return { key, title: label, width, minWidth: 120, render: renderRegistrationStatus };
+        return {
+          key,
+          title: label,
+          width,
+          minWidth: 104,
+          render: (_, { registrationStatus: status }) => (
+            <Tag color={status === "confirmed" ? "green" : status === "stale" ? "gold" : undefined}>
+              {status === "confirmed" ? "已确认登记" : status === "stale" ? "待重新核对" : "未确认登记"}
+            </Tag>
+          ),
+        };
+      if (key === "registeredQuantity")
+        return {
+          key,
+          title: label,
+          width,
+          align: "right",
+          render: (_, { registrationStatus: status, registeredQuantity }) => {
+            if (registeredQuantity == null || (status !== "confirmed" && status !== "stale")) return "—";
+            return status === "stale" ? `${registeredQuantity} 只（待核对）` : `${registeredQuantity} 只`;
+          },
+        };
+      if (key === "certificateCount")
+        return {
+          key,
+          title: label,
+          width,
+          align: "right",
+          render: (_, item) => `${item.certificateCount ?? 0} 份`,
+        };
       if (key === "strain")
         return {
           key,
@@ -258,6 +268,7 @@ export function ReceptionView() {
         ),
         render: (_: unknown, item: ReceptionRecord) => {
           if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={retained.blocked} />;
+          if (key === "quantity") return item.quantity == null ? "—" : `${item.quantity} 只`;
           if (key === "projectMatched")
             return (
               <Tag color={item.projectMatched ? "green" : "gold"}>{item.projectMatched ? "已匹配" : "未匹配"}</Tag>
@@ -479,7 +490,14 @@ export function ReceptionView() {
                       dataSource={items}
                       rowKey="id"
                       resizeKey="reception-list"
-                      mobileSummary={["batchNo", "receiptDate", "pi", "registrationStatus", "quantity"]}
+                      mobileSummary={[
+                        "batchNo",
+                        "receiptDate",
+                        "pi",
+                        "registrationStatus",
+                        "quantity",
+                        "registeredQuantity",
+                      ]}
                       pagination={false}
                       refreshing={isMobile ? query.isFetching : undefined}
                       locale={{

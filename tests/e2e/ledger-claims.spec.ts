@@ -211,7 +211,7 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
   await expect(row).toContainText("报销单 未交回");
 
-  await row.getByRole("button", { name: "查看" }).click();
+  await row.getByRole("button", { name: "查看", exact: true }).click();
   const detailForRecording = page.getByRole("dialog").filter({ hasText: "结算流程详情" }).first();
   await detailForRecording.getByRole("button", { name: "补录报销单" }).click();
   const recording = page.getByRole("dialog").filter({ hasText: "补录报销单" }).first();
@@ -240,7 +240,7 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   await expect(recording).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("报销单 已交回", { timeout: 10_000 });
 
-  await row.getByRole("button", { name: "查看" }).click();
+  await row.getByRole("button", { name: "查看", exact: true }).click();
   const detail = page.getByRole("dialog").filter({ hasText: "结算流程详情" }).first();
   await expect(detail).toContainText("报销单 已交回");
   await expect(detail).toContainText("BX-LATE-001");
@@ -397,7 +397,7 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await dismissSuccessNotice();
 
   // 主时间轴只保留生效环节，历史记录默认折叠
-  await row.getByRole("button", { name: "查看" }).click();
+  await row.getByRole("button", { name: "查看", exact: true }).click();
   const detail = page.getByRole("dialog").filter({ hasText: "结算流程详情" }).first();
   await expect(detail.getByText("结算单/报销单交回")).toHaveCount(1);
   await expect(detail).toContainText("BX-RE-001");
@@ -526,7 +526,7 @@ test("结算金额为 0 的交回登记不显示报销单开关", async ({ page 
   await expect(zeroModal).toHaveCount(0);
   await expect(zeroRow.getByText("报销单", { exact: false })).toHaveCount(0);
   await expect(zeroRow.getByRole("button", { name: "补录" })).toHaveCount(0);
-  await zeroRow.getByRole("button", { name: "查看" }).click();
+  await zeroRow.getByRole("button", { name: "查看", exact: true }).click();
   const zeroDetail = page.getByRole("dialog").filter({ hasText: "结算流程详情" }).first();
   await expect(zeroDetail.getByText("报销单", { exact: false })).toHaveCount(0);
   await expect(zeroDetail.getByText("报销单号", { exact: false })).toHaveCount(0);
@@ -542,7 +542,8 @@ test("结算金额为 0 的交回登记不显示报销单开关", async ({ page 
 });
 
 test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选办理进度和归档", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
@@ -601,7 +602,7 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
   }
 
-  async function filterWorkflow(column: "办理进度" | "归档", value?: string) {
+  async function filterWorkflow(column: "办理进度" | "归档" | "结算单" | "报销单", value?: string) {
     const button = page.getByRole("button", { name: `筛选${column}`, exact: true });
     const panel = page.getByRole("group", { name: `筛选${column}选项`, exact: true });
     await page.locator(".reimbursement-table .ant-table-content").evaluate((table) => {
@@ -616,6 +617,13 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
 
   const sentRow = page.getByRole("row", { name: new RegExp(sentPi) });
   await expect(sentRow.getByRole("cell", { name: "已发起", exact: true })).toBeVisible();
+  await filterWorkflow("结算单", "已交回");
+  await expect(sentRow).toHaveCount(0);
+  await filterWorkflow("报销单", "未交回");
+  await expect(page.getByRole("row").filter({ hasText: "E2E 归档负责人" })).toHaveCount(2);
+  await filterWorkflow("结算单");
+  await filterWorkflow("报销单");
+  await expect(sentRow).toHaveCount(1);
   await filterWorkflow("办理进度", "已登记");
   await expect(sentRow).toHaveCount(0);
 
@@ -650,11 +658,23 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     .getByRole("columnheader", { name: /办理进度/ })
     .evaluate((header: HTMLTableCellElement) => header.cellIndex);
   const registeredProgress = lockedRow.locator("td").nth(progressIndex);
-  await expect(registeredProgress).toContainText("结算单 已交回");
-  await expect(registeredProgress).toContainText("报销单 未交回");
+  await expect(registeredProgress).toHaveText("已登记");
+  for (const [title, value] of [
+    ["结算单", "已交回"],
+    ["报销单", "未交回"],
+  ]) {
+    const index = await page
+      .getByRole("columnheader", { name: new RegExp(title) })
+      .evaluate((header: HTMLTableCellElement) => header.cellIndex);
+    await expect(lockedRow.locator("td").nth(index)).toContainText(value);
+  }
   await expect(archivedRow.getByRole("cell", { name: "已归档", exact: true })).toBeVisible();
+  // The confirm button leaves the pointer over the success stack, pausing its auto-dismiss.
+  await page.mouse.move(0, 0);
+  await expect(page.locator(".ant-notification-notice-success")).toHaveCount(0, { timeout: 10_000 });
+  await page.screenshot({ path: test.info().outputPath("workflow-return-columns.png"), animations: "disabled" });
 
-  await lockedRow.getByRole("button", { name: "查看" }).click();
+  await lockedRow.getByRole("button", { name: "查看", exact: true }).click();
   const detail = page.getByRole("dialog").filter({ hasText: "结算流程详情" }).first();
   const history = detail.getByText(/历史修改（2 条）/);
   await expect(history).toBeVisible();

@@ -1,3 +1,8 @@
+import {
+  documentReturnLabels,
+  statementReturnState,
+  reimbursementReturnState,
+} from "../../../../domain/workflowStatus";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { DownloadOutlined } from "@ant-design/icons";
 import { useMutation } from "@tanstack/react-query";
@@ -134,6 +139,8 @@ function WorkflowDetailContent({
   };
 }) {
   const workflow = target.workflow;
+  const statementState = statementReturnState(workflow);
+  const reimbursementState = reimbursementReturnState(workflow);
   const workflowAttachments = workflow.attachments || [];
   const paperAttachments = target.quantitySheetAttachments || [];
   const [expandedHistory, setExpandedHistory] = useState<Set<string>>(() => new Set());
@@ -145,7 +152,7 @@ function WorkflowDetailContent({
   });
 
   const revised = Number(workflow?.currentVersionNo || 1) > 1;
-  const reimbursementRequired = workflow?.reimbursementRequired ?? Number(workflow?.totalAmount || 0) > 0;
+  const reimbursementRequired = reimbursementState !== "not_required";
   const eventMeta: Record<string, { label: string }> = {
     statement_sent: { label: "发起结算流程" },
     statement_registered_archived: { label: "结算单/报销单交回" },
@@ -234,11 +241,9 @@ function WorkflowDetailContent({
                   <div className="workflow-registration-card">
                     <div className="workflow-registration-status">
                       <Tag
-                        color={
-                          workflow?.signedStatementReturned ? tagColors.document.statement : tagColors.status.default
-                        }
+                        color={statementState === "returned" ? tagColors.document.statement : tagColors.status.default}
                       >
-                        {workflow?.signedStatementReturned ? "结算单 已交回" : "结算单 未交回"}
+                        结算单 {documentReturnLabels[statementState]}
                       </Tag>
                     </div>
                     {workflow?.signedStatementNote ? detailLine("备注", workflow.signedStatementNote) : null}
@@ -246,9 +251,9 @@ function WorkflowDetailContent({
                   {reimbursementRequired ? (
                     <div className="workflow-registration-card">
                       <div className="workflow-registration-status">
-                        <ReimbursementReturnTag workflow={workflow || {}} />
+                        <ReimbursementReturnTag workflow={workflow} />
                       </div>
-                      {workflow?.reimbursementFormReturned ? (
+                      {reimbursementState === "returned" ? (
                         <>
                           {registrationReturnedCards(workflow)}
                           {workflow?.reimbursementFormNote ? detailLine("备注", workflow.reimbursementFormNote) : null}
@@ -342,7 +347,7 @@ function WorkflowDetailContent({
             label: "结算金额",
             children: workflow.totalAmount == null ? "—" : formatMoney(Number(workflow.totalAmount)),
           },
-          { key: "returned", label: "结算单", children: workflow.signedStatementReturned ? "已交回" : "未交回" },
+          { key: "returned", label: "结算单", children: documentReturnLabels[statementState] },
         ]}
       />
       <section className="workflow-detail-section" aria-label="流转记录">

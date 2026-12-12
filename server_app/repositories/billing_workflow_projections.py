@@ -41,6 +41,8 @@ def billing_workflow_list_row(row):
         "receivedAmount": row["received_amount"] or 0,
         "reimbursementFormNos": _load_json_array(row["reimbursement_form_nos_json"]),
         "reimbursementForms": _load_json_array(row["reimbursement_forms_json"]),
+        "statementReturnStatus": row["statement_return_status"],
+        "reimbursementReturnStatus": row["reimbursement_return_status"],
         "signedStatementReturned": bool(row["signed_statement_returned"]),
         "signedStatementNote": row["signed_statement_note"] or "",
         "reimbursementFormReturned": bool(row["reimbursement_form_returned"]),

@@ -42,7 +42,7 @@ vi.mock("../../../components/ui", () => ({
 vi.mock("./WorkflowColumnTitle", () => ({
   WorkflowColumnTitle: ({ label }: { label: string }) => <span>{label}</span>,
 }));
-vi.mock("../../../components/BillingTags", () => ({ FeeTypeTag: () => null, ReimbursementReturnTag: () => null }));
+
 vi.mock("antd", () => ({
   Button: (
     props: ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -172,6 +172,38 @@ describe("workflow table interaction isolation", () => {
       toStatus: state.expected,
       note: `${action}结算流程`,
     });
+  });
+
+  it("separates the locked phase, archive and independent return states, including missing flags", () => {
+    const registered: BillingWorkflow = {
+      ...items[0],
+      workflowStatus: "statement_locked",
+      unlockStatus: "statement_archived",
+      lockedFromStatus: "statement_sent",
+      signedStatementReturned: true,
+      statementReturnStatus: "returned",
+      reimbursementFormReturned: false,
+      reimbursementReturnStatus: "pending",
+    };
+    const unknown: BillingWorkflow = {
+      ...items[1],
+      workflowStatus: "statement_archived",
+      signedStatementReturned: false,
+      statementReturnStatus: "unrecorded",
+      reimbursementReturnStatus: "not_required",
+      totalAmount: 0,
+    };
+    render(
+      <WorkflowLockContext.Provider value={{ pending: false, activeId: "", onAdvance: vi.fn() }}>
+        <BillingWorkflowTable {...tableProps()} items={[registered, unknown]} />
+      </WorkflowLockContext.Provider>,
+    );
+    const row = screen.getByRole("region", { name: "one" });
+    for (const label of ["已登记", "已归档", "结算单 已交回", "报销单 未交回"]) expect(row).toHaveTextContent(label);
+    const history = screen.getByRole("region", { name: "two" });
+    expect(history).toHaveTextContent("未登记");
+    expect(history).toHaveTextContent("无需报销");
+    expect(history).not.toHaveTextContent("未交回");
   });
 
   it("keeps unauthorized lock and withdrawal controls absent", () => {

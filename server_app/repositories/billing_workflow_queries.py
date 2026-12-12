@@ -27,13 +27,36 @@ def _locked_progress(payload, statement_path):
     END"""
 
 
+def _return_status(field, prefix=""):
+    # The legacy bool projection collapses missing values to False. Only JSON
+    # booleans and historical integer 0/1 are evidence of a recorded return.
+    recorded = f"""CASE
+        WHEN {prefix}workflow_status IN ('statement_archived', 'statement_locked')
+             AND json_type({prefix}payload, '$.{field}') IN ('true', 'false', 'integer')
+        THEN CASE json_extract({prefix}payload, '$.{field}')
+            WHEN 1 THEN 'returned' WHEN 0 THEN 'pending' ELSE 'unrecorded'
+        END
+        ELSE 'unrecorded'
+    END"""
+    if field == "reimbursementFormReturned":
+        return f"""CASE
+            WHEN CAST(json_extract({prefix}payload, '$.totalAmount') AS REAL) <= 0 THEN 'not_required'
+            ELSE {recorded}
+        END"""
+    return recorded
+
+
+def _return_columns(prefix=""):
+    return f"""{_return_status("signedStatementReturned", prefix)} AS statement_return_status,
+            {_return_status("reimbursementFormReturned", prefix)} AS reimbursement_return_status"""
+
+
 _WORKFLOW_PROGRESS = f"""CASE WHEN workflow_status = 'statement_locked' THEN COALESCE((
     SELECT {_locked_progress("version.payload", "$.statement")}
     FROM billing_statement_versions AS version
     WHERE version.id = billing_workflows.current_version_id AND version.workflow_id = billing_workflows.id
 ), {_locked_progress("billing_workflows.payload", "$")}) ELSE workflow_status END"""
 _WORKFLOW_ARCHIVE = "CASE WHEN workflow_status = 'statement_locked' THEN 'archived' ELSE 'unarchived' END"
-_WORKFLOW_DIMENSIONS = {"progress": _WORKFLOW_PROGRESS, "archive": _WORKFLOW_ARCHIVE}
 _PROGRESS_LABELS = {
     "in_feeding": "饲养中",
     "statement_generated": "已生成",
@@ -43,12 +66,21 @@ _PROGRESS_LABELS = {
     "submitted_to_finance": "已提交财务（历史）",
 }
 _ARCHIVE_LABELS = {"unarchived": "未归档", "archived": "已归档"}
-_PROGRESS_SORT = (
-    "CASE "
-    + _WORKFLOW_PROGRESS
-    + " ".join(f" WHEN '{status}' THEN {index}" for index, status in enumerate(_PROGRESS_LABELS))
-    + f" ELSE {len(_PROGRESS_LABELS)} END"
-)
+_RETURN_LABELS = {"unrecorded": "未登记", "pending": "未交回", "returned": "已交回"}
+_WORKFLOW_DIMENSIONS = {
+    "progress": (_WORKFLOW_PROGRESS, _PROGRESS_LABELS),
+    "archive": (_WORKFLOW_ARCHIVE, _ARCHIVE_LABELS),
+    "signedStatementReturned": (_return_status("signedStatementReturned"), _RETURN_LABELS),
+    "reimbursementFormReturned": (
+        _return_status("reimbursementFormReturned"),
+        {**_RETURN_LABELS, "not_required": "无需报销"},
+    ),
+}
+
+
+def _dimension_order(expression, labels):
+    cases = " ".join(f"WHEN '{status}' THEN {index}" for index, status in enumerate(labels))
+    return f"CASE {expression} {cases} ELSE {len(labels)} END"
 
 
 def _checked_workflow_payload(row):
@@ -94,7 +126,7 @@ def get_billing_workflow_detail(conn, workflow_id):
     if cached is not None:
         return cached
     row = conn.execute(
-        """
+        f"""
         SELECT
             workflows.id,
             workflows.business_key,
@@ -127,6 +159,7 @@ def get_billing_workflow_detail(conn, workflow_id):
             json_extract(workflows.payload, '$.receivedAmount') AS received_amount,
             json_extract(workflows.payload, '$.reimbursementFormNos') AS reimbursement_form_nos_json,
             json_extract(workflows.payload, '$.reimbursementForms') AS reimbursement_forms_json,
+            {_return_columns("workflows.")},
             json_extract(workflows.payload, '$.signedStatementReturned') AS signed_statement_returned,
             json_extract(workflows.payload, '$.signedStatementNote') AS signed_statement_note,
             json_extract(workflows.payload, '$.reimbursementFormReturned') AS reimbursement_form_returned,
@@ -242,6 +275,7 @@ def list_billing_workflows_page(conn, filters, clean_text, workflow_status_finan
             json_extract(payload, '$.receivedAmount') AS received_amount,
             json_extract(payload, '$.reimbursementFormNos') AS reimbursement_form_nos_json,
             json_extract(payload, '$.reimbursementForms') AS reimbursement_forms_json,
+            {_return_columns()},
             json_extract(payload, '$.signedStatementReturned') AS signed_statement_returned,
             json_extract(payload, '$.signedStatementNote') AS signed_statement_note,
             json_extract(payload, '$.reimbursementFormReturned') AS reimbursement_form_returned,
@@ -277,10 +311,12 @@ def _billing_workflow_order_by(filters):
         "totalAmount": "json_extract(payload, '$.totalAmount')",
         "latestEventAt": "latest_event_at",
         "workflowStatus": "workflow_status COLLATE NOCASE",
-        "progress": _PROGRESS_SORT,
-        "archive": "(workflow_status = 'statement_locked')",
     }
-    expression = expressions.get(sort_key)
+    expression = (
+        _dimension_order(*_WORKFLOW_DIMENSIONS[sort_key])
+        if sort_key in _WORKFLOW_DIMENSIONS
+        else expressions.get(sort_key)
+    )
     if expression:
         return f"{expression} {sort_dir}, month DESC, rowid DESC"
     return "month DESC, rowid DESC"
@@ -294,8 +330,7 @@ def list_billing_workflow_filter_options(conn, filters, column):
         where, params = _billing_workflow_list_filter_where(
             filters, clean_filter_text, "submitted_to_finance", exclude_column=column
         )
-        expression = _WORKFLOW_DIMENSIONS[column]
-        labels = _PROGRESS_LABELS if column == "progress" else _ARCHIVE_LABELS
+        expression, labels = _WORKFLOW_DIMENSIONS[column]
         where_clause = f" WHERE {where}" if where else ""
         rows = conn.execute(
             f"""SELECT {expression} AS value, COUNT(*) AS count
@@ -406,7 +441,7 @@ def _billing_workflow_filter_where(filters, exclude_column=""):
         "pi": "json_extract(payload, '$.pi')",
         "manager": "json_extract(payload, '$.manager')",
         "status": "workflow_status",
-        **_WORKFLOW_DIMENSIONS,
+        **{column: expression for column, (expression, _) in _WORKFLOW_DIMENSIONS.items()},
     }
     for column, expression in scalar_columns.items():
         if column == exclude_column:

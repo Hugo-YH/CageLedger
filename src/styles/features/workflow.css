@@ -38,6 +38,10 @@
   margin-block-start: var(--space-4);
 }
 
+[data-feature="workflow"] .reimbursement-table .ant-tag {
+  white-space: normal;
+}
+
 [data-feature="workflow"] .workflow-row-actions {
   display: grid;
   grid-template-columns: repeat(3, 64px);

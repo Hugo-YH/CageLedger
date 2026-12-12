@@ -425,7 +425,7 @@ export function QuarantineView({
                   />
                 ),
               }}
-              mobileSummary={["name", "sources", "progress", "state"]}
+              mobileSummary={["name", "sources", "recordCount", "progress", "state"]}
               rowKey="id"
               size="small"
               aria-busy={batches.isFetching}
@@ -459,11 +459,19 @@ export function QuarantineView({
                     ),
                 },
                 {
-                  title: "检测进度",
+                  title: "检测记录数",
+                  dataIndex: "recordCount",
+                  align: "right",
+                  width: 104,
+                  render: (_, b) => b.recordCount ?? 0,
+                },
+                {
+                  title: "已出具数",
                   key: "progress",
-                  width: 152,
-                  minWidth: 128,
-                  render: (_, b) => `${b.issuedCount ?? 0} / ${b.recordCount ?? 0} 条已出具`,
+                  dataIndex: "issuedCount",
+                  align: "right",
+                  width: 88,
+                  render: (_, b) => b.issuedCount ?? 0,
                 },
                 {
                   title: "检疫状态",

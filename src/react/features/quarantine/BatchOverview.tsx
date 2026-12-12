@@ -100,10 +100,8 @@ export function BatchOverview({
       scroll={{ x: 780 }}
       columns={[
         { title: "供应商", dataIndex: "supplier" },
-        {
-          title: "动物 / 品系",
-          render: (_, s) => `${speciesLabel(s.species)} ${s.strainStandard || s.strainRaw || ""}`,
-        },
+        { title: "种类", key: "species", width: 80, render: (_, s) => speciesLabel(s.species) || "—" },
+        { title: "品系", key: "strain", render: (_, s) => s.strainStandard || s.strainRaw || "—" },
         { title: "课题组", dataIndex: "pi", render: (value: string) => formatPersonNames(value) },
         { title: "负责人", dataIndex: "owner", render: (value: string) => formatPersonNames(value) },
         { title: "到货批次", dataIndex: "batchNo", render: (value: string) => value || "手工来源" },
