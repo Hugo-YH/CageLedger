@@ -1,5 +1,5 @@
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
-import { Form } from "antd";
+import { IntakeFormItem } from "./IntakeFormItem";
 import { DateInput } from "../../../components/ui";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { useId } from "react";
@@ -27,7 +27,7 @@ export function IntakeField({
 }) {
   const errorId = useId();
   return (
-    <Form.Item
+    <IntakeFormItem
       label={label}
       required={required}
       extra={extra}
@@ -51,6 +51,6 @@ export function IntakeField({
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-    </Form.Item>
+    </IntakeFormItem>
   );
 }

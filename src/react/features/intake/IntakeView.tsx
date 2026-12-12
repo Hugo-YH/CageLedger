@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Alert, Button } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert } from "antd";
 
 import type { IntakeBatch, SessionUser } from "../../api/contracts";
 import { useRooms } from "../../api/infrastructure";

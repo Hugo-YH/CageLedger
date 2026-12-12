@@ -1,6 +1,7 @@
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Alert, Button, Card, Collapse, Descriptions, Empty, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Collapse, Descriptions, Empty, Space, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import { useAnimalInspectionDisplay } from "../../api/animalManagement";
 import { useInspectionPdfDownload } from "./useInspectionPdfDownload";

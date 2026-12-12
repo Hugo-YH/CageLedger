@@ -5,7 +5,8 @@ import {
   ArrowUpOutlined,
   RotateRightOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Empty, Flex, Tooltip, Typography, theme } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Empty, Flex, Tooltip, Typography, theme } from "antd";
 import { useMemo, useState } from "react";
 import { currentOccupancyIndex } from "../../../../domain/cages";
 import { localToday } from "../../../../domain/iacucValidity";

@@ -3,7 +3,8 @@ import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useMemo, useState } from "react";
 import type { Key } from "react";
-import { Alert, Button, Card, Form, Segmented, Space, Tag, Tree, TreeSelect, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Form, Segmented, Space, Tag, Tree, TreeSelect, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 
 import { createClientId } from "../../../domain/id";

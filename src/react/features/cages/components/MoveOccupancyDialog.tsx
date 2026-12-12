@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Typography } from "antd";
 import { useRef, useState } from "react";
 
 import { useMoveOccupancy } from "../../../api/cages";

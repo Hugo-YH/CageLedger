@@ -1,12 +1,7 @@
-import { Button, Empty, Flex, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Empty, Flex, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import {
-  cageDisplayStatus,
-  cageOccupancyPeople,
-  cageSpecies,
-  cageStatusLabels,
-  slotPosition,
-} from "../../../../domain/cages";
+import { cageDisplayStatus, cageOccupancyPeople, cageSpecies, slotPosition } from "../../../../domain/cages";
 import { speciesLabel } from "../../../../domain/intake";
 import {
   rackFootprint,
@@ -462,18 +457,5 @@ export function RoomRackMap({
         </Flex>
       ) : null}
     </>
-  );
-}
-
-export function RoomRackLegend() {
-  return (
-    <Flex gap={12} wrap>
-      {Object.entries(cageStatusLabels).map(([status, label]) => (
-        <span className="cage-map-key" key={status}>
-          <i data-cage-status={status} aria-hidden="true" />
-          {label}
-        </span>
-      ))}
-    </Flex>
   );
 }

@@ -1,22 +1,11 @@
+import { QuarantineTable as Table, QuarantineTabs as Tabs } from "./QuarantineLayout";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { tagColors } from "../../../theme/visual-system.mjs";
 import { useState } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Collapse,
-  Descriptions,
-  Empty,
-  Pagination,
-  Space,
-  Table,
-  Tabs,
-  Tag,
-  Timeline,
-  Typography,
-} from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { ResponsivePagination as Pagination } from "../../components/ui/ResponsivePagination";
+import { Alert, Card, Collapse, Descriptions, Empty, Space, Tag, Timeline, Typography } from "antd";
 import type { QuarantineActivity, QuarantineOverview, QuarantinePage } from "../../../contracts/quarantine";
 import { useQuarantineQuery } from "../../api/quarantine";
 import { PageSkeleton } from "../../components/PageSkeleton";
@@ -196,16 +185,18 @@ export function BatchOverview({
             label: `检测记录（${detail.tests.length}）`,
             children: (
               <Table
+                mobileSummary={["method", "testDate", "state"]}
                 rowKey="id"
                 size="small"
                 dataSource={detail.tests}
                 scroll={{ x: 620 }}
                 pagination={false}
                 columns={[
-                  { title: "检测方法", render: (_, test) => methodLabels[test.method] },
+                  { title: "检测方法", key: "method", render: (_, test) => methodLabels[test.method] },
                   { title: "检测日期", dataIndex: "testDate" },
                   {
                     title: "状态",
+                    key: "state",
                     render: (_, test) => (
                       <Tag color={quarantineTestStateColor(test.state)}>
                         {test.state === "issued" ? "已出具" : "草稿"}
@@ -214,6 +205,7 @@ export function BatchOverview({
                   },
                   {
                     title: "操作",
+                    key: "actions",
                     render: (_, test) => <Button onClick={() => onRecord(test.id)}>查看检测记录</Button>,
                   },
                 ]}

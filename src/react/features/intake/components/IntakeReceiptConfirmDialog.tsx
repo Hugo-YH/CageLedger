@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Table, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Table, Typography } from "antd";
 import { useRef, useState } from "react";
 
 import type { IntakeBatchListItem } from "../../../api/contracts";

@@ -1,5 +1,6 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
-import { Alert, Button, Form, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Form, Space, Typography } from "antd";
 import dayjs from "dayjs";
 import { useState } from "react";
 

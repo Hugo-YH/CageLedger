@@ -1,7 +1,8 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { BarChartOutlined, CalendarOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Collapse, Flex, Skeleton, Space, Statistic, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Card, Collapse, Flex, Skeleton, Space, Statistic, Tag, Typography } from "antd";
 import { useMemo, useRef, useState } from "react";
 
 import type { IntakeBatchListItem } from "../../../api/contracts";

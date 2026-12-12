@@ -81,3 +81,21 @@ it("updates only loading motion when the preference changes, keeping one request
   expect(region).toHaveAttribute("aria-busy", "true");
   expect(fetchMock).toHaveBeenCalledOnce();
 });
+
+it("shows a single mobile detail list and preserves zero and missing values", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 767px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  fetchMock.mockResolvedValue(
+    Response.json({ item: { qrId: "CARD-1", batchNo: "测试笼卡", animalCount: 0, roomName: "测试房间" } }),
+  );
+  const { container } = renderCard();
+  expect(await screen.findByRole("heading", { name: "测试笼卡" })).toBeVisible();
+  expect(screen.getByLabelText("笼卡详情")).toHaveTextContent("0 只");
+  expect(screen.getByText("测试房间")).toBeVisible();
+  expect(screen.getAllByText("-").length).toBeGreaterThan(0);
+  expect(container.querySelector(".ant-descriptions")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledOnce();
+});

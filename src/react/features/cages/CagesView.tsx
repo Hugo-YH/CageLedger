@@ -1,9 +1,11 @@
-import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
+import { CageLocationSelect } from "./components/CageLocationSelect";
+import { Empty as MobileEmpty } from "antd-mobile";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CompressOutlined, ExpandOutlined, ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Empty, Flex, Tooltip, Typography, theme } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Empty, Flex, Tooltip, Typography, theme } from "antd";
 
 import { useRooms, useRoomWorkspace } from "../../api/infrastructure";
 import type { CageRoom } from "../../api/contracts";
@@ -14,7 +16,8 @@ import { arrangeRoomRacks } from "../../../domain/rackLayout";
 import { sortRoomsByName } from "../../../domain/rooms";
 import { BatchSlotEditor, PlacementDrawer, SlotEditor } from "./components/CageWorkspaceComponents";
 import { CageEmpty, CageLoading } from "./components/CageViewPrimitives";
-import { RoomRackLegend, RoomRackMap } from "./components/RoomRackMap";
+import { RoomRackLegend } from "./components/RoomRackLegend";
+import { RoomRackMap } from "./components/RoomRackMap";
 import { RoomRackDetails } from "./components/RoomRackDetails";
 import { MoveOccupancyDialog, type OccupancyMoveSource } from "./components/MoveOccupancyDialog";
 import { useCageSlotDrag } from "./components/useCageSlotDrag";
@@ -31,7 +34,6 @@ import { useSelectionScope } from "../../hooks/useSelectionScope";
 const zoomLevels = [1, 2, 3];
 const detailZoomLevel = zoomLevels.length - 1;
 const facilityLabels: Record<string, string> = { zhujiang: "珠江新城设施", bioisland: "生物岛设施" };
-const filterSelectClasses = { popup: { root: "cage-room-filter-popup" } };
 
 function roomFacility(room: CageRoom) {
   const facility = room.facility?.trim() || "zhujiang";
@@ -668,10 +670,9 @@ export function CagesView({
                 <div className="cage-room-filters">
                   <div className="cage-room-filter-field">
                     <label htmlFor="cages-facility-select">设施</label>
-                    <Select
+                    <CageLocationSelect
                       aria-label="设施"
                       className="cage-facility-select"
-                      classNames={filterSelectClasses}
                       id="cages-facility-select"
                       options={[
                         { label: "全部设施", value: "" },
@@ -683,12 +684,10 @@ export function CagesView({
                   </div>
                   <div className="cage-room-filter-field">
                     <h3 className="cage-room-panel-title">饲养间</h3>
-                    <Select
+                    <CageLocationSelect
                       aria-label="房间"
                       className="cage-room-select"
-                      classNames={filterSelectClasses}
                       id="cages-room-select"
-                      placement="bottomRight"
                       options={[
                         { label: "请选择", value: "" },
                         ...visibleRooms.map((room) => ({ label: room.name, value: room.id })),
@@ -718,7 +717,11 @@ export function CagesView({
             }}
           >
             {!selectedRoomId ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请选择饲养间查看笼架" />
+              mobile ? (
+                <MobileEmpty description="请选择饲养间查看笼架" />
+              ) : (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请选择饲养间查看笼架" />
+              )
             ) : roomQuery.isPending ? (
               <CageLoading />
             ) : roomQuery.isError && !data ? (

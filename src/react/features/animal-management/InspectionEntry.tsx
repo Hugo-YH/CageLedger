@@ -1,8 +1,10 @@
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useState } from "react";
-import { Selector as MobileSelector } from "antd-mobile";
-import { Alert, Button, Card, Checkbox, Form, Space, Tag, Typography } from "antd";
+import { ResponsiveSelector as MobileSelector } from "../../components/ui/ResponsiveSelector";
+import { Card as MobileCard, Form as MobileForm } from "antd-mobile";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Checkbox, Form, Space, Tag, Typography } from "antd";
 
 import type { InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { AsyncActionButton, PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
@@ -38,6 +40,7 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
     setModules,
     setModule,
     answers,
+    photos,
     setPhotos,
     operationError,
     pendingPhotos,
@@ -71,6 +74,37 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
 
   if (catalog.isLoading || bootstrap.isLoading || !ready) return <PageSkeleton label="巡检工作区" variant="form" />;
 
+  const facilityField = (
+    <Select
+      aria-label="设施"
+      className="inspection-room-select"
+      id="inspection-facility"
+      options={[
+        { label: "请选择设施", value: "" },
+        ...facilities.map((value) => ({ label: inspectionFacilityLabel(value), value })),
+      ]}
+      value={facility}
+      onChange={(value) => {
+        setFacility(value);
+        setRoomId("");
+      }}
+    />
+  );
+  const roomField = (
+    <Select
+      aria-label="饲养间"
+      disabled={!facility}
+      className="inspection-room-select"
+      id="inspection-room"
+      options={[
+        { label: facility ? "请选择饲养间" : "请先选择设施", value: "" },
+        ...facilityRooms.map((room) => ({ label: room.name, value: room.id })),
+      ]}
+      value={roomId}
+      onChange={setRoomId}
+    />
+  );
+  const ContextPanel = isMobile ? MobileCard : Card;
   const content = (
     <>
       {operationError ? <Alert showIcon role="alert" type="error" title={operationError} /> : null}
@@ -87,7 +121,7 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
           }
         />
       ) : null}
-      <Card
+      <ContextPanel
         className="animal-ant-card inspection-context-panel"
         title={
           <Space size={8}>
@@ -99,40 +133,20 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
         }
       >
         <div className="inspection-context-grid">
-          <Form className="inspection-room-picker" component="div" layout="vertical">
-            <Form.Item label="设施">
-              <Select
-                aria-label="设施"
-                className="inspection-room-select"
-                id="inspection-facility"
-                options={[
-                  { label: "请选择设施", value: "" },
-                  ...facilities.map((value) => ({ label: inspectionFacilityLabel(value), value })),
-                ]}
-                value={facility}
-                onChange={(value) => {
-                  setFacility(value);
-                  setRoomId("");
-                }}
-              />
-            </Form.Item>
-            <Form.Item label="饲养间">
-              <Select
-                aria-label="饲养间"
-                disabled={!facility}
-                className="inspection-room-select"
-                id="inspection-room"
-                options={[
-                  { label: facility ? "请选择饲养间" : "请先选择设施", value: "" },
-                  ...facilityRooms.map((room) => ({ label: room.name, value: room.id })),
-                ]}
-                value={roomId}
-                onChange={setRoomId}
-              />
-            </Form.Item>
-          </Form>
+          {isMobile ? (
+            <MobileForm layout="vertical" className="inspection-context-form">
+              <MobileForm.Item label="设施">{facilityField}</MobileForm.Item>
+              <MobileForm.Item label="饲养间">{roomField}</MobileForm.Item>
+            </MobileForm>
+          ) : (
+            <Form className="inspection-room-picker" component="div" layout="vertical">
+              <Form.Item label="设施">{facilityField}</Form.Item>
+              <Form.Item label="饲养间">{roomField}</Form.Item>
+            </Form>
+          )}
           {isMobile ? (
             <MobileSelector
+              aria-label="评估模块"
               className="inspection-module-selector"
               multiple
               columns={1}
@@ -147,7 +161,7 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
             <DesktopModulePicker catalog={catalog.data} modules={modules} onToggle={setModule} />
           )}
         </div>
-      </Card>
+      </ContextPanel>
       {modules.map((moduleCode) => (
         <InspectionModuleForm
           answerMap={answers}
@@ -176,6 +190,7 @@ export function InspectionEntry({ navigate }: { navigate: (view: WorkspaceView) 
           <FindingCaptureDialog
             key={inspectionAnswerKey(findingDraft.moduleCode, findingDraft.code)}
             node={findingDraft}
+            initialFiles={photos[inspectionAnswerKey(findingDraft.moduleCode, findingDraft.code)]}
             answer={answers[inspectionAnswerKey(findingDraft.moduleCode, findingDraft.code)]}
             onClose={() => setFindingDraft(null)}
             onReference={setReferencePreview}

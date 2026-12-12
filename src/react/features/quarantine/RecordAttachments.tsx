@@ -1,9 +1,11 @@
+import { ResponsiveImage as Image } from "../../components/ui/ResponsiveImage";
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Image, InputNumber, Space, Typography, Upload } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, InputNumber, Space, Typography, Upload } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type { QuarantineAttachment, QuarantineTest } from "../../../contracts/quarantine";
 import { downloadQuarantine, useQuarantineAttachmentWrite } from "../../api/quarantine";

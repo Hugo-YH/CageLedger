@@ -1,8 +1,9 @@
+import { ResponsiveImage as Image } from "../../../components/ui/ResponsiveImage";
 /**
  * 历史文字补充弹窗；当前录入使用 IntakeReviewDialog，不从此组件推断现役交互。
  * 保留边界见 docs/contracts/frontend-lifecycle.json 与 docs/contracts/current-baseline.md。
  */
-import { Alert, Card, Flex, Image, Table, Tag, Typography, type TableProps } from "antd";
+import { Alert, Card, Flex, Table, Tag, Typography, type TableProps } from "antd";
 
 import type { IntakeRecognitionMergeCandidate, IntakeRecognitionMergePreview } from "../../../../contracts/intake";
 import { intakeStatusLabel, normalizeIntakeOrderIdentifiers } from "../../../../domain/intake";
@@ -132,10 +133,16 @@ export function IntakeRecognitionMergeDialog({
                 </Typography.Text>
                 {match.reason ? <Typography.Paragraph>{match.reason}</Typography.Paragraph> : null}
                 {match.item.recognition?.images?.length ? (
-                  <Image.PreviewGroup>
+                  <Image.PreviewGroup images={match.item.recognition.images.map((image) => image.url)}>
                     <Flex gap={8} wrap>
-                      {match.item.recognition.images.map((image) => (
-                        <Image key={image.id} width={160} src={image.url} alt={`原预约图片：${image.name}`} />
+                      {match.item.recognition.images.map((image, index) => (
+                        <Image
+                          key={image.id}
+                          position={index}
+                          width={160}
+                          src={image.url}
+                          alt={`原预约图片：${image.name}`}
+                        />
                       ))}
                     </Flex>
                   </Image.PreviewGroup>

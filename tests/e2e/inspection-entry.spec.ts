@@ -57,7 +57,9 @@ test("mobile inspection module selector keeps long labels within its options", a
       headers.map((header) => {
         const headerBox = header.getBoundingClientRect();
         const cardBox = header.closest(".inspection-module-card")?.getBoundingClientRect();
-        const iconBox = header.querySelector(".ant-collapse-expand-icon")?.getBoundingClientRect();
+        const iconBox = header
+          .querySelector('[role="button"][aria-expanded] > .inspection-disclosure-chevron')!
+          .getBoundingClientRect();
         return {
           right: headerBox.right,
           cardRight: cardBox?.right ?? 0,
@@ -78,10 +80,21 @@ test("mobile inspection module selector keeps long labels within its options", a
     .evaluateAll((headers) =>
       headers.map((header) => {
         const cardBox = header.closest(".inspection-module-card")?.getBoundingClientRect();
-        const iconBox = header.querySelector(".ant-collapse-expand-icon")?.getBoundingClientRect();
+        const iconBox = header
+          .querySelector('[role="button"][aria-expanded] > .inspection-disclosure-chevron')!
+          .getBoundingClientRect();
         return { cardRight: cardBox?.right ?? 0, iconRight: iconBox?.right ?? 0 };
       }),
     );
+  const disclosures = abnormalModule.locator('.ant-collapse-header [role="button"][aria-expanded]');
+  await expect(disclosures).toHaveCount(headerOverflow.length + subsectionOverflow.length);
+  const targets = await disclosures.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return { name: node.textContent?.trim(), width: box.width, height: box.height };
+    }),
+  );
+  expect(targets.every(({ name, width, height }) => Boolean(name) && width >= 44 && height >= 44)).toBe(true);
   expect(subsectionOverflow.length).toBeGreaterThan(0);
   expect(subsectionOverflow.every(({ cardRight, iconRight }) => iconRight <= cardRight)).toBe(true);
 });

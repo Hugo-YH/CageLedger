@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Input, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Flex, Input, Space, Typography } from "antd";
 import { SnippetsOutlined } from "@ant-design/icons";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 

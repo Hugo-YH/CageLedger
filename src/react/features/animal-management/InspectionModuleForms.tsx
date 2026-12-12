@@ -1,5 +1,8 @@
 import { memo, useMemo } from "react";
-import { Button, Card, Collapse, Space, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Card, Collapse, Space, Tag, type CollapseProps } from "antd";
+import { RightOutlined } from "@ant-design/icons";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 import type { InspectionAnswer, InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { HelpTooltip } from "../../components/Tooltip";
@@ -19,6 +22,34 @@ const MODULE_ANNOTATIONS: Partial<Record<InspectionModuleCode, string>> = {
 };
 
 const inspectionCollapseStyles = { title: { flex: 1, minWidth: 0 } };
+
+// In header mode rc-collapse makes its icon a second, unnamed button. Keep
+// the mobile chevron inside the keyboard-operable title, separate from extra.
+function InspectionCollapse({ items, ...props }: CollapseProps) {
+  const mobile = useIsMobileLayout();
+  const panels = mobile
+    ? items?.map((item) => ({
+        ...item,
+        showArrow: false,
+        label: (
+          <>
+            {item.label}
+            <RightOutlined aria-hidden className="inspection-disclosure-chevron" />
+          </>
+        ),
+      }))
+    : items;
+  return (
+    <Collapse
+      {...props}
+      items={panels}
+      collapsible="header"
+      expandIconPlacement="end"
+      size="small"
+      styles={inspectionCollapseStyles}
+    />
+  );
+}
 
 export function InspectionModuleForm({
   moduleCode,
@@ -121,13 +152,9 @@ function InspectionRegionSection({
       className={`inspection-section ${findings ? "has-findings" : ""}`}
       aria-label={`${region.name}异常动物评估`}
     >
-      <Collapse
+      <InspectionCollapse
         className="inspection-section-collapse"
         bordered
-        collapsible="header"
-        expandIconPlacement="end"
-        size="small"
-        styles={inspectionCollapseStyles}
         items={[
           {
             key: region.key,
@@ -190,12 +217,8 @@ function InspectionSection({
   const { findings, stateLabel, stateTone } = sectionState(items, moduleCode, answerMap);
   return (
     <section className={`inspection-section ${findings ? "has-findings" : ""}`} aria-label={category}>
-      <Collapse
+      <InspectionCollapse
         className="inspection-section-collapse"
-        collapsible="header"
-        expandIconPlacement="end"
-        size="small"
-        styles={inspectionCollapseStyles}
         items={[
           {
             key: "items",
@@ -254,13 +277,9 @@ function InspectionSubsection({
   const { findings, stateLabel, stateTone } = sectionState(items, moduleCode, answerMap);
   return (
     <section className={`inspection-subsection ${findings ? "has-findings" : ""}`} aria-label={name}>
-      <Collapse
+      <InspectionCollapse
         className="inspection-subsection-collapse"
-        collapsible="header"
-        expandIconPlacement="end"
         ghost
-        size="small"
-        styles={inspectionCollapseStyles}
         items={[
           {
             key: "items",

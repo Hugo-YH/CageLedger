@@ -2,7 +2,8 @@ import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useId, useState } from "react";
-import { Alert, Button, Descriptions, Form, Space } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Descriptions, Form, Space } from "antd";
 import { Modal } from "../../components/ui/Modal";
 
 import type { FindingStatus, InspectionFindingSummary } from "../../api/contracts";

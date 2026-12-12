@@ -89,7 +89,7 @@ async function seed(page: Page, method: QuarantineMethod = "elisa_mouse", sample
 async function openRecord(page: Page, batchName: string, method: QuarantineMethod) {
   await openNavigationEntry(page, "检疫管理", method.startsWith("elisa") ? "ELISA检测" : methodLabels[method]);
   await page
-    .getByRole("row")
+    .getByRole((page.viewportSize()?.width ?? 768) < 768 ? "article" : "row")
     .filter({ hasText: batchName })
     .first()
     .getByRole("button", { name: "查看检测记录" })
@@ -130,7 +130,7 @@ for (const viewport of [
     ).toEqual({
       portalScope: true,
       overflow: false,
-      buttonHeights: viewport.width < 768 ? ["40px", "44px", "44px"] : ["32px", "32px", "32px"],
+      buttonHeights: viewport.width < 768 ? ["44px", "44px", "44px"] : ["32px", "32px", "32px"],
     });
     await expect(dialog.getByText("实验动物检疫检测报告", { exact: true })).toBeVisible();
     await dialog.getByRole("radio", { name: "实验动物自检检测报告", exact: true }).check();
@@ -468,10 +468,12 @@ test("quarantine large record input and four viewport evidence", async ({ page }
           element.querySelector(".quarantine-sample-table .ant-table-content")!.scrollWidth >
           element.querySelector(".quarantine-sample-table .ant-table-content")!.clientWidth,
         sampleInputs: element.querySelectorAll('[aria-label^="样本编号 "]').length,
-        controls: [".ant-picker", ".ant-input", ".ant-select"].map((selector) => {
-          const control = element.querySelector(selector)!;
-          return { selector, height: control.getBoundingClientRect().height };
-        }),
+        controls: ['.ant-picker, [data-ui="mobile-field-trigger"]', ".ant-input, .adm-input", ".ant-select"].map(
+          (selector) => {
+            const control = element.querySelector(selector)!;
+            return { selector, height: control.getBoundingClientRect().height };
+          },
+        ),
       };
     });
     expect(metrics.pageOverflow).toBe(false);

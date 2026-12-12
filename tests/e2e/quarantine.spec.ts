@@ -29,7 +29,7 @@ for (const size of [
       );
       await login(page);
       await openNavigationEntry(page, "检疫管理", "检疫批次");
-      await expect(page.getByRole("combobox", { name: "检疫池范围" })).toBeVisible();
+      await expect(page.getByRole(size.width < 768 ? "button" : "combobox", { name: "检疫池范围" })).toBeVisible();
       const poolStyle = await page.locator('section[data-feature="quarantine"]').evaluate((el) => ({
         display: getComputedStyle(el).display,
         gap: getComputedStyle(el).gap,
@@ -55,7 +55,11 @@ for (const size of [
       await page.getByRole("button", { name: "新建检测记录", exact: true }).click();
       await page.getByRole("searchbox", { name: "搜索待填写检疫批次" }).fill(batchName);
       await page.getByRole("searchbox", { name: "搜索待填写检疫批次" }).press("Enter");
-      await page.getByRole("row").filter({ hasText: batchName }).getByRole("button", { name: "选择并填写" }).click();
+      await page
+        .getByRole(size.width < 768 ? "article" : "row")
+        .filter({ hasText: batchName })
+        .getByRole("button", { name: "选择并填写" })
+        .click();
       await page.getByRole("button", { name: /添加样本/ }).click();
       await page.getByRole("combobox", { name: "混样来源 1", exact: true }).click();
       await expect(page.locator(".ant-select-dropdown").filter({ visible: true })).toBeInViewport();
@@ -106,7 +110,7 @@ for (const size of [
         samplingDateWidth: Math.round(
           document
             .querySelector<HTMLElement>('[aria-label="采样日期"]')!
-            .closest<HTMLElement>(".ant-picker")!
+            .closest<HTMLElement>('.ant-picker, [data-ui="mobile-input-action"]')!
             .getBoundingClientRect().width,
         ),
       }));
@@ -119,7 +123,9 @@ for (const size of [
         contentType: "application/json",
       });
       const editorToolbar = page.getByRole("group", { name: "检测记录编辑操作", exact: true });
-      await expect(editorToolbar.locator(".ant-btn-primary")).toHaveCount(1);
+      await expect(
+        editorToolbar.locator(size.width < 768 ? ".adm-button-primary:not(.adm-button-fill-none)" : ".ant-btn-primary"),
+      ).toHaveCount(1);
       await expect(root.locator('[data-ui="workspace-toolbar"]')).toHaveCount(1);
       if (size.height > 500) {
         await page
@@ -143,9 +149,9 @@ for (const size of [
       await expect(page.getByRole("button", { name: "下载 原始记录.pdf", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "返回批次", exact: true }).click();
       await expect(page.getByRole("button", { name: "编辑检测", exact: true })).toBeVisible();
-      if (size.width < 500) {
-        await page.locator(".quarantine-test-detail .ant-tabs-nav-more").click();
-        await page.getByRole("option", { name: "原始资料", exact: true }).click();
+      if (size.width < 768) {
+        await page.getByRole("tab", { name: "原始资料", exact: true }).click();
+        await expect(page.getByRole("tab", { name: "原始资料", exact: true })).toHaveAttribute("aria-selected", "true");
       } else {
         await page.getByRole("tab", { name: "原始资料", exact: true }).focus();
         await page.keyboard.press("Enter");

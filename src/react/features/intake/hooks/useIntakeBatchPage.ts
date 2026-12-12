@@ -2,14 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import type { IntakeListParams } from "../../../api/contracts";
 import { useIntakeBatches } from "../../../api/intake";
 import { queryKeys } from "../../../api/queryKeys";
-import { useListPageBounds } from "../../../hooks/useListPageBounds";
+import { useWorkspaceMemory, useWorkspaceListScroll } from "../../../state/workspaceMemory";
 
 export function useIntakeBatchPage(mode: "entry" | "batches") {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useWorkspaceMemory("intake-batches:page", 1);
+  const [pageSize, setPageSize] = useWorkspaceMemory("intake-batches:pageSize", 10);
   // Keep an unset initial key: the server puts undetermined dates first.
-  const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "", dir: "desc" });
-  const [filters, setFilters] = useState<Record<string, string[]>>({});
+  const [sort, setSort] = useWorkspaceMemory<{ key: string; dir: "asc" | "desc" }>("intake-batches:sort", {
+    key: "",
+    dir: "desc",
+  });
+  const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("intake-batches:filters", {});
   const params = useMemo<IntakeListParams>(
     () => ({
       limit: pageSize,
@@ -28,9 +31,14 @@ export function useIntakeBatchPage(mode: "entry" | "batches") {
     if (query.isSuccess && !query.isPlaceholderData) setDisplayedParams(params);
   }, [query.isSuccess, query.isPlaceholderData, params]);
   const data = query.data ?? displayed.data;
-  const pages = Math.max(1, Math.ceil((query.data?.page.total ?? 0) / pageSize));
   const blocked = query.isFetching || query.isError || query.isPlaceholderData;
-  useListPageBounds(page, pages, mode === "batches" && query.isSuccess && !blocked, setPage, queryKeys.intakeRoot);
+  useWorkspaceListScroll(
+    mode === "batches" ? "intake-batches" : null,
+    page,
+    setPage,
+    blocked ? undefined : query.data?.page,
+    queryKeys.intakeRoot,
+  );
   const scope = JSON.stringify([
     mode,
     Object.entries(filters)

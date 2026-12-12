@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { Alert, Input, Progress, Select, Typography } from "antd";
+import { Alert, Progress, Typography } from "antd";
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import type { CageRack, CageSlot, Occupancy } from "../../../api/contracts";
 import { ModalShell } from "../../../components/WorkspaceUi";
 import { ActionButton, FormFieldLabel } from "../../../components/ui";

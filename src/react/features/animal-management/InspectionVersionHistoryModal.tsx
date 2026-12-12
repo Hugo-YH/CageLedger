@@ -1,5 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { Alert, Button, Popconfirm, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { ResponsiveConfirm as Popconfirm } from "../../components/ui/ResponsiveConfirm";
+import { Alert, Space, Tag, Typography } from "antd";
 import { useState } from "react";
 import { Modal } from "../../components/ui/Modal";
 import { RollbackOutlined } from "@ant-design/icons";

@@ -1,7 +1,8 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Anchor, Button, Card, Descriptions, Form, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Anchor, Card, Descriptions, Form, Space, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type {
   QuarantineBatch,

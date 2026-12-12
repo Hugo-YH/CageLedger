@@ -1,4 +1,5 @@
-import { Col, Collapse, Flex, Image, Row, Typography } from "antd";
+import { ResponsiveImage as Image } from "../../../components/ui/ResponsiveImage";
+import { Col, Collapse, Flex, Row, Typography } from "antd";
 import type { IntakeBatch, IntakeRecognitionImageInput } from "../../../../contracts/intake";
 import { IntakeRecognitionReview } from "./IntakeRecognitionReview";
 import { RecognitionSources } from "./IntakeRecognitionImages";
@@ -30,10 +31,16 @@ function OriginalEvidence({ item }: { item: IntakeBatch }) {
                   }
                 />
               ) : null}
-              <Image.PreviewGroup>
+              <Image.PreviewGroup images={images.map((image) => image.url)}>
                 <Flex gap={8} wrap>
-                  {images.map((image) => (
-                    <Image key={image.id} width={140} src={image.url} alt={`原预约图片：${image.name}`} />
+                  {images.map((image, index) => (
+                    <Image
+                      key={image.id}
+                      position={index}
+                      width={140}
+                      src={image.url}
+                      alt={`原预约图片：${image.name}`}
+                    />
                   ))}
                 </Flex>
               </Image.PreviewGroup>
@@ -93,10 +100,16 @@ function IncomingEvidence({ item, images }: { item: IntakeBatch; images: IntakeR
               {item.recognition?.sources?.length ? (
                 <RecognitionSources sources={item.recognition.sources} imageNames={images.map((image) => image.name)} />
               ) : null}
-              <Image.PreviewGroup>
+              <Image.PreviewGroup images={images.map((image) => image.dataUrl)}>
                 <Flex gap={8} wrap>
                   {images.map((image, index) => (
-                    <Image key={index} width={140} src={image.dataUrl} alt={`本次图片：${image.name}`} />
+                    <Image
+                      key={index}
+                      position={index}
+                      width={140}
+                      src={image.dataUrl}
+                      alt={`本次图片：${image.name}`}
+                    />
                   ))}
                 </Flex>
               </Image.PreviewGroup>

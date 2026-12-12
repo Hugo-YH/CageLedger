@@ -73,6 +73,7 @@ vi.mock("antd", async (importOriginal) => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   api.load.mockReset();
 });
 
@@ -139,4 +140,39 @@ it("uses the selected animal's earliest actual receipt date when creating a quar
   expect(create).toHaveBeenCalledWith([
     expect.objectContaining({ intakeId: "已接收动物", intakeDate: "2026-09-04", receiptDateSource: "actual" }),
   ]);
+});
+
+it("keeps mobile selections across pages and selects only eligible rows on the current page", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 767px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  api.load.mockImplementation((page: number) =>
+    Promise.resolve({
+      items: [
+        { id: "eligible-" + page, batchNo: "批次" + page, quarantineStatus: "待检疫" },
+        { id: "ineligible-" + page, batchNo: "不可选" + page, quarantineStatus: "已检疫" },
+      ],
+      page: { offset: (page - 1) * 2, limit: 2, total: 4 },
+    }),
+  );
+  const create = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <QuarantinePool onCreate={create} onNew={vi.fn()} onOpen={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("checkbox", { name: "全选当前页待检疫动物" }));
+  expect(screen.getByRole("checkbox", { name: "选择不可选1" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await screen.findByText("批次2");
+  const onPage = screen.getByRole("checkbox", { name: "全选当前页待检疫动物" });
+  expect(onPage).not.toBeChecked();
+  fireEvent.click(onPage);
+  expect(screen.getByRole("button", { name: /用所选动物新建检疫批次（2）/ })).toBeEnabled();
+  fireEvent.click(onPage);
+  fireEvent.click(screen.getByRole("button", { name: /用所选动物新建检疫批次（1）/ }));
+  expect(create).toHaveBeenCalledWith([expect.objectContaining({ intakeId: "eligible-1" })]);
 });

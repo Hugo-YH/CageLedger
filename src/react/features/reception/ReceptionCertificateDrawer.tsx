@@ -1,5 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { App, Button, Flex, Form, Radio, Space, Spin, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Flex, Form, Radio, Space, Spin, Typography } from "antd";
+import { useResponsiveConfirm } from "../../components/ui/useResponsiveConfirm";
 import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -57,7 +59,7 @@ export function ReceptionCertificateDrawer({
   const upload = useUploadReceptionCertificate(record.batchId);
   const recognize = useRecognizeReceptionCertificate(record.batchId);
   const save = useSaveReceptionRegistration(record.batchId);
-  const { modal } = App.useApp();
+  const confirm = useResponsiveConfirm();
   const feedback = useOperationFeedback();
   const [snapshot, setSnapshot] = useState<ReceptionRegistrationResponse | null>(null);
   const [lines, setLines] = useState<ReceptionCertificateLine[]>([]);
@@ -142,7 +144,7 @@ export function ReceptionCertificateDrawer({
     setApplyingResult(true);
     try {
       if (lines.some((line) => line.attachmentId === target.id)) {
-        const confirmed = await modal.confirm({
+        const confirmed = await confirm({
           title: "载入并替换本原件的明细？",
           content: "将用已完成的识别结果替换本原件的当前明细，核对并保存后才更新接收登记。",
           okText: "载入并替换",
@@ -201,7 +203,7 @@ export function ReceptionCertificateDrawer({
   ) {
     if (!snapshot) return;
     if (lines.some((line) => line.attachmentId === target.id)) {
-      const confirmed = await modal.confirm({
+      const confirmed = await confirm({
         title: "替换本附件的编辑明细？",
         content:
           "识别成功后会替换本附件已有的人工编辑与已保存明细，其他附件的明细会保留。原件保留，核对并保存后才更新登记。",

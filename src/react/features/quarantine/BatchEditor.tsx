@@ -1,3 +1,5 @@
+import { DateInput } from "../../components/ui/DateInput";
+import { QuarantineTable as Table } from "./QuarantineLayout";
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../domain/personNames";
@@ -5,7 +7,8 @@ import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { FormFieldLabel, HelpPopover, ListRefreshStatus } from "../../components/ui";
 import { useRef, useState, type ReactNode } from "react";
-import { Alert, AutoComplete, Button, Card, Collapse, DatePicker, Form, Space, Table, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, AutoComplete, Card, Collapse, Form, Space, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";
@@ -212,6 +215,7 @@ export function BatchEditor({
             )}
             <ListRefreshStatus active={sources.isFetching && !sources.isPending} />
             <Table
+              mobileSummary={["supplier", "date", "pi", "species", "quantity"]}
               size="small"
               rowKey="id"
               dataSource={sourceRows}
@@ -227,16 +231,18 @@ export function BatchEditor({
               columns={[
                 {
                   title: "到货日期",
+                  key: "date",
                   render: (_, source) => quarantineReceiptDate(source.intakeDate, source.receiptDateSource),
                 },
                 { title: "供应商", dataIndex: "supplier" },
                 { title: "课题组", dataIndex: "pi", render: (value: string) => formatPersonNames(value) },
-                { title: "种类", render: (_, row) => speciesLabel(row.species) || "—" },
+                { title: "种类", key: "species", render: (_, row) => speciesLabel(row.species) || "—" },
                 { title: "品系", render: (_, row) => row.strainStandard || row.strainRaw || "—" },
                 { title: "数量", dataIndex: "quantity" },
                 { title: "IACUC", dataIndex: "iacuc" },
                 {
                   title: "覆盖",
+                  key: "actions",
                   render: (_, row) => {
                     const selected = draft.sources.some((source) => source.intakeId === row.id);
                     return selected ? (
@@ -339,10 +345,10 @@ export function BatchEditor({
                           </Form.Item>
                         ))}
                         <Form.Item label="来源日期">
-                          <DatePicker
-                            aria-label="手工来源日期"
-                            value={manual.intakeDate ? dayjs(manual.intakeDate) : null}
-                            onChange={(v) => updateManual({ ...manual, intakeDate: v?.format("YYYY-MM-DD") ?? "" })}
+                          <DateInput
+                            label="手工来源日期"
+                            value={manual.intakeDate ?? ""}
+                            onChange={(date) => updateManual({ ...manual, intakeDate: date })}
                           />
                         </Form.Item>
                       </div>

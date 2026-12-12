@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
-import { Button, Form, InputNumber, Popconfirm, Space, Tag, Tooltip, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { ResponsiveConfirm as Popconfirm } from "../../components/ui/ResponsiveConfirm";
+import { Form, InputNumber, Space, Tag, Tooltip, Typography } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 
 import { Drawer } from "../../components/ui/Drawer";
@@ -25,6 +28,7 @@ export function InspectionNodeForm({
   onDelete?: (code: string) => void;
 }) {
   const isMobile = useIsMobileLayout();
+  const [uploading, setUploading] = useState(false);
   const [form] = Form.useForm<InspectionNodeFormValues>();
   const initialValues = nodeToFormValues(node);
   const showItemSections = node.nodeType === "ITEM";
@@ -59,7 +63,7 @@ export function InspectionNodeForm({
           )}
           <Space>
             <Button onClick={onClose}>取消</Button>
-            <Button type="primary" htmlType="submit" form="inspection-node-form">
+            <Button type="primary" disabled={uploading} htmlType="submit" form="inspection-node-form">
               保存修改
             </Button>
           </Space>
@@ -72,7 +76,9 @@ export function InspectionNodeForm({
         className="inspection-node-form"
         layout="vertical"
         initialValues={initialValues}
-        onFinish={(values) => onSave(formValuesToNode(values, node))}
+        onFinish={(values) => {
+          if (!uploading) onSave(formValuesToNode(values, node));
+        }}
       >
         <Form.Item name="code" label="条目编号" tooltip="编号由所属分类自动生成，不可修改">
           <Input disabled />
@@ -92,7 +98,7 @@ export function InspectionNodeForm({
               <Input.TextArea rows={2} maxLength={300} />
             </Form.Item>
             <Form.Item name="referenceImages" label="参考图" tooltip="上传后立即保存到服务器，随草稿一起发布">
-              <InspectionReferenceImages />
+              <InspectionReferenceImages onUploading={setUploading} />
             </Form.Item>
             <Form.List name="subOptions">
               {(fields, { add, remove }) => (

@@ -62,3 +62,35 @@ it("exposes a photo picker, keeps earlier selections, and excludes unsupported f
   fireEvent.click(screen.getByRole("button", { name: "确认异常" }));
   await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ files: [first, second] })));
 });
+
+it("keeps prior mobile originals, rejects empty files and caps a new multi-selection at three", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 767px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+  const confirm = vi.fn();
+  const files = [1, 2, 3, 4].map((n) => new File(["image"], `${n}.jpg`, { type: "image/jpeg" }));
+  render(
+    <FindingCaptureDialog
+      node={{ code: "a", name: "检查项", config: {} } as InspectionCatalogNode}
+      initialFiles={[files[0]]}
+      onConfirm={confirm}
+      onClose={vi.fn()}
+      onReference={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("选择现场照片"), {
+    target: { files: [new File([], "空.jpg", { type: "image/jpeg" }), ...files.slice(1)] },
+  });
+  await screen.findByText("3.jpg");
+  expect(screen.queryByText("4.jpg")).toBeNull();
+  expect(screen.queryByText("空.jpg")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "移除 2.jpg" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认异常" }));
+  expect(confirm.mock.calls[0][0].files).toHaveLength(2);
+  expect(confirm.mock.calls[0][0].files[0]).toBe(files[0]);
+  expect(confirm.mock.calls[0][0].files[1]).toBe(files[2]);
+});

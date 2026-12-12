@@ -1,14 +1,17 @@
+import { MobileCardDetails, ScanIssue, ScanLoading } from "./ScanPresentation";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Button, Descriptions, Result, Skeleton, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Descriptions, Tag } from "antd";
 
 import { usePublicCageCard } from "../../api/cageCard";
 import { ApiError } from "../../api/client";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { Tag as MobileTag } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
   const details = usePublicCageCard(qrId);
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const mobile = useIsMobileLayout();
   const notFound = details.error instanceof ApiError && details.error.status === 404;
   const item = details.data;
   const rows: Array<[string, unknown]> = [
@@ -37,15 +40,12 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
           </div>
         </div>
         {details.isPending ? (
-          <div aria-busy="true" aria-label="笼卡信息正在加载" className="public-scan-state" role="status">
-            <span className="app-visually-hidden">笼卡信息正在加载</span>
-            <Skeleton active={!reducedMotion} paragraph={{ rows: 5 }} title={{ width: "42%" }} />
-          </div>
+          <ScanLoading rows={5} className="public-scan-state" />
         ) : details.error ? (
-          <Result
-            status={notFound ? "warning" : "error"}
+          <ScanIssue
+            missing={notFound}
             title={<h1>{notFound ? "未找到笼卡信息" : "笼卡信息加载失败"}</h1>}
-            subTitle={
+            description={
               <>
                 {details.error instanceof ApiError ? <p>{details.error.message}</p> : null}
                 <p>
@@ -56,7 +56,7 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
                 <small>{qrId}</small>
               </>
             }
-            extra={
+            retry={
               <Button
                 icon={<ActionIcon name="refresh" />}
                 loading={details.isFetching}
@@ -73,17 +73,25 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
                 <span className="public-scan-eyebrow">当前状态</span>
                 <h1>{item?.batchNo || item?.qrId || "笼卡详情"}</h1>
               </div>
-              <Tag>{item?.statusLabel || "状态未知"}</Tag>
+              {mobile ? (
+                <MobileTag color="primary">{item?.statusLabel || "状态未知"}</MobileTag>
+              ) : (
+                <Tag>{item?.statusLabel || "状态未知"}</Tag>
+              )}
             </div>
-            <Descriptions
-              bordered
-              column={{ xs: 1, sm: 1, md: 2 }}
-              items={rows.map(([label, value]) => ({
-                key: label,
-                label,
-                children: value === "" || value == null ? "-" : String(value),
-              }))}
-            />
+            {mobile ? (
+              <MobileCardDetails rows={rows} />
+            ) : (
+              <Descriptions
+                bordered
+                column={{ xs: 1, sm: 1, md: 2 }}
+                items={rows.map(([label, value]) => ({
+                  key: label,
+                  label,
+                  children: value === "" || value == null ? "-" : String(value),
+                }))}
+              />
+            )}
           </>
         )}
       </section>

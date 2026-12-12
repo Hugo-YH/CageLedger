@@ -1,9 +1,11 @@
+import { QuarantineTabs as Tabs } from "./QuarantineLayout";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Alert, Button, Card, Collapse, Empty, Form, Space, Tabs, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Collapse, Empty, Form, Space, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import type { QuarantineBatch, QuarantineTestDetail, QuarantineTest } from "../../../contracts/quarantine";
 import { downloadQuarantine, useQuarantineWrite } from "../../api/quarantine";

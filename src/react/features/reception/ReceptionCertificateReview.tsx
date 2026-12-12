@@ -1,4 +1,5 @@
-import { Alert, Button, Collapse, Flex, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Collapse, Flex, Typography } from "antd";
 import type { ReactNode } from "react";
 
 import { HelpPopover } from "../../components/ui";

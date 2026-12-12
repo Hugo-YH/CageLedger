@@ -1,7 +1,9 @@
+import { QuarantineTable as Table } from "./QuarantineLayout";
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
-import { Button, DatePicker, Form, Space, Table, Typography } from "antd";
-import dayjs from "dayjs";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Form, Space, Typography } from "antd";
+import { DateInput } from "../../components/ui/DateInput";
 import { useMemo } from "react";
 import type { QuarantineBatch, QuarantineProject, QuarantineTest } from "../../../contracts/quarantine";
 
@@ -44,10 +46,10 @@ export function ReportInformation({
         ).map(([key, label]) => (
           <Form.Item label={label} key={key}>
             {onChange ? (
-              <DatePicker
-                aria-label={label}
-                value={test[key] ? dayjs(test[key]) : null}
-                onChange={(v) => onChange({ ...test, [key]: v?.format("YYYY-MM-DD") ?? "" })}
+              <DateInput
+                label={label}
+                value={test[key] ?? ""}
+                onChange={(date) => onChange({ ...test, [key]: date })}
               />
             ) : (
               test[key] || "/"

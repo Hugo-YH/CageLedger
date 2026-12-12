@@ -1,22 +1,12 @@
+import { Card as MobileCard, Tag as MobileTag } from "antd-mobile";
+import { MobileCardDetails, ScanIssue, ScanLoading } from "./ScanPresentation";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { FormFieldLabel } from "../../components/ui/FormFieldLabel";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowLeftOutlined, CameraOutlined, SearchOutlined, StopOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  Button,
-  Card,
-  Descriptions,
-  Empty,
-  Flex,
-  Form,
-  Input,
-  Result,
-  Skeleton,
-  Tag,
-  type InputRef,
-} from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Descriptions, Empty, Flex, Form, Input, Tag, type InputRef } from "antd";
 
 import { usePublicCageCard, type CageCardDetails } from "../../api/cageCard";
 import type { WorkspaceView } from "../../state/ui";
@@ -62,7 +52,7 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
   const cameraButtonLabel = cameraActive ? "停止扫码" : cameraSnapshot || cameraChoices ? "继续扫码" : "启动摄像头";
 
   useEffect(() => {
-    inputRef.current?.focus();
+    if (!window.matchMedia?.("(pointer: coarse)").matches) inputRef.current?.focus();
   }, []);
 
   const content = (
@@ -136,8 +126,12 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
                   label={<FormFieldLabel label="笼卡识别码" help="支持新笼卡识别码和旧版笼卡链接。" />}
                   htmlFor={inputId}
                 >
+                  {/* A scanner can type across a viewport change. Keep this input and the camera mounted. */}
                   <Input
                     id={inputId}
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    spellCheck={false}
                     aria-label="笼卡识别码"
                     ref={inputRef}
                     allowClear
@@ -157,24 +151,23 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
               </Flex>
             </Form>
           </form>
-          {result.isFetching ? (
-            <div aria-busy="true" aria-label="笼卡信息正在加载" className="scanner-loading" role="status">
-              <span className="app-visually-hidden">笼卡信息正在加载</span>
-              <Skeleton active paragraph={{ rows: 3 }} title={{ width: "36%" }} />
-            </div>
+          {result.isFetching && !result.data ? (
+            <ScanLoading rows={3} className="scanner-loading" />
           ) : result.error ? (
-            <Result
-              extra={
+            <ScanIssue
+              retry={
                 <Button icon={<ActionIcon name="refresh" />} onClick={() => void result.refetch()}>
                   重新查询
                 </Button>
               }
-              status="error"
-              subTitle={result.error.message}
+              description={result.error.message}
               title="查询失败"
             />
           ) : result.data ? (
-            <CageCardResult item={result.data} />
+            <div aria-busy={result.isFetching}>
+              <CageCardResult item={result.data} />
+              {result.isFetching && <div role="status">正在更新笼卡信息…</div>}
+            </div>
           ) : !isMobile ? (
             <Empty
               className="scanner-empty"
@@ -207,6 +200,7 @@ export function ScannerView({ navigate }: { navigate: (view: WorkspaceView) => v
 }
 
 function CageCardResult({ item }: { item: CageCardDetails }) {
+  const mobile = useIsMobileLayout();
   const rows = [
     ["当前状态", item.statusLabel || "状态未知"],
     ["批次号", item.batchNo],
@@ -218,12 +212,23 @@ function CageCardResult({ item }: { item: CageCardDetails }) {
     ["品系", item.strainStandard || item.speciesLabel],
     ["数量", item.animalCount],
   ] as const;
+  const title = String(item.batchNo || item.qrId || "笼卡详情");
+  if (mobile)
+    return (
+      <MobileCard
+        title={title}
+        className="scanner-result-card"
+        extra={<MobileTag color="primary">{item.statusLabel || "状态未知"}</MobileTag>}
+      >
+        <MobileCardDetails rows={rows.slice(1)} />
+      </MobileCard>
+    );
   return (
     <Card
       className="scanner-result-card"
       extra={<Tag color="blue">{item.statusLabel || "状态未知"}</Tag>}
       size="small"
-      title={String(item.batchNo || item.qrId || "笼卡详情")}
+      title={title}
       type="inner"
     >
       <Descriptions

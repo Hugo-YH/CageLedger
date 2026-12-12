@@ -85,7 +85,9 @@ test(
     await expect(page.getByRole("menuitem", { name: "新建空白检疫批次", exact: true })).toBeEnabled();
     await page.getByRole("menuitem", { name: "清空选择", exact: true }).click();
     await expect(toolbar).toContainText("已选 0 项");
-    await page.getByRole("row").filter({ hasText: "工具栏来源-31" }).getByRole("checkbox").check();
+    const row = page.getByRole("article").filter({ hasText: "工具栏来源-31" });
+    await expect(row).toHaveCount(1);
+    await row.getByRole("checkbox").check();
     await expect(toolbar).toContainText("已选 1 项");
     const poolHelp = page.getByRole("button", { name: "待检疫动物说明", exact: true });
     await expect(poolHelp).toHaveCSS("height", "44px");

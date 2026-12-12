@@ -1,6 +1,8 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
+import { Card as MobileCard, List, Collapse } from "antd-mobile";
 import { useState } from "react";
-import { Alert, Button, Card, Col, Descriptions, Row, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Col, Descriptions, Row, Tag, Typography } from "antd";
 
 import type { SessionUser } from "../../api/contracts";
 import {
@@ -60,6 +62,7 @@ export function InspectionStandards({
       </MobilePage>
     );
   }
+  const Panel = isMobile ? MobileCard : Card;
   const content = (
     <>
       {draftStatus.isError ? (
@@ -118,14 +121,22 @@ export function InspectionStandards({
           ) : undefined
         }
       />
-      <Card className="animal-ant-card inspection-standards-panel">
-        <Descriptions bordered className="inspection-catalog-summary" column={{ xs: 1, sm: 2 }} size="small">
-          <Descriptions.Item label="当前目录版本">{catalog.data.version.version}</Descriptions.Item>
-          <Descriptions.Item label="导入时间">
-            {catalog.data.version.imported_at.replace("T", " ").slice(0, 16)}
-          </Descriptions.Item>
-          <Descriptions.Item label="来源">{catalog.data.version.source}</Descriptions.Item>
-        </Descriptions>
+      <Panel className="animal-ant-card inspection-standards-panel">
+        {isMobile ? (
+          <List>
+            <List.Item title="当前目录版本">{catalog.data.version.version}</List.Item>
+            <List.Item title="导入时间">{catalog.data.version.imported_at.replace("T", " ").slice(0, 16)}</List.Item>
+            <List.Item title="来源">{catalog.data.version.source}</List.Item>
+          </List>
+        ) : (
+          <Descriptions bordered className="inspection-catalog-summary" column={{ xs: 1, sm: 2 }} size="small">
+            <Descriptions.Item label="当前目录版本">{catalog.data.version.version}</Descriptions.Item>
+            <Descriptions.Item label="导入时间">
+              {catalog.data.version.imported_at.replace("T", " ").slice(0, 16)}
+            </Descriptions.Item>
+            <Descriptions.Item label="来源">{catalog.data.version.source}</Descriptions.Item>
+          </Descriptions>
+        )}
         <Alert
           className="inspection-review-notice"
           description={`${catalog.data.reviewNotice} ${user.role === "admin" ? "巡检标准目录由系统管理员维护，内容更新随新版本发布生效。" : "当前目录由系统管理员维护。"}`}
@@ -133,19 +144,36 @@ export function InspectionStandards({
           showIcon
           type="warning"
         />
-        <Row className="inspection-standard-list" gutter={[16, 16]}>
-          {catalog.data.modules.map((module) => (
-            <Col key={module.code} lg={8} md={12} xs={24}>
-              <Card size="small">
-                <Typography.Text type="secondary">巡检模块</Typography.Text>
-                <Typography.Title level={4}>{module.name}</Typography.Title>
-                <Typography.Paragraph type="secondary">{module.description}</Typography.Paragraph>
-                <Tag color="blue">{catalog.data.moduleItemCounts[module.code]} 个巡检条目</Tag>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      </Card>
+        {isMobile ? (
+          <Collapse>
+            {catalog.data.modules.map((module) => (
+              <Collapse.Panel
+                key={module.code}
+                title={
+                  <>
+                    {module.name} · {catalog.data.moduleItemCounts[module.code]} 个巡检条目
+                  </>
+                }
+              >
+                {module.description}
+              </Collapse.Panel>
+            ))}
+          </Collapse>
+        ) : (
+          <Row className="inspection-standard-list" gutter={[16, 16]}>
+            {catalog.data.modules.map((module) => (
+              <Col key={module.code} lg={8} md={12} xs={24}>
+                <Card size="small">
+                  <Typography.Text type="secondary">巡检模块</Typography.Text>
+                  <Typography.Title level={4}>{module.name}</Typography.Title>
+                  <Typography.Paragraph type="secondary">{module.description}</Typography.Paragraph>
+                  <Tag color="blue">{catalog.data.moduleItemCounts[module.code]} 个巡检条目</Tag>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        )}
+      </Panel>
       {isAdmin ? <InspectionVersionHistoryModal open={versionsOpen} onClose={() => setVersionsOpen(false)} /> : null}
     </>
   );

@@ -799,11 +799,33 @@
     min-inline-size: 0;
   }
 
-  .cage-room-filter-popup.ant-select-dropdown {
-    min-inline-size: min(192px, calc(100vw - 32px));
+  [data-feature="cages"] .cage-room-filter-field [data-ui="mobile-field-trigger"] {
+    min-block-size: 44px;
   }
 
-  .cage-room-filter-popup .ant-select-item-option-content {
+  .cage-location-popup {
+    display: flex;
+    flex-direction: column;
+    max-block-size: min(80dvh, 560px);
+  }
+
+  .cage-location-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: var(--space-4);
+    min-block-size: 48px;
+  }
+
+  .cage-location-popup .adm-check-list {
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .cage-location-popup .adm-check-list .adm-button {
+    min-block-size: 44px;
+    text-align: start;
     overflow-wrap: anywhere;
     white-space: normal;
   }

@@ -262,6 +262,7 @@ export function useInspectionEntryEditor() {
     setModules,
     setModule,
     answers,
+    photos,
     setPhotos,
     operationError,
     pendingPhotos,

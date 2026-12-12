@@ -1,3 +1,4 @@
+import { QuarantineTable as Table, QuarantineTabs as Tabs } from "./QuarantineLayout";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
@@ -5,7 +6,9 @@ import { ActionIcon } from "../../components/ui/ActionIcon";
 import { RecordWorklist } from "./RecordWorklist";
 import { BatchOverview } from "./BatchOverview";
 import { BatchReportExport } from "./BatchReportExport";
-import { App, Alert, Button, Empty, Space, Table, Tabs, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Empty, Space, Tag, Typography } from "antd";
+import { useResponsiveConfirm } from "../../components/ui/useResponsiveConfirm";
 import { Modal } from "../../components/ui/Modal";
 import { useEffect, useState } from "react";
 
@@ -26,6 +29,7 @@ import {
 } from "../../api/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
+import { useSaveWorkspaceScroll, useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import { QuarantinePool } from "./QuarantinePool";
 import { BatchCompletion } from "./BatchCompletion";
 import { BatchEditor } from "./BatchEditor";
@@ -73,14 +77,16 @@ export function QuarantineView({
 }: {
   mode: "quarantine-batches" | "quarantine-parasite" | "quarantine-elisa" | "quarantine-pcr" | "quarantine-reports";
 }) {
-  const { modal } = App.useApp();
+  const confirm = useResponsiveConfirm();
   const feedback = useOperationFeedback();
   const isBatchManagement = mode === "quarantine-batches";
   const isReports = mode === "quarantine-reports";
   const [initialSources, setInitialSources] = useState<QuarantineSource[]>([]);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [batchState, setBatchState] = useState("");
+  const saveScroll = useSaveWorkspaceScroll();
+  const [search, setSearch] = useWorkspaceMemory(`${mode}:batch-search`, "");
+  const [draftSearch, setDraftSearch] = useState(search);
+  const [page, setPage] = useWorkspaceMemory(`${mode}:batch-page`, 1);
+  const [batchState, setBatchState] = useWorkspaceMemory(`${mode}:batch-state`, "");
   const [batchId, setBatchId] = useState("");
   const [batchEditor, setBatchEditor] = useState<QuarantineBatch | "new" | null>(null);
   const [editor, setEditor] = useState<QuarantineTest | null>(null);
@@ -89,7 +95,10 @@ export function QuarantineView({
   const [exportOpen, setExportOpen] = useState(false);
   const [recordActions, setRecordActions] = useState<HTMLDivElement | null>(null);
   const [recordPrimary, setRecordPrimary] = useState<HTMLDivElement | null>(null);
-  const [tab, setTab] = useState(isBatchManagement ? "pool" : isReports ? "reports" : "batches");
+  const [tab, setTab] = useWorkspaceMemory<string>(
+    `${mode}:tab`,
+    isBatchManagement ? "pool" : isReports ? "reports" : "batches",
+  );
   const [batchPicker, setBatchPicker] = useState(false);
   const [pendingNewRecord, setPendingNewRecord] = useState(false);
   const [pendingMethod, setPendingMethod] = useState<QuarantineMethod | null>(null);
@@ -113,6 +122,13 @@ export function QuarantineView({
     `quarantine-batches:${mode}:${batchPicker ? "picker" : "list"}:${batchMethod ?? ""}`,
   );
   const batchPage = isAccessDenied(batches.error) ? undefined : retainedBatches.data;
+  useWorkspaceListScroll(
+    listVisible && isBatchManagement ? "quarantine-batch-list" : null,
+    page,
+    setPage,
+    retainedBatches.blocked || batches.isFetching ? undefined : batches.data?.page,
+    queryKeys.quarantine,
+  );
   const batchPagination = batchPage
     ? {
         current: Math.floor(batchPage.page.offset / batchPage.page.limit) + 1,
@@ -187,14 +203,13 @@ export function QuarantineView({
     setReportId(report);
   }
   function openBatch(value: string, recordId = "", report = "") {
+    if (value && !batchId) saveScroll(mode, true);
     setBatchId(value);
     openTest(recordId, report);
     setExportOpen(false);
     setEditor(null);
     setPendingNewRecord(false);
     setPendingMethod(null);
-    if (isBatchManagement) setTab("batches");
-    if (isReports) setTab("reports");
   }
   function startRecord(value: string) {
     openBatch(value);
@@ -238,37 +253,27 @@ export function QuarantineView({
 
   function confirmDelete(batch: QuarantineBatch) {
     const content = `确认删除“${batch.name}”吗？已有检测记录的批次不能删除。`;
-    const confirmation = modal.confirm({
+    void confirm({
       title: "删除检疫批次",
       content,
       okText: "删除",
-      okType: "danger",
+      danger: true,
       cancelText: "取消",
       onOk: async () => {
-        try {
-          await deleteBatch.mutateAsync({
-            path: `batches/${batch.id}`,
-            method: "DELETE",
-            body: { expectedUpdatedAt: batch.updatedAt },
-          });
-          if (batchId === batch.id) openBatch("");
-          feedback.success("检疫批次已删除", batch.name);
-        } catch (error) {
-          confirmation.update({
-            content: (
-              <>
-                <p>{content}</p>
-                <Alert
-                  showIcon
-                  type="error"
-                  title={error instanceof Error ? error.message : "删除检疫批次失败，请重试"}
-                />
-              </>
-            ),
-          });
-          throw error;
-        }
+        await deleteBatch.mutateAsync({
+          path: `batches/${batch.id}`,
+          method: "DELETE",
+          body: { expectedUpdatedAt: batch.updatedAt },
+        });
+        if (batchId === batch.id) openBatch("");
+        feedback.success("检疫批次已删除", batch.name);
       },
+      errorContent: (error) => (
+        <>
+          <p>{content}</p>
+          <Alert showIcon type="error" title={error instanceof Error ? error.message : "删除检疫批次失败，请重试"} />
+        </>
+      ),
     });
   }
   return (
@@ -277,7 +282,10 @@ export function QuarantineView({
         <Tabs
           className="quarantine-page-tabs"
           activeKey={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            if (next !== tab) saveScroll(mode);
+            setTab(next);
+          }}
           items={
             isBatchManagement
               ? [
@@ -291,7 +299,7 @@ export function QuarantineView({
           }
         />
       )}
-      {isBatchManagement && tab === "pool" ? (
+      {!batchId && isBatchManagement && tab === "pool" ? (
         <QuarantinePool
           onOpen={openBatch}
           onNew={newBatch}
@@ -300,7 +308,7 @@ export function QuarantineView({
             setBatchEditor("new");
           }}
         />
-      ) : tab === "suppliers" ? (
+      ) : !batchId && tab === "suppliers" ? (
         <SupplierHistoryView onOpen={openBatch} />
       ) : (
         <>
@@ -340,6 +348,8 @@ export function QuarantineView({
                   />
                   <ResponsiveSearch
                     aria-label="搜索检疫批次"
+                    value={draftSearch}
+                    onChange={setDraftSearch}
                     placeholder="按检疫批次编号搜索"
                     allowClear
                     onSearch={(v) => {
@@ -365,6 +375,7 @@ export function QuarantineView({
           {listVisible && isBatchManagement && batchListFeedback}
           {listVisible && isBatchManagement && batchPage ? (
             <Table
+              mobileSummary={["name", "state", "sources", "progress"]}
               rowKey="id"
               size="small"
               aria-busy={batches.isFetching}
@@ -373,9 +384,13 @@ export function QuarantineView({
               pagination={batchPagination}
               columns={[
                 { title: "检疫批次", dataIndex: "name" },
-                { title: "覆盖来源", render: (_, b) => b.sources.length },
-                { title: "检疫状态", render: (_, b) => (b.completedAt ? "已检疫" : "检疫中") },
-                { title: "检测进度", render: (_, b) => `${b.issuedCount ?? 0} / ${b.recordCount ?? 0} 条已出具` },
+                { title: "覆盖来源", key: "sources", render: (_, b) => b.sources.length },
+                { title: "检疫状态", key: "state", render: (_, b) => (b.completedAt ? "已检疫" : "检疫中") },
+                {
+                  title: "检测进度",
+                  key: "progress",
+                  render: (_, b) => `${b.issuedCount ?? 0} / ${b.recordCount ?? 0} 条已出具`,
+                },
                 {
                   title: "检测类型",
                   render: (_, b) => (
@@ -389,6 +404,7 @@ export function QuarantineView({
                 { title: "最终结论", dataIndex: "conclusion" },
                 {
                   title: "操作",
+                  key: "actions",
                   width: isBatchManagement ? 210 : 130,
                   render: (_, b) => (
                     <RowActions
@@ -718,6 +734,8 @@ export function QuarantineView({
           )}
           <ResponsiveSearch
             aria-label="搜索待填写检疫批次"
+            value={draftSearch}
+            onChange={setDraftSearch}
             placeholder="按检疫批次编号搜索"
             allowClear
             onSearch={(value) => {
@@ -729,6 +747,7 @@ export function QuarantineView({
         {batchListFeedback}
         {batchPage && (
           <Table<QuarantineBatch>
+            mobileSummary={["name", "state", "sources"]}
             rowKey="id"
             size="small"
             aria-busy={batches.isFetching}
@@ -737,10 +756,11 @@ export function QuarantineView({
             pagination={batchPagination}
             columns={[
               { title: "检疫批次", dataIndex: "name" },
-              { title: "覆盖来源", render: (_, batch) => batch.sources.length },
-              { title: "状态", render: (_, batch) => (batch.completedAt ? "已检疫" : "检疫中") },
+              { title: "覆盖来源", key: "sources", render: (_, batch) => batch.sources.length },
+              { title: "状态", key: "state", render: (_, batch) => (batch.completedAt ? "已检疫" : "检疫中") },
               {
                 title: "操作",
+                key: "actions",
                 width: 120,
                 render: (_, batch) => (
                   <Button

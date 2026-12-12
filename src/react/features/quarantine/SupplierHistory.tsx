@@ -1,13 +1,18 @@
+import { QuarantineTable as Table, QuarantineDateRange } from "./QuarantineLayout";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { CommandBar, ListRefreshStatus } from "../../components/ui";
-import { useState, type Key } from "react";
-import { Alert, Button, DatePicker, Pagination, Space, Table, Tag } from "antd";
+import { useState } from "react";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { ResponsivePagination as Pagination } from "../../components/ui/ResponsivePagination";
+import { Alert, Space, Tag } from "antd";
 import type { SupplierHistorySummary } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
+import { useListPageBounds } from "../../hooks/useListPageBounds";
+import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import {
   supplierDetailsPath,
   supplierSummaryPath,
@@ -16,10 +21,19 @@ import {
 } from "../../api/quarantine";
 import { methodLabels } from "./shared";
 
+function historyKey(row: SupplierHistorySummary) {
+  return `${row.supplier}-${row.method}-${row.retest}`;
+}
+
 export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, testId: string) => void }) {
-  const [filters, setFilters] = useState<Record<string, string>>({ dateType: "arrival" });
-  const [page, setPage] = useState(1);
-  const [expanded, setExpanded] = useState<Key[]>([]);
+  const [filters, setFilters] = useWorkspaceMemory<Record<string, string>>("supplier-history:filters", {
+    dateType: "arrival",
+  });
+  const [supplier, setSupplier] = useState(filters.supplier || "");
+  const [species, setSpecies] = useState(filters.species || "");
+  const [page, setPage] = useWorkspaceMemory("supplier-history:page", 1);
+  // Only the open row keys and their page numbers belong to navigation state.
+  const [expanded, setExpanded] = useWorkspaceMemory<Record<string, number>>("supplier-history:expanded", {});
   const query = useSupplierHistorySummary(filters, page);
   const retained = useRetainedListData(
     query,
@@ -29,8 +43,15 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
   const set = (key: string, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setPage(1);
-    setExpanded([]);
+    setExpanded({});
   };
+  useWorkspaceListScroll(
+    "supplier-history",
+    page,
+    setPage,
+    retained.blocked || query.isFetching ? undefined : query.data?.page,
+    queryKeys.quarantine,
+  );
   return (
     <>
       <CommandBar
@@ -40,6 +61,8 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
           <div className="quarantine-filter-grid">
             <ResponsiveSearch
               aria-label="查询供应商"
+              value={supplier}
+              onChange={setSupplier}
               placeholder="供应商"
               onSearch={(v) => set("supplier", v)}
               allowClear
@@ -53,21 +76,20 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
                 { value: "test", label: "检测日期" },
               ]}
             />
-            <DatePicker.RangePicker
-              aria-label="供应商历史日期范围"
-              className="quarantine-filter-wide"
-              onChange={(v) => {
-                setFilters((current) => ({
-                  ...current,
-                  dateFrom: v?.[0]?.format("YYYY-MM-DD") ?? "",
-                  dateTo: v?.[1]?.format("YYYY-MM-DD") ?? "",
-                }));
+            <QuarantineDateRange
+              label="供应商历史日期"
+              from={filters.dateFrom}
+              to={filters.dateTo}
+              onChange={(dateFrom, dateTo) => {
+                setFilters((current) => ({ ...current, dateFrom, dateTo }));
                 setPage(1);
-                setExpanded([]);
+                setExpanded({});
               }}
             />
             <ResponsiveSearch
               aria-label="历史动物种类"
+              value={species}
+              onChange={setSpecies}
               placeholder="动物种类"
               onSearch={(v) => set("species", v)}
               allowClear
@@ -117,7 +139,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
         <PageSkeleton embedded label="供应商历史" variant="table" />
       ) : retained.data ? (
         <Table
-          rowKey={(r) => `${r.supplier}-${r.method}-${r.retest}`}
+          rowKey={historyKey}
           aria-busy={query.isFetching}
           dataSource={retained.data?.items ?? []}
           scroll={{ x: 1100 }}
@@ -127,7 +149,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
             total: retained.data?.page.total,
             onChange: (next) => {
               setPage(next);
-              setExpanded([]);
+              setExpanded({});
             },
             showSizeChanger: false,
           }}
@@ -146,15 +168,20 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
             { title: "未完成", dataIndex: "incomplete" },
           ]}
           expandable={{
-            expandedRowKeys: expanded,
-            onExpandedRowsChange: (keys) => setExpanded([...keys]),
+            expandedRowKeys: Object.keys(expanded),
+            onExpandedRowsChange: (keys) =>
+              setExpanded((current) =>
+                Object.fromEntries(keys.map((key) => [String(key), current[String(key)] ?? 1] as const)),
+              ),
             rowExpandable: () => !retained.blocked,
             expandedRowRender: (r) =>
-              expanded.includes(`${r.supplier}-${r.method}-${r.retest}`) ? (
+              expanded[historyKey(r)] ? (
                 <SupplierDetails
                   key={`${JSON.stringify(filters)}:${r.supplier}:${r.method}:${r.retest}`}
                   filters={filters}
                   group={r}
+                  page={expanded[historyKey(r)]}
+                  setPage={(next) => setExpanded((current) => ({ ...current, [historyKey(r)]: next }))}
                   onOpen={onOpen}
                 />
               ) : null,
@@ -168,18 +195,29 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
 function SupplierDetails({
   filters,
   group,
+  page,
+  setPage,
   onOpen,
 }: {
   filters: Record<string, string>;
   group: SupplierHistorySummary;
+  page: number;
+  setPage: (page: number) => void;
   onOpen: (batchId: string, testId: string) => void;
 }) {
-  const [page, setPage] = useState(1);
   const query = useSupplierHistoryDetails(filters, group, page);
   const retained = useRetainedListData(
     query,
     [...queryKeys.quarantine, supplierDetailsPath(filters, group, page)],
     `supplier-details:${JSON.stringify([filters, group.supplier, group.method, group.retest])}`,
+  );
+  const bounds = query.data?.page;
+  useListPageBounds(
+    page,
+    bounds ? Math.max(1, Math.ceil(bounds.total / bounds.limit)) : 1,
+    Boolean(bounds && !retained.blocked && !query.isFetching),
+    setPage,
+    queryKeys.quarantine,
   );
   if (retained.loading) return <PageSkeleton embedded label="供应商历史明细" variant="detail" />;
   if (query.isError && !retained.data)

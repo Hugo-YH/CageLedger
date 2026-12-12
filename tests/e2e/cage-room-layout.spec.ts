@@ -22,8 +22,8 @@ async function expectFiltersShareRow(header: Locator) {
   const roomBox = (await rooms.boundingBox())!;
   expect(facilityBox.y).toBeCloseTo(roomBox.y, 0);
   expect(facilityBox.x + facilityBox.width).toBeLessThan(roomBox.x);
-  expect(facilityBox.height).toBe(40);
-  expect(roomBox.height).toBe(40);
+  expect(facilityBox.height).toBe(44);
+  expect(roomBox.height).toBe(44);
   expect(await header.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     await header.evaluate(() => innerWidth),
   );
@@ -88,19 +88,18 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await expectFiltersShareRow(header);
   await page.setViewportSize({ width: 390, height: 844 });
   await expectFiltersShareRow(header);
-  await header.getByRole("combobox", { name: "设施", exact: true }).click();
+  await header.getByRole("button", { name: "设施", exact: true }).click();
   await page
-    .locator(".ant-select-dropdown")
-    .filter({ visible: true })
-    .getByText("珠江新城设施", { exact: true })
+    .getByRole("dialog", { name: "设施", exact: true })
+    .getByRole("button", { name: "珠江新城设施", exact: true })
     .click();
-  await expect(header.locator(".cage-facility-select").getByTitle("珠江新城设施", { exact: true })).toBeVisible();
+  await expect(header.locator(".cage-facility-select")).toHaveText("珠江新城设施");
   await expect(empty).toBeVisible();
   const map = page.getByRole("region", { name: "房间笼架布局" });
   await expect(map).toHaveCount(0);
-  await header.getByRole("combobox", { name: "房间", exact: true }).click();
-  const roomPopup = page.locator(".cage-room-filter-popup:visible");
-  const roomOption = roomPopup.getByText(roomName, { exact: true });
+  await header.getByRole("button", { name: "房间", exact: true }).click();
+  const roomPopup = page.getByRole("dialog", { name: "房间", exact: true }).locator(".cage-location-popup");
+  const roomOption = roomPopup.getByRole("button", { name: roomName, exact: true });
   await expect(roomOption).toBeVisible();
   await expect(roomPopup).toBeInViewport({ ratio: 1 });
   expect(await roomOption.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -157,8 +156,8 @@ test("room map keeps project colors across racks and saves the edited floor plan
   await map.click({ position: { x: 4, y: 4 } });
   await expect(exitFullscreen).toBeVisible();
   await exitFullscreen.click();
-  await expect(header.getByRole("combobox", { name: "房间", exact: true })).toBeVisible();
-  await expect(header.locator(".cage-room-select").getByTitle(roomName, { exact: true })).toBeVisible();
+  await expect(header.getByRole("button", { name: "房间", exact: true })).toBeVisible();
+  await expect(header.locator(".cage-room-select")).toHaveText(roomName);
   await expect(pageActionsButton).toHaveText("本页操作");
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(expandMap).toHaveCount(0);

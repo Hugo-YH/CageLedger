@@ -1,17 +1,8 @@
+import { ResponsivePagination as Pagination } from "../../components/ui/ResponsivePagination";
+import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  Collapse,
-  Flex,
-  Pagination,
-  Space,
-  Tag,
-  Typography,
-  type TableProps,
-} from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Collapse, Flex, Space, Tag, Typography, type TableProps } from "antd";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import type {
@@ -44,6 +35,7 @@ import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
 import { DialogActivityContext } from "../../state/dialogActivity";
+import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import { ReceptionCertificateDrawer } from "./ReceptionCertificateDrawer";
 import { ReceptionCertificateSourceModal } from "./ReceptionCertificateSourceModal";
 
@@ -70,11 +62,11 @@ export function ReceptionView() {
   const isMobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const { message } = feedback;
-  const [offset, setOffset] = useState(0);
-  const [limit, setLimit] = useState(20);
-  const [sortKey, setSortKey] = useState<ReceptionSortKey>("receiptDate");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({});
+  const [offset, setOffset] = useWorkspaceMemory("reception-list:offset", 0);
+  const [limit, setLimit] = useWorkspaceMemory("reception-list:limit", 20);
+  const [sortKey, setSortKey] = useWorkspaceMemory<ReceptionSortKey>("reception-list:sortKey", "receiptDate");
+  const [sortDir, setSortDir] = useWorkspaceMemory<"asc" | "desc">("reception-list:sortDir", "desc");
+  const [columnFilters, setColumnFilters] = useWorkspaceMemory<Record<string, string[]>>("reception-list:filters", {});
   const [selected, setSelected] = useState<ReceptionRecord[]>([]);
   const [selectionVersion, setSelectionVersion] = useState("");
   const [exportRequest, setExportRequest] = useState<ReceptionExportRequest | null>(null);
@@ -88,6 +80,13 @@ export function ReceptionView() {
   const params: ReceptionListParams = { limit, offset, sortKey, sortDir, columnFilters };
   const query = useReceptions(params);
   const retained = useRetainedListData(query, queryKeys.receptions(params), "receptions");
+  useWorkspaceListScroll(
+    "reception-list",
+    Math.floor(offset / limit) + 1,
+    (next) => setOffset((next - 1) * limit),
+    retained.blocked || query.isFetching ? undefined : query.data?.page,
+    queryKeys.receptionListRoot,
+  );
   const data = retained.data;
   const items = data?.items ?? [];
   const page = data?.page ?? { limit, offset: 0, total: 0 };
@@ -149,7 +148,7 @@ export function ReceptionView() {
       fixed: "left",
       width: 48,
       title: (
-        <Checkbox
+        <SelectionCheckbox
           aria-label="全选当前页"
           checked={allPageSelected}
           indeterminate={pageSelected && !allPageSelected}
@@ -164,12 +163,12 @@ export function ReceptionView() {
         />
       ),
       render: (_, item) => (
-        <Checkbox
+        <SelectionCheckbox
           aria-label={`选择 ${item.batchNo}`}
           checked={selectedIds.has(item.id)}
           disabled={selectionBlocked || (!selectedIds.has(item.id) && selected.length >= selectionLimit)}
-          onChange={(event) =>
-            updateSelection(event.target.checked ? [...selected, item] : selected.filter((row) => row.id !== item.id))
+          onChange={(checked) =>
+            updateSelection(checked ? [...selected, item] : selected.filter((row) => row.id !== item.id))
           }
         />
       ),
@@ -419,6 +418,7 @@ export function ReceptionView() {
                       dataSource={items}
                       rowKey="id"
                       resizeKey="reception-list"
+                      mobileSummary={["batchNo", "registrationStatus", "receiptDate", "pi", "quantity"]}
                       pagination={false}
                       refreshing={query.isFetching}
                       locale={{

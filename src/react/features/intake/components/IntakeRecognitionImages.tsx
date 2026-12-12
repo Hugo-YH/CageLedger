@@ -1,4 +1,6 @@
-import { Alert, Button, Collapse, Image, Space, Typography } from "antd";
+import { ResponsiveImage as Image } from "../../../components/ui/ResponsiveImage";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Collapse, Space, Typography } from "antd";
 import type { RefObject } from "react";
 import type {
   IntakeRecognitionEvidence,

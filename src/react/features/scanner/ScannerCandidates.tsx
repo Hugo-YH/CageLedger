@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Button, Flex } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Flex } from "antd";
 import type { ScannerChoices } from "./frozenQr";
 import { normalizeCode } from "./scannerCode";
 

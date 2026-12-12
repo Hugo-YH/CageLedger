@@ -102,6 +102,11 @@ export async function openIntakeEntry(page: Page) {
 }
 
 export async function chooseCageRoom(page: Page, name: string) {
+  if ((page.viewportSize()?.width ?? 768) < 768) {
+    await page.getByRole("button", { name: "房间", exact: true }).click();
+    await page.getByRole("dialog", { name: "房间", exact: true }).getByRole("button", { name, exact: true }).click();
+    return;
+  }
   await page.getByRole("combobox", { name: "房间", exact: true }).click();
   await page.locator(".ant-select-dropdown").filter({ visible: true }).getByText(name, { exact: true }).click();
 }

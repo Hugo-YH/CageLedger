@@ -1,5 +1,7 @@
+import { ResponsiveImage as Image } from "../../components/ui/ResponsiveImage";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
-import { Alert, Button, Empty, Flex, Image, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Empty, Flex, Typography } from "antd";
 import type { ReceptionCertificateAttachment, ReceptionRecognitionRun } from "../../../contracts/reception";
 
 export function ReceptionCertificatePreview({

@@ -1,8 +1,10 @@
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { useState } from "react";
-import { List as MobileList } from "antd-mobile";
-import { Button, Card, Empty, Form, Tag } from "antd";
+import { ResponsiveSelector as Selector } from "../../components/ui/ResponsiveSelector";
+import { Card as MobileCard, Empty as MobileEmpty, List as MobileList, Tag as MobileTag } from "antd-mobile";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Card, Empty, Form, Tag } from "antd";
 import type { InspectionFindingSummary } from "../../api/contracts";
 import { useAnimalFindings } from "../../api/animalManagement";
 import { PageSkeleton, PageState, Pager, WorkspaceToolbar } from "../../components/WorkspaceUi";
@@ -32,23 +34,33 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
     query.isError && retained.data ? (
       <InspectionListError refreshing={query.isFetching} retry={() => void query.refetch()} />
     ) : null;
-  const filters = (
-    <Form className="inspection-list-filters" component="div" layout={isMobile ? "vertical" : "inline"}>
+  const statuses = Object.entries(FINDING_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+  function changeStatus(value?: string) {
+    setStatus(value || "");
+    setOffset(0);
+  }
+  const filters = isMobile ? (
+    <Selector
+      aria-label="处置状态"
+      columns={3}
+      value={[status]}
+      options={[{ label: "全部状态", value: "" }, ...statuses]}
+      onChange={([value]) => changeStatus(value)}
+    />
+  ) : (
+    <Form className="inspection-list-filters" component="div" layout="inline">
       <Form.Item label="处置状态">
         <Select
           allowClear
           className="min-select-control"
-          options={Object.entries(FINDING_STATUS_LABELS).map(([value, label]) => ({ label, value }))}
+          options={statuses}
           placeholder="全部状态"
-          style={isMobile ? { width: "100%" } : undefined}
+
           value={status || undefined}
-          onChange={(value) => {
-            setStatus(value || "");
-            setOffset(0);
-          }}
+          onChange={changeStatus}
         />
       </Form.Item>
-      {!isMobile && refreshStatus}
+      {refreshStatus}
     </Form>
   );
   if (isMobile) {
@@ -73,7 +85,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
             }
           />
           {feedback}
-          <Card className="animal-ant-card inspection-list-panel">
+          <MobileCard className="inspection-list-panel">
             {!retained.data ? (
               retained.loading ? (
                 <PageSkeleton label="异常处置项" variant="table" />
@@ -86,19 +98,36 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                   <MobileList>
                     {findings.map((item) => (
                       <MobileList.Item
-                        description={`${findingLocation(item)} · ${FINDING_STATUS_LABELS[item.status]}`}
+                        description={
+                          <>
+                            {findingLocation(item)}
+                            {item.recheckDueAt && <div>复查日期 {item.recheckDueAt}</div>}
+                          </>
+                        }
+                        extra={
+                          <Button
+                            aria-label={`处置 ${item.roomName} ${item.nodeCode}`}
+                            disabled={retained.blocked}
+                            onClick={() => setSelected(item)}
+                          >
+                            处置
+                          </Button>
+                        }
                         key={item.id}
-                        disabled={retained.blocked}
-                        onClick={() => {
-                          if (!retained.blocked) setSelected(item);
-                        }}
                       >
+                        <MobileTag
+                          color={
+                            item.status === "resolved" ? "success" : item.status === "pending" ? "warning" : "primary"
+                          }
+                        >
+                          {FINDING_STATUS_LABELS[item.status]}
+                        </MobileTag>{" "}
                         {item.roomName} · {item.nodeCode}
                       </MobileList.Item>
                     ))}
                   </MobileList>
                 ) : (
-                  <Empty description="当前没有异常处置项" />
+                  <MobileEmpty description="当前没有异常处置项" />
                 )}
                 <Pager
                   onPage={(next) => setOffset((next - 1) * page.limit)}
@@ -109,7 +138,7 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                 />
               </>
             )}
-          </Card>
+          </MobileCard>
         </MobilePage>
         <ModalPresence>
           {selected ? <FindingDialog key={selected.id} finding={selected} onClose={() => setSelected(null)} /> : null}

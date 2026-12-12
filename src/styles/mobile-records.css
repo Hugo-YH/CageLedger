@@ -256,7 +256,7 @@
   overflow-wrap: anywhere;
 }
 
-[data-ui="mobile-field-trigger"].adm-button > span {
+[data-ui="mobile-field-trigger"] .mobile-field-value {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

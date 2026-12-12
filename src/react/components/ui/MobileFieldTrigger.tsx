@@ -8,7 +8,7 @@ type ButtonRef = React.ComponentRef<typeof Button>;
 export function MobileFieldTrigger({ children, ...props }: ButtonProps & { ref?: React.Ref<ButtonRef> }) {
   return (
     <Button block aria-haspopup="dialog" data-ui="mobile-field-trigger" {...props}>
-      {children}
+      <span className="mobile-field-value">{children}</span>
     </Button>
   );
 }

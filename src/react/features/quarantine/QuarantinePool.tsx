@@ -1,3 +1,4 @@
+import { QuarantineTable as Table } from "./QuarantineLayout";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
@@ -5,14 +6,19 @@ import { PageSkeleton } from "../../components/PageSkeleton";
 import { CommandBar, HelpPopover, ListRefreshStatus } from "../../components/ui";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import type { ColumnType } from "antd/es/table";
+import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
+import { DateInput } from "../../components/ui/DateInput";
 import { useState } from "react";
-import { Alert, Button, DatePicker, Space, Table, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, DatePicker, Space, Tag } from "antd";
 import dayjs from "dayjs";
 import { speciesLabel } from "../../../domain/intake";
 import type { QuarantineIntakeSource, QuarantineSource } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
+import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import { quarantineSourcesPath, useQuarantineSources } from "../../api/quarantine";
 import { intakeSource, quarantineReceiptDate, quarantineStatusColor } from "./shared";
 
@@ -25,11 +31,11 @@ export function QuarantinePool({
   onNew: () => void;
   onOpen: (id: string) => void;
 }) {
-  const isMobile = useMediaQuery("(width < 768px)");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [state, setState] = useState("pending");
-  const [page, setPage] = useState(1);
+  const isMobile = useIsMobileLayout();
+  const [from, setFrom] = useWorkspaceMemory("quarantine-pool:from", "");
+  const [to, setTo] = useWorkspaceMemory("quarantine-pool:to", "");
+  const [state, setState] = useWorkspaceMemory("quarantine-pool:state", "pending");
+  const [page, setPage] = useWorkspaceMemory("quarantine-pool:page", 1);
   const [selected, setSelected] = useState<QuarantineIntakeSource[]>([]);
   const query = useQuarantineSources(from, to, page, true, state);
   const retained = useRetainedListData(
@@ -38,6 +44,50 @@ export function QuarantinePool({
     "quarantine-sources",
   );
   useSelectionScope(JSON.stringify([from, to, state]), () => setSelected([]), selected.length > 0);
+  useWorkspaceListScroll(
+    "quarantine-pool",
+    page,
+    setPage,
+    retained.blocked || query.isFetching ? undefined : query.data?.page,
+    queryKeys.quarantine,
+  );
+  const isDisabled = (row: QuarantineIntakeSource) => retained.blocked || row.quarantineStatus !== "待检疫";
+  const visible = retained.data?.items ?? [];
+  const eligible = visible.filter((row) => !isDisabled(row));
+  const selectedIds = new Set(selected.map((item) => item.id));
+  const count = eligible.filter((row) => selectedIds.has(row.id)).length;
+  function toggleRows(rows: QuarantineIntakeSource[], checked: boolean) {
+    if (retained.blocked) return;
+    setSelected((previous) => {
+      const byId = new Map(previous.map((row) => [row.id, row]));
+      for (const row of rows) {
+        if (isDisabled(row)) continue;
+        if (checked) byId.set(row.id, row);
+        else byId.delete(row.id);
+      }
+      return Array.from(byId.values());
+    });
+  }
+  const selection: ColumnType<QuarantineIntakeSource> = {
+    key: "selection",
+    title: (
+      <SelectionCheckbox
+        aria-label="全选当前页待检疫动物"
+        checked={count > 0 && count === eligible.length}
+        disabled={!eligible.length}
+        indeterminate={count > 0 && count < eligible.length}
+        onChange={(checked) => toggleRows(eligible, checked)}
+      />
+    ),
+    render: (_, row) => (
+      <SelectionCheckbox
+        aria-label={`选择${row.batchNo || row.id}`}
+        checked={selectedIds.has(row.id)}
+        disabled={isDisabled(row)}
+        onChange={(checked) => toggleRows([row], checked)}
+      />
+    ),
+  };
   return (
     <>
       <CommandBar
@@ -74,24 +124,55 @@ export function QuarantinePool({
                 setPage(1);
               }}
             />
-            <DatePicker
-              aria-label="检疫池接收起始日期"
-              placeholder={isMobile ? "接收起始日期" : undefined}
-              value={from ? dayjs(from) : null}
-              onChange={(v) => {
-                setFrom(v?.format("YYYY-MM-DD") ?? "");
-                setPage(1);
-              }}
-            />
-            <DatePicker
-              aria-label="检疫池接收结束日期"
-              placeholder={isMobile ? "接收结束日期" : undefined}
-              value={to ? dayjs(to) : null}
-              onChange={(v) => {
-                setTo(v?.format("YYYY-MM-DD") ?? "");
-                setPage(1);
-              }}
-            />
+            {isMobile ? (
+              <>
+                <div>
+                  <span>接收起始日期</span>
+                  <DateInput
+                    label="检疫池接收起始日期"
+                    value={from}
+                    max={to}
+                    onChange={(v) => {
+                      setFrom(v);
+                      setPage(1);
+                    }}
+                  />
+                </div>
+                <div>
+                  <span>接收结束日期</span>
+                  <DateInput
+                    label="检疫池接收结束日期"
+                    value={to}
+                    min={from}
+                    onChange={(v) => {
+                      setTo(v);
+                      setPage(1);
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <DatePicker
+                  aria-label="检疫池接收起始日期"
+
+                  value={from ? dayjs(from) : null}
+                  onChange={(v) => {
+                    setFrom(v?.format("YYYY-MM-DD") ?? "");
+                    setPage(1);
+                  }}
+                />
+                <DatePicker
+                  aria-label="检疫池接收结束日期"
+
+                  value={to ? dayjs(to) : null}
+                  onChange={(v) => {
+                    setTo(v?.format("YYYY-MM-DD") ?? "");
+                    setPage(1);
+                  }}
+                />
+              </>
+            )}
           </div>
         }
         lowFrequencyActions={
@@ -139,20 +220,25 @@ export function QuarantinePool({
         <PageSkeleton embedded label="待检疫列表" variant="table" />
       ) : retained.data ? (
         <Table<QuarantineIntakeSource>
+          mobileSummary={["batchNo", "state", "receiptDate", "quantity", "pi", "batches"]}
           rowKey="id"
           size="small"
           aria-busy={query.isFetching}
-          dataSource={retained.data?.items ?? []}
+          dataSource={visible}
           locale={{
             emptyText: <EmptyState title="暂无匹配的已接收动物" detail="可调整接收日期或检疫范围筛选后重新查看。" />,
           }}
           scroll={{ x: 900 }}
-          rowSelection={{
-            selectedRowKeys: selected.map((s) => s.id),
-            preserveSelectedRowKeys: true,
-            onChange: (_, rows) => setSelected(rows),
-            getCheckboxProps: (s) => ({ disabled: retained.blocked || s.quarantineStatus !== "待检疫" }),
-          }}
+          rowSelection={
+            isMobile
+              ? undefined
+              : {
+                  selectedRowKeys: selected.map((s) => s.id),
+                  preserveSelectedRowKeys: true,
+                  onChange: (_, rows) => setSelected(rows),
+                  getCheckboxProps: (s) => ({ disabled: isDisabled(s) }),
+                }
+          }
           pagination={{
             current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
             pageSize: retained.data?.page.limit || 30,
@@ -161,8 +247,10 @@ export function QuarantinePool({
             onChange: setPage,
           }}
           columns={[
+            ...(isMobile ? [selection] : []),
             {
               title: "接收日期",
+              key: "receiptDate",
               render: (_, item) => quarantineReceiptDate(item.receiptDate ?? item.intakeDate, item.receiptDateSource),
             },
             { title: "到货批次", dataIndex: "batchNo" },
@@ -173,19 +261,24 @@ export function QuarantinePool({
             { title: "课题组", dataIndex: "pi", render: (value: string) => formatPersonNames(value) },
             {
               title: "检疫状态",
+              key: "state",
               render: (_, s) => <Tag color={quarantineStatusColor(s.quarantineStatus)}>{s.quarantineStatus}</Tag>,
             },
             {
               title: "关联检疫批次",
-              render: (_, s) => (
-                <Space wrap>
-                  {s.quarantineBatches?.map((b) => (
-                    <Button key={b.id} disabled={retained.blocked} onClick={() => onOpen(b.id)}>
-                      {b.name}
-                    </Button>
-                  ))}
-                </Space>
-              ),
+              key: "batches",
+              render: (_, s) =>
+                s.quarantineBatches?.length ? (
+                  <Space wrap>
+                    {s.quarantineBatches?.map((b) => (
+                      <Button key={b.id} disabled={retained.blocked} onClick={() => onOpen(b.id)}>
+                        {b.name}
+                      </Button>
+                    ))}
+                  </Space>
+                ) : (
+                  "—"
+                ),
             },
           ]}
         />

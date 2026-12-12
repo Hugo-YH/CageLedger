@@ -1,12 +1,14 @@
+import { ResponsivePagination as Pagination } from "../../../components/ui/ResponsivePagination";
+import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { BarChartOutlined } from "@ant-design/icons";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
-import { Alert, Button, Card, Checkbox, Flex, Pagination, Space, Tag, Typography, type TableProps } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Card, Flex, Space, Tag, Typography, type TableProps } from "antd";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { IntakeBatchListItem, IntakeBatchStatus, IntakeListParams } from "../../../api/contracts";
-import { useIntakeFilterOptions } from "../../../api/intake";
-import { FilterableColumnTitle } from "../../../components/FilterableTableHeader";
+import { IntakeColumnTitle } from "./IntakeColumnTitle";
 import { CommandBar, DataTable } from "../../../components/ui";
 import type { ResponsiveAction } from "../../../components/ui/CommandBar";
 import { EmptyState } from "../../../components/ui/EmptyState";
@@ -171,7 +173,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
       width: 44,
       fixed: "left",
       title: (
-        <Checkbox
+        <SelectionCheckbox
           aria-label="全选筛选结果"
           checked={total > 0 && allFilteredSelected}
           disabled={blocked || selectingAll || !total}
@@ -179,11 +181,11 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         />
       ),
       render: (_, item) => (
-        <Checkbox
+        <SelectionCheckbox
           aria-label={`选择 ${item.batchNo}`}
           checked={selectedIds.has(item.id)}
           disabled={blocked}
-          onChange={(event) => onToggleItem(item, event.target.checked)}
+          onChange={(checked) => onToggleItem(item, checked)}
         />
       ),
     },
@@ -363,6 +365,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             }}
             pagination={false}
             resizeKey="intake-batch"
+            mobileSummary={["batchNo", "status", "pi", "roomName", "quantity", "intakeDate"]}
             rowKey="id"
             scroll={{ x: 998 }}
           />
@@ -390,58 +393,6 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
     </ProjectPeopleCopyProvider>
   );
 });
-
-const normalizeBatchNumberSearch = (text: string) => text.replace(/（/g, "(").replace(/）/g, ")");
-
-function IntakeColumnTitle({
-  column,
-  label,
-  params,
-  values,
-  onSort,
-  onFilter,
-}: {
-  column: string;
-  label: string;
-  params: IntakeListParams;
-  values: string[];
-  onSort: () => void;
-  onFilter: (values: string[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const options = useIntakeFilterOptions(params, column, open);
-  const displayOptions = (options.data?.items || []).map((option) => ({
-    ...option,
-    label:
-      column === "status"
-        ? (intakeStatusLabel(option.value as IntakeBatchStatus) ?? option.label)
-        : column === "intakePurpose"
-          ? intakePurposeLabel(option.value)
-          : column === "batchNo"
-            ? normalizeIntakeBatchNo(option.label)
-            : column === "purchaseOrderNo"
-              ? normalizeIntakeOrderIdentifiers({ purchaseOrderNo: option.label }).purchaseOrderNo
-              : column === "intakeDate" && !option.value
-                ? "待定"
-                : option.label,
-  }));
-
-  return (
-    <FilterableColumnTitle
-      label={label}
-      dateHierarchy={column === "intakeDate" ? "day" : undefined}
-      normalizeSearchText={column === "batchNo" ? normalizeBatchNumberSearch : undefined}
-      loading={options.isFetching}
-      error={options.isError ? "无法读取筛选选项，请重试" : undefined}
-      onRetry={() => void options.refetch()}
-      options={displayOptions}
-      values={values}
-      onFilter={onFilter}
-      onOpenChange={setOpen}
-      onSort={onSort}
-    />
-  );
-}
 
 function intakeFilterLabel(key: string) {
   const labels: Record<string, string> = {

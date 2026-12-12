@@ -1,10 +1,14 @@
+import { IntakeFormItem, IntakeSection } from "./IntakeFormItem";
+import { ResponsiveSelector as Selector } from "../../../components/ui/ResponsiveSelector";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { IntakeField as Field } from "./IntakeField";
 import { IntakeStatusTag } from "./IntakeStatusTag";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { RobotOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Col, Divider, Form, Row, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Card, Col, Divider, Form, Row, Space, Typography } from "antd";
 import { useRef } from "react";
 
 import type { IntakeBatch, IntakeBatchStatus, IntakePurpose } from "../../../api/contracts";
@@ -62,6 +66,7 @@ export function IntakeEntryPanel({
   onPrint: () => void;
   onUpdate: <K extends keyof IntakeBatch>(key: K, value: IntakeBatch[K]) => void;
 }) {
+  const mobile = useIsMobileLayout();
   const imagePickerRef = useRef<HTMLInputElement>(null);
   const directSampling = isDirectSampling(draft);
   const purposeLocked =
@@ -195,226 +200,278 @@ export function IntakeEntryPanel({
         {notice ? <Alert className="intake-notice" title={notice} role="alert" showIcon type="error" /> : null}
         <Divider />
         <Form component={false} layout="vertical" requiredMark>
-          <Row gutter={[16, 16]}>
-            <Col xs={directSampling ? 24 : 12}>
-              <Form.Item
-                label="接收用途"
-                required
-                extra={purposeLocked ? "已打印、已接收或已有接收记录，用途已锁定。" : undefined}
-              >
-                <Select<IntakePurpose>
-                  aria-label="接收用途"
-                  value={draft.intakePurpose || "housing"}
-                  disabled={purposeLocked}
-                  options={[
-                    { value: "housing", label: "入驻饲养" },
-                    { value: "direct_sampling", label: "直接取材" },
-                  ]}
-                  onChange={(value) => onUpdate("intakePurpose", value)}
-                />
-              </Form.Item>
-            </Col>
-            {!directSampling && (
-              <Col xs={12}>
-                <Form.Item
-                  label="房间"
+          <IntakeSection title="接收与房间">
+            {" "}
+            <Row gutter={[16, 16]}>
+              <Col xs={directSampling ? 24 : 12}>
+                <IntakeFormItem
+                  label="接收用途"
                   required
-                  validateStatus={fieldErrors.roomName ? "error" : undefined}
-                  help={fieldErrors.roomName ? <span id="intake-room-error">{fieldErrors.roomName}</span> : undefined}
+                  extra={purposeLocked ? "已打印、已接收或已有接收记录，用途已锁定。" : undefined}
                 >
-                  <Select
-                    aria-label="房间"
-                    aria-invalid={Boolean(fieldErrors.roomName)}
-                    aria-describedby={fieldErrors.roomName ? "intake-room-error" : undefined}
-                    showSearch={{ optionFilterProp: "label" }}
-                    id="intake-room"
-                    disabled={!roomsReady}
-                    options={[
-                      { value: "", label: "请选择系统房间" },
-                      ...roomNames.map((room) => ({ value: room, label: room })),
-                    ]}
-                    value={draft.roomName}
-                    onChange={(value) => onUpdate("roomName", value)}
-                  />
-                </Form.Item>
+                  {mobile ? (
+                    <Selector
+                      aria-label="接收用途"
+                      columns={2}
+                      disabled={purposeLocked}
+                      options={[
+                        { label: "入驻饲养", value: "housing" },
+                        { label: "直接取材", value: "direct_sampling" },
+                      ]}
+                      value={[draft.intakePurpose || "housing"]}
+                      onChange={([purpose]) => {
+                        if (purpose) onUpdate("intakePurpose", purpose);
+                      }}
+                    />
+                  ) : (
+                    <Select<IntakePurpose>
+                      aria-label="接收用途"
+                      value={draft.intakePurpose || "housing"}
+                      disabled={purposeLocked}
+                      options={[
+                        { value: "housing", label: "入驻饲养" },
+                        { value: "direct_sampling", label: "直接取材" },
+                      ]}
+                      onChange={(value) => onUpdate("intakePurpose", value)}
+                    />
+                  )}
+                </IntakeFormItem>
               </Col>
-            )}
-          </Row>
-          <Row gutter={[16, 16]}>
-            <Col lg={6} md={12} xs={24}>
-              <Field label="供应商" required value={draft.supplier} onChange={(value) => onUpdate("supplier", value)} />
-            </Col>
-            <Col lg={6} md={12} xs={24}>
-              <Form.Item label="采购单号" tooltip={identifierHelp}>
-                <Input.TextArea
-                  aria-label="采购单号"
-                  aria-description={identifierHelp}
-                  autoSize={{ minRows: 1, maxRows: 3 }}
-                  value={draft.purchaseOrderNo}
-                  onChange={(event) => onUpdate("purchaseOrderNo", event.target.value)}
-                />
-              </Form.Item>
-            </Col>
-            <Col lg={6} md={12} xs={24}>
-              <Form.Item label="订单编号" tooltip={identifierHelp}>
-                <Input.TextArea
-                  aria-label="订单编号"
-                  aria-description={identifierHelp}
-                  autoSize={{ minRows: 1, maxRows: 3 }}
-                  value={draft.orderNo ?? ""}
-                  onChange={(event) => onUpdate("orderNo", event.target.value)}
-                />
-              </Form.Item>
-            </Col>
-            <Col lg={6} md={12} xs={24}>
-              <Form.Item label="饲养需求批次编号" tooltip={identifierHelp}>
-                <Input.TextArea
-                  aria-label="饲养需求批次编号"
-                  aria-description={identifierHelp}
-                  autoSize={{ minRows: 1, maxRows: 3 }}
-                  value={draft.batchNo}
-                  onChange={(event) => onUpdate("batchNo", event.target.value)}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={[16, 16]}>
-            <Col lg={4} xs={12}>
-              <Form.Item label="物种">
-                <Select
-                  aria-label="物种"
-                  options={animalSpeciesOptions}
-                  value={draft.species}
-                  onChange={(value) => onUpdate("species", value)}
-                />
-              </Form.Item>
-            </Col>
-            <Col lg={5} xs={12}>
-              <Field
-                label="品系"
-                value={draft.strainStandard}
-                onChange={(value) => onUpdate("strainStandard", value)}
-              />
-            </Col>
-            <Col lg={5} md={12} xs={24}>
-              <Field
-                label="规格（体重/日龄）"
-                value={draft.specification ?? ""}
-                onChange={(value) => onUpdate("specification", value)}
-              />
-            </Col>
-            <Col lg={5} xs={12}>
-              <Form.Item label="性别">
-                <Select
-                  aria-label="性别"
-                  options={["雌性", "雄性", "雌性/雄性"].map((value) => ({ value, label: value }))}
-                  value={normalizeIntakeSex(draft.sex)}
-                  onChange={(value) => onUpdate("sex", value)}
-                />
-              </Form.Item>
-            </Col>
-            <Col lg={5} xs={12}>
-              <Field
-                label="数量（只）"
-                error={fieldErrors.quantity}
-                required={directSampling}
-                type="number"
-                value={draft.quantity ?? ""}
-                onChange={(value) => onUpdate("quantity", value ? Number(value) : null)}
-              />
-            </Col>
-          </Row>
-          <Row gutter={[16, 16]}>
-            <Col lg={8} md={12} xs={24}>
-              <Field label="IACUC 编号" required value={draft.iacuc} onChange={(value) => onUpdate("iacuc", value)} />
-            </Col>
-            <Col lg={8} md={12} xs={24}>
-              <Field
-                personNames
-                label="项目负责人"
-                required
-                value={draft.pi}
-                onChange={(value) => onUpdate("pi", value)}
-              />
-            </Col>
-            <Col lg={8} md={12} xs={24}>
-              <Field
-                personNames
-                label="实验负责人/助手"
-                required
-                value={draft.owner}
-                onChange={(value) => onUpdate("owner", value)}
-              />
-            </Col>
-          </Row>
-          <Row gutter={[16, 16]}>
-            <Col lg={directSampling ? 24 : 8} md={directSampling ? 24 : 12} xs={24}>
-              <Field
-                label="接收日期"
-                type="date"
-                value={draft.intakeDate}
-                tooltip="日期未定可留空保存，确定后在待接收批次中编辑补填。"
-                onChange={(value) => onUpdate("intakeDate", value)}
-              />
-            </Col>
-            {!directSampling && (
-              <>
-                <Col lg={8} md={12} xs={24}>
-                  <Field
-                    label="结束日期"
-                    type="date"
-                    value={draft.endDate}
-                    onChange={(value) => onUpdate("endDate", value)}
-                  />
+              {!directSampling && (
+                <Col xs={12}>
+                  <IntakeFormItem
+                    label="房间"
+                    required
+                    validateStatus={fieldErrors.roomName ? "error" : undefined}
+                    help={fieldErrors.roomName ? <span id="intake-room-error">{fieldErrors.roomName}</span> : undefined}
+                  >
+                    <Select
+                      aria-label="房间"
+                      aria-invalid={Boolean(fieldErrors.roomName)}
+                      aria-describedby={fieldErrors.roomName ? "intake-room-error" : undefined}
+                      showSearch={{ optionFilterProp: "label" }}
+                      id="intake-room"
+                      disabled={!roomsReady}
+                      options={[
+                        { value: "", label: "请选择系统房间" },
+                        ...roomNames.map((room) => ({ value: room, label: room })),
+                      ]}
+                      value={draft.roomName}
+                      onChange={(value) => onUpdate("roomName", value)}
+                    />
+                  </IntakeFormItem>
                 </Col>
-                <Col lg={8} md={12} xs={24}>
-                  <Field
-                    label="饲养周期（天）"
-                    type="number"
-                    value={draft.husbandryDays ?? ""}
-                    extra={
-                      draft.husbandryMonths
-                        ? `按 ${draft.husbandryMonths} 个自然月计算${draft.intakeDate ? "" : "，请先填写接收日期"}`
-                        : undefined
-                    }
-                    onChange={(value) => onUpdate("husbandryDays", value ? Number(value) : null)}
-                  />
-                </Col>
-              </>
-            )}
-          </Row>
-          <Row gutter={[16, 16]}>
-            {!directSampling && (
-              <Col xs={12}>
+              )}
+            </Row>
+          </IntakeSection>
+          <IntakeSection title="采购信息">
+            {" "}
+            <Row gutter={[16, 16]}>
+              <Col lg={6} md={12} xs={24}>
                 <Field
-                  label="打印张数"
-                  type="number"
-                  value={draft.finalCardCount}
-                  onChange={(value) => onUpdate("finalCardCount", Number(value) || 0)}
+                  label="供应商"
+                  required
+                  value={draft.supplier}
+                  onChange={(value) => onUpdate("supplier", value)}
                 />
               </Col>
-            )}
-            <Col xs={directSampling ? 24 : 12}>
-              <Form.Item
-                label="状态"
-                extra={
-                  directSampling && draft.status === "received"
-                    ? "该取材预约已确认接收，不能在预约编辑中退回状态。"
-                    : undefined
-                }
-              >
-                <Select<IntakeBatchStatus, { value: IntakeBatchStatus; label: string }>
-                  aria-label="状态"
-                  value={draft.status}
-                  disabled={directSampling && draft.status === "received"}
-                  options={availableStatuses.map(([value, label]) => ({ value, label }))}
-                  labelRender={() => <IntakeStatusTag status={draft.status} />}
-                  optionRender={({ data }) => <IntakeStatusTag status={data.value} />}
-                  onChange={(value) => onUpdate("status", value)}
+              <Col lg={6} md={12} xs={24}>
+                <IntakeFormItem label="采购单号" tooltip={identifierHelp}>
+                  <Input.TextArea
+                    aria-label="采购单号"
+                    aria-description={identifierHelp}
+                    autoSize={{ minRows: 1, maxRows: 3 }}
+                    value={draft.purchaseOrderNo}
+                    onChange={(event) => onUpdate("purchaseOrderNo", event.target.value)}
+                  />
+                </IntakeFormItem>
+              </Col>
+              <Col lg={6} md={12} xs={24}>
+                <IntakeFormItem label="订单编号" tooltip={identifierHelp}>
+                  <Input.TextArea
+                    aria-label="订单编号"
+                    aria-description={identifierHelp}
+                    autoSize={{ minRows: 1, maxRows: 3 }}
+                    value={draft.orderNo ?? ""}
+                    onChange={(event) => onUpdate("orderNo", event.target.value)}
+                  />
+                </IntakeFormItem>
+              </Col>
+              <Col lg={6} md={12} xs={24}>
+                <IntakeFormItem label="饲养需求批次编号" tooltip={identifierHelp}>
+                  <Input.TextArea
+                    aria-label="饲养需求批次编号"
+                    aria-description={identifierHelp}
+                    autoSize={{ minRows: 1, maxRows: 3 }}
+                    value={draft.batchNo}
+                    onChange={(event) => onUpdate("batchNo", event.target.value)}
+                  />
+                </IntakeFormItem>
+              </Col>
+            </Row>
+          </IntakeSection>
+          <IntakeSection title="动物信息">
+            {" "}
+            <Row gutter={[16, 16]}>
+              <Col lg={4} xs={12}>
+                <IntakeFormItem label="物种">
+                  <Select
+                    aria-label="物种"
+                    options={animalSpeciesOptions}
+                    value={draft.species}
+                    onChange={(value) => onUpdate("species", value)}
+                  />
+                </IntakeFormItem>
+              </Col>
+              <Col lg={5} xs={12}>
+                <Field
+                  label="品系"
+                  value={draft.strainStandard}
+                  onChange={(value) => onUpdate("strainStandard", value)}
                 />
-              </Form.Item>
-            </Col>
-          </Row>
+              </Col>
+              <Col lg={5} md={12} xs={24}>
+                <Field
+                  label="规格（体重/日龄）"
+                  value={draft.specification ?? ""}
+                  onChange={(value) => onUpdate("specification", value)}
+                />
+              </Col>
+              <Col lg={5} xs={12}>
+                <IntakeFormItem label="性别">
+                  <Select
+                    aria-label="性别"
+                    options={["雌性", "雄性", "雌性/雄性"].map((value) => ({ value, label: value }))}
+                    value={normalizeIntakeSex(draft.sex)}
+                    onChange={(value) => onUpdate("sex", value)}
+                  />
+                </IntakeFormItem>
+              </Col>
+              <Col lg={5} xs={12}>
+                <Field
+                  label="数量（只）"
+                  error={fieldErrors.quantity}
+                  required={directSampling}
+                  type="number"
+                  value={draft.quantity ?? ""}
+                  onChange={(value) => onUpdate("quantity", value ? Number(value) : null)}
+                />
+              </Col>
+            </Row>
+          </IntakeSection>
+          <IntakeSection title="项目与人员">
+            {" "}
+            <Row gutter={[16, 16]}>
+              <Col lg={8} md={12} xs={24}>
+                <Field label="IACUC 编号" required value={draft.iacuc} onChange={(value) => onUpdate("iacuc", value)} />
+              </Col>
+              <Col lg={8} md={12} xs={24}>
+                <Field
+                  personNames
+                  label="项目负责人"
+                  required
+                  value={draft.pi}
+                  onChange={(value) => onUpdate("pi", value)}
+                />
+              </Col>
+              <Col lg={8} md={12} xs={24}>
+                <Field
+                  personNames
+                  label="实验负责人/助手"
+                  required
+                  value={draft.owner}
+                  onChange={(value) => onUpdate("owner", value)}
+                />
+              </Col>
+            </Row>
+          </IntakeSection>
+          <IntakeSection title="接收安排">
+            {" "}
+            <Row gutter={[16, 16]}>
+              <Col lg={directSampling ? 24 : 8} md={directSampling ? 24 : 12} xs={24}>
+                <Field
+                  label="接收日期"
+                  type="date"
+                  value={draft.intakeDate}
+                  tooltip="日期未定可留空保存，确定后在待接收批次中编辑补填。"
+                  onChange={(value) => onUpdate("intakeDate", value)}
+                />
+              </Col>
+              {!directSampling && (
+                <>
+                  <Col lg={8} md={12} xs={24}>
+                    <Field
+                      label="结束日期"
+                      type="date"
+                      value={draft.endDate}
+                      onChange={(value) => onUpdate("endDate", value)}
+                    />
+                  </Col>
+                  <Col lg={8} md={12} xs={24}>
+                    <Field
+                      label="饲养周期（天）"
+                      type="number"
+                      value={draft.husbandryDays ?? ""}
+                      extra={
+                        draft.husbandryMonths
+                          ? `按 ${draft.husbandryMonths} 个自然月计算${draft.intakeDate ? "" : "，请先填写接收日期"}`
+                          : undefined
+                      }
+                      onChange={(value) => onUpdate("husbandryDays", value ? Number(value) : null)}
+                    />
+                  </Col>
+                </>
+              )}
+            </Row>
+          </IntakeSection>
+          <IntakeSection title="笼卡状态">
+            {" "}
+            <Row gutter={[16, 16]}>
+              {!directSampling && (
+                <Col xs={12}>
+                  <Field
+                    label="打印张数"
+                    type="number"
+                    value={draft.finalCardCount}
+                    onChange={(value) => onUpdate("finalCardCount", Number(value) || 0)}
+                  />
+                </Col>
+              )}
+              <Col xs={directSampling ? 24 : 12}>
+                <IntakeFormItem
+                  label="状态"
+                  extra={
+                    directSampling && draft.status === "received"
+                      ? "该取材预约已确认接收，不能在预约编辑中退回状态。"
+                      : undefined
+                  }
+                >
+                  {mobile ? (
+                    <Selector
+                      aria-label="状态"
+                      columns={2}
+                      disabled={directSampling && draft.status === "received"}
+                      value={[draft.status]}
+                      options={availableStatuses.map(([value, label]) => ({ value, label }))}
+                      onChange={([value]) => {
+                        if (value) onUpdate("status", value);
+                      }}
+                    />
+                  ) : (
+                    <Select<IntakeBatchStatus, { value: IntakeBatchStatus; label: string }>
+                      aria-label="状态"
+                      value={draft.status}
+                      disabled={directSampling && draft.status === "received"}
+                      options={availableStatuses.map(([value, label]) => ({ value, label }))}
+                      labelRender={() => <IntakeStatusTag status={draft.status} />}
+                      optionRender={({ data }) => <IntakeStatusTag status={data.value} />}
+                      onChange={(value) => onUpdate("status", value)}
+                    />
+                  )}
+                </IntakeFormItem>
+              </Col>
+            </Row>
+          </IntakeSection>
         </Form>
       </Card>
     </form>

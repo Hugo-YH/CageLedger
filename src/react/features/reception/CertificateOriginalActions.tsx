@@ -1,4 +1,5 @@
-import { Button, Space } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Space } from "antd";
 import { useRef } from "react";
 
 import type { ReceptionCertificateAttachment } from "../../../contracts/reception";

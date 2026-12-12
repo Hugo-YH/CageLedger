@@ -1,5 +1,6 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Alert, Button } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert } from "antd";
 
 export function InspectionListError({ refreshing, retry }: { refreshing: boolean; retry: () => void }) {
   return (

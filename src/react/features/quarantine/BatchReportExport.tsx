@@ -1,9 +1,17 @@
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { Radio as MobileRadio } from "antd-mobile";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useRef, useState } from "react";
-import { Alert, Button, Form, Radio, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Form, Radio, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { downloadQuarantine } from "../../api/quarantine";
+
+const reportKinds = [
+  { value: "quarantine", label: "实验动物检疫检测报告" },
+  { value: "self", label: "实验动物自检检测报告" },
+];
 
 export function BatchReportExport({
   batchId,
@@ -16,12 +24,18 @@ export function BatchReportExport({
   onClose: () => void;
   readBlocked?: boolean;
 }) {
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const [kind, setKind] = useState("quarantine");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const lock = useRef(false);
+  function changeKind(value: string) {
+    setKind(value === "self" ? "self" : "quarantine");
+    setStatus("");
+    setError("");
+  }
   async function download() {
     if (lock.current || readBlocked) return;
     lock.current = true;
@@ -64,20 +78,25 @@ export function BatchReportExport({
     >
       <Form layout="vertical">
         <Form.Item label="报告标题">
-          <Radio.Group
-            aria-label="报告标题"
-            value={kind}
-            disabled={loading}
-            onChange={(event) => {
-              setKind(event.target.value === "self" ? "self" : "quarantine");
-              setStatus("");
-              setError("");
-            }}
-            options={[
-              { value: "quarantine", label: "实验动物检疫检测报告" },
-              { value: "self", label: "实验动物自检检测报告" },
-            ]}
-          />
+          {mobile ? (
+            <div role="radiogroup" aria-label="报告标题" className="quarantine-report-kind">
+              <MobileRadio.Group value={kind} disabled={loading} onChange={(value) => changeKind(String(value))}>
+                {reportKinds.map((option) => (
+                  <MobileRadio key={option.value} value={option.value}>
+                    {option.label}
+                  </MobileRadio>
+                ))}
+              </MobileRadio.Group>
+            </div>
+          ) : (
+            <Radio.Group
+              aria-label="报告标题"
+              value={kind}
+              disabled={loading}
+              onChange={(event) => changeKind(String(event.target.value))}
+              options={reportKinds}
+            />
+          )}
         </Form.Item>
       </Form>
       <Typography.Paragraph>

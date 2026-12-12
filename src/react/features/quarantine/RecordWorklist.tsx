@@ -1,9 +1,14 @@
+import { QuarantineTable as Table, QuarantineDateRange } from "./QuarantineLayout";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
+import { useWorkspaceMemory, useWorkspaceListScroll } from "../../state/workspaceMemory";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { Empty as MobileEmpty } from "antd-mobile";
 import { useState } from "react";
-import { Alert, Button, Card, DatePicker, Empty, Space, Table, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Empty, Space, Tag, Typography } from "antd";
 import type { QuarantineRecordRow, QuarantineWorklist } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -27,8 +32,17 @@ export function RecordWorklist({
   onOpen: (batchId: string, testId: string, reportId?: string) => void;
   onNew: () => void;
 }) {
-  const [filters, setFilters] = useState({ search: "", state: "", method: method ?? "", dateFrom: "", dateTo: "" });
-  const [page, setPage] = useState(1);
+  const listKey = `quarantine-records:${reports ? "reports" : (method ?? "all")}`;
+  const mobile = useIsMobileLayout();
+  const [filters, setFilters] = useWorkspaceMemory(listKey, {
+    search: "",
+    state: "",
+    method: method ?? "",
+    dateFrom: "",
+    dateTo: "",
+  });
+  const [page, setPage] = useWorkspaceMemory(listKey + ":page", 1);
+  const [search, setSearch] = useState(filters.search);
   const params = new URLSearchParams({ ...filters, offset: String((page - 1) * 30) });
   const path = `${reports ? "reports" : "records"}?${params}`;
   const query = useQuarantineQuery<QuarantineWorklist>(path, true, true);
@@ -37,10 +51,121 @@ export function RecordWorklist({
     [...queryKeys.quarantine, path],
     `quarantine-worklist:${reports}:${filters.method}`,
   );
+  useWorkspaceListScroll(
+    listKey,
+    page,
+    setPage,
+    retained.blocked || query.isFetching ? undefined : query.data?.page,
+    queryKeys.quarantine,
+  );
+  const Blank = mobile ? MobileEmpty : Empty;
   const set = (key: keyof typeof filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setPage(1);
   };
+  const records = retained.data && (
+    <Table<QuarantineRecordRow>
+      mobileSummary={
+        reports
+          ? ["report", "batchName", "method", "testDate", "state"]
+          : ["batchName", "method", "testDate", "state", "result"]
+      }
+      rowKey="id"
+      size="small"
+      dataSource={retained.data?.items ?? []}
+      scroll={{ x: 1080 }}
+      locale={{
+        emptyText: <Blank description={reports ? "暂无符合条件的已出具报告" : "暂无符合条件的检测记录"} />,
+      }}
+      pagination={{
+        current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
+        pageSize: retained.data?.page.limit || 30,
+        total: retained.data?.page.total,
+        showSizeChanger: false,
+        onChange: setPage,
+        showTotal: (total) => `共 ${total} 条`,
+      }}
+      columns={[
+        ...(reports
+          ? [
+              {
+                title: "报告编号 / 版本",
+                key: "report",
+                width: 240,
+                render: (_: unknown, row: QuarantineRecordRow) => (
+                  <Space orientation="vertical" size={0}>
+                    <Typography.Text strong>{row.number}</Typography.Text>
+                    <Typography.Text type="secondary">第 {row.version} 版</Typography.Text>
+                  </Space>
+                ),
+              },
+            ]
+          : []),
+        { title: "检疫批次", dataIndex: "batchName", width: 180 },
+        { title: "检测方法", key: "method", render: (_, row) => methodLabels[row.method], width: 150 },
+        { title: "检测日期", dataIndex: "testDate", width: 120, render: (value: string) => value || "待填写" },
+        {
+          title: "状态",
+          key: "state",
+          width: 110,
+          render: (_, row) => (
+            <Space orientation="vertical" size={0}>
+              <Tag color={quarantineTestStateColor(row.state)}>{row.state === "issued" ? "已出具" : "草稿"}</Tag>
+              {row.retestOf && <Tag>复检</Tag>}
+              {row.correctionOf && <Tag>更正</Tag>}
+            </Space>
+          ),
+        },
+        { title: "样本 / 项目", width: 110, render: (_, row) => `${row.sampleCount} / ${row.projectCount}` },
+        ...(reports
+          ? [
+              {
+                title: "出具人",
+                key: "issuer",
+                width: 100,
+                render: (_: unknown, row: QuarantineRecordRow) => row.issuedBy?.name || "—",
+              },
+            ]
+          : [
+              {
+                title: "结果提示",
+                key: "result",
+                width: 110,
+                render: (_: unknown, row: QuarantineRecordRow) =>
+                  row.abnormalCount ? <Tag color={tagColors.status.warning}>{row.abnormalCount} 项阳性/可疑</Tag> : "—",
+              },
+            ]),
+        {
+          title: "供应商",
+          width: 200,
+          render: (_, row) => <Typography.Text>{row.suppliers.join("、") || "—"}</Typography.Text>,
+        },
+        {
+          title: reports ? "出具时间" : "最近更新",
+          dataIndex: "updatedAt",
+          width: 170,
+          render: (value: string) => value?.replace("T", " ").slice(0, 19),
+        },
+        {
+          title: "操作",
+          key: "actions",
+          fixed: "right",
+          width: 120,
+          render: (_, row) => (
+            <Button
+              disabled={retained.blocked}
+              onClick={() => {
+                if (reports) onOpen(row.batchId, row.testId, row.id);
+                else onOpen(row.batchId, row.testId);
+              }}
+            >
+              {reports ? "查看报告" : "查看检测记录"}
+            </Button>
+          ),
+        },
+      ]}
+    />
+  );
   return (
     <>
       <CommandBar
@@ -61,6 +186,8 @@ export function RecordWorklist({
           <div className="quarantine-filter-grid">
             <ResponsiveSearch
               aria-label="搜索检测记录"
+              value={search}
+              onChange={setSearch}
               className="quarantine-filter-wide"
               placeholder={reports ? "报告号、批次、供应商或课题组" : "批次、供应商或课题组"}
               allowClear
@@ -91,15 +218,12 @@ export function RecordWorklist({
                 onChange={(value) => set("method", value)}
               />
             )}
-            <DatePicker.RangePicker
-              aria-label="检测日期范围"
-              className="quarantine-filter-wide"
-              onChange={(value) => {
-                setFilters((current) => ({
-                  ...current,
-                  dateFrom: value?.[0]?.format("YYYY-MM-DD") ?? "",
-                  dateTo: value?.[1]?.format("YYYY-MM-DD") ?? "",
-                }));
+            <QuarantineDateRange
+              label="检测日期"
+              from={filters.dateFrom}
+              to={filters.dateTo}
+              onChange={(dateFrom, dateTo) => {
+                setFilters((current) => ({ ...current, dateFrom, dateTo }));
                 setPage(1);
               }}
             />
@@ -143,106 +267,11 @@ export function RecordWorklist({
       {retained.loading ? (
         <PageSkeleton embedded label="检测记录" variant="table" />
       ) : retained.data ? (
-        <Card size="small">
-          <Table<QuarantineRecordRow>
-            rowKey="id"
-            size="small"
-            dataSource={retained.data?.items ?? []}
-            scroll={{ x: 1080 }}
-            locale={{
-              emptyText: <Empty description={reports ? "暂无符合条件的已出具报告" : "暂无符合条件的检测记录"} />,
-            }}
-            pagination={{
-              current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
-              pageSize: retained.data?.page.limit || 30,
-              total: retained.data?.page.total,
-              showSizeChanger: false,
-              onChange: setPage,
-              showTotal: (total) => `共 ${total} 条`,
-            }}
-            columns={[
-              ...(reports
-                ? [
-                    {
-                      title: "报告编号 / 版本",
-                      key: "report",
-                      width: 240,
-                      render: (_: unknown, row: QuarantineRecordRow) => (
-                        <Space orientation="vertical" size={0}>
-                          <Typography.Text strong>{row.number}</Typography.Text>
-                          <Typography.Text type="secondary">第 {row.version} 版</Typography.Text>
-                        </Space>
-                      ),
-                    },
-                  ]
-                : []),
-              { title: "检疫批次", dataIndex: "batchName", width: 180 },
-              { title: "检测方法", render: (_, row) => methodLabels[row.method], width: 150 },
-              { title: "检测日期", dataIndex: "testDate", width: 120, render: (value: string) => value || "待填写" },
-              {
-                title: "状态",
-                width: 110,
-                render: (_, row) => (
-                  <Space orientation="vertical" size={0}>
-                    <Tag color={quarantineTestStateColor(row.state)}>{row.state === "issued" ? "已出具" : "草稿"}</Tag>
-                    {row.retestOf && <Tag>复检</Tag>}
-                    {row.correctionOf && <Tag>更正</Tag>}
-                  </Space>
-                ),
-              },
-              { title: "样本 / 项目", width: 110, render: (_, row) => `${row.sampleCount} / ${row.projectCount}` },
-              ...(reports
-                ? [
-                    {
-                      title: "出具人",
-                      key: "issuer",
-                      width: 100,
-                      render: (_: unknown, row: QuarantineRecordRow) => row.issuedBy?.name || "—",
-                    },
-                  ]
-                : [
-                    {
-                      title: "结果提示",
-                      key: "result",
-                      width: 110,
-                      render: (_: unknown, row: QuarantineRecordRow) =>
-                        row.abnormalCount ? (
-                          <Tag color={tagColors.status.warning}>{row.abnormalCount} 项阳性/可疑</Tag>
-                        ) : (
-                          "—"
-                        ),
-                    },
-                  ]),
-              {
-                title: "供应商",
-                width: 200,
-                render: (_, row) => <Typography.Text>{row.suppliers.join("、") || "—"}</Typography.Text>,
-              },
-              {
-                title: reports ? "出具时间" : "最近更新",
-                dataIndex: "updatedAt",
-                width: 170,
-                render: (value: string) => value?.replace("T", " ").slice(0, 19),
-              },
-              {
-                title: "操作",
-                key: "action",
-                fixed: "right",
-                width: 120,
-                render: (_, row) => (
-                  <Button
-                    disabled={retained.blocked}
-                    onClick={() =>
-                      reports ? onOpen(row.batchId, row.testId, row.id) : onOpen(row.batchId, row.testId)
-                    }
-                  >
-                    {reports ? "查看报告" : "查看检测记录"}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-        </Card>
+        mobile ? (
+          records
+        ) : (
+          <Card size="small">{records}</Card>
+        )
       ) : null}
     </>
   );
