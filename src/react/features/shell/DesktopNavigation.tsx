@@ -28,14 +28,22 @@ export function DesktopNavigation({
   current,
   visible,
   onNavigate,
+  assistantSlot,
 }: {
   items: MenuProps["items"];
   current: WorkspaceView;
   visible: (view: WorkspaceView) => boolean;
+  assistantSlot: (node: HTMLDivElement | null) => void;
   onNavigate: (key: string) => void;
 }) {
   const options = destinations(items, visible);
-  const path = options.find(({ value }) => value === current)?.path ?? [];
+  const path =
+    options.find(({ value }) => value === current)?.path ??
+    (current === "billing-cage-map"
+      ? ["饲养费管理", "动态笼位图核算"]
+      : current === "technical-service-settlement"
+        ? ["结算管理", "结算列表"]
+        : []);
   const [open, setOpen] = useState(false);
   const input = useRef<ComponentRef<typeof Select>>(null);
   const previous = useRef<HTMLElement | null>(null);
@@ -50,6 +58,7 @@ export function DesktopNavigation({
         event.defaultPrevented
       )
         return;
+      if (document.querySelector("[data-cage-map-fullscreen]")) return;
       const focus = document.activeElement;
       if (
         focus instanceof HTMLElement &&
@@ -79,36 +88,40 @@ export function DesktopNavigation({
         aria-label="当前位置"
         items={[{ title: "工作台" }, ...path.map((title) => ({ title }))]}
       />
-      <Select
-        ref={input}
-        aria-label="搜索并前往页面"
-        aria-keyshortcuts="Control+k Meta+k"
-        prefix={<SearchOutlined aria-hidden />}
-        placeholder="搜索页面  Ctrl / ⌘ K"
-        showSearch={{ optionFilterProp: "label" }}
-        value={null}
-        open={open}
-        options={options}
-        popupMatchSelectWidth={336}
-        notFoundContent="没有匹配的页面"
-        onOpenChange={setOpen}
-        onInputKeyDown={(event) => {
-          if (event.key === "Escape") {
-            setOpen(false);
-            previous.current?.focus();
+      <div className="desktop-navigation-actions">
+        <Select
+          ref={input}
+          aria-label="搜索并前往页面"
+          aria-keyshortcuts="Control+k Meta+k"
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder="搜索页面  Ctrl / ⌘ K"
+          showSearch={{ optionFilterProp: "label" }}
+          value={null}
+          open={open}
+          options={options}
+          popupMatchSelectWidth={336}
+          notFoundContent="没有匹配的页面"
+          onOpenChange={setOpen}
+          onInputKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setOpen(false);
+              previous.current?.focus();
+              previous.current = null;
+            }
+          }}
+          onBlur={() => {
             previous.current = null;
-          }
-        }}
-        onBlur={() => {
-          previous.current = null;
-        }}
-        onSelect={(key) => {
-          previous.current = null;
-          setOpen(false);
-          input.current?.blur();
-          onNavigate(String(key));
-        }}
-      />
+          }}
+          onSelect={(key) => {
+            const origin = previous.current;
+            previous.current = null;
+            setOpen(false);
+            if (origin && origin !== document.body && origin.isConnected) origin.focus({ preventScroll: true });
+            onNavigate(String(key));
+          }}
+        />
+        <div ref={assistantSlot} />
+      </div>
     </div>
   );
 }

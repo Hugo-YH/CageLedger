@@ -37,7 +37,7 @@ export function AssistantComposer({
       ref={inputRef}
       className="assistant-composer"
       components={senderComponents}
-      autoSize={{ minRows: 1, maxRows: mobile ? 3 : 5 }}
+      autoSize={{ minRows: mobile ? 1 : 2, maxRows: mobile ? 3 : 5 }}
       disabled={pending}
       loading={pending}
       value={value}
@@ -50,6 +50,18 @@ export function AssistantComposer({
       onChange={onChange}
       onSubmit={(text) => onSubmit(text.trim())}
       onCancel={onCancel}
+      footer={
+        !mobile && (
+          <div className="assistant-composer-help">
+            <span>
+              <kbd>Enter</kbd> 查询 · <kbd>Shift + Enter</kbd> 换行
+            </span>
+            <span data-limit={value.length >= QUESTION_LIMIT}>
+              {value.length} / {QUESTION_LIMIT}
+            </span>
+          </div>
+        )
+      }
       suffix={(_, { components: { LoadingButton, SendButton } }) =>
         pending ? (
           <LoadingButton

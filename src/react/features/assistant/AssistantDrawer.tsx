@@ -1,7 +1,8 @@
-import { DeleteOutlined, RobotOutlined } from "@ant-design/icons";
+import { DeleteOutlined, PlusOutlined, RobotOutlined } from "@ant-design/icons";
 import type { Sender } from "@ant-design/x";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Flex, FloatButton, Tag, Typography, theme, type GetRef } from "antd";
+import { createPortal } from "react-dom";
+import { Flex, Tag, Typography, theme, type GetRef } from "antd";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type {
@@ -93,11 +94,13 @@ function queryError(error: unknown): QueryFailure {
 
 export function AssistantDrawer({
   mobile,
+  desktopSlot,
   canLocate,
   locate,
   room,
 }: {
   mobile: boolean;
+  desktopSlot?: HTMLElement | null;
   canLocate: (target: AssistantTarget) => boolean;
   locate: (target: AssistantTarget) => Promise<boolean>;
   room?: AssistantRoom;
@@ -340,6 +343,16 @@ export function AssistantDrawer({
     if (await locate(target)) setOpen(false);
   }
 
+  const desktopTrigger = (
+    <Button
+      aria-label="打开 CageLedger 助手"
+      className="ant-workspace-assistant-trigger"
+      icon={<RobotOutlined aria-hidden />}
+      onClick={() => setOpen(true)}
+    >
+      助手
+    </Button>
+  );
   return (
     <>
       {mobile ? (
@@ -352,16 +365,11 @@ export function AssistantDrawer({
         >
           助手
         </Button>
-      ) : (
-        <FloatButton
-          aria-label="打开 CageLedger 助手"
-          className="ant-workspace-assistant-trigger"
-          icon={<RobotOutlined aria-hidden />}
-          tooltip="CageLedger 助手"
-          style={{ insetBlockEnd: token.marginXL }}
-          onClick={() => setOpen(true)}
-        />
-      )}
+      ) : desktopSlot ? (
+        createPortal(desktopTrigger, desktopSlot)
+      ) : desktopSlot === undefined ? (
+        desktopTrigger
+      ) : null}
       <Drawer
         rootClassName="assistant-drawer"
         title={
@@ -371,6 +379,19 @@ export function AssistantDrawer({
           </Flex>
         }
         open={Boolean(open)}
+        afterOpenChange={(visible) => {
+          // Keep focus if the user already navigated to a prompt or another control during the slide.
+          if (
+            visible &&
+            !mobile &&
+            !pending &&
+            document.activeElement !== document.body &&
+            questionInput.current?.nativeElement &&
+            document.activeElement?.contains(questionInput.current.nativeElement)
+          ) {
+            questionInput.current?.focus({ preventScroll: true });
+          }
+        }}
         onClose={() => setOpen(false)}
         size={mobile ? "100%" : "min(620px, 100vw)"}
         styles={{
@@ -389,6 +410,7 @@ export function AssistantDrawer({
                 <Button
                   type="text"
                   className="assistant-topic"
+                  icon={mobile ? undefined : <PlusOutlined aria-hidden />}
                   aria-pressed={newTopic}
                   disabled={Boolean(pending)}
                   style={{ minHeight: mobile ? 44 : undefined }}
@@ -405,7 +427,7 @@ export function AssistantDrawer({
                 type="text"
                 aria-label="清空对话"
                 title={mobile ? "清空对话" : undefined}
-                icon={mobile ? <DeleteOutlined aria-hidden /> : undefined}
+                icon={<DeleteOutlined aria-hidden />}
                 style={mobile ? { minWidth: 44, minHeight: 44 } : undefined}
                 onClick={() => {
                   if (request.current) restoreInputFocus.current = true;

@@ -61,6 +61,32 @@
   min-width: 0;
 }
 
+.assistant-drawer .assistant-composer-help {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  width: 100%;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant-drawer .assistant-composer-help kbd {
+  font: inherit;
+  padding-inline: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--surface-soft);
+}
+
+.assistant-drawer .assistant-composer-help [data-limit="true"] {
+  color: var(--warning-text);
+  font-weight: var(--weight-strong);
+}
+
 .assistant-drawer .assistant-composer:focus-within {
   border-color: var(--primary-text);
   box-shadow: var(--focus-ring);

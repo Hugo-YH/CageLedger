@@ -202,6 +202,7 @@ function Workspace({ user }: { user: SessionUser }) {
   const systemInfo = useSystemInfo(!isMobileLayout);
   const assistantAccess = useAssistantAccess(user.id);
   const canUseAssistant = user.active && !assistantAccess.isError && assistantAccess.data?.canUse === true;
+  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(null);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   useLayoutEffect(() => {
     if (!isMobileLayout && mobileNavigationOpen) setMobileNavigationOpen(false);
@@ -452,7 +453,13 @@ function Workspace({ user }: { user: SessionUser }) {
       <Layout className="ant-workspace-layout">
         <Layout.Content className="workspace ant-workspace" data-ui="workspace">
           {!isMobileLayout && (
-            <DesktopNavigation items={items} current={ui.activeView} visible={visible} onNavigate={choosePage} />
+            <DesktopNavigation
+              assistantSlot={setAssistantSlot}
+              items={items}
+              current={ui.activeView}
+              visible={visible}
+              onNavigate={choosePage}
+            />
           )}
           <ActiveWorkspaceView
             view={ui.activeView}
@@ -494,6 +501,7 @@ function Workspace({ user }: { user: SessionUser }) {
           <AssistantDrawer
             key={`${user.id}:${assistantAccess.data?.dataScope}`}
             mobile={isMobileLayout}
+            desktopSlot={assistantSlot}
             canLocate={canLocate}
             room={ui.activeView === "cages" ? assistantRoom : undefined}
             locate={locate}

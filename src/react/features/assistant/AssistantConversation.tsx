@@ -93,10 +93,17 @@ export function AssistantConversation({
   if (!turns.length && !pending) {
     return (
       <Flex vertical gap={token.marginSM} className="assistant-empty">
-        <Welcome title="可以这样问" variant="borderless" styles={{ root: { padding: 0 } }} />
+        <Welcome
+          title="可以这样问"
+          description={mobile ? undefined : "选择示例可填入下方输入框，修改后再查询。"}
+          variant="borderless"
+          styles={{ root: { padding: 0 }, description: { color: token.colorTextSecondary } }}
+        />
         <Prompts
           vertical
+          aria-label="示例问题"
           classNames={{ item: "assistant-prompt" }}
+          styles={mobile ? undefined : { list: { alignItems: "stretch", gap: token.marginXS } }}
           items={examples.map((example) => ({ key: example, label: example, icon: <MessageOutlined aria-hidden /> }))}
           onItemClick={({ data }) => onExample(data.key)}
         />

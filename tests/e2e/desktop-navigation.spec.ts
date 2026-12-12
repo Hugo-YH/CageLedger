@@ -199,6 +199,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       await expect(guard).toBeHidden();
       await expect(position(page)).toContainText("预约消息识别");
       await expect(draft).toHaveValue(text);
+      await expect(origin(page)).toBeFocused();
       await capture(page, info, "draft-retained");
       await enterSavedList(page);
       await guard.getByRole("button", { name: "放弃修改并离开", exact: true }).click();
