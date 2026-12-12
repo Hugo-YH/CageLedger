@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE_FILES = {
     "package.json",
     "src/react/version.ts",
+    "src/react/releaseNotesArchive.ts",
     "src/react/releaseNotesDocs.ts",
     "src/react/releaseNotesVersions.ts",
     "wiki/更新日志.md",

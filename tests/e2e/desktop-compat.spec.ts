@@ -26,6 +26,10 @@ const publicCageCard = {
 
 async function login(page: Page) {
   await page.goto("/app");
+  await submitLoginForm(page);
+}
+
+async function submitLoginForm(page: Page) {
   const username = page.getByLabel("用户名", { exact: true });
   await expect(username).toBeFocused();
   await username.fill("admin");
@@ -95,8 +99,7 @@ for (const viewport of desktopViewports) {
 
       await enter.press("Enter");
       await expect(page).toHaveURL(/\/app$/);
-      await expect(page.getByLabel("用户名", { exact: true })).toBeFocused();
-      await login(page);
+      await submitLoginForm(page);
       await expect(page.locator('[data-ui="workspace"]')).toBeVisible();
       await expectNoHorizontalOverflow(page);
 

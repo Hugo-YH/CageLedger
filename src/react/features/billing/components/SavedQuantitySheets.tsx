@@ -1,23 +1,18 @@
 import { ColumnSettings } from "../../../components/ui/ColumnSettings";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { CellText } from "../../../components/ui/CellText";
 import { PageSelection } from "../../../components/ui/PageSelection";
 import { ListViewControls } from "../../../components/ui/ListViewControls";
 import { useListPresentation } from "../../../components/ui/useListPresentation";
 import { ResponsivePagination as Pagination } from "../../../components/ui/ResponsivePagination";
-import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
-import { formatPersonNames } from "../../../../domain/personNames";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
-import { Alert, Flex, Space, Tag, Typography, type TableProps } from "antd";
+import { Alert, Flex, Space, Tag, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
-import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { AssistantTarget } from "../../../../contracts/assistant";
-import { iacucExpiryStatus } from "../../../../domain/iacucValidity";
 import type { QuantitySheetListItem } from "../../../api/contracts";
-import { useIacucExpiry } from "../../../api/iacuc";
 import {
   fetchQuantitySheetsForPrint,
   useDeleteQuantitySheet,
@@ -28,24 +23,14 @@ import { useSelectionScope } from "../../../hooks/useSelectionScope";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
 import { openQuantitySheetsPrint } from "../../../print/quantitySheets";
 import { usePdfExport } from "../hooks/usePdfExport";
+import { optionalColumns, useSavedQuantityColumns } from "../hooks/useSavedQuantityColumns";
 import { useSavedQuantityList } from "../hooks/useSavedQuantityList";
 import { useQuantitySheetSelection } from "../hooks/useQuantitySheetSelection";
 import { SavedQuantitySheetTable } from "./SavedQuantitySheetTable";
-import { QuantityColumnTitle } from "./QuantityColumnTitle";
 import { QuantityPreviewModal } from "./QuantityPreviewModal";
 
 const EMPTY_SHEETS: QuantitySheetListItem[] = [];
-const quantityColumns = [
-  { key: "month", label: "月份", width: 72 },
-  { key: "pi", label: "负责人", width: 102 },
-  { key: "iacuc", label: "IACUC", width: 88 },
-  { key: "roomName", label: "房间", width: 108 },
-  { key: "lockedForSettlement", label: "状态", width: 80 },
-  { key: "manager", label: "登记人员", width: 94 },
-  { key: "updatedAt", label: "更新时间", width: 148 },
-] as const;
 
-const optionalColumns = { roomName: "房间", manager: "登记人员", updatedAt: "更新时间", projectEndDate: "伦理到期日" };
 export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   onEdit,
   navigationAction,
@@ -55,12 +40,12 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   navigationAction?: React.ReactNode;
   target?: AssistantTarget;
 }) {
-  const { setPage, setPageSize, sort, setSort, filters, setFilters, params, list, data, blocked, loading } =
-    useSavedQuantityList();
+  const listState = useSavedQuantityList();
+  const { setPage, setPageSize, sort, filters, setFilters, list, data, blocked, loading } = listState;
   const mobile = useIsMobileLayout();
   const presentation = useListPresentation("quantity-saved", optionalColumns, filters, sort, "month");
   const selection = useQuantitySheetSelection();
-  const { selected, selectingAll, clear, toggle, toggleAll } = selection;
+  const { selected, selectingAll, clear, toggle } = selection;
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   useSelectionScope(JSON.stringify(filters), clear, selected.length > 0 || selectingAll);
   const [viewId, setViewId] = useState("");
@@ -75,7 +60,6 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const [printPending, setPrintPending] = useState(false);
   const pdfExport = usePdfExport();
   const attachmentExport = usePdfExport();
-  const iacucExpiry = useIacucExpiry();
   const detail = useQuantitySheetDetail(viewId);
   const remove = useDeleteQuantitySheet();
   const items = data?.items || EMPTY_SHEETS;
@@ -94,145 +78,21 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const total = data?.page.total || 0;
   const allFilteredSelected =
     selectingAll || (total > 0 && total === selectedIds.size && pageSelected === items.length);
-  const iacucExpiryByCode = useMemo(
-    () =>
-      new Map((iacucExpiry.data?.items || []).map((item) => [item.iacuc.trim().toUpperCase(), item.projectEndDate])),
-    [iacucExpiry.data?.items],
-  );
-  const columns = useMemo<TableProps<QuantitySheetListItem>["columns"]>(
-    () => [
-      {
-        key: "selection",
-        width: 40,
-        title: (
-          <SelectionCheckbox
-            aria-label="全选当前筛选结果统计表"
-            disabled={blocked || selectingAll || !total}
-            checked={total > 0 && allFilteredSelected}
-            indeterminate={!allFilteredSelected && selectedIds.size > 0}
-            onChange={(checked) =>
-              void toggleAll(
-                params,
-                checked,
-                total,
-                items.map(({ id }) => id),
-              )
-            }
-          />
-        ),
-        render: (_, item) => (
-          <SelectionCheckbox
-            aria-label={`选择 ${item.iacuc}`}
-            checked={selectedIds.has(item.id)}
-            disabled={blocked}
-            onChange={(checked) => toggle(item.id, checked)}
-          />
-        ),
-      },
-      ...quantityColumns.map(({ key, label, width }) => {
-        if (key === "lockedForSettlement") {
-          return {
-            key,
-            title: label,
-            width,
-            render: (_: unknown, item: QuantitySheetListItem) =>
-              item.lockedForSettlement ? (
-                <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag>
-              ) : (
-                <Typography.Text type="secondary">可编辑</Typography.Text>
-              ),
-          };
-        }
-        return {
-          key,
-          dataIndex: key,
-          width,
-          title: (
-            <QuantityColumnTitle
-              column={key}
-              label={label}
-              params={params}
-              values={filters[key] || []}
-              onSort={() => {
-                setSort((current) => ({ key, dir: current.key === key && current.dir === "asc" ? "desc" : "asc" }));
-                setPage(1);
-              }}
-              onFilter={(values) => {
-                setFilters((current) => ({ ...current, [key]: values }));
-                setPage(1);
-              }}
-            />
-          ),
-          render: (value: string, item: QuantitySheetListItem) => {
-            if (key === "updatedAt") return formatTime(item.updatedAt);
-            const text = (key === "pi" ? formatPersonNames(value) : value) || "-";
-            return mobile ? (
-              <span title={text}>{text}</span>
-            ) : (
-              <CellText text={text} copyable={key !== "month" && text !== "-"} copyLabel="复制完整内容" />
-            );
-          },
-        };
-      }),
-      {
-        key: "projectEndDate",
-        title: "伦理到期日",
-        width: 160,
-        render: (_, item) => {
-          const endDate = iacucExpiryByCode.get(item.iacuc.trim().toUpperCase());
-          return endDate ? <IacucExpiryTag endDate={endDate} /> : "—";
-        },
-      },
-      {
-        key: "actions",
-        title: "操作",
-        fixed: "right" as const,
-        width: 222,
-        minWidth: 222,
-        align: "right",
-        render: (_, item) => {
-          const writeDisabled = blocked || item.lockedForSettlement;
-          const preview = () => setViewId(item.id);
-          const edit = () => onEdit(item.id);
-          const confirmDelete = () => {
-            setDeleteError("");
-            setDeleteId(item.id);
-          };
-          return (
-            <Space aria-label={`${item.iacuc}操作`} className="quantity-saved-row-actions" size={8}>
-              <Button color="blue" variant="filled" disabled={blocked} onClick={preview}>
-                预览
-              </Button>
-              <Button type="primary" disabled={writeDisabled} onClick={edit}>
-                编辑
-              </Button>
-              <Button danger disabled={writeDisabled} onClick={confirmDelete}>
-                删除
-              </Button>
-            </Space>
-          );
-        },
-      },
-    ],
-    [
-      allFilteredSelected,
-      items,
-      mobile,
-      filters,
-      iacucExpiryByCode,
-      blocked,
-      onEdit,
-      params,
-      selectedIds,
-      selectingAll,
-      setFilters,
-      setPage,
-      setSort,
-      toggle,
-      toggleAll,
-      total,
-    ],
-  );
+  const confirmDelete = useCallback((id: string) => {
+    setDeleteError("");
+    setDeleteId(id);
+  }, []);
+  const columns = useSavedQuantityColumns({
+    listState,
+    selection,
+    items,
+    selectedIds,
+    allFilteredSelected,
+    mobile,
+    onEdit,
+    onPreview: setViewId,
+    onDelete: confirmDelete,
+  });
 
   const showBatch = Boolean(selected.length || printPending || pdfExport.isExporting || attachmentExport.isExporting);
   async function printSelected() {
@@ -479,15 +339,6 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
     </>
   );
 });
-
-function IacucExpiryTag({ endDate }: { endDate: string }) {
-  const { color, label } = iacucExpiryStatus(endDate);
-  return <Tag color={color}>{label}</Tag>;
-}
-
-function formatTime(value: string) {
-  return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "-";
-}
 
 function exportProgress(completed = 0, total = 0) {
   return total > 1 ? `正在导出 ${completed}/${total}` : "正在生成…";
