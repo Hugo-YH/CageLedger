@@ -11,6 +11,7 @@ import { createButtonConfig, createTheme } from "../../../theme/visual-system.mj
 import { useResolvedTheme } from "../../state/ui";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useMobileMotion } from "../../hooks/useMobileMotion";
+import { useMobileViewport } from "./mobileViewport";
 
 dayjs.locale("zh-cn");
 
@@ -22,6 +23,7 @@ export function AntdProvider({ children }: PropsWithChildren) {
   const [motionReady, setMotionReady] = useState(false);
   useEffect(() => setMotionReady(true), []);
   const mobile = useIsMobileLayout();
+  useMobileViewport(mobile);
   const config = useMemo(
     () => createTheme(resolvedTheme, { mobile, motion: motionReady && !reducedMotion }),
     [mobile, motionReady, reducedMotion, resolvedTheme],
@@ -42,7 +44,7 @@ export function AntdProvider({ children }: PropsWithChildren) {
           styles: {
             root: {
               maxWidth: "calc(100vw - 32px)",
-              maxHeight: mobile ? "calc(100dvh - 120px)" : "calc(100dvh - 104px)",
+              maxHeight: mobile ? "calc(var(--cl-visual-height, 100dvh) - 120px)" : "calc(100dvh - 104px)",
               overflowY: "auto",
               overflowWrap: "anywhere",
             },

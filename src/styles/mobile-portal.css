@@ -1,0 +1,150 @@
+.mobile-settings-accounts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+@media (width < 768px) {
+  .mobile-login-form,
+  .mobile-settings-form,
+  .mobile-researcher-form {
+    --border-top: none;
+    --border-bottom: none;
+    --border-inner: none;
+    --padding-left: 0;
+    --padding-right: 0;
+  }
+
+  .mobile-login-form .adm-list,
+  .mobile-settings-form .adm-list,
+  .mobile-researcher-form .adm-list,
+  .mobile-settings-metrics,
+  .mobile-settings-racks .adm-list,
+  .mobile-settings-accounts .adm-list {
+    --padding-left: 0;
+    --padding-right: 0;
+  }
+
+  .mobile-login-form .adm-form-footer {
+    padding-inline: 0;
+  }
+
+  .mobile-settings-panel,
+  .mobile-settings-panel .adm-card-header-title,
+  .mobile-settings-form .adm-list-item-content-main,
+  .mobile-researcher-details,
+  .mobile-researcher-form .adm-list-item-content-main {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-settings-panel .adm-card-header {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .mobile-settings-panel .adm-selector-item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--cl-action-height-mobile);
+    padding: var(--space-2);
+  }
+
+  .mobile-settings-form .compact-form-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .mobile-settings-form .adm-list-item-content-main > div > label {
+    display: block;
+    margin-bottom: var(--space-2);
+    color: var(--app-text);
+  }
+
+  .mobile-settings-form .adm-checkbox,
+  .mobile-settings-allowlist .adm-checkbox {
+    min-height: var(--cl-action-height-mobile);
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-settings-form .adm-checkbox-content,
+  .mobile-settings-allowlist .adm-checkbox-content {
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .mobile-settings-error {
+    color: var(--danger-text);
+  }
+
+  .mobile-settings-account-heading {
+    padding-inline: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    line-height: 24px;
+    font-size: 14px;
+  }
+
+  .mobile-settings-account-heading > span > span {
+    display: block;
+  }
+
+  .mobile-settings-accounts .adm-collapse-panel-content .adm-list-item-content-main {
+    min-width: 0;
+  }
+
+  .mobile-settings-accounts .adm-collapse-panel-content .adm-list-item {
+    padding-inline: 0;
+  }
+
+  .mobile-settings-accounts {
+    gap: 0;
+  }
+
+  .mobile-settings-racks .adm-list-item-content-main,
+  .mobile-settings-panel .adm-list-item-content-main {
+    min-width: 0;
+  }
+
+  .mobile-settings-allowlist .adm-list {
+    max-height: min(40dvh, 320px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  [data-ui="workspace"] .mobile-settings-import,
+  [data-ui="workspace"] .mobile-settings-import .ant-upload-select {
+    display: block;
+    width: 100%;
+    margin-top: var(--space-2);
+  }
+
+  .mobile-settings-status .adm-list-item-content-main {
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  .mobile-settings-status .adm-list-item-description {
+    font-weight: 400;
+  }
+
+  .mobile-settings-metrics .adm-list-item-content-main {
+    font-size: 14px;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mobile-settings-panel .principal-type-action {
+    width: 100%;
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .mobile-settings-panel .principal-type-action .adm-button {
+    flex: 1 1 auto;
+  }
+}

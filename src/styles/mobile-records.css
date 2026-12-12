@@ -1,0 +1,381 @@
+/* One column on phones. Existing domain callbacks still own each cell and action. */
+.mobile-record-list {
+  --record-gap: var(--cl-space-3, 12px);
+
+  display: grid;
+  gap: var(--record-gap);
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--text);
+}
+
+.mobile-record-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 2px 0 4px;
+  scrollbar-width: thin;
+}
+
+.mobile-record-filters > div {
+  flex: none;
+}
+
+.mobile-record-filters .adm-button,
+.mobile-pager .adm-button,
+.mobile-filter-panel .adm-button,
+.mobile-filter-actions .adm-button,
+.mobile-record-actions .adm-button {
+  --border-radius: var(--cl-radius-control, 8px);
+
+  min-height: var(--cl-action-height-mobile);
+  min-width: var(--cl-action-height-mobile);
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.mobile-record-select {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.mobile-select-record.adm-checkbox {
+  --font-size: 14px;
+  --icon-size: 22px;
+
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding-inline: 10px;
+}
+
+.mobile-record-items.adm-list {
+  --border-top: none;
+  --border-bottom: none;
+  --border-inner: none;
+  --padding-left: 0;
+  --padding-right: 0;
+  --font-size: 14px;
+}
+
+.mobile-record-items > .adm-list-body {
+  background: transparent;
+}
+
+.mobile-record-items > .adm-list-body > .adm-list-body-inner > .adm-list-item {
+  background: transparent;
+}
+
+.mobile-record-items > .adm-list-body > .adm-list-body-inner > .adm-list-item > .adm-list-item-content {
+  padding-inline-end: 0;
+}
+
+.mobile-record-items
+  > .adm-list-body
+  > .adm-list-body-inner
+  > .adm-list-item
+  > .adm-list-item-content
+  > .adm-list-item-content-main {
+  padding-block: 0 var(--record-gap);
+}
+
+.mobile-record.adm-card {
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.mobile-record .adm-card-body {
+  padding-block: 10px;
+  color: var(--text);
+}
+
+.mobile-record-heading {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.mobile-record-heading > div {
+  min-width: 0;
+}
+
+.mobile-record-heading > .mobile-select-record {
+  flex-shrink: 0;
+  margin-inline-start: -10px;
+}
+
+.mobile-record dl {
+  margin: 0;
+  font-size: 14px;
+}
+
+.mobile-record-value {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding-block: 4px;
+}
+
+.mobile-record-value dt {
+  color: var(--muted);
+  flex: none;
+  max-width: 42%;
+}
+
+.mobile-record-value dd {
+  text-align: end;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
+.mobile-record-actions,
+.mobile-pager,
+.mobile-filter-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.mobile-record-actions {
+  border-top: 1px solid var(--card-border);
+  padding-block-start: 6px;
+  margin-block-start: 8px;
+  justify-content: space-between;
+}
+
+.mobile-record-actions > div {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+[data-ui="mobile-record-list"] .mobile-record-actions .ant-space {
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.mobile-record-actions .adm-button {
+  padding-inline: 8px;
+}
+
+.mobile-pager {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-filter-actions {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 12px;
+}
+
+.mobile-filter-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-height: min(280px, 48dvh);
+  align-content: start;
+}
+
+.mobile-filter-panel .adm-check-list-item {
+  overflow-wrap: anywhere;
+}
+
+.mobile-filter-panel small {
+  color: var(--muted);
+}
+
+.mobile-list-skeleton {
+  padding-block: 12px;
+}
+
+.mobile-list-skeleton .adm-skeleton {
+  --border-radius: 6px;
+
+  margin-bottom: 10px;
+}
+
+@media (width < 768px) {
+  :is(.table-wrap, .ant-table-region):has(> [data-ui="mobile-record-list"]) {
+    border: 0;
+    background: transparent;
+    min-width: 0;
+    overflow: visible;
+  }
+
+  [data-ui="workspace"] .ant-table-wrapper:has(.ant-table-content[style*="overflow"])::before {
+    content: "左右滑动查看完整表格";
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    padding-block: 4px;
+  }
+}
+
+.mobile-record-list[data-density="small"] {
+  --record-gap: 8px;
+}
+
+.mobile-record-list[data-density="small"] .mobile-record-value {
+  padding-block: 1px;
+}
+
+.mobile-record-list[data-density="small"] .mobile-record .adm-card-body {
+  padding-block: 6px;
+}
+
+.mobile-options.adm-popup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(84dvh, var(--cl-visual-height, 100dvh));
+  padding: 0 14px;
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+}
+
+.mobile-options-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.mobile-options .adm-list-item-content {
+  min-height: 48px;
+  overflow-wrap: anywhere;
+}
+
+[data-ui="mobile-field-trigger"].adm-button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.intake-touch-section.adm-list {
+  --font-size: 15px;
+  --padding-left: 0;
+  --padding-right: 0;
+  --border-top: none;
+  --border-bottom: none;
+
+  margin-block-end: 14px;
+}
+
+.intake-touch-section .adm-list-header {
+  color: var(--text);
+  padding-inline: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+[data-ui="workspace"] .intake-touch-section .ant-row > .ant-col {
+  flex: 0 0 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.intake-touch-field .adm-list-item-title {
+  font-size: 14px;
+  color: var(--text);
+  padding-bottom: 6px;
+}
+
+.intake-touch-field .adm-selector-item {
+  min-height: 44px;
+}
+
+.intake-touch-field [role="alert"],
+.intake-touch-required {
+  color: var(--adm-color-danger);
+}
+
+.mobile-record-list .technical-service-row-field-label {
+  display: none;
+}
+
+.mobile-record-list .technical-service-row-added {
+  animation: technical-service-row-added var(--motion-base) var(--ease-out) both;
+}
+
+.mobile-record-list .technical-service-row-saved {
+  animation: technical-service-row-saved var(--motion-slow) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-record-list :is(.technical-service-row-added, .technical-service-row-saved) {
+    animation: none;
+  }
+}
+
+/* The library hides its native controls. Keep keyboard access and the implicit
+   label, without placing a transparent click target over any embedded link. */
+:is(.adm-checkbox, .adm-radio) {
+  position: relative;
+}
+
+.adm-checkbox > input[type="checkbox"],
+.adm-radio > input[type="radio"] {
+  display: block;
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+}
+
+:is(.adm-checkbox, .adm-radio):has(input:focus-visible) {
+  outline: 2px solid var(--adm-color-primary);
+  outline-offset: 2px;
+}
+
+.mobile-filter-trigger.adm-button-default {
+  --color: var(--text);
+  --border-color: var(--card-border);
+  --background-color: var(--surface);
+}
+
+.mobile-stages-table {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.mobile-stages-table > div {
+  min-width: 720px;
+}
+
+.mobile-scroll-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mobile-record-list .mobile-scroll-hint {
+  margin-bottom: -6px;
+}
+
+.mobile-cell-text.adm-button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: 0;
+  text-align: inherit;
+  font: inherit;
+  color: var(--primary-text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+[data-ui="workspace"] .adm-tabs-tab {
+  min-height: 44px;
+}

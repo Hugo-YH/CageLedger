@@ -1,8 +1,11 @@
 import { Spin } from "antd";
+import { DotLoading } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useEffect, useState } from "react";
 
 /** In-flow feedback; never places an interaction-blocking mask over retained rows. */
 export function ListRefreshStatus({ active }: { active: boolean }) {
+  const mobile = useIsMobileLayout();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (!active) {
@@ -24,7 +27,7 @@ export function ListRefreshStatus({ active }: { active: boolean }) {
     >
       {shown ? (
         <>
-          <Spin size="small" />
+          {mobile ? <DotLoading color="primary" /> : <Spin size="small" />}
           <span>正在更新，暂显示上次结果</span>
         </>
       ) : null}

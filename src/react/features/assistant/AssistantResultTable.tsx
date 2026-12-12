@@ -1,4 +1,5 @@
-import { Alert, Button, Card, Flex, Table, Typography, type TableColumnsType } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Flex, Table, Typography, type TableColumnsType } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import type { AssistantQueryResult, AssistantTarget } from "../../../contracts/assistant";

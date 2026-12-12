@@ -107,3 +107,18 @@ export function dateFilterTreeState(nodes: DateFilterNode[], values: string[]) {
   nodes.forEach(visit);
   return { checked, halfChecked, branches };
 }
+
+export interface FilterableColumnTitleProps {
+  label: string;
+  values: string[];
+  options: TableFilterOption[];
+  dateHierarchy?: DateFilterHierarchy;
+  normalizeSearchText?: (text: string) => string;
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
+  filterable?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onSort: () => void;
+  onFilter: (values: string[]) => void;
+}

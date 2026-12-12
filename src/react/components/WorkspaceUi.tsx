@@ -1,5 +1,9 @@
+import { ResponsivePagination as Pagination } from "./ui/ResponsivePagination";
 import { ActionIcon } from "./ui/ActionIcon";
-import { Alert, Button, Flex, Pagination, Space, Typography } from "antd";
+import { ErrorBlock } from "antd-mobile";
+import { useIsMobileLayout } from "../hooks/useIsMobileLayout";
+import { ResponsiveButton as Button } from "./ui/ResponsiveButton";
+import { Alert, Flex, Space, Typography } from "antd";
 import { EmptyState } from "./ui/EmptyState";
 import { Modal } from "./ui/Modal";
 import { CloseOutlined } from "@ant-design/icons";
@@ -31,6 +35,17 @@ export function WorkspaceToolbar({
 }
 
 export function PageState({ title, detail, retry }: { title: string; detail?: string; retry?: () => void }) {
+  const mobile = useIsMobileLayout();
+  if (mobile && retry)
+    return (
+      <div role="alert">
+        <ErrorBlock status="default" title={title} description={detail}>
+          <Button icon={<ActionIcon name="refresh" />} onClick={retry}>
+            重新加载
+          </Button>
+        </ErrorBlock>
+      </div>
+    );
   if (retry) {
     return (
       <Alert
@@ -118,6 +133,7 @@ export function ModalShell({
 
   return (
     <Modal
+      aria-label={ariaLabel}
       centered
       closable={false}
       footer={null}

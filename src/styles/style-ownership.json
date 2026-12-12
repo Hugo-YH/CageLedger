@@ -28,7 +28,12 @@
     "src/styles/features/project-home.css",
     "src/styles/features/quarantine.css",
     "src/styles/features/technical-services.css",
-    "src/styles/features/researchers.css"
+    "src/styles/features/researchers.css",
+    "src/styles/mobile-records.css",
+    "src/styles/mobile-command.css",
+    "src/styles/mobile-overlay.css",
+    "src/styles/mobile-fieldwork.css",
+    "src/styles/mobile-portal.css"
   ],
   "stylesheets": {
     "src/styles/features/researchers.css": {
@@ -202,6 +207,26 @@
         ".inspection-detail-modal",
         ".inspection-image-dialog"
       ]
+    },
+    "src/styles/mobile-records.css": {
+      "owner": "mobile-records",
+      "status": "complete"
+    },
+    "src/styles/mobile-command.css": {
+      "owner": "mobile-command",
+      "status": "complete"
+    },
+    "src/styles/mobile-overlay.css": {
+      "owner": "mobile-overlay",
+      "status": "complete"
+    },
+    "src/styles/mobile-fieldwork.css": {
+      "owner": "mobile-fieldwork",
+      "status": "complete"
+    },
+    "src/styles/mobile-portal.css": {
+      "owner": "mobile-portal",
+      "status": "complete"
     }
   },
   "componentFamilies": {

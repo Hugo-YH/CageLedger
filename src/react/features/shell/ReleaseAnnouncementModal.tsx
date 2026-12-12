@@ -1,5 +1,6 @@
 import { CalendarOutlined, CheckCircleOutlined } from "@ant-design/icons";
-import { Alert, Button, Collapse, Flex, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Collapse, Flex, Space, Tag, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
 import { useEffect, useRef, useState } from "react";
 

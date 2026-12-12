@@ -1,5 +1,6 @@
 import { EyeInvisibleOutlined, EyeOutlined } from "@ant-design/icons";
-import { Button, ConfigProvider, Input } from "antd";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
+import { ConfigProvider, Input } from "antd";
 import type { InputProps, InputRef } from "antd";
 import type { PasswordProps } from "antd/es/input/Password";
 import type { TextAreaProps, TextAreaRef } from "antd/es/input/TextArea";
@@ -11,6 +12,14 @@ import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { mobileFieldProps, syncNativeField } from "./mobileFieldAttributes";
 
 type TextElement = HTMLInputElement | HTMLTextAreaElement;
+
+function syncField(native: TextElement | undefined | null, props: InputProps | TextAreaProps) {
+  if (!native) return;
+  syncNativeField(native, props);
+  native.required = Boolean(props.required);
+  if (props.title === undefined) native.removeAttribute("title");
+  else native.title = props.title;
+}
 
 const mobileFieldStyle = { "--font-size": "var(--cl-input-font-size-mobile)", "--placeholder-color": "var(--muted)" };
 
@@ -35,6 +44,7 @@ const supportedInputProps = new Set([
   "disabled",
   "required",
   "readOnly",
+  "title",
   "autoComplete",
   "autoFocus",
   "inputMode",
@@ -71,26 +81,11 @@ export function ResponsiveInput({ ref, ...props }: InputProps & { ref?: Ref<Inpu
 }
 
 function MobileTextField({ ref, ...props }: InputProps & { ref?: Ref<InputRef> }) {
-  const {
-    onChange,
-    onPressEnter,
-    className,
-    style,
-    status,
-    value,
-    defaultValue,
-    disabled,
-    required,
-    min,
-    max,
-    ...input
-  } = props;
+  const { onChange, onPressEnter, className, style, status, value, defaultValue, disabled, min, max, ...input } = props;
   const field = useRef<React.ComponentRef<typeof MobileInput>>(null);
   const { componentDisabled } = ConfigProvider.useConfig();
   useLayoutEffect(() => {
-    const native = field.current?.nativeElement;
-    syncNativeField(native, props);
-    if (native) native.required = Boolean(required);
+    syncField(field.current?.nativeElement, props);
   });
   useImperativeHandle(
     ref,
@@ -149,26 +144,14 @@ function ResponsiveTextArea({ ref, ...props }: TextAreaProps & { ref?: Ref<TextA
 }
 
 function MobileTextAreaField({ ref, ...props }: TextAreaProps & { ref?: Ref<TextAreaRef> }) {
-  const {
-    onChange,
-    onPressEnter,
-    className,
-    style,
-    status,
-    value,
-    defaultValue,
-    disabled,
-    showCount,
-    required,
-    ...input
-  } = props;
+  const { onChange, onPressEnter, className, style, status, value, defaultValue, disabled, showCount, ...input } =
+    props;
   const field = useRef<React.ComponentRef<typeof MobileTextArea>>(null);
   const { componentDisabled } = ConfigProvider.useConfig();
   useLayoutEffect(() => {
     const native = field.current?.nativeElement;
-    syncNativeField(native, props);
+    syncField(native, props);
     if (native) {
-      native.required = Boolean(required);
       if (props.maxLength === undefined) native.removeAttribute("maxlength");
       else native.maxLength = props.maxLength;
     }

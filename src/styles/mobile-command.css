@@ -1,0 +1,292 @@
+/* Touch controls only. Desktop toolbars keep the shared sticky owner and spacing. */
+.mobile-command-title.adm-nav-bar {
+  --height: auto;
+
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+}
+
+.mobile-command-title .adm-nav-bar-left {
+  display: none;
+}
+
+.mobile-command-title .adm-nav-bar-right {
+  flex: none;
+}
+
+.mobile-command-title .adm-nav-bar-title {
+  min-width: 0;
+  padding: 0;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mobile-command-heading {
+  margin: 0;
+  color: var(--text);
+  font-size: min(var(--text-2xl), 6.4vw);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-strong);
+}
+
+.mobile-command[data-title-size="section"] .mobile-command-heading {
+  font-size: var(--text-lg);
+  line-height: var(--leading-section);
+}
+
+.mobile-command-actions,
+.mobile-command-context,
+.mobile-command-row,
+.mobile-command-selected,
+.mobile-command-list-tools,
+.mobile-command-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.mobile-command-actions > *,
+.mobile-command-context > *,
+.mobile-command-row > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.mobile-command-context {
+  flex: 1 1 auto;
+}
+
+.mobile-command-context:empty,
+.mobile-command-fields[hidden] {
+  display: none;
+}
+
+.mobile-command-selected {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.mobile-command-tag.adm-tag {
+  --border-radius: var(--radius-tag);
+
+  padding: 2px 6px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-section);
+  white-space: normal;
+}
+
+.mobile-command-button.adm-button,
+.mobile-command-list-controls .adm-button {
+  --adm-button-border-radius: var(--cl-radius-control);
+
+  min-height: var(--cl-action-height-mobile);
+  min-width: var(--cl-action-height-mobile);
+  max-width: 100%;
+  padding-inline: 12px;
+  font-size: var(--text-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+
+.mobile-command-button.adm-button-primary:not(.adm-button-fill-none, .adm-button-fill-outline) {
+  --color: var(--primary-control);
+  --text-color: var(--cl-color-inverse);
+}
+
+.mobile-command-button.adm-button.adm-button-fill-none[data-variant="filled"] {
+  --background-color: var(--primary-soft);
+  --text-color: var(--primary-text);
+}
+
+.mobile-command-button.adm-button[data-variant="filled"][data-tone="purple"] {
+  --background-color: var(--cl-color-reserved-bg);
+  --text-color: var(--cl-color-reserved-text);
+}
+
+.mobile-command-button.adm-button[data-variant="filled"].adm-button-danger {
+  --background-color: var(--danger-soft);
+  --text-color: var(--danger-text);
+}
+
+.mobile-command-button.adm-button[data-variant="dashed"] {
+  --border-style: dashed;
+}
+
+.mobile-command-button[data-icon-button],
+.mobile-command-row .mobile-command-button,
+.mobile-command-list-controls .adm-button {
+  padding-inline: 10px;
+}
+
+.mobile-command-button > span,
+.mobile-command-button .adm-button-loading-wrapper,
+.mobile-command-sheet-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.mobile-command-icon {
+  flex: none;
+  line-height: 1;
+}
+
+.mobile-command-button:focus-visible,
+.mobile-command-list-controls .adm-button:focus-visible,
+.mobile-command-sheet [role="menuitem"]:focus-visible {
+  outline: 2px solid var(--primary-text);
+  outline-offset: -2px;
+}
+
+.mobile-command-list-tools {
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.mobile-command-list-controls .adm-button[aria-pressed="true"] {
+  --background-color: var(--primary-soft);
+  --text-color: var(--primary-text);
+
+  font-weight: var(--weight-strong);
+}
+
+.mobile-command-chips {
+  margin-block-start: var(--space-2);
+}
+
+.mobile-command-filter-toggle.adm-button {
+  margin-block-end: var(--space-2);
+  background: var(--surface);
+  color: var(--primary-text);
+}
+
+.mobile-command-popup .adm-popup-body {
+  border-start-start-radius: var(--radius-panel);
+  border-start-end-radius: var(--radius-panel);
+}
+
+.mobile-command-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(90dvh - env(safe-area-inset-top));
+  color: var(--text);
+  background: var(--surface-overlay);
+  overflow-wrap: anywhere;
+}
+
+.mobile-command-sheet .adm-action-sheet-extra {
+  color: var(--text);
+  text-align: center;
+}
+
+.mobile-command-sheet-header {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.mobile-command-sheet .adm-action-sheet-button-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mobile-command-sheet .adm-action-sheet-button-item {
+  min-height: var(--cl-action-height-mobile);
+  padding-block: 12px;
+  padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
+}
+
+.mobile-command-sheet .adm-action-sheet-cancel {
+  flex: none;
+  background: var(--bg);
+}
+
+.mobile-command-sheet-action {
+  gap: var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.mobile-command-sheet-action > :first-child {
+  flex: none;
+}
+
+/* Reserve the two sides of the TabBar for commands. These are actions,
+   so they keep real button semantics outside the tablist. */
+@media (width < 768px) {
+  [data-ui="mobile-navigation"] {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
+  body:has([data-ui="mobile-page-actions"]) [data-ui="mobile-navigation"] {
+    padding-inline-start: calc(58px + env(safe-area-inset-left));
+  }
+
+  body:has([data-ui="mobile-assistant"]) [data-ui="mobile-navigation"] {
+    padding-inline-end: calc(52px + env(safe-area-inset-right));
+  }
+
+  [data-ui="mobile-navigation"] .adm-tab-bar-wrap {
+    min-height: 55px;
+  }
+
+  .adm-button:is([data-ui="mobile-page-actions"]:not([data-icon-only]), [data-ui="mobile-assistant"]) {
+    position: fixed;
+    inset-block-end: env(safe-area-inset-bottom);
+    z-index: var(--z-float);
+    height: 55px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    color: var(--muted);
+    background: transparent;
+    font-size: 10px;
+    line-height: 15px;
+  }
+
+  .adm-button:is([data-ui="mobile-page-actions"]:not([data-icon-only]), [data-ui="mobile-assistant"]) > span {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .adm-button:is([data-ui="mobile-page-actions"], [data-ui="mobile-assistant"]) .mobile-command-icon {
+    font-size: 22px;
+    line-height: 24px;
+  }
+
+  .adm-button[data-ui="mobile-assistant"] {
+    inset-inline-end: env(safe-area-inset-right);
+    width: 52px;
+  }
+
+  .adm-button[data-ui="mobile-page-actions"]:not([data-icon-only]) {
+    inset-inline-start: env(safe-area-inset-left);
+    width: 58px;
+    color: var(--primary-text);
+  }
+
+  body:has([data-cage-map-fullscreen]) :is([data-ui="mobile-navigation"], [data-ui="mobile-assistant"]) {
+    display: none !important;
+  }
+}
+
+@media print {
+  :is([data-ui="mobile-page-actions"], [data-ui="mobile-assistant"]) {
+    display: none !important;
+  }
+}

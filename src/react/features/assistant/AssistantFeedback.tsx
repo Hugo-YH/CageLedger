@@ -1,5 +1,6 @@
 import { MessageOutlined } from "@ant-design/icons";
-import { Button, type GetRef } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { type GetRef } from "antd";
 import { useRef, useState } from "react";
 
 import type { AssistantAnswer, AssistantRoom, AssistantSummary } from "../../../contracts/assistant";

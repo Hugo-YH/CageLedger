@@ -1,4 +1,5 @@
-import { Button, Input } from "antd";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
+import { Input } from "antd";
 import type { SearchProps } from "antd/es/input/Search";
 import { SearchBar } from "antd-mobile";
 import { useLayoutEffect, useRef, useState } from "react";

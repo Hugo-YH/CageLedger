@@ -1,5 +1,8 @@
 import { ActionIcon } from "./ActionIcon";
 import { Button, Flex, Segmented, Tag, Typography } from "antd";
+import { CloseOutlined } from "@ant-design/icons";
+import { Button as MobileButton } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 export type ListDensity = "middle" | "small";
 
@@ -33,6 +36,60 @@ export function ListViewControls({
   disabled?: boolean;
 }) {
   const applied = Object.entries(filters).filter(([, values]) => values.length);
+  const mobile = useIsMobileLayout();
+  function clear(key: string) {
+    const next = { ...filters };
+    delete next[key];
+    onFiltersChange(next);
+  }
+  function caption(key: string, values: string[]) {
+    return `${labels[key] || key}：${values.map((value) => valueLabels?.[key]?.[value] ?? value).join("、")}`;
+  }
+  if (mobile) {
+    return (
+      <div className="app-list-view-controls mobile-command-list-controls">
+        <div className="mobile-command-list-tools">
+          {applied.length ? (
+            <MobileButton fill="none" color="primary" disabled={disabled} onClick={() => onFiltersChange({})}>
+              <ActionIcon name="clear" /> 清除全部筛选
+            </MobileButton>
+          ) : (
+            <span>全部结果</span>
+          )}
+          <div role="group" aria-label="列表密度">
+            {(["middle", "small"] as const).map((value) => (
+              <MobileButton
+                key={value}
+                fill="none"
+                size="small"
+                aria-pressed={density === value}
+                onClick={() => onDensity(value)}
+              >
+                {value === "middle" ? "标准" : "紧凑"}
+              </MobileButton>
+            ))}
+          </div>
+        </div>
+        {applied.length > 0 && (
+          <div className="mobile-command-chips" role="group" aria-label="已应用筛选">
+            {applied.map(([key, values]) => (
+              <MobileButton
+                key={key}
+                fill="outline"
+                size="small"
+                color="primary"
+                disabled={disabled}
+                onClick={() => clear(key)}
+                aria-label={`清除筛选 ${caption(key, values)}`}
+              >
+                {caption(key, values)} <CloseOutlined aria-hidden />
+              </MobileButton>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <Flex align="center" justify="space-between" gap={12} wrap className="app-list-view-controls">
       <Flex align="center" gap={8} wrap aria-label="已应用筛选" data-applied-filters={Boolean(applied.length)}>
@@ -42,13 +99,9 @@ export function ListViewControls({
             style={{ maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", marginInlineEnd: 0 }}
             key={key}
             closable={!disabled}
-            onClose={() => {
-              const next = { ...filters };
-              delete next[key];
-              onFiltersChange(next);
-            }}
+            onClose={() => clear(key)}
           >
-            {labels[key] || key}：{values.map((value) => valueLabels?.[key]?.[value] ?? value).join("、")}
+            {caption(key, values)}
           </Tag>
         ))}
         {applied.length ? (

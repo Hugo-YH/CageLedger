@@ -1,4 +1,4 @@
-import { Button } from "antd";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
 import type { ButtonProps } from "antd";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -7,13 +7,7 @@ type ButtonRef = React.ComponentRef<typeof Button>;
 
 export function MobileFieldTrigger({ children, ...props }: ButtonProps & { ref?: React.Ref<ButtonRef> }) {
   return (
-    <Button
-      block
-      aria-haspopup="dialog"
-      data-ui="mobile-field-trigger"
-      styles={{ content: { overflow: "hidden", textOverflow: "ellipsis" } }}
-      {...props}
-    >
+    <Button block aria-haspopup="dialog" data-ui="mobile-field-trigger" {...props}>
       {children}
     </Button>
   );
@@ -54,9 +48,9 @@ export function MobileFieldPopup({
         target.click();
       }
       if (event.key !== "Tab") return;
-      const controls = [...container.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')].filter(
-        (element) => element.getClientRects().length && !element.closest('[aria-hidden="true"]'),
-      );
+      const controls = [
+        ...container.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled), [tabindex="0"]'),
+      ].filter((element) => element.getClientRects().length && !element.closest('[aria-hidden="true"]'));
       const first = controls[0];
       const last = controls.at(-1);
       if ((event.shiftKey && (target === first || target === container)) || (!event.shiftKey && target === last)) {

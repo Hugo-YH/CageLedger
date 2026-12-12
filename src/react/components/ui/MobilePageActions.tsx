@@ -1,7 +1,9 @@
 import { MoreOutlined } from "@ant-design/icons";
-import { Button, Dropdown, Spin } from "antd";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { ActionSheet, DotLoading } from "antd-mobile";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { ResponsiveButton } from "./ResponsiveButton";
+import { registerMobileOverlay } from "./mobileOverlayHistory";
 
 export type MobilePageAction = {
   key: string;
@@ -11,93 +13,165 @@ export type MobilePageAction = {
   disabled?: boolean;
   loading?: boolean;
   danger?: boolean;
+  pressed?: boolean;
 };
 
-export function MobilePageActions({
-  actions,
-  label,
-  iconOnly = false,
-  context,
-}: {
+interface SheetProps {
   actions: MobilePageAction[];
   label: string;
-  iconOnly?: boolean;
   context?: ReactNode;
+}
+
+// ActionSheet supplies role=option without a focus target or a keyboard model.
+// Bind the menu to this instance only, including the library's cancel action.
+function SheetHeader({
+  actions,
+  label,
+  context,
+  visible,
+  menuId,
+  close,
+}: SheetProps & { visible: boolean; menuId: string; close: () => void }) {
+  const header = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const menu = header.current?.closest<HTMLElement>(".adm-action-sheet");
+    if (!menu) return;
+    menu.inert = !visible;
+    if (!visible) return;
+    menu.id = menuId;
+    menu.setAttribute("role", "menu");
+    const items = [...menu.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"]')];
+    items.forEach((item, index) => {
+      item.setAttribute("role", "menuitem");
+      item.tabIndex = -1;
+      if (actions[index]?.loading) item.setAttribute("aria-busy", "true");
+      else item.removeAttribute("aria-busy");
+      if (actions[index]?.pressed) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    });
+    const enabled = items.filter((item) => item.getAttribute("aria-disabled") !== "true");
+    if (!enabled.some((item) => item === document.activeElement)) enabled[0]?.focus({ preventScroll: true });
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const index = enabled.findIndex((item) => item === document.activeElement);
+      const size = enabled.length;
+      if (event.key === "Escape") {
+        close();
+      } else if (event.key === " " || event.key === "Enter") {
+        const current = enabled[index];
+        if (!current) return;
+        // The cancel label wraps an anchor. Regular items are anchors.
+        (current.querySelector("a") ?? current).click();
+      } else {
+        const next: Record<string, number> = {
+          ArrowDown: (index + 1) % size,
+          ArrowUp: (index + size - 1) % size,
+          Tab: (index + size + (event.shiftKey ? -1 : 1)) % size,
+          Home: 0,
+          End: size - 1,
+        };
+        if (!Object.hasOwn(next, event.key)) return;
+        enabled[next[event.key]]?.focus();
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    menu.addEventListener("keydown", onKeyDown);
+    return () => menu.removeEventListener("keydown", onKeyDown);
+  }, [actions, visible, close, menuId]);
+  return (
+    <div ref={header} className="mobile-command-sheet-header">
+      <strong>{label}</strong>
+      {context}
+    </div>
+  );
+}
+
+export function MobileActionMenu({
+  actions,
+  label,
+  context,
+  floating = false,
+  iconOnly = false,
+  buttonLabel,
+  disabled,
+  loading,
+  icon,
+}: SheetProps & {
+  floating?: boolean;
+  iconOnly?: boolean;
+  buttonLabel?: string;
+  disabled?: boolean;
+  loading?: boolean;
+  icon?: ReactElement;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
-  const items = actions.map((action) => ({
-    "aria-busy": action.loading,
-    key: action.key,
-    label: action.label,
-    icon: action.loading ? <Spin size="small" /> : action.icon,
-    danger: action.danger,
-    disabled: action.disabled || action.loading,
-  }));
-
-  useLayoutEffect(() => {
-    if (open || !restoreFocus.current) return;
-    restoreFocus.current = false;
-    trigger.current?.focus({ preventScroll: true });
-  }, [open]);
-
-  function closeWithEscape(event: KeyboardEvent<HTMLElement>) {
-    if (!open || event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    restoreFocus.current = true;
+  const menuId = useId();
+  const close = useCallback(() => {
     setOpen(false);
-  }
-
-  return createPortal(
-    <Dropdown
-      // Move keyboard focus into the menu only after the user opens it.
-      // eslint-disable-next-line jsx-a11y/no-autofocus
-      autoFocus
-      classNames={{ root: "app-mobile-page-actions-menu", item: "app-mobile-page-actions-item" }}
-      destroyOnHidden
-      menu={{
-        "aria-label": label,
-        className: "app-mobile-page-actions-list",
-        onKeyDownCapture: closeWithEscape,
-        items: context
-          ? [
-              {
-                type: "group",
-                label: <div className="app-mobile-page-actions-context">{context}</div>,
-                children: items,
-              },
-            ]
-          : items,
-        onClick: ({ key }) => {
+    trigger.current?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const overlay = registerMobileOverlay(close);
+    return () => overlay.dispose();
+  }, [open, close]);
+  const caption = floating ? "本页操作" : (buttonLabel ?? "更多");
+  return (
+    <>
+      <ResponsiveButton
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-haspopup="menu"
+        aria-label={floating ? caption : label}
+        data-icon-only={iconOnly ? "true" : undefined}
+        data-ui={floating ? "mobile-page-actions" : undefined}
+        disabled={disabled}
+        loading={loading}
+        icon={icon ?? <MoreOutlined aria-hidden />}
+        ref={trigger}
+        onClick={() => setOpen(!open)}
+        shape={iconOnly ? "circle" : floating ? "round" : "default"}
+      >
+        {iconOnly ? null : caption}
+      </ResponsiveButton>
+      <ActionSheet
+        visible={open}
+        destroyOnClose
+        safeArea
+        aria-label={label}
+        className="mobile-command-sheet"
+        popupClassName="mobile-command-popup"
+        extra={
+          <SheetHeader actions={actions} label={label} context={context} visible={open} menuId={menuId} close={close} />
+        }
+        cancelText="取消"
+        onClose={close}
+        actions={actions.map((action) => ({
+          key: action.key,
+          text: (
+            <span className="mobile-command-sheet-action">
+              <span aria-hidden>{action.loading ? <DotLoading color="currentColor" /> : action.icon}</span>
+              {action.label}
+            </span>
+          ),
+          disabled: action.disabled || action.loading,
+          danger: action.danger,
+          bold: action.pressed,
+        }))}
+        onAction={({ key }) => {
           const action = actions.find((item) => item.key === key);
           const button = trigger.current;
-          if (!button || !action || action.disabled || action.loading) return;
-          setOpen(false);
-          button.focus({ preventScroll: true });
+          if (!open || !button || !action || action.disabled || action.loading) return;
+          close();
           action.onClick(button);
-        },
-      }}
-      onOpenChange={setOpen}
-      open={open}
-      placement="topLeft"
-      trigger={["click"]}
-    >
-      <Button
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label="本页操作"
-        data-icon-only={iconOnly || undefined}
-        data-ui="mobile-page-actions"
-        icon={<MoreOutlined aria-hidden />}
-        onKeyDownCapture={closeWithEscape}
-        ref={trigger}
-        shape={iconOnly ? "circle" : "round"}
-      >
-        {iconOnly ? null : "本页操作"}
-      </Button>
-    </Dropdown>,
-    document.body,
+        }}
+      />
+    </>
   );
+}
+
+export function MobilePageActions(props: SheetProps & { iconOnly?: boolean }) {
+  return createPortal(<MobileActionMenu {...props} floating />, document.body);
 }

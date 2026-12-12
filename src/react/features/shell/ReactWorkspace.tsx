@@ -24,7 +24,8 @@ import {
   TeamOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
-import { Button, Layout, Menu, Tooltip, Typography, type MenuProps } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Layout, Menu, Tooltip, Typography, type MenuProps } from "antd";
 import {
   lazy,
   memo,

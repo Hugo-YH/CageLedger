@@ -1,5 +1,6 @@
 import { formatPersonNames } from "../../domain/personNames";
-import { Button, Tooltip, type GetRef } from "antd";
+import { ResponsiveButton as Button } from "./ui/ResponsiveButton";
+import { Tooltip, type GetRef } from "antd";
 import { createContext, useContext, useLayoutEffect, useRef, type PropsWithChildren } from "react";
 
 import { useCopyProjectPeople } from "../hooks/useCopyProjectPeople";

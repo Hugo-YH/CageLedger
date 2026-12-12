@@ -1,4 +1,5 @@
-import { Button, Popover, Tooltip as AntTooltip } from "antd";
+import { ResponsiveButton as Button } from "./ui/ResponsiveButton";
+import { Popover, Tooltip as AntTooltip } from "antd";
 import { QuestionCircleOutlined } from "@ant-design/icons";
 import type { ReactNode } from "react";
 

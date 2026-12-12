@@ -1,6 +1,7 @@
 import { ActionIcon } from "./ui/ActionIcon";
 import { Component, type PropsWithChildren } from "react";
-import { Button, Result } from "antd";
+import { ResponsiveButton as Button } from "./ui/ResponsiveButton";
+import { Result } from "antd";
 
 import { claimChunkRecovery } from "../state/chunkRecovery";
 import { recordDiagnosticError } from "../diagnostics/collector";

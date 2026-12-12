@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { observeViewportResize } from "../components/ui/mobileViewport";
 
 type ScrollScope = {
   bars: Set<HTMLElement>;
@@ -73,14 +74,12 @@ export function useCommandBarSticky(requested: boolean) {
       const observer = new ResizeObserver(schedule);
       observer.observe(bar);
       observer.observe(owner);
-      window.addEventListener("resize", schedule);
-      window.visualViewport?.addEventListener("resize", schedule);
+      const stopResize = observeViewportResize(schedule);
       measure();
       return () => {
         cancelAnimationFrame(frame);
         observer.disconnect();
-        window.removeEventListener("resize", schedule);
-        window.visualViewport?.removeEventListener("resize", schedule);
+        stopResize();
         scope.bars.delete(bar);
         delete bar.dataset.sticky;
         if (originalInset) bar.style.setProperty("--cl-command-bar-sticky-inset", originalInset);

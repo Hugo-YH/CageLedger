@@ -2,7 +2,8 @@ import { MessageOutlined } from "@ant-design/icons";
 import Bubble, { type BubbleItemType, type BubbleListProps } from "@ant-design/x/es/bubble";
 import Prompts from "@ant-design/x/es/prompts";
 import Welcome from "@ant-design/x/es/welcome";
-import { Alert, Button, Flex, Spin, Tag, Typography, theme, type GetRef } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Flex, Spin, Tag, Typography, theme, type GetRef } from "antd";
 import { useEffect, useRef } from "react";
 
 import type { AssistantQueryResult, AssistantRoom, AssistantTarget } from "../../../contracts/assistant";

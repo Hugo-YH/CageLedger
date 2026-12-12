@@ -4,6 +4,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useSyncExternalStore } from "
 
 import type { SessionResponse } from "../api/contracts";
 import { queryKeys } from "../api/queryKeys";
+import { isMobileViewport } from "./ui/useOverlayLayout";
 import {
   TaskFeedbackContext,
   type FeedbackLevel,
@@ -62,6 +63,7 @@ function createFeedbackOwner(
   const tasks = new Map<string, TaskItem>();
   const notices = new Set<string>();
   const messages = new Set<string>();
+  let clearToast: (() => void) | undefined;
   const live = () => active && isCurrent() === scope;
   const nextId = (kind: string) => `feedback:${scope}:${kind}:${sequence++}`;
   const showTask = (task: TaskItem) => {
@@ -132,17 +134,34 @@ function createFeedbackOwner(
           level,
           (content: string, key?: string) => {
             if (!live()) return;
-            const id = `feedback:${scope}:message:${key ?? content}`;
-            messages.add(id);
-            void message.open({
-              key: id,
-              type: level,
-              content,
-              duration: 3,
-              onClose: () => {
-                messages.delete(id);
-              },
-            });
+            const standardMessage = () => {
+              if (!live()) return;
+              const id = `feedback:${scope}:message:${key ?? content}`;
+              messages.add(id);
+              void message.open({
+                key: id,
+                type: level,
+                content,
+                duration: 3,
+                onClose: () => {
+                  messages.delete(id);
+                },
+              });
+            };
+            if (!isMobileViewport()) return standardMessage();
+            // Defer the mobile animation runtime until a touch session needs it.
+            // An expired session cannot present feedback after the chunk resolves.
+            void import("./ui/mobileToast").then(({ Toast }) => {
+              if (!live()) return;
+              clearToast = () => Toast.clear();
+              Toast.show({
+                position: "top",
+                maskClassName: "cl-mobile-toast",
+                maskClickable: true,
+                duration: 3000,
+                content: <span role={level === "error" ? "alert" : "status"}>{content}</span>,
+              });
+            }, standardMessage);
           },
         ]),
       ),
@@ -182,6 +201,8 @@ function createFeedbackOwner(
     },
     dispose() {
       active = false;
+      clearToast?.();
+      clearToast = undefined;
       tasks.clear();
       for (const id of notices) notification.destroy(id);
       for (const id of messages) message.destroy(id);

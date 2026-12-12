@@ -1,6 +1,6 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { Component, type ReactNode } from "react";
-import { Button } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 
 import { clearUiStorage } from "../../state/uiStorage";
 import { claimChunkRecovery, clearChunkRecovery } from "../../state/chunkRecovery";

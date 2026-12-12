@@ -1,6 +1,7 @@
 import { ActionIcon } from "./components/ui/ActionIcon";
 import { lazy, Suspense, useEffect } from "react";
-import { Button, Result } from "antd";
+import { ResponsiveButton as Button } from "./components/ui/ResponsiveButton";
+import { Result } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "./api/client";

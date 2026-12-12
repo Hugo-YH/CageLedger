@@ -1,6 +1,7 @@
 import { DeleteOutlined, RobotOutlined } from "@ant-design/icons";
 import type { Sender } from "@ant-design/x";
-import { Button, Flex, FloatButton, Tag, Typography, theme, type GetRef } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Flex, FloatButton, Tag, Typography, theme, type GetRef } from "antd";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type {
@@ -341,14 +342,26 @@ export function AssistantDrawer({
 
   return (
     <>
-      <FloatButton
-        aria-label="打开 CageLedger 助手"
-        className="ant-workspace-assistant-trigger"
-        icon={<RobotOutlined aria-hidden />}
-        tooltip="CageLedger 助手"
-        style={{ insetBlockEnd: mobile ? "calc(72px + env(safe-area-inset-bottom))" : token.marginXL }}
-        onClick={() => setOpen(true)}
-      />
+      {mobile ? (
+        <Button
+          data-ui="mobile-assistant"
+          aria-label="打开 CageLedger 助手"
+          icon={<RobotOutlined aria-hidden />}
+          type="text"
+          onClick={() => setOpen(true)}
+        >
+          助手
+        </Button>
+      ) : (
+        <FloatButton
+          aria-label="打开 CageLedger 助手"
+          className="ant-workspace-assistant-trigger"
+          icon={<RobotOutlined aria-hidden />}
+          tooltip="CageLedger 助手"
+          style={{ insetBlockEnd: token.marginXL }}
+          onClick={() => setOpen(true)}
+        />
+      )}
       <Drawer
         rootClassName="assistant-drawer"
         title={

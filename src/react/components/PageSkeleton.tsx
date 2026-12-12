@@ -1,4 +1,6 @@
 import { Skeleton } from "antd";
+import { Skeleton as MobileSkeleton } from "antd-mobile";
+import { useIsMobileLayout } from "../hooks/useIsMobileLayout";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 
 type PageSkeletonVariant = "page" | "table" | "detail" | "form";
@@ -24,6 +26,7 @@ export function PageSkeleton({
   const visibleRows = skeletonRows.slice(0, Math.max(1, Math.min(rows, skeletonRows.length)));
   const isTable = variant === "table";
   const isDetail = variant === "detail";
+  const mobile = useIsMobileLayout();
   const tableRows = Math.min(12, Math.max(1, compact ? rows : Math.max(rows, 10)));
 
   return (
@@ -36,42 +39,53 @@ export function PageSkeleton({
       role="status"
     >
       <span className="app-visually-hidden">{label}正在加载</span>
-      {embedded ? null : <PageSkeletonHeading active={active} variant={variant} />}
-      {isTable ? (
-        <div className="page-skeleton-table" aria-hidden="true">
-          <div className="page-skeleton-table-head">
-            {Array.from({ length: 4 }, (_, index) => (
-              <Skeleton.Input active={active} block key={index} size="small" />
-            ))}
-          </div>
-          {Array.from({ length: tableRows }, (_, index) => (
-            <div className="page-skeleton-table-row" key={index}>
-              {Array.from({ length: 4 }, (_, cellIndex) => (
-                <Skeleton.Input active={active} block key={cellIndex} size="small" />
-              ))}
-            </div>
-          ))}
-        </div>
-      ) : variant === "form" ? (
-        <div aria-hidden="true" className="page-skeleton-form-grid">
-          {Array.from({ length: Math.max(rows, 6) }, (_, index) => (
-            <div className="page-skeleton-form-field" key={index}>
-              <Skeleton.Input active={active} size="small" />
-              <Skeleton.Input active={active} block size="medium" />
-            </div>
-          ))}
-        </div>
-      ) : isDetail ? (
-        <div aria-hidden="true" className="page-skeleton-detail-grid">
-          {Array.from({ length: Math.max(rows, 4) }, (_, index) => (
-            <div className="page-skeleton-detail-item" key={index}>
-              <Skeleton.Input active={active} size="small" />
-              <Skeleton.Input active={active} block size="medium" />
-            </div>
+      {mobile ? (
+        <div className="mobile-list-skeleton" aria-hidden>
+          {!embedded && <MobileSkeleton.Title animated={active} />}
+          {Array.from({ length: compact ? 1 : Math.min(4, rows) }, (_, i) => (
+            <MobileSkeleton.Paragraph animated={active} key={i} lineCount={isTable ? 3 : variant === "form" ? 2 : 1} />
           ))}
         </div>
       ) : (
-        <Skeleton active={active} paragraph={{ rows, width: visibleRows }} title={{ width: "32%" }} />
+        <>
+          {embedded ? null : <PageSkeletonHeading active={active} variant={variant} />}
+          {isTable ? (
+            <div className="page-skeleton-table" aria-hidden="true">
+              <div className="page-skeleton-table-head">
+                {Array.from({ length: 4 }, (_, index) => (
+                  <Skeleton.Input active={active} block key={index} size="small" />
+                ))}
+              </div>
+              {Array.from({ length: tableRows }, (_, index) => (
+                <div className="page-skeleton-table-row" key={index}>
+                  {Array.from({ length: 4 }, (_, cellIndex) => (
+                    <Skeleton.Input active={active} block key={cellIndex} size="small" />
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : variant === "form" ? (
+            <div aria-hidden="true" className="page-skeleton-form-grid">
+              {Array.from({ length: Math.max(rows, 6) }, (_, index) => (
+                <div className="page-skeleton-form-field" key={index}>
+                  <Skeleton.Input active={active} size="small" />
+                  <Skeleton.Input active={active} block size="medium" />
+                </div>
+              ))}
+            </div>
+          ) : isDetail ? (
+            <div aria-hidden="true" className="page-skeleton-detail-grid">
+              {Array.from({ length: Math.max(rows, 4) }, (_, index) => (
+                <div className="page-skeleton-detail-item" key={index}>
+                  <Skeleton.Input active={active} size="small" />
+                  <Skeleton.Input active={active} block size="medium" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Skeleton active={active} paragraph={{ rows, width: visibleRows }} title={{ width: "32%" }} />
+          )}
+        </>
       )}
     </section>
   );

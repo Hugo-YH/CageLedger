@@ -1,5 +1,6 @@
 import { CalendarOutlined } from "@ant-design/icons";
-import { Button, ConfigProvider, DatePicker } from "antd";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
+import { ConfigProvider, DatePicker } from "antd";
 import { CalendarPicker as MobileCalendar, DatePicker as MobileDatePicker } from "antd-mobile";
 import dayjs from "dayjs";
 import { useMemo } from "react";

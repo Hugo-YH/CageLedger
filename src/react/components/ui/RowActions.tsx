@@ -3,6 +3,9 @@ import { Button, Dropdown, Space, Spin } from "antd";
 import { useRef, type ReactNode } from "react";
 
 import type { LowFrequencyAction } from "./CommandBar";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { MobileActionMenu } from "./MobilePageActions";
+import { ResponsiveButton } from "./ResponsiveButton";
 
 export function RowActions({
   children,
@@ -14,6 +17,27 @@ export function RowActions({
   ariaLabel?: string;
 }) {
   const moreActionsRef = useRef<HTMLButtonElement>(null);
+  const mobile = useIsMobileLayout();
+  if (mobile) {
+    const extra = lowFrequencyActions[0];
+    return (
+      <div className="table-actions mobile-command-row">
+        {children}
+        {lowFrequencyActions.length > 1 ? (
+          <MobileActionMenu label={ariaLabel} actions={lowFrequencyActions} />
+        ) : extra ? (
+          <ResponsiveButton
+            disabled={extra.disabled}
+            danger={extra.danger}
+            loading={extra.loading}
+            onClick={extra.onClick}
+          >
+            {extra.label}
+          </ResponsiveButton>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <Space className="table-actions" size={4}>
       {children}

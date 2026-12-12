@@ -1,3 +1,6 @@
+import { Button } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { Modal } from "./Modal";
 import { Popover, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
@@ -11,6 +14,7 @@ export function CellText({
   fullText?: string;
   copyable?: boolean;
 }) {
+  const mobile = useIsMobileLayout();
   const [open, setOpen] = useState(false);
   const content: ReactNode = (
     <Typography.Paragraph
@@ -23,6 +27,25 @@ export function CellText({
   if (!copyable && fullText === text && (text.length <= 8 || /^[\d-]+$/.test(text))) {
     return <span className="table-cell-text">{text}</span>;
   }
+  if (mobile)
+    return (
+      <>
+        <Button
+          className="mobile-cell-text"
+          fill="none"
+          aria-label={`查看完整内容：${fullText}`}
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
+          {text}
+        </Button>
+        {open && (
+          <Modal open title="完整内容" onCancel={() => setOpen(false)} footer={null}>
+            {content}
+          </Modal>
+        )}
+      </>
+    );
   return (
     <Popover content={content} open={open} onOpenChange={setOpen} trigger="click">
       <span

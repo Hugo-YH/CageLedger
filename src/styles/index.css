@@ -31,3 +31,8 @@
 @import url("./features/quarantine.css");
 @import url("./features/technical-services.css");
 @import url("./features/researchers.css");
+@import url("./mobile-records.css");
+@import url("./mobile-command.css");
+@import url("./mobile-overlay.css");
+@import url("./mobile-fieldwork.css");
+@import url("./mobile-portal.css");

@@ -1,4 +1,5 @@
-import { Button, Card, Flex, theme } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Card, Flex, theme } from "antd";
 import { useId } from "react";
 
 import type { AssistantAnswer, AssistantClarification, AssistantFollowUp } from "../../../contracts/assistant";

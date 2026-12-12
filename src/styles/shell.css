@@ -1504,10 +1504,6 @@ h3 {
     box-sizing: border-box;
     padding: var(--mobile-workspace-padding) var(--mobile-workspace-padding) var(--mobile-workspace-bottom-padding);
   }
-
-  body:has([data-ui="mobile-page-actions"]) .ant-workspace {
-    --mobile-workspace-bottom-padding: 76px;
-  }
 }
 
 @media (width < 768px) {
@@ -1516,9 +1512,8 @@ h3 {
     right: 0;
     bottom: 0;
     left: 0;
-    z-index: var(--app-z-overlay);
+    z-index: calc(var(--z-float) - 1);
     display: block !important;
-    padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--app-border);
     background: var(--app-surface);
     box-shadow: var(--shadow-soft);

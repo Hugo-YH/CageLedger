@@ -1,5 +1,6 @@
 import { RightOutlined } from "@ant-design/icons";
-import { Button, Collapse, Flex, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Collapse, Flex, Typography } from "antd";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { AssistantEvidence, AssistantQueryResult, AssistantSummary } from "../../../contracts/assistant";

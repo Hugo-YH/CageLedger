@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toast } from "antd-mobile";
 import { createElement, type ReactNode } from "react";
 import { queryKeys } from "../api/queryKeys";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskFeedbackProvider } from "./TaskFeedback";
@@ -13,7 +14,11 @@ let client: QueryClient;
 function Wrapper({ children }: { children: ReactNode }) {
   return createElement(QueryClientProvider, { client }, createElement(TaskFeedbackProvider, null, children));
 }
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 vi.mock("antd", () => ({ App: { useApp: () => ({ notification, message }) }, Progress: () => null }));
 
 describe("TaskFeedbackProvider", () => {
@@ -86,6 +91,26 @@ describe("TaskFeedbackProvider", () => {
     expect(notification.open).toHaveBeenLastCalledWith(
       expect.objectContaining({ key: id, type: "warning", title: "部分完成", duration: 0 }),
     );
+  });
+
+  it("clears mobile Toast on account change and ignores delayed messages from the old owner", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const show = vi.spyOn(Toast, "show").mockReturnValue({ close: vi.fn() });
+    const clear = vi.spyOn(Toast, "clear").mockImplementation(() => {});
+    const { result } = renderHook(useTaskFeedback, { wrapper: Wrapper });
+    const previous = result.current.operations.message;
+    previous.success("已保存");
+    await waitFor(() =>
+      expect(show).toHaveBeenCalledWith(expect.objectContaining({ maskClickable: true, duration: 3000 })),
+    );
+    expect(message.open).not.toHaveBeenCalled();
+    act(() => {
+      client.setQueryData(queryKeys.session, { user: { id: "actor-b" } });
+    });
+    expect(clear).toHaveBeenCalledOnce();
+    previous.error("旧账号信息");
+    await vi.dynamicImportSettled();
+    expect(show).toHaveBeenCalledOnce();
   });
 
   it("clears old account feedback and suppresses late callbacks, including relogin to the same account", () => {

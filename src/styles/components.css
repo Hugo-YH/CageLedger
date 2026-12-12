@@ -627,27 +627,6 @@
   min-inline-size: 44px;
 }
 
-.app-mobile-page-actions-menu.ant-dropdown {
-  z-index: var(--z-popover);
-}
-
-.app-mobile-page-actions-menu .app-mobile-page-actions-list {
-  max-block-size: min(360px, calc(100dvh - 144px - env(safe-area-inset-bottom)));
-  max-inline-size: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.app-mobile-page-actions-menu .app-mobile-page-actions-item {
-  min-block-size: 44px;
-  white-space: normal;
-}
-
-.app-mobile-page-actions-menu .app-mobile-page-actions-context {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .app-command-bar-filters .workspace-toolbar-field {
   display: grid;
   gap: var(--cl-space-1);
@@ -964,6 +943,17 @@
   }
 }
 
+[data-ui="mobile-selector"] {
+  display: contents;
+}
+
+[data-ui="mobile-selector"] [role="option"]:focus-visible {
+  outline: 2px solid var(--cl-color-primary);
+  outline-offset: -2px;
+}
+
+[data-ui="mobile-field"]:has([data-ui="read-only-input"]),
+[data-ui="read-only-input"].adm-input-element,
 [data-ui="read-only-input"].ant-input {
   background: var(--surface-soft);
   cursor: not-allowed;

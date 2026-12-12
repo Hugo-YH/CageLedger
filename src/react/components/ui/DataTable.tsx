@@ -6,6 +6,8 @@ import { Resizable, type ResizeCallbackData } from "react-resizable";
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, pixelWidth } from "./tableColumnWidths";
 import { useColumnWidths } from "./useColumnWidths";
 import { ListRefreshStatus } from "./ListRefreshStatus";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { MobileRecordList } from "./MobileRecordList";
 
 const DEFAULT_COLUMN_WIDTH = 140;
 const FLEX_SPACER_KEY = "__app_table_flex_spacer__";
@@ -84,13 +86,25 @@ function estimateColumnWidth(column: { title?: unknown; dataIndex?: unknown }): 
 
 /** Standard server-side business list. Keep pagination and filtering in the domain hook. */
 type TableColumn<RecordType> = NonNullable<TableProps<RecordType>["columns"]>[number];
-type DataTableProps<RecordType> = TableProps<RecordType> & { resizeKey?: string; refreshing?: boolean };
+type DataTableProps<RecordType> = TableProps<RecordType> & {
+  resizeKey?: string;
+  refreshing?: boolean;
+  mobileRefresh?: () => Promise<void>;
+  mobileSummary?: readonly string[];
+};
 
 function isRightFixedColumn<RecordType>(column: TableColumn<RecordType>): boolean {
   return column.fixed === "right" || column.fixed === "end";
 }
 
-export function DataTable<RecordType extends object>(props: DataTableProps<RecordType>) {
+export function DataTable<RecordType extends object>({
+  mobileSummary,
+  mobileRefresh,
+  ...props
+}: DataTableProps<RecordType>) {
+  const mobile = useIsMobileLayout();
+  if (mobile && mobileSummary)
+    return <MobileRecordList<RecordType> {...props} mobileSummary={mobileSummary} mobileRefresh={mobileRefresh} />;
   return <ResizableDataTable key={props.resizeKey} {...props} />;
 }
 

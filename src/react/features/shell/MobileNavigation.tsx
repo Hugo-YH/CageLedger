@@ -21,7 +21,7 @@ import {
   UnorderedListOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
-import { Button as MobileButton, List, Popup, TabBar, type ButtonRef } from "antd-mobile";
+import { Button as MobileButton, List, Popup, SafeArea, TabBar, type ButtonRef } from "antd-mobile";
 import {
   Fragment,
   useCallback,
@@ -46,6 +46,7 @@ import {
 import { SyringeOutlined } from "../../components/ui/SyringeOutlined";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { registerMobileOverlay } from "../../components/ui/mobileOverlayHistory";
 
 const settingsIcon: Record<SettingsIcon, ReactNode> = {
   grid: <AppstoreOutlined aria-hidden />,
@@ -105,6 +106,10 @@ export function MobileNavigation({
   const moreButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const focusedSheet = useRef(false);
+  const closeSheet = useRef(onClose);
+  useLayoutEffect(() => {
+    closeSheet.current = onClose;
+  }, [onClose]);
 
   const focusCloseButton = useCallback(
     (button: ButtonRef | null) => {
@@ -123,8 +128,9 @@ export function MobileNavigation({
 
   useEffect(() => {
     if (!open) return;
+    const layer = registerMobileOverlay(() => closeSheet.current());
     const handleSheetKeyboard = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || !layer.top()) return;
       if (event.key === "Tab" && sheet.current?.contains(document.activeElement)) {
         wrapSheetFocus(event, sheet.current);
         return;
@@ -133,11 +139,14 @@ export function MobileNavigation({
       const activeDialog = document.activeElement?.closest('[role="dialog"]');
       if (activeDialog && activeDialog !== sheet.current) return;
       event.preventDefault();
-      onClose();
+      closeSheet.current();
     };
     window.addEventListener("keydown", handleSheetKeyboard);
-    return () => window.removeEventListener("keydown", handleSheetKeyboard);
-  }, [onClose, open]);
+    return () => {
+      layer.dispose();
+      window.removeEventListener("keydown", handleSheetKeyboard);
+    };
+  }, [open]);
 
   return (
     <>
@@ -185,6 +194,7 @@ export function MobileNavigation({
             />
           ))}
         </TabBar>
+        <SafeArea position="bottom" />
       </div>
       <Popup
         bodyClassName={`ant-mobile-navigation-popup${open ? "" : " ant-mobile-navigation-popup-closed"}`}

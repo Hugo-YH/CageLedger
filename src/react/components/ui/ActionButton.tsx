@@ -1,5 +1,6 @@
-import { Button, type ButtonProps } from "antd";
+import type { ButtonProps } from "antd";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
 
 export type ActionTone = "primary" | "secondary" | "tertiary" | "destructive" | "icon";
 

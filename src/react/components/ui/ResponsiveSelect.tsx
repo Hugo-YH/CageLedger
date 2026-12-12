@@ -1,5 +1,7 @@
+import { MobileSearchOptions } from "./MobileSearchOptions";
 import { DownOutlined } from "@ant-design/icons";
-import { Button, ConfigProvider, Select } from "antd";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
+import { ConfigProvider, Select } from "antd";
 import type { SelectProps } from "antd";
 import type { BaseOptionType, DefaultOptionType } from "antd/es/select";
 import { Picker } from "antd-mobile";
@@ -30,6 +32,12 @@ export function ResponsiveSelect<Value = unknown, Option extends BaseOptionType 
 ) {
   const mobile = useIsMobileLayout();
   const options = props.options ?? [];
+  const search = props.showSearch;
+  const localSearch =
+    typeof search === "object" &&
+    search.optionFilterProp === "label" &&
+    Object.keys(search).length === 1 &&
+    options.every((option) => typeof option.label === "string");
   const simple =
     options.every(
       (option) =>
@@ -37,7 +45,11 @@ export function ResponsiveSelect<Value = unknown, Option extends BaseOptionType 
     ) &&
     Object.entries(props).every(
       ([name, value]) =>
-        value === undefined || mobileProps.has(name) || name.startsWith("aria-") || name.startsWith("data-"),
+        value === undefined ||
+        (name === "showSearch" && localSearch) ||
+        mobileProps.has(name) ||
+        name.startsWith("aria-") ||
+        name.startsWith("data-"),
     );
   if (!mobile || !simple) return <Select {...props} />;
   return <MobileSelect {...props} />;
@@ -45,6 +57,7 @@ export function ResponsiveSelect<Value = unknown, Option extends BaseOptionType 
 
 function MobileSelect<Value, Option extends BaseOptionType>({
   allowClear,
+  showSearch,
   className,
   disabled,
   id,
@@ -112,21 +125,38 @@ function MobileSelect<Value, Option extends BaseOptionType>({
       ) : null}
       {visible ? (
         <MobileFieldPopup id={panelId} label={label || (typeof placeholder === "string" ? placeholder : "选择选项")}>
-          {(getContainer) => (
-            <Picker
-              visible
-              title={label ?? placeholder}
-              columns={columns}
-              value={current ? [current.value] : undefined}
-              mouseWheel
-              getContainer={getContainer}
-              onClose={close}
-              onConfirm={([key]) => {
-                const option = options?.find((candidate) => candidate.value === key);
-                if (option && key !== value) onChange?.(key as Value, option);
-              }}
-            />
-          )}
+          {(getContainer) =>
+            showSearch ? (
+              <MobileSearchOptions
+                title={label ?? (typeof placeholder === "string" ? placeholder : "选择选项")}
+                getContainer={getContainer}
+                close={close}
+                selected={current?.value as string | number | undefined}
+                options={(options ?? []).map((item) => ({
+                  label: String(item.label),
+                  value: item.value as string | number,
+                }))}
+                choose={(key) => {
+                  const option = options?.find((item) => item.value === key);
+                  if (option && key !== value) onChange?.(key as Value, option);
+                }}
+              />
+            ) : (
+              <Picker
+                visible
+                title={label ?? placeholder}
+                columns={columns}
+                value={current ? [current.value] : undefined}
+                mouseWheel
+                getContainer={getContainer}
+                onClose={close}
+                onConfirm={([key]) => {
+                  const option = options?.find((candidate) => candidate.value === key);
+                  if (option && key !== value) onChange?.(key as Value, option);
+                }}
+              />
+            )
+          }
         </MobileFieldPopup>
       ) : null}
     </div>

@@ -1,4 +1,5 @@
-import { Input, type InputProps, type InputRef } from "antd";
+import type { InputProps, InputRef } from "antd";
+import { ResponsiveInput as Input } from "./ResponsiveInput";
 import { forwardRef, useState } from "react";
 import { formatPersonNames } from "../../../domain/personNames";
 

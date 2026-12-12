@@ -1,4 +1,5 @@
-import { Button, Popover, type PopoverProps } from "antd";
+import { ResponsiveButton as Button } from "./ResponsiveButton";
+import { Popover, type PopoverProps } from "antd";
 import { QuestionCircleOutlined } from "@ant-design/icons";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 

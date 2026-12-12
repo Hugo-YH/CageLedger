@@ -1,29 +1,21 @@
 import { ResponsiveSearch } from "./ui/ResponsiveSearch";
 import { ActionIcon } from "./ui/ActionIcon";
-import { Alert, Button, Checkbox, Popover, Skeleton, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "./ui/ResponsiveButton";
+import { Alert, Checkbox, Popover, Skeleton, Space, Typography } from "antd";
 import { FilterOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { DateFilterTree } from "./DateFilterTree";
-import type { DateFilterHierarchy, TableFilterOption } from "./dateFilterModel";
+import { useIsMobileLayout } from "../hooks/useIsMobileLayout";
+import { MobileColumnFilter } from "./MobileColumnFilter";
+import type { FilterableColumnTitleProps } from "./dateFilterModel";
 
-export type { TableFilterOption } from "./dateFilterModel";
+export type { TableFilterOption, FilterableColumnTitleProps } from "./dateFilterModel";
 
-export interface FilterableColumnTitleProps {
-  label: string;
-  values: string[];
-  options: TableFilterOption[];
-  dateHierarchy?: DateFilterHierarchy;
-  normalizeSearchText?: (text: string) => string;
-  loading?: boolean;
-  error?: string;
-  onRetry?: () => void;
-  filterable?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  onSort: () => void;
-  onFilter: (values: string[]) => void;
+export function FilterableColumnTitle(props: FilterableColumnTitleProps) {
+  return useIsMobileLayout() ? <MobileColumnFilter {...props} /> : <DesktopColumnTitle {...props} />;
 }
 
-export function FilterableColumnTitle({
+function DesktopColumnTitle({
   label,
   values,
   options,
