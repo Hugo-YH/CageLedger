@@ -71,9 +71,7 @@ for (const viewport of [
         await expect(toolbar.getByText(/^已选 /)).toHaveCount(0);
         await expect(page.getByText(/本页可锁定|点击表头漏斗筛选/)).toHaveCount(0);
         await expect(page.getByRole("button", { name: "本页操作", exact: true })).toHaveCount(0);
-        await expect(page.getByRole("button", { name: "筛选费用类型", exact: true })).toHaveCount(
-          viewport.width < 768 ? 0 : 1,
-        );
+        await expect(page.getByRole("button", { name: "筛选费用类型", exact: true })).toHaveCount(1);
       }
       const hint = toolbar.getByRole("button", { name: help, exact: true });
       await hint.click();

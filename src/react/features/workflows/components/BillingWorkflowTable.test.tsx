@@ -69,7 +69,6 @@ vi.mock("antd", () => ({
       <button onClick={onConfirm}>确认{okText}</button>
     </div>
   ),
-  Dropdown: ({ children }: { children: ReactNode }) => <>{children}</>,
   Empty: () => null,
   Space: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Tag: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -105,7 +104,6 @@ function tableProps(): ComponentProps<typeof BillingWorkflowTable> {
     onToggleAllLockable: vi.fn(),
     onSort: vi.fn(),
     onFilter: vi.fn(),
-    onSourceChange: vi.fn(),
     onRegister: vi.fn(),
     onDetail: vi.fn(),
     onRevoke: vi.fn(),

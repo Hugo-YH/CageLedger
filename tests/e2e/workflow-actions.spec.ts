@@ -12,7 +12,7 @@ async function mockPagedWorkflows(page: Page) {
       iacucs: [],
       totalAmount: 0,
       workflowStatus: "statement_sent",
-      sourceType: index === 21 ? "pi_merged_technical_service" : "feeding",
+      sourceType: index === 21 ? "pi_merged_technical_service" : "pi_merged_quantity_sheet",
     };
   });
   await page.route("**/api/billing-workflows?*", (route) => {
@@ -20,7 +20,10 @@ async function mockPagedWorkflows(page: Page) {
     const filters = JSON.parse(params.get("columnFilters") || "{}") as Record<string, string[]>;
     const filtered = workflows.filter(
       (item) =>
-        (!params.get("sourceType") || params.get("sourceType") === item.sourceType) &&
+        (!filters.feeType?.length ||
+          filters.feeType.includes(
+            item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding",
+          )) &&
         (!filters.pi?.length || filters.pi.includes(item.pi)) &&
         (!filters.month?.length || filters.month.includes(item.month)),
     );
@@ -33,9 +36,17 @@ async function mockPagedWorkflows(page: Page) {
       json: { items: filtered.slice(offset, offset + limit), page: { total: filtered.length, limit, offset } },
     });
   });
-  await page.route("**/api/filter-options?*", (route) =>
-    route.fulfill({ json: { items: workflows.map((item) => ({ value: item.pi, label: item.pi, count: 1 })) } }),
-  );
+  await page.route("**/api/filter-options?*", (route) => {
+    const column = new URL(route.request().url()).searchParams.get("column");
+    const items =
+      column === "feeType"
+        ? [
+            { value: "feeding", label: "饲养费", count: 21 },
+            { value: "technical_service", label: "技术服务费", count: 1 },
+          ]
+        : workflows.map((item) => ({ value: item.pi, label: item.pi, count: 1 }));
+    return route.fulfill({ json: { items } });
+  });
   return workflows;
 }
 
@@ -304,10 +315,18 @@ test("fee type uses one desktop filter and clears selection without changing the
   await expect(feeFilter).toHaveCSS("opacity", "1");
   await expect(monthFilter).toHaveCSS("opacity", "0");
   await feeFilter.click();
-  const technicalService = page.getByRole("menuitem", { name: "技术服务费", exact: true });
+  const panel = page.getByRole("group", { name: "筛选费用类型选项", exact: true });
+  const search = panel.getByRole("searchbox");
+  const technicalService = panel.getByRole("checkbox", { name: /技术服务费\s*1$/ });
+  const feeding = panel.getByRole("checkbox", { name: /饲养费\s*21$/ });
+  await expect(feeding).toBeVisible();
   await technicalService.hover();
   await expect(feeFilter).toHaveCSS("opacity", "1");
+  await page.screenshot({ path: info.outputPath("fee-filter.png"), animations: "disabled" });
+  await search.fill("技术");
+  await expect(feeding).toHaveCount(0);
   await technicalService.click();
+  await expect(technicalService).toBeChecked();
   await expect(page.getByLabel("已应用筛选")).toContainText("费用类型：技术服务费");
   await expect(feeFilter).toHaveCSS("opacity", "1");
   await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(1);
@@ -316,6 +335,15 @@ test("fee type uses one desktop filter and clears selection without changing the
   ).not.toBeChecked();
   await expect(toolbar.getByText(/^已选/)).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "批量锁定" })).toHaveCount(0);
+  await search.fill("");
+  await panel.getByRole("checkbox", { name: "多选", exact: true }).check();
+  await feeding.check();
+  await expect(technicalService).toBeChecked();
+  await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(20);
+  await feeding.uncheck();
+  await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(1);
+  await panel.getByRole("button", { name: "完成", exact: true }).click();
+  await expect(panel).toBeHidden();
   await page.getByRole("button", { name: "清除列筛选" }).click();
   await expect(feeFilter).toHaveCSS("opacity", "0");
   await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(20);
@@ -326,6 +354,28 @@ test("fee type uses one desktop filter and clears selection without changing the
   const sorted = month.getByRole("button", { name: "结算月份，点击切换排序" });
   expect(await sorted.evaluate((button) => button.scrollWidth - button.clientWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("sorted.png"), animations: "disabled" });
+});
+
+test("fee type uses the mobile column filter to apply and clear a selection", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPagedWorkflows(page);
+  await openWorkflowCenter(page);
+  const feeFilter = page.getByRole("button", { name: "筛选费用类型", exact: true });
+  const drawer = page.getByRole("dialog", { name: "筛选费用类型", exact: true });
+  const cards = page.getByRole("article").filter({ hasText: "分页负责人" });
+  await expect(feeFilter).toHaveCount(1);
+  await feeFilter.click();
+  await drawer.locator(".adm-check-list").getByText("技术服务费", { exact: true }).click();
+  await page.screenshot({ path: info.outputPath("fee-filter-mobile.png"), animations: "disabled" });
+  await drawer.getByRole("button", { name: "应用（1）", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("分页负责人 22");
+  await feeFilter.click();
+  await drawer.getByRole("button", { name: "清空", exact: true }).click();
+  await drawer.getByRole("button", { name: "应用", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(cards.first()).toContainText("分页负责人 01");
 });
 
 test(

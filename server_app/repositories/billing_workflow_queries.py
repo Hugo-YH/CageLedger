@@ -68,6 +68,10 @@ _PROGRESS_LABELS = {
 _ARCHIVE_LABELS = {"unarchived": "未归档", "archived": "已归档"}
 _RETURN_LABELS = {"unrecorded": "未登记", "pending": "未交回", "returned": "已交回"}
 _WORKFLOW_DIMENSIONS = {
+    "feeType": (
+        "CASE WHEN source_type = 'pi_merged_technical_service' THEN 'technical_service' ELSE 'feeding' END",
+        {"feeding": "饲养费", "technical_service": "技术服务费"},
+    ),
     "progress": (_WORKFLOW_PROGRESS, _PROGRESS_LABELS),
     "archive": (_WORKFLOW_ARCHIVE, _ARCHIVE_LABELS),
     "signedStatementReturned": (_return_status("signedStatementReturned"), _RETURN_LABELS),

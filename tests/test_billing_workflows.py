@@ -174,6 +174,38 @@ class BillingWorkflowListTests(unittest.TestCase):
         by_months = self._list(columnFilters={"month": ["2026-07", "2026-06"]})
         self.assertEqual(len(by_months["items"]), 2)
 
+    def test_fee_type_groups_sources_for_filters_counts_and_paged_sorting(self):
+        for key, month, source, status in [
+            ("legacy", "2026-07", "cage_map", "statement_locked"),
+            ("quantity", "2026-07", "pi_merged_quantity_sheet", "statement_sent"),
+            ("service", "2026-07", "pi_merged_technical_service", "statement_sent"),
+            ("other", "2026-08", "pi_merged_technical_service", "statement_sent"),
+            ("draft", "2026-07", "pi_merged_technical_service", "statement_generated"),
+        ]:
+            self._insert_workflow(key, f"v-{key}", month, key, "登记员", key, 100, status, source_type=source)
+
+        filters = {"month": ["2026-07"], "feeType": ["technical_service"]}
+        self.assertEqual(
+            list_billing_workflow_filter_options(self.conn, {"columnFilters": filters}, "feeType"),
+            [
+                {"value": "feeding", "label": "饲养费", "count": 2},
+                {"value": "technical_service", "label": "技术服务费", "count": 1},
+            ],
+        )
+        self.assertEqual([item["id"] for item in self._list(columnFilters=filters)["items"]], ["service"])
+        feeding = {"feeType": ["feeding"]}
+        self.assertEqual(self._list(columnFilters=feeding), self._list(sourceType="feeding"))
+        self.assertEqual(
+            list_billing_workflow_filter_options(self.conn, {"columnFilters": feeding}, "month"),
+            [{"value": "2026-07", "label": "2026-07", "count": 2}],
+        )
+        both = {**filters, "feeType": ["technical_service", "feeding"]}
+        first = self._list(columnFilters=both, sortKey="feeType", sortDir="asc", limit=2)
+        self.assertEqual(first["page"]["total"], 3)
+        self.assertEqual({item["id"] for item in first["items"]}, {"legacy", "quantity"})
+        reverse = self._list(columnFilters=both, sortKey="feeType", sortDir="desc", limit=1)
+        self.assertEqual([item["id"] for item in reverse["items"]], ["service"])
+
     def test_list_default_excludes_generated(self):
         self._insert_workflow("wf-1", "v-1", "2026-07", "张教授", "李登记", "Z2026001", 100, "statement_generated")
         self._insert_workflow("wf-2", "v-2", "2026-07", "李教授", "王登记", "Z2026002", 80, "statement_sent")

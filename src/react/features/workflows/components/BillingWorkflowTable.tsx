@@ -7,8 +7,7 @@ import {
   workflowArchiveLabels,
 } from "../../../../domain/workflowStatus";
 import { memo } from "react";
-import { Button, Dropdown, Empty, Tag, Typography } from "antd";
-import { FilterOutlined } from "@ant-design/icons";
+import { Empty, Tag, Typography } from "antd";
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
 import { CellText } from "../../../components/ui/CellText";
@@ -33,8 +32,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   pageSize = DEFAULT_LIST_PAGE_SIZE,
   presentation,
   filters,
-  sourceType,
-  onSourceChange,
   selectedLockable,
   allLockableSelected,
   hasLockableItems,
@@ -54,8 +51,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   presentation?: ListPresentation;
   density: ListDensity;
   filters: Record<string, string[]>;
-  sourceType?: string;
-  onSourceChange: (value: string) => void;
   selectedLockable: string[];
   allLockableSelected: boolean;
   hasLockableItems: boolean;
@@ -73,7 +68,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       <WorkflowColumnTitle
         column={column}
         columnFilters={filters}
-        sourceType={sourceType}
         label={label}
         values={filters[column] || []}
         onFilter={(values) => onFilter(column, values)}
@@ -112,35 +106,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       : []),
     {
       key: "feeType",
-      title: mobile ? (
-        "费用类型"
-      ) : (
-        <span className={`filterable-column-title${sourceType ? " is-filtered" : ""}`}>
-          <span>费用类型</span>
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              selectable: true,
-              selectedKeys: [sourceType || "all"],
-              items: [
-                { key: "all", label: "全部费用" },
-                { key: "feeding", label: "饲养费" },
-                { key: "pi_merged_technical_service", label: "技术服务费" },
-              ],
-              onClick: ({ key }) => onSourceChange(key === "all" ? "" : key),
-            }}
-          >
-            <Button
-              type="text"
-              size="small"
-              className="table-filter-button"
-              icon={<FilterOutlined />}
-              aria-label="筛选费用类型"
-              aria-pressed={Boolean(sourceType)}
-            />
-          </Dropdown>
-        </span>
-      ),
+      title: columnTitle("feeType", "费用类型"),
       width: 94,
       render: (_: unknown, item: BillingWorkflow) => (
         <FeeTypeTag feeType={item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding"} />
@@ -260,7 +226,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           emptyText: (
             <Empty
               description={
-                sourceType || Object.values(filters).some((values) => values.length)
+                Object.values(filters).some((values) => values.length)
                   ? "没有符合当前筛选的结算流程"
                   : "当前没有结算流程"
               }

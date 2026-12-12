@@ -8,7 +8,6 @@ export function WorkflowColumnTitle({
   label,
   values,
   columnFilters,
-  sourceType,
   onSort,
   onFilter,
 }: {
@@ -16,12 +15,11 @@ export function WorkflowColumnTitle({
   label: string;
   values: string[];
   columnFilters: Record<string, string[]>;
-  sourceType?: string;
   onSort: () => void;
   onFilter: (values: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const options = useColumnFilterOptions("billing-workflows", column, columnFilters, open, undefined, sourceType);
+  const options = useColumnFilterOptions("billing-workflows", column, columnFilters, open);
   return (
     <FilterableColumnTitle
       label={label}

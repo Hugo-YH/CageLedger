@@ -719,8 +719,7 @@ button.app-mobile-page-actions-trigger[data-ui="mobile-page-actions"] {
   th:hover .table-filter-button,
   th:has(:focus-visible) .table-filter-button,
   .table-filter-button[aria-pressed="true"],
-  .table-filter-button[aria-expanded="true"],
-  [data-ui="data-table"] .table-filter-button.ant-dropdown-open {
+  .table-filter-button[aria-expanded="true"] {
     opacity: 1;
   }
 }
@@ -812,7 +811,14 @@ button.app-mobile-page-actions-trigger[data-ui="mobile-page-actions"] {
   background: var(--cl-color-fill-secondary);
 }
 
-[data-ui="data-table-filter"] .table-filter-options .ant-checkbox + span {
+[data-ui="data-table-filter"] .table-filter-options .ant-checkbox-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--cl-space-2);
+}
+
+[data-ui="data-table-filter"] .table-filter-options .ant-checkbox-label > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

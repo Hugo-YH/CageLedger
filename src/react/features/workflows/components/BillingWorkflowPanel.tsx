@@ -1,6 +1,5 @@
 import { useWorkspacePageSize } from "../../../hooks/useListPageSize";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useTaskFeedback } from "../../../components/TaskFeedbackContext";
 import { ModalPresence } from "../../../components/ui/ModalPresence";
@@ -41,7 +40,7 @@ import { WorkflowLockContext } from "./workflowLockContext";
 
 const EMPTY_WORKFLOWS: BillingWorkflow[] = [];
 const workflowFilterLabels = {
-  sourceType: "费用类型",
+  feeType: "费用类型",
   month: "月份",
   pi: "负责人",
   iacuc: "IACUC",
@@ -72,29 +71,20 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("workflow:filters", {});
   const presentation = useListPresentation("workflow", optionalColumns, filters, sort, "month");
   const { density } = presentation;
-  const [sourceType, setSourceType] = useWorkspaceMemory("workflow:feeType", "");
-  const changeSource = useCallback(
-    (value: string) => {
-      setSourceType(value);
-      setPage(1);
-    },
-    [setPage, setSourceType],
-  );
-  const selectionScope = JSON.stringify([user.id, sourceType, filters]);
+  const selectionScope = JSON.stringify([user.id, filters]);
   const scopeRevision = useRef(0);
   useLayoutEffect(() => {
     scopeRevision.current += 1;
   }, [selectionScope]);
   const params = useMemo<WorkflowListParams>(
     () => ({
-      sourceType,
       limit: pageSize,
       offset: (page - 1) * pageSize,
       sortKey: sort.key,
       sortDir: sort.dir,
       columnFilters: filters,
     }),
-    [sourceType, pageSize, page, sort.key, sort.dir, filters],
+    [pageSize, page, sort.key, sort.dir, filters],
   );
   const [displayedParams, setDisplayedParams] = useState(params);
   const query = useBillingWorkflows(params);
@@ -298,16 +288,15 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         filters={
           <ListViewControls
             clearLabel="清除列筛选"
-            filters={!mobile && sourceType ? { ...filters, sourceType: [sourceType] } : filters}
+            filters={filters}
             labels={workflowFilterLabels}
             valueLabels={{
-              sourceType: { feeding: "饲养费", pi_merged_technical_service: "技术服务费" },
+              feeType: { feeding: "饲养费", technical_service: "技术服务费" },
               archive: workflowArchiveLabels,
               signedStatementReturned: documentReturnLabels,
               reimbursementFormReturned: documentReturnLabels,
             }}
-            onFiltersChange={({ sourceType: selectedType, ...next }) => {
-              if (!mobile) setSourceType(selectedType?.[0] ?? "");
+            onFiltersChange={(next) => {
               setFilters(next);
               setPage(1);
             }}
@@ -321,18 +310,6 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             </HelpPopover>
             {data && <Tag color="blue">{total} 条结算流程</Tag>}
             {!mobile && data && <ListRefreshStatus active={query.isFetching} />}
-            {mobile && (
-              <Select
-                aria-label="费用类型"
-                value={sourceType}
-                onChange={changeSource}
-                options={[
-                  { value: "", label: "全部费用" },
-                  { value: "feeding", label: "饲养费" },
-                  { value: "pi_merged_technical_service", label: "技术服务费" },
-                ]}
-              />
-            )}
           </>
         }
         selection={
@@ -404,8 +381,6 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             readOnly={rowInteractionBlocked}
             density={density}
             filters={filters}
-            sourceType={sourceType}
-            onSourceChange={changeSource}
             selectedLockable={selectedLockable}
             allLockableSelected={allLockableSelected}
             hasLockableItems={Boolean(lockableItems.length)}

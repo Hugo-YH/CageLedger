@@ -529,14 +529,12 @@ body:has(
 .app-data-table th:hover .table-filter-button,
 .app-data-table .filterable-column-title:focus-within .table-filter-button,
 .app-data-table .filterable-column-title.is-filtered .table-filter-button,
-.app-data-table .filterable-column-title.is-filter-open .table-filter-button,
-.app-data-table .table-filter-button.ant-dropdown-open {
+.app-data-table .filterable-column-title.is-filter-open .table-filter-button {
   color: var(--primary-text);
 }
 
 .app-data-table .filterable-column-title.is-filtered .table-filter-button,
-.app-data-table .filterable-column-title.is-filter-open .table-filter-button,
-.app-data-table .table-filter-button.ant-dropdown-open {
+.app-data-table .filterable-column-title.is-filter-open .table-filter-button {
   background: var(--ant-color-primary-bg);
 }
 

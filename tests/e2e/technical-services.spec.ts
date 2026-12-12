@@ -207,8 +207,7 @@ test("technical service UI saves 4 days / 10 eyes / 300 yuan and shares workflow
   await openWorkflowCenter(page);
   await filterServiceColumn(page, "项目负责人", ["技术服务验收负责人"]);
   await expect(page.getByRole("row").filter({ hasText: "技术服务验收负责人" })).toContainText("技术服务费");
-  await page.getByRole("button", { name: "筛选费用类型", exact: true }).click();
-  await page.getByRole("menuitem", { name: "技术服务费", exact: true }).click();
+  await filterServiceColumn(page, "费用类型", ["技术服务费"]);
   await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
   await filterServiceColumn(page, "月份", ["2026-10"]);
   await page

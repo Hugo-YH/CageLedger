@@ -59,7 +59,6 @@ vi.mock("../../../components/ui", () => ({
   ),
   HelpPopover: () => null,
 }));
-vi.mock("../../../components/ui/ResponsiveSelect", () => ({ ResponsiveSelect: () => null }));
 vi.mock("../../../components/BatchFailureDetails", () => ({
   BatchFailureDetails: ({ failures }: { failures: string[] }) => (
     <ul>
@@ -77,16 +76,16 @@ vi.mock("./WorkflowRevokeModal", () => ({ WorkflowRevokeModal: () => null }));
 vi.mock("./BillingWorkflowTable", () => ({
   BillingWorkflowTable: ({
     onToggleAllLockable,
-    onSourceChange,
+    onFilter,
   }: {
     onToggleAllLockable: () => void;
-    onSourceChange: (source: string) => void;
+    onFilter: (column: string, values: string[]) => void;
   }) => {
     const lock = useContext(WorkflowLockContext);
     return (
       <>
-        <button onClick={onSourceChange.bind(null, "feeding")}>只看饲养费</button>
-        <button onClick={onSourceChange.bind(null, "")}>全部费用</button>
+        <button onClick={() => onFilter("feeType", ["feeding"])}>只看饲养费</button>
+        <button onClick={() => onFilter("feeType", [])}>全部费用</button>
         <button onClick={onToggleAllLockable}>选择两条</button>
         <button
           onClick={() =>
