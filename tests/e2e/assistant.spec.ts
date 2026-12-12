@@ -55,9 +55,16 @@ test("administrator opens the assistant, queries business data and locates a slo
   });
 
   const launch = page.getByRole("button", { name: "打开 CageLedger 助手" });
-  await launch.click();
+  await launch.hover();
+  await expect(page.getByRole("tooltip", { name: "CageLedger 助手" })).toBeVisible();
+  await launch.press("Enter");
   const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
   await expect(assistant).toBeVisible();
+  await expect(page.getByRole("tooltip", { name: "CageLedger 助手" })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(assistant).toBeHidden();
+  await expect(launch).toBeFocused();
+  await launch.click();
   await assistant.getByRole("textbox", { name: "业务查询问题" }).fill("8014 饲养间有哪些空笼位？");
   await assistant.getByRole("button", { name: "查询", exact: true }).click();
   await expect(assistant.getByRole("cell", { name: "slot-e2e-8014-a01" })).toBeVisible();

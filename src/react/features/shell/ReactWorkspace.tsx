@@ -202,7 +202,6 @@ function Workspace({ user }: { user: SessionUser }) {
   const systemInfo = useSystemInfo(!isMobileLayout);
   const assistantAccess = useAssistantAccess(user.id);
   const canUseAssistant = user.active && !assistantAccess.isError && assistantAccess.data?.canUse === true;
-  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(null);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   useLayoutEffect(() => {
     if (!isMobileLayout && mobileNavigationOpen) setMobileNavigationOpen(false);
@@ -427,7 +426,6 @@ function Workspace({ user }: { user: SessionUser }) {
             {user.role === "admin" ? "管理员 · 全部饲养间" : `房间管理员 · ${user.roomIds.length} 个饲养间`}
           </Typography.Text>
           <div className="ant-sidebar-account-actions">
-            <div ref={setAssistantSlot} className="ant-sidebar-assistant" />
             <Button
               aria-label="刷新页面"
               title="刷新页面"
@@ -494,8 +492,6 @@ function Workspace({ user }: { user: SessionUser }) {
           <AssistantDrawer
             key={`${user.id}:${assistantAccess.data?.dataScope}`}
             mobile={isMobileLayout}
-            desktopSlot={assistantSlot}
-            desktopCollapsed={ui.sidebarCollapsed}
             canLocate={canLocate}
             room={ui.activeView === "cages" ? assistantRoom : undefined}
             locate={locate}

@@ -11,7 +11,7 @@
 
 ## 导航与可达性
 
-1. 在 `state/workspaceViews.ts` 声明入口和权限，由 `features/shell/workspaceNavigation.ts` 和 `ReactWorkspace.tsx` 组装左侧菜单。业务区直接从页标题开始，省去重复的面包屑与常驻页面搜索栏。获授权账号通过侧栏账号区打开助手，折叠后保留机器人按钮。
+1. 在 `state/workspaceViews.ts` 声明入口和权限，由 `features/shell/workspaceNavigation.ts` 和 `ReactWorkspace.tsx` 组装左侧菜单。业务区直接从页标题开始，省去重复的面包屑与常驻页面搜索栏。获授权账号通过工作台右下角的悬浮按钮打开助手，展开或折叠侧栏时按钮位置保持不变。
 2. 按 Ctrl+K 或 ⌘K 时，`DesktopNavigation` 才显示当前可见菜单的搜索选项。Enter 打开，Esc 取消并回到原控件。输入、弹窗、气泡和笼位图全屏期间保留原有键盘操作。菜单和搜索共用 `guardedNavigate` 或 `guardedDocumentNavigation`，服务端仍独立授权。图标按钮要有可访问名称，按钮和菜单项保留键盘焦点反馈。
 3. 标题区保留关键范围和当前可执行的操作。操作方法、选择范围和限制说明放进 `HelpPopover`，触发限制时就近提示。勾选后再显示 `CommandBar` 的选择计数、清空入口及对应批量操作。读取全选范围或处理任务时保留进度和防重复保护。
 4. 保存、写入或撤回前呈现对象、日期、数量和后果。长表单按任务分区，错误时保留输入并定位首错。未保存的内容通过 `useUnsavedChanges` 或现有导航守卫统一处理。抽屉和弹窗取消后恢复焦点，跳转详情时保留列表上下文。

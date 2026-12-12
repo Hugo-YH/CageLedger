@@ -209,8 +209,7 @@
   flex: none;
 }
 
-/* Reserve the two sides of the TabBar for commands. These are actions,
-   so they keep real button semantics outside the tablist. */
+/* Page actions sit beside the TabBar but remain a button outside the tablist. */
 @media (width < 768px) {
   [data-ui="mobile-navigation"] {
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
@@ -220,59 +219,42 @@
     padding-inline-start: calc(58px + env(safe-area-inset-left));
   }
 
-  body:has([data-ui="mobile-assistant"]) [data-ui="mobile-navigation"] {
-    padding-inline-end: calc(52px + env(safe-area-inset-right));
-  }
-
   [data-ui="mobile-navigation"] .adm-tab-bar-wrap {
     min-height: 55px;
   }
 
-  .adm-button:is([data-ui="mobile-page-actions"]:not([data-icon-only]), [data-ui="mobile-assistant"]) {
+  .adm-button[data-ui="mobile-page-actions"]:not([data-icon-only]) {
     position: fixed;
     inset-block-end: env(safe-area-inset-bottom);
+    inset-inline-start: env(safe-area-inset-left);
     z-index: var(--z-float);
     height: 55px;
+    width: 58px;
     padding: 0;
     border: none;
     border-radius: 0;
     box-shadow: none;
-    color: var(--muted);
+    color: var(--primary-text);
     background: transparent;
     font-size: 10px;
     line-height: 15px;
   }
 
-  .adm-button:is([data-ui="mobile-page-actions"]:not([data-icon-only]), [data-ui="mobile-assistant"]) > span {
+  .adm-button[data-ui="mobile-page-actions"]:not([data-icon-only]) > span {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
   }
 
-  .adm-button:is([data-ui="mobile-page-actions"], [data-ui="mobile-assistant"]) .mobile-command-icon {
+  .adm-button[data-ui="mobile-page-actions"] .mobile-command-icon {
     font-size: 22px;
     line-height: 24px;
-  }
-
-  .adm-button[data-ui="mobile-assistant"] {
-    inset-inline-end: env(safe-area-inset-right);
-    width: 52px;
-  }
-
-  .adm-button[data-ui="mobile-page-actions"]:not([data-icon-only]) {
-    inset-inline-start: env(safe-area-inset-left);
-    width: 58px;
-    color: var(--primary-text);
-  }
-
-  body:has([data-cage-map-fullscreen]) :is([data-ui="mobile-navigation"], [data-ui="mobile-assistant"]) {
-    display: none !important;
   }
 }
 
 @media print {
-  :is([data-ui="mobile-page-actions"], [data-ui="mobile-assistant"]) {
+  [data-ui="mobile-page-actions"] {
     display: none !important;
   }
 }

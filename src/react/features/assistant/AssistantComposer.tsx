@@ -13,7 +13,7 @@ export function AssistantComposer({
   inputRef,
   value,
   pending,
-  mobile,
+  compact,
   newTopic,
   recover,
   onChange,
@@ -23,7 +23,7 @@ export function AssistantComposer({
   inputRef: Ref<GetRef<typeof Sender>>;
   value: string;
   pending: boolean;
-  mobile: boolean;
+  compact: boolean;
   newTopic: boolean;
   recover: boolean;
   onChange: (value: string) => void;
@@ -31,18 +31,18 @@ export function AssistantComposer({
   onCancel: () => void;
 }) {
   const { token } = theme.useToken();
-  const buttonStyle = mobile ? { minHeight: 44, minWidth: 44 } : undefined;
+  const buttonStyle = compact ? { minHeight: 44, minWidth: 44 } : undefined;
   return (
     <Sender
       ref={inputRef}
       className="assistant-composer"
       components={senderComponents}
-      autoSize={{ minRows: mobile ? 1 : 2, maxRows: mobile ? 3 : 5 }}
+      autoSize={{ minRows: compact ? 1 : 2, maxRows: compact ? 3 : 5 }}
       disabled={pending}
       loading={pending}
       value={value}
       placeholder={newTopic ? "输入新话题" : "输入业务查询问题"}
-      styles={{ input: { fontSize: mobile ? token.fontSizeLG : undefined } }}
+      styles={{ input: { fontSize: compact ? token.fontSizeLG : undefined } }}
       submitType="enter"
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return false;
@@ -51,7 +51,7 @@ export function AssistantComposer({
       onSubmit={(text) => onSubmit(text.trim())}
       onCancel={onCancel}
       footer={
-        !mobile && (
+        !compact && (
           <div className="assistant-composer-help">
             <span>
               <kbd>Enter</kbd> 查询 · <kbd>Shift + Enter</kbd> 换行

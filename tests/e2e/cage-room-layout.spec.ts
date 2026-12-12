@@ -117,10 +117,14 @@ test("room map keeps project colors across racks and saves the edited floor plan
   const pageActionsButton = page.getByRole("button", { name: "本页操作", exact: true });
   const pageActions = (await pageActionsButton.boundingBox())!;
   const assistant = (await page.getByRole("button", { name: "打开 CageLedger 助手", exact: true }).boundingBox())!;
+  const navigation = (await page.locator('[data-ui="mobile-navigation"]').boundingBox())!;
+  expect(Math.min(assistant.width, assistant.height)).toBeGreaterThanOrEqual(44);
+  expect(navigation.x + navigation.width - assistant.x - assistant.width).toBeLessThanOrEqual(24);
+  expect(assistant.y + assistant.height).toBeLessThan(navigation.y);
   expect(mobileMap.height).toBeGreaterThan(844 / 2);
   expect(mobileCard.width - mobileMap.width).toBeCloseTo(34, 0);
   expect(mobileCard.y + mobileCard.height).toBeLessThan(Math.min(pageActions.y, assistant.y));
-  expect(pageActions.y - mobileCard.y - mobileCard.height).toBeLessThanOrEqual(24);
+  expect(assistant.y - mobileCard.y - mobileCard.height).toBeLessThanOrEqual(24);
   await testInfo.attach("mobile-room-map-geometry", {
     body: JSON.stringify({ map: mobileMap, card: mobileCard, pageActions, assistant }),
     contentType: "application/json",

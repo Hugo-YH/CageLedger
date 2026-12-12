@@ -1,8 +1,7 @@
 import { DeleteOutlined, PlusOutlined, RobotOutlined } from "@ant-design/icons";
 import type { Sender } from "@ant-design/x";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { createPortal } from "react-dom";
-import { Flex, Tag, Typography, theme, type GetRef } from "antd";
+import { Flex, FloatButton, Tag, Typography, theme, type GetRef } from "antd";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type {
@@ -15,6 +14,7 @@ import { askAssistant } from "../../api/assistant";
 import { ApiError } from "../../api/client";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { Drawer } from "../../components/ui/Drawer";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import {
   QUESTION_LIMIT,
   type QueryAttempt,
@@ -94,20 +94,17 @@ function queryError(error: unknown): QueryFailure {
 
 export function AssistantDrawer({
   mobile,
-  desktopSlot,
-  desktopCollapsed,
   canLocate,
   locate,
   room,
 }: {
   mobile: boolean;
-  desktopSlot?: HTMLElement | null;
-  desktopCollapsed?: boolean;
   canLocate: (target: AssistantTarget) => boolean;
   locate: (target: AssistantTarget) => Promise<boolean>;
   room?: AssistantRoom;
 }) {
   const { token } = theme.useToken();
+  const shortViewport = useMediaQuery("(max-height: 479px)");
   // Keep the content mounted after the first open so a closed drawer retains its transcript.
   const [open, setOpen] = useState<boolean>();
   const [draft, setDraft] = useState("");
@@ -345,34 +342,18 @@ export function AssistantDrawer({
     if (await locate(target)) setOpen(false);
   }
 
-  const desktopTrigger = (
-    <Button
-      aria-label="打开 CageLedger 助手"
-      title="打开 CageLedger 助手"
-      block={Boolean(desktopSlot)}
-      icon={<RobotOutlined aria-hidden />}
-      onClick={() => setOpen(true)}
-    >
-      {desktopCollapsed ? null : "助手"}
-    </Button>
-  );
   return (
     <>
-      {mobile ? (
-        <Button
-          data-ui="mobile-assistant"
-          aria-label="打开 CageLedger 助手"
-          icon={<RobotOutlined aria-hidden />}
-          type="text"
-          onClick={() => setOpen(true)}
-        >
-          助手
-        </Button>
-      ) : desktopSlot ? (
-        createPortal(desktopTrigger, desktopSlot)
-      ) : desktopSlot === undefined ? (
-        desktopTrigger
-      ) : null}
+      <FloatButton
+        aria-label="打开 CageLedger 助手"
+        aria-haspopup="dialog"
+        className="ant-workspace-assistant-trigger"
+        icon={<RobotOutlined aria-hidden />}
+        tooltip={mobile ? undefined : { title: open ? null : "CageLedger 助手", placement: "left" }}
+        style={{ zIndex: "var(--z-float)" }}
+        styles={{ icon: { color: token.colorPrimaryText } }}
+        onClick={() => setOpen(true)}
+      />
       <Drawer
         rootClassName="assistant-drawer"
         title={
@@ -402,7 +383,7 @@ export function AssistantDrawer({
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
-            paddingBlock: token.padding,
+            paddingBlock: shortViewport ? token.paddingXS : token.padding,
             paddingInline: token.paddingXS,
           },
         }}
@@ -453,7 +434,11 @@ export function AssistantDrawer({
         }
         footer={
           open === undefined ? null : (
-            <Flex vertical gap={token.marginXS} style={{ paddingBlockEnd: "env(safe-area-inset-bottom)" }}>
+            <Flex
+              vertical
+              gap={token.marginXS}
+              style={{ width: "100%", paddingBlockEnd: "env(safe-area-inset-bottom)" }}
+            >
               {shownRoom || shownFocus || shownContinuation ? (
                 <Flex gap={token.marginXS} wrap aria-label="本次查询范围">
                   {shownRoom ? (
@@ -493,7 +478,7 @@ export function AssistantDrawer({
                   inputRef={questionInput}
                   value={draft}
                   pending={Boolean(pending)}
-                  mobile={mobile}
+                  compact={mobile || shortViewport}
                   newTopic={newTopic}
                   recover={Boolean(expiredDraft)}
                   onChange={setDraft}

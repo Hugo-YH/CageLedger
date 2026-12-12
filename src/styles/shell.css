@@ -1286,10 +1286,6 @@ h3 {
   gap: 8px;
 }
 
-.ant-sidebar-assistant {
-  display: contents;
-}
-
 .ant-sidebar-account-actions .ant-btn {
   padding-inline: 0;
   gap: 4px;
@@ -1392,8 +1388,29 @@ h3 {
   padding: 16px;
 }
 
+.ant-shell > button.ant-workspace-assistant-trigger {
+  inset-inline-end: max(var(--space-4), env(safe-area-inset-right));
+  bottom: calc(var(--mobile-navigation-space, 0px) + var(--space-4));
+}
+
+.ant-shell:has(> .ant-workspace-assistant-trigger) .ant-workspace {
+  scroll-padding-block-end: calc(var(--mobile-navigation-space, 0px) + 64px);
+}
+
+@media print {
+  .ant-workspace-assistant-trigger {
+    display: none !important;
+  }
+}
+
 [data-ui="app-shell"]:has([data-cage-map-fullscreen])
-  :is(.ant-sidebar, .ant-mobile-tabbar, .workspace-footer, [data-ui="desktop-navigation"]) {
+  :is(
+    .ant-sidebar,
+    .ant-mobile-tabbar,
+    .ant-workspace-assistant-trigger,
+    .workspace-footer,
+    [data-ui="desktop-navigation"]
+  ) {
   display: none !important;
 }
 
@@ -1403,6 +1420,17 @@ h3 {
 
     display: block;
     padding-bottom: var(--mobile-navigation-space);
+  }
+
+  .ant-shell > button.ant-workspace-assistant-trigger {
+    width: var(--cl-action-height-mobile);
+    height: var(--cl-action-height-mobile);
+    bottom: calc(var(--mobile-navigation-space) + var(--space-2));
+  }
+
+  .ant-shell:has(> .ant-workspace-assistant-trigger) .ant-workspace {
+    /* Keep the last action and the bottom edge of a fitted room map reachable. */
+    --mobile-workspace-bottom-padding: calc(var(--cl-action-height-mobile) + 2 * var(--space-2));
   }
 }
 
