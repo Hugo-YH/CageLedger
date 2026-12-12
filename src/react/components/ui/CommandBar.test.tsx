@@ -101,6 +101,19 @@ it("exposes actionable, disabled and loading low-frequency actions with accessib
   expect(onDisabled).not.toHaveBeenCalled();
 });
 
+it("keeps task notifications clear of desktop actions until a running selection finishes", () => {
+  const view = (count: number, pending: boolean) => (
+    <CommandBar ariaLabel="批量处理" selection={{ count, pending, onClear: vi.fn() }} />
+  );
+  const { rerender } = render(view(2, true));
+  const toolbar = screen.getByRole("group", { name: "批量处理" });
+  expect(toolbar).toHaveAttribute("data-selection-pending", "true");
+  rerender(view(0, true));
+  expect(toolbar).toHaveAttribute("data-selection-pending", "true");
+  rerender(view(0, false));
+  expect(toolbar).not.toHaveAttribute("data-selection-pending");
+});
+
 it("registers delayed actions, hands sticky ownership back, and restores scroll offsets when actions disappear", () => {
   vi.stubGlobal(
     "ResizeObserver",
@@ -141,6 +154,7 @@ it("registers delayed actions, hands sticky ownership back, and restores scroll 
   rerender(view(true, false));
   expect(screen.getByRole("group", { name: "页面操作" })).toHaveAttribute("data-sticky", "true");
   expect(parseFloat(owner.style.scrollPaddingTop)).toBeGreaterThan(12);
+  expect(owner.style.getPropertyValue("--cl-table-sticky-inset")).toBe("48px");
   rerender(view(true, true));
   expect(screen.getByRole("group", { name: "页面操作" })).toHaveAttribute("data-sticky", "false");
   expect(screen.getByRole("group", { name: "编辑操作" })).toHaveAttribute("data-sticky", "true");
@@ -149,6 +163,7 @@ it("registers delayed actions, hands sticky ownership back, and restores scroll 
   rerender(view(false, false));
   expect(owner.style.scrollPaddingTop).toBe("12px");
   expect(owner.style.getPropertyValue("--cl-workspace-toolbar-offset")).toBe("20px");
+  expect(owner.style.getPropertyValue("--cl-table-sticky-inset")).toBe("");
 });
 
 it("keeps the page title and actions together before static filters without remounting focused fields", () => {

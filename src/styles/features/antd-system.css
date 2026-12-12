@@ -41,7 +41,12 @@
   --app-primary-hover-bg: color-mix(in srgb, var(--app-primary) 5%, transparent);
 }
 
-body:has([data-ui="billing-preview-header"]:not([inert] *)) .app-notification-list {
+body:has(
+    [data-ui="billing-preview-header"]:not([inert] *),
+    [data-ui="workspace-toolbar"][data-sticky="true"]:not(.mobile-command, [inert] *),
+    [data-ui="workspace-toolbar"][data-selection-pending]:not([inert] *)
+  )
+  .app-notification-list {
   top: auto;
   bottom: env(safe-area-inset-bottom, 0);
   height: auto;

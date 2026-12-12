@@ -72,6 +72,7 @@ export function CommandBar({
         aria-label={ariaLabel}
         className={`app-command-bar ${mobile ? "mobile-command " : ""}${className}`.trim()}
         data-ui="workspace-toolbar"
+        data-selection-pending={(!mobile && selection?.pending) || undefined}
         data-title-size={title ? titleSize : undefined}
         role="group"
       >
