@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { QuarantineList, QuarantineDateRange } from "./QuarantineLayout";
 import { CellText } from "../../components/ui/CellText";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -51,12 +52,13 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
   const [supplier, setSupplier] = useState(filters.supplier || "");
   const [species, setSpecies] = useState(filters.species || "");
   const [page, setPage] = useWorkspaceMemory("supplier-history:page", 1);
+  const [pageSize] = useWorkspacePageSize("supplier-history:pageSize");
   // Only the open row keys and their page numbers belong to navigation state.
   const [expanded, setExpanded] = useWorkspaceMemory<Record<string, number>>("supplier-history:expanded", {});
-  const query = useSupplierHistorySummary(filters, page);
+  const query = useSupplierHistorySummary(filters, page, pageSize);
   const retained = useRetainedListData(
     query,
-    [...queryKeys.quarantine, supplierSummaryPath(filters, page)],
+    [...queryKeys.quarantine, supplierSummaryPath(filters, page, pageSize)],
     `supplier-summary:${filters.method || ""}`,
   );
   const set = (key: string, value: string) => {
@@ -213,7 +215,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
           scroll={{ x: 1100 }}
           pagination={{
             current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
-            pageSize: retained.data?.page.limit || 10,
+            pageSize: retained.data?.page.limit || pageSize,
             total: retained.data?.page.total,
             onChange: (next) => {
               setPage(next);
@@ -258,6 +260,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
                   filters={filters}
                   group={r}
                   page={expanded[historyKey(r)]}
+                  pageSize={pageSize}
                   setPage={(next) => setExpanded((current) => ({ ...current, [historyKey(r)]: next }))}
                   onOpen={onOpen}
                 />
@@ -273,19 +276,21 @@ function SupplierDetails({
   filters,
   group,
   page,
+  pageSize,
   setPage,
   onOpen,
 }: {
   filters: Record<string, string>;
   group: SupplierHistorySummary;
   page: number;
+  pageSize: number;
   setPage: (page: number) => void;
   onOpen: (batchId: string, testId: string) => void;
 }) {
-  const query = useSupplierHistoryDetails(filters, group, page);
+  const query = useSupplierHistoryDetails(filters, group, page, pageSize);
   const retained = useRetainedListData(
     query,
-    [...queryKeys.quarantine, supplierDetailsPath(filters, group, page)],
+    [...queryKeys.quarantine, supplierDetailsPath(filters, group, page, pageSize)],
     `supplier-details:${JSON.stringify([filters, group.supplier, group.method, group.retest])}`,
   );
   const bounds = query.data?.page;
@@ -322,7 +327,7 @@ function SupplierDetails({
       </Space>
       <Pagination
         current={retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page}
-        pageSize={retained.data?.page.limit || 10}
+        pageSize={retained.data?.page.limit || pageSize}
         total={retained.data?.page.total || 0}
         onChange={setPage}
         showSizeChanger={false}

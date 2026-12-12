@@ -24,7 +24,8 @@ async function mockCandidates(page: Page) {
     if (params.get("sortKey") === "pi") {
       filtered.sort((a, b) => a.pi.localeCompare(b.pi) * (params.get("sortDir") === "desc" ? -1 : 1));
     }
-    const limit = Number(params.get("limit") || 10);
+    const limit = Number(params.get("limit"));
+    expect([5, 10, 20, 50, 100]).toContain(limit);
     const offset = Number(params.get("offset") || 0);
     return route.fulfill({
       json: {
@@ -38,7 +39,7 @@ async function mockCandidates(page: Page) {
     route.fulfill({ json: { items: items.map((item) => ({ value: item.pi, label: item.pi, count: 1 })) } }),
   );
   await page.route("**/api/billing-workflows?*", (route) =>
-    route.fulfill({ json: { items, page: { total: 12, limit: 10, offset: 0 } } }),
+    route.fulfill({ json: { items, page: { total: items.length, limit: 20, offset: 0 } } }),
   );
   return { items, lastQuery: () => lastQuery };
 }
@@ -68,6 +69,7 @@ test(
     await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
     await page.getByRole("button", { name: "项目负责人姓名，点击切换排序", exact: true }).click();
     await page.getByLabel("每页显示条数").click();
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
     await page.locator(".ant-pagination-next").click();
@@ -165,9 +167,10 @@ for (const width of [1180, 1440]) {
             exact: true,
           });
           await expect(panel.locator(".ant-table-tbody > tr[data-row-key]").first()).toBeVisible();
-          const geometry = await panel.evaluate((element) => {
-            const content = element.querySelector<HTMLElement>(".ant-table-content")!;
+          const geometry = await panel.evaluate(async (element) => {
+            const content = element.querySelector<HTMLElement>(".ant-table-body, .ant-table-content")!;
             content.scrollLeft = content.scrollWidth - content.clientWidth;
+            await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
             const headers = [...element.querySelectorAll<HTMLElement>("thead th")];
             const amount = headers.find((header) => header.innerText.includes("金额"))!;
             const actions = headers.find((header) => header.innerText === "操作")!;

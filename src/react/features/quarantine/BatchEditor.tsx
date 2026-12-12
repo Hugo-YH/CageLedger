@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { DateInput } from "../../components/ui/DateInput";
 import { QuarantineTable as Table } from "./QuarantineLayout";
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
@@ -47,7 +48,8 @@ export function BatchEditor({
   const [dirty, setDirty] = useState(initialSources.length > 0);
   const [numberTouched, setNumberTouched] = useState(false);
   const [page, setPage] = useState(1);
-  const sources = useQuarantineSources("", "", page, true);
+  const [pageSize] = useListPageSize();
+  const sources = useQuarantineSources("", "", page, pageSize, true);
   const datedSources = draft.sources.filter((source) => source.intakeDate);
   const actualSources = datedSources.filter((source) => source.receiptDateSource === "actual");
   const businessDate =
@@ -223,7 +225,7 @@ export function BatchEditor({
               scroll={{ x: 650 }}
               pagination={{
                 current: page,
-                pageSize: 30,
+                pageSize: sources.data?.page.limit || pageSize,
                 total: sources.data?.page.total,
                 onChange: setPage,
                 showSizeChanger: false,

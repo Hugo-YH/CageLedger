@@ -7,6 +7,7 @@ function listResponse(page: Page, offset: number, sortDir?: string) {
     return (
       url.pathname === "/api/intake-batches" &&
       url.searchParams.get("view") === "summary" &&
+      url.searchParams.get("limit") === "20" &&
       url.searchParams.get("offset") === String(offset) &&
       (sortDir === undefined ? !url.searchParams.has("sortKey") : url.searchParams.get("sortDir") === sortDir)
     );
@@ -30,7 +31,7 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
   try {
     // Insert the dated records first: neither creation order nor a current-page
     // client sort can produce the required pending/date boundary on page two.
-    for (let index = 0; index < 13; index += 1) {
+    for (let index = 0; index < 23; index += 1) {
       const id = `${prefix}-${String(index).padStart(2, "0")}`;
       const response = await page.request.post("/api/intake-batches", {
         data: {
@@ -62,13 +63,13 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
     const rows = list.locator("tbody tr[data-row-key]");
     const visibleIds = () =>
       rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("data-row-key")));
-    await expect.poll(visibleIds).toEqual(expected.slice(0, 10));
-    await expect(list.getByText("待定", { exact: true })).toHaveCount(10);
+    await expect.poll(visibleIds).toEqual(expected.slice(0, 20));
+    await expect(list.getByText("待定", { exact: true })).toHaveCount(20);
 
-    const second = listResponse(page, 10);
+    const second = listResponse(page, 20);
     await page.locator(".intake-list-pagination .ant-pagination-item-2").click();
     expect((await second).ok()).toBe(true);
-    await expect.poll(visibleIds).toEqual(expected.slice(10));
+    await expect.poll(visibleIds).toEqual(expected.slice(20));
     await expect(list.getByText("待定", { exact: true })).toHaveCount(1);
 
     await page.getByRole("button", { name: "筛选购买单位", exact: true }).click();
@@ -79,13 +80,13 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
     await supplierOption.click();
     await expect(supplierOption).toBeChecked();
     expect((await filtered).ok()).toBe(true);
-    await expect.poll(visibleIds).toEqual(expected.slice(0, 10));
+    await expect.poll(visibleIds).toEqual(expected.slice(0, 20));
     await expect(filter).toBeVisible();
     await filter.getByRole("button", { name: "完成", exact: true }).click();
-    const filteredSecond = listResponse(page, 10);
+    const filteredSecond = listResponse(page, 20);
     await page.locator(".intake-list-pagination .ant-pagination-item-2").click();
     expect((await filteredSecond).ok()).toBe(true);
-    await expect.poll(visibleIds).toEqual(expected.slice(10));
+    await expect.poll(visibleIds).toEqual(expected.slice(20));
     await testInfo.attach("pending-date-boundary-on-page-two", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -94,16 +95,16 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
     const refreshed = listResponse(page, 0);
     await page.reload();
     expect((await refreshed).ok()).toBe(true);
-    await expect.poll(visibleIds).toEqual(expected.slice(0, 10));
+    await expect.poll(visibleIds).toEqual(expected.slice(0, 20));
 
     const ascending = listResponse(page, 0, "asc");
     await page.getByRole("button", { name: "日期，点击切换排序", exact: true }).click();
     expect((await ascending).ok()).toBe(true);
-    await expect.poll(visibleIds).toEqual(expected.slice(0, 10));
+    await expect.poll(visibleIds).toEqual(expected.slice(0, 20));
     const descending = listResponse(page, 0, "desc");
     await page.getByRole("button", { name: "日期，点击切换排序", exact: true }).click();
     expect((await descending).ok()).toBe(true);
-    await expect.poll(visibleIds).toEqual([ids[1], ids[0], ...expected.slice(0, 8)]);
+    await expect.poll(visibleIds).toEqual([ids[1], ids[0], ...expected.slice(0, 18)]);
   } finally {
     for (const id of ids) expect((await page.request.delete(`/api/intake-batches/${id}`)).ok()).toBe(true);
   }

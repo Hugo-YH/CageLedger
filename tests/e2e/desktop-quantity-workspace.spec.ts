@@ -33,20 +33,22 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     for (const width of [1440, 1366]) {
       await page.setViewportSize({ width, height: 768 });
       await expect
-        .poll(() => list.locator(".ant-table-content").evaluate((el) => el.scrollWidth - el.clientWidth))
+        .poll(() =>
+          list.locator(".ant-table-body, .ant-table-content").evaluate((el) => el.scrollWidth - el.clientWidth),
+        )
         .toBeLessThanOrEqual(1);
     }
     await capture("records");
     const scroll = await measureScroll(list);
     const toolbar = page.getByRole("group", { name: "已保存统计表操作", exact: true });
     await page.getByRole("button", { name: "选择本页", exact: true }).click();
-    await expect(toolbar).toContainText("已选 10 项");
+    await expect(toolbar).toContainText("已选 20 项");
     await page.getByRole("button", { name: "取消本页选择", exact: true }).click();
     await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await row.getByRole("checkbox").check();
     await page.locator(".ant-pagination-item-2").click();
     await expect(row).toHaveCount(0);
-    await expect(list.locator("tbody tr[data-row-key]")).toHaveCount(10);
+    await expect(list.locator("tbody tr[data-row-key]")).toHaveCount(6);
     await expect(toolbar).toContainText("已选 1 项");
     await list.getByRole("checkbox", { name: "全选当前筛选结果统计表" }).check();
     await expect(toolbar).toContainText("已选 26 项");

@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
@@ -79,7 +80,7 @@ export function PrincipalIdentitiesView({ user }: { user: SessionUser }) {
   const [filter, setFilter] = useState("");
   const deferredFilter = useDeferredValue(filter);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useListPageSize();
   const rows = useMemo(() => {
     const search = deferredFilter.trim().toLocaleLowerCase("zh-CN");
     return (identities.data?.items || []).filter(

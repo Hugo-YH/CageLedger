@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from server_app.domains.assistant_query import paging, query, references
+from server_app.domains.assistant_query import conversation, paging, query, references
 from server_app.domains.assistant_query.model import QueryError
 from server_app.domains.assistant_query.room_arrivals import room_arrival_answer
 from server_app.domains.state.entity_rules import empty_state
@@ -236,17 +236,32 @@ class AssistantRoomArrivalsTests(unittest.TestCase):
         self.assertIn("52 笼", reply["answer"])
         self.assertEqual(reply["results"][1]["rows"], [{"batches": 52, "cages": 52, "animals": None}])
         self.assertEqual(reply["evidence"]["items"][0]["resultIndexes"], [1, 0])
-        self.assertEqual((len(first["rows"]), first["nextOffset"]), (50, 50))
+        self.assertEqual((len(first["rows"]), first["nextOffset"]), (20, 20))
         token = first["page"]["token"]
+        with patch.object(conversation, "business_today", return_value=TODAY):
+            mobile = conversation.ask(ACTOR, {"question": Q, "pageSize": 10}, database_path=self.db)
+        mobile_first, mobile_totals = mobile["results"]
+        self.assertEqual(mobile_totals["rows"], reply["results"][1]["rows"])
+        self.assertEqual((len(mobile_first["rows"]), mobile_first["nextOffset"]), (10, 10))
+        mobile_second = query.query_page(
+            ACTOR, {"token": mobile_first["page"]["token"], "offset": 10}, database_path=self.db
+        )
+        self.assertEqual(mobile_first["targets"] + mobile_second["targets"], first["targets"])
 
         def page(offset):
             return query.query_page(ACTOR, {"token": token, "offset": offset}, database_path=self.db)
 
-        second = page(50)
-        self.assertEqual([r["batch"] for r in second["rows"]], ["batch-50", "batch-51"])
-        self.assertEqual(second["targets"][0], {"view": "reception-list", "batchId": "batch-50"})
+        second = page(20)
+        self.assertEqual((len(second["rows"]), second["nextOffset"]), (20, 40))
+        self.assertEqual(second["targets"][0], {"view": "reception-list", "batchId": "batch-20"})
         self.assertEqual(second["page"]["previousOffset"], 0)
-        self.assertIsNone(second["nextOffset"])
+        last = page(40)
+        self.assertEqual(last["page"]["previousOffset"], 20)
+        self.assertIsNone(last["nextOffset"])
+        self.assertEqual(
+            [r["batch"] for part in (first, second, last) for r in part["rows"]],
+            [f"batch-{n:02}" for n in range(52)],
+        )
         self.assertEqual(page(0)["rows"], first["rows"])
         for offset in (-1, 2, 100):
             with self.assertRaises(QueryError):
@@ -259,9 +274,9 @@ class AssistantRoomArrivalsTests(unittest.TestCase):
         self.conn.execute("DELETE FROM rooms WHERE id='one'")
         self.conn.commit()
         with self.assertRaisesRegex(QueryError, "原查询的饲养间不可用"):
-            page(50)
+            page(20)
         with patch.object(paging, "monotonic", return_value=float("inf")), self.assertRaises(paging.PageExpired):
-            page(50)
+            page(20)
 
     def test_missing_versions_and_malformed_registration_lines(self):
         self.batch("blank", [("r", "2026-11-27", 1)], updatedAt="")

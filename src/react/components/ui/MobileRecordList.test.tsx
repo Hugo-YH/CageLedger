@@ -11,6 +11,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("defaults to 10 rows on mobile when a list omits the page size", () => {
+  const onPage = vi.fn();
+  render(
+    <DataTable
+      rowKey="id"
+      dataSource={[]}
+      mobileSummary={["id"]}
+      pagination={{ current: 1, total: 21, onChange: onPage }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "第 1 页，共 3 页" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  expect(onPage).toHaveBeenCalledWith(2, 10);
+});
+
 it("preserves the record id, formatting, selection, pagination and explicit hidden fields", () => {
   const onSelect = vi.fn(),
     onPage = vi.fn(),
@@ -41,7 +56,7 @@ it("preserves the record id, formatting, selection, pagination and explicit hidd
           ),
         },
       ]}
-      pagination={{ current: 1, pageSize: 10, total: 21, onChange: onPage }}
+      pagination={{ current: 1, pageSize: 20, total: 21, onChange: onPage }}
     />
   );
   const dom = render(view("S-1"));
@@ -57,7 +72,7 @@ it("preserves the record id, formatting, selection, pagination and explicit hidd
   fireEvent.click(card.getByText("修改"));
   expect(onEdit).toHaveBeenCalledWith("S-1");
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-  expect(onPage).toHaveBeenCalledWith(2, 10);
+  expect(onPage).toHaveBeenCalledWith(2, 20);
   dom.rerender(view("S-2"));
   expect(screen.queryByText("实验项目")).toBeNull();
 });

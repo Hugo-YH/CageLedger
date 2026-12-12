@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_PAGE_SIZE } from "./pagination";
 import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
@@ -119,11 +120,19 @@ export function useFeedbackIntegration(enabled: boolean) {
   });
 }
 
-export function useFeedbackImportPreview(state: "all" | "open" | "closed", page: number, enabled: boolean) {
+export function useFeedbackImportPreview(
+  state: "all" | "open" | "closed",
+  page: number,
+  enabled: boolean,
+  limit = DEFAULT_LIST_PAGE_SIZE,
+) {
   return useQuery<FeedbackImportPreview>({
-    queryKey: queryKeys.feedbackImport(state, page),
+    queryKey: queryKeys.feedbackImport(state, page, limit),
     queryFn: ({ signal }) =>
-      requestJson(`/api/feedback/import/preview?${new URLSearchParams({ state, page: String(page) })}`, { signal }),
+      requestJson(
+        `/api/feedback/import/preview?${new URLSearchParams({ state, page: String(page), limit: String(limit) })}`,
+        { signal },
+      ),
     enabled,
     staleTime: 0,
     retry: false,

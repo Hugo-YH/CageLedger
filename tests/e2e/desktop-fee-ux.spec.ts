@@ -178,7 +178,7 @@ test("saved technical service list restores desktop filters, density, pagination
   await page.locator(".ant-pagination-next").click();
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
   await expect(list).toHaveAttribute("aria-busy", "false");
-  await expect(list.getByRole("row").filter({ hasText: "Z2098011" })).toBeVisible();
+  await expect(list.getByRole("row").filter({ hasText: "Z2098021" })).toBeVisible();
 
   const savedScrollTop = await page.evaluate(() => {
     const workspace = document.querySelector<HTMLElement>("[data-ui=workspace]");

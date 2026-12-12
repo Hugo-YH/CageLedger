@@ -17,11 +17,14 @@ test(
       quarantineStatus: "待检疫",
     }));
     await page.route("**/api/quarantine/sources?**", (route) => {
-      const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+      const params = new URL(route.request().url()).searchParams;
+      const offset = Number(params.get("offset"));
+      const limit = Number(params.get("limit"));
+      expect(limit).toBe(20);
       return route.fulfill({
         json: {
-          items: sources.slice(offset, offset + 30),
-          page: { total: sources.length, offset, limit: 30, hasMore: offset === 0 },
+          items: sources.slice(offset, offset + limit),
+          page: { total: sources.length, offset, limit, hasMore: offset + limit < sources.length },
         },
       });
     });
@@ -32,6 +35,8 @@ test(
     await openNavigationEntry(page, "检疫管理", "检疫批次");
     const toolbar = page.getByRole("group", { name: "待检疫列表操作", exact: true });
     const filters = page.getByRole("group", { name: "待检疫列表操作筛选", exact: true });
+    const rows = page.getByRole("region", { name: "待检疫动物列表" }).locator("tbody tr[data-row-key]");
+    await expect(rows).toHaveCount(20);
     await expect(toolbar).toHaveCount(1);
     await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
     await expect(toolbar).toHaveCSS("position", "relative");
@@ -42,6 +47,8 @@ test(
       .check();
     await expect(toolbar).toContainText("已选 1 项");
     await page.locator(".ant-pagination-item-2").click();
+    await expect(rows).toHaveCount(11);
+    await expect(rows.first()).toContainText("工具栏来源-21");
     await page.getByRole("row").filter({ hasText: "工具栏来源-31" }).getByRole("checkbox").check();
     await expect(toolbar).toContainText("已选 2 项");
     await expect(toolbar.locator(".ant-btn-primary")).toHaveCount(1);

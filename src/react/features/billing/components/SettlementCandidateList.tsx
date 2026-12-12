@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../../hooks/useListPageSize";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useTaskFeedback } from "../../../components/TaskFeedbackContext";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
@@ -40,7 +41,7 @@ export function SettlementCandidateList({
   navigationAction?: React.ReactNode;
 }) {
   const [page, setPage] = useWorkspaceMemory("settlement:page", 1);
-  const [pageSize, setPageSize] = useWorkspaceMemory("settlement:pageSize", 10);
+  const [pageSize, setPageSize] = useWorkspacePageSize("settlement:pageSize");
   const [sort, setSort] = useWorkspaceMemory<{
     key: SettlementCandidateListParams["sortKey"];
     dir: "asc" | "desc";
@@ -185,7 +186,8 @@ export function SettlementCandidateList({
     selectedCandidates,
     selectingAll,
   ]);
-  const pages = Math.max(Math.ceil(total / (data?.page.limit || pageSize)), 1);
+  const shownSize = data?.page.limit || pageSize;
+  const pages = Math.max(Math.ceil(total / shownSize), 1);
 
   useListPageBounds(
     page,
@@ -439,13 +441,11 @@ export function SettlementCandidateList({
         <Pager
           presentation={presentation}
           itemLabel="项"
-          page={Math.floor((data?.page.offset ?? 0) / (data?.page.limit || pageSize)) + 1}
-          pageSize={data?.page.limit || pageSize}
+          page={Math.floor(data.page.offset / shownSize) + 1}
+          pageSize={shownSize}
           pages={pages}
           total={total}
-          onPage={(nextPage) => {
-            setPage(nextPage);
-          }}
+          onPage={setPage}
           onPageSize={(nextSize) => {
             setPageSize(nextSize);
             setPage(1);

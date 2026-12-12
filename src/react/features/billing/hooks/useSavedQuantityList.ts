@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../../hooks/useListPageSize";
 import { useMemo } from "react";
 import type { QuantitySheetListParams } from "../../../api/contracts";
 import { useQuantitySheets } from "../../../api/quantitySheets";
@@ -9,7 +10,7 @@ import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspace
 /** Remember only list preferences. Business rows remain owned by the Query cache. */
 export function useSavedQuantityList() {
   const [page, setPage] = useWorkspaceMemory("quantity-saved:page", 1);
-  const [pageSize, setPageSize] = useWorkspaceMemory("quantity-saved:pageSize", 10);
+  const [pageSize, setPageSize] = useWorkspacePageSize("quantity-saved:pageSize");
   const [sort, setSort] = useWorkspaceMemory<{ key: string; dir: "asc" | "desc" }>("quantity-saved:sort", {
     key: "month",
     dir: "desc",

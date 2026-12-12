@@ -25,7 +25,7 @@ const response = (total: number, id: string) => new Response(JSON.stringify({ it
 
 it("retains cache-owned rows after a failed page and unlocks only after recovery", async () => {
   const { client, wrapper } = setup();
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response(30, "first"));
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response(50, "first"));
   const { result, unmount } = renderHook(useSavedQuantityList, { wrapper });
   await waitFor(() => expect(result.current.blocked).toBe(false));
   const original = result.current.data;
@@ -36,7 +36,7 @@ it("retains cache-owned rows after a failed page and unlocks only after recovery
   expect(result.current.page).toBe(2);
   expect(result.current.blocked).toBe(true);
   expect(fetch).toHaveBeenCalledTimes(2); // Disabled observer never fetches.
-  fetch.mockResolvedValueOnce(response(30, "second"));
+  fetch.mockResolvedValueOnce(response(50, "second"));
   await act(async () => {
     await result.current.list.refetch({ cancelRefetch: false });
   });
@@ -48,7 +48,7 @@ it("retains cache-owned rows after a failed page and unlocks only after recovery
 
 it("corrects an out-of-range restored page only after a successful fresh result", async () => {
   const { client, wrapper } = setup();
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response(30, "first"));
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response(50, "first"));
   const { result, unmount } = renderHook(useSavedQuantityList, { wrapper });
   await waitFor(() => expect(result.current.blocked).toBe(false));
   fetch.mockResolvedValueOnce(new Response('{"error":"offline"}', { status: 503 }));
@@ -80,15 +80,15 @@ it("resets all list preferences when the account provider changes", async () => 
   await waitFor(() => expect(result.current.blocked).toBe(false));
   act(() => {
     result.current.setPage(2);
-    result.current.setPageSize(20);
+    result.current.setPageSize(10);
     result.current.setFilters({ month: ["2026-09"] });
     result.current.setSort({ key: "iacuc", dir: "asc" });
   });
   await waitFor(() => expect(result.current.blocked).toBe(false));
   expect(result.current.page).toBe(2);
   expect(result.current.params).toMatchObject({
-    limit: 20,
-    offset: 20,
+    limit: 10,
+    offset: 10,
     sortKey: "iacuc",
     columnFilters: { month: ["2026-09"] },
   });
@@ -96,7 +96,7 @@ it("resets all list preferences when the account provider changes", async () => 
   rerender();
   await waitFor(() => expect(result.current.page).toBe(1));
   expect(result.current.filters).toEqual({});
-  expect(result.current.pageSize).toBe(10);
+  expect(result.current.params).toMatchObject({ limit: 20, offset: 0 });
   unmount();
   client.clear();
 });

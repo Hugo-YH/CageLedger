@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
@@ -71,7 +72,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
     },
     "number",
   );
-  const [pageSize, setPageSize] = useWorkspaceMemory("feedback:pageSize", 20);
+  const [pageSize, setPageSize] = useWorkspacePageSize("feedback:pageSize");
   const [drawer, setDrawer] = useState<"create" | "detail" | null>(null);
   const systemInfo = useSystemInfo(drawer === "create");
   const [importOpen, setImportOpen] = useState(false);

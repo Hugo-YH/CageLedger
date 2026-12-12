@@ -19,12 +19,14 @@ import type { WorkspaceView } from "../../state/ui";
 import { FindingDialog } from "./InspectionFindingDialog";
 import { FINDING_STATUS_LABELS, findingLocation, MODULE_LABELS } from "./model";
 import { InspectionListError } from "./InspectionListError";
-import { pageSize, findingStatusColor } from "./inspectionListFormatting";
+import { useListPageSize } from "../../hooks/useListPageSize";
+import { findingStatusColor } from "./inspectionListFormatting";
 
 const optionalColumns = { animalIdentifier: "动物标识", moduleCode: "评估模块", responsibleName: "责任人" };
 
 export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceView) => void }) {
   const isMobile = useIsMobileLayout();
+  const [pageSize] = useListPageSize();
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState("");
   const applied = { status: status ? [status] : [] };

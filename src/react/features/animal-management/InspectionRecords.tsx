@@ -23,7 +23,8 @@ import type { WorkspaceView } from "../../state/ui";
 import { setResumeInspectionId } from "./model";
 import { InspectionListError } from "./InspectionListError";
 import { InspectionDetailDialog } from "./InspectionDetailDialog";
-import { pageSize, moduleLabel, formatDate } from "./inspectionListFormatting";
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
+import { moduleLabel, formatDate } from "./inspectionListFormatting";
 
 const listKey = "animal-inspection-records";
 const optionalColumns = { moduleCodes: "评估模块", creator: "巡检人", updatedAt: "更新时间" };
@@ -41,6 +42,7 @@ const sortOptions = [
 export function InspectionRecords({ user, navigate }: { user: SessionUser; navigate: (view: WorkspaceView) => void }) {
   const isMobile = useIsMobileLayout();
   const pdf = useInspectionPdfDownload();
+  const [pageSize] = useWorkspacePageSize(`${listKey}:pageSize`);
   const [offset, setOffset] = useWorkspaceMemory(`${listKey}:offset`, 0);
   const [room, setRoom] = useWorkspaceMemory(`${listKey}:room`, "");
   const [status, setStatus] = useWorkspaceMemory(`${listKey}:status`, "");

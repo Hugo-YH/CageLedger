@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useEffect, useId, useMemo, useState } from "react";
@@ -34,7 +35,7 @@ export function DataQualityView() {
   const [selectedScan, setSelectedScan] = useState("");
   const scanId = selectedScan;
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useListPageSize();
   const [filters, setFilters] = useState<DataQualityParams["columnFilters"]>({});
   const [sort, setSort] = useState<Pick<DataQualityParams, "sortKey" | "sortDir">>({});
   const presentation = useListPresentation("data-quality", requiredColumns, filters, {

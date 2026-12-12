@@ -1,3 +1,5 @@
+import { listPageParams } from "../../api/pagination";
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { QuarantineTable as Table, QuarantineTabs as Tabs } from "./QuarantineLayout";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
@@ -28,8 +30,9 @@ const actionLabels: Record<string, string> = {
 };
 export function BatchActivity({ batchId }: { batchId: string }) {
   const [page, setPage] = useState(1);
+  const [pageSize] = useListPageSize();
   const query = useQuarantineQuery<QuarantinePage<QuarantineActivity>>(
-    `batches/${batchId}/activity?offset=${(page - 1) * 30}`,
+    `batches/${batchId}/activity?${new URLSearchParams(listPageParams(page, pageSize))}`,
   );
   if (query.error)
     return (
@@ -73,7 +76,7 @@ export function BatchActivity({ batchId }: { batchId: string }) {
         size="small"
         current={page}
         total={query.data?.page.total}
-        pageSize={30}
+        pageSize={query.data?.page.limit || pageSize}
         showSizeChanger={false}
         onChange={setPage}
       />
@@ -90,13 +93,14 @@ export function BatchOverview({
   compact?: boolean;
   onRecord: (id: string) => void;
 }) {
+  const [pageSize] = useListPageSize();
   const b = detail.item;
   const sources = (
     <Table
       rowKey="id"
       size="small"
       dataSource={b.sources}
-      pagination={{ pageSize: 10, showSizeChanger: false }}
+      pagination={{ pageSize, showSizeChanger: false }}
       scroll={{ x: 780 }}
       columns={[
         { title: "供应商", dataIndex: "supplier" },

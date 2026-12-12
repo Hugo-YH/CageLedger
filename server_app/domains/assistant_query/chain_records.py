@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from .catalog import DATASETS
 from .model import QueryError, QueryLimitError
-from .paging import remember_query
+from .paging import display_page_size, remember_query
 from .query import MAX_RESULT_BYTES
 from .read_catalog import visible_catalog
 
@@ -323,7 +323,7 @@ def count_result(goal, count, table_label):
 
 
 def first_page(conn, check, access, descriptor):
-    limit = 20
+    limit = display_page_size.get()
     result = read_chain_page(conn, check, access, descriptor, 0, limit)
     if result["nextOffset"] is not None:
         token = remember_query({"recordChain": descriptor, "limit": limit}, access, None)

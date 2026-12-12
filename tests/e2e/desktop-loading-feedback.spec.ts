@@ -15,7 +15,7 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   page,
 }, info) => {
   await page.setViewportSize({ width: 1180, height: 800 });
-  const items = Array.from({ length: 12 }, (_, index) => ({
+  const items = Array.from({ length: 22 }, (_, index) => ({
     id: `loading-regression-${index + 1}`,
     pi: `异步回归示例负责人${String(index + 1).padStart(2, "0")}`,
     month: "2026-09",
@@ -27,8 +27,11 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   let held: Route | undefined;
   let writes = 0;
   function response(route: Route) {
-    const offset = Number(new URL(route.request().url()).searchParams.get("offset") || 0);
-    return { items: items.slice(offset, offset + 10), page: { total: 12, limit: 10, offset } };
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset"));
+    const limit = Number(params.get("limit"));
+    expect(limit).toBe(20);
+    return { items: items.slice(offset, offset + limit), page: { total: items.length, limit, offset } };
   }
   await page.route("**/api/billing-workflows?*", async (route) => {
     if (mode === "hold") {
@@ -41,8 +44,8 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   });
   await page.route("**/api/billing-workflows/advance", (route) => {
     writes += 1;
-    items[10] = { ...items[10], workflowStatus: "statement_locked" };
-    return route.fulfill({ json: { ok: true, item: items[10] } });
+    items[20] = { ...items[20], workflowStatus: "statement_locked" };
+    return route.fulfill({ json: { ok: true, item: items[20] } });
   });
   await login(page);
   await openWorkflowCenter(page);
@@ -65,12 +68,12 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   await page.screenshot({ path: info.outputPath("paging-retained.png"), animations: "disabled" });
   mode = "ready";
   await held!.fulfill({ json: response(held!) });
-  const row = page.getByRole("row").filter({ hasText: items[10].pi });
+  const row = page.getByRole("row").filter({ hasText: items[20].pi });
   await expect(row).toBeVisible();
   await expect(page.locator(".pager .ant-pagination-item-active")).toHaveText("2");
   await row.getByRole("checkbox").click();
   await expect(row.getByRole("checkbox")).toBeChecked();
-  const retained = page.getByRole("row").filter({ hasText: items[11].pi });
+  const retained = page.getByRole("row").filter({ hasText: items[21].pi });
   await retained.getByRole("checkbox").check();
   await expect(retained.getByRole("checkbox")).toBeChecked();
   const headerTop = () =>

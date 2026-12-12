@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { Fragment, useState } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
@@ -19,7 +20,7 @@ import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 export function LogsView() {
   const mobile = useIsMobileLayout();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useListPageSize();
   const query = useAuditEvents(pageSize, (page - 1) * pageSize);
   const retained = useRetainedListData(
     query,

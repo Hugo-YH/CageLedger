@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./fixtures";
 
-const zeroItems = Array.from({ length: 12 }, (_, index) => ({
+const zeroItems = Array.from({ length: 42 }, (_, index) => ({
   pi: `统计负责人${String(index + 1).padStart(2, "0")}`,
   amount: 0,
   iacucCount: index + 1,
@@ -113,26 +113,26 @@ test("fee summary searches every PI, paginates zero amounts and resets on month 
   });
   await login(page);
   const summary = page.getByRole("region", { name: "负责人饲养费统计", exact: true });
-  await expect(summary).toContainText("共 12 位项目负责人");
+  await expect(summary).toContainText("共 42 位项目负责人");
   await expect(summary).toContainText("当前统计金额均为 0.00 元");
   await expect(summary.locator(".ant-progress")).toHaveCount(0);
   const rows = summary.locator("tbody tr[data-row-key]");
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(20);
   await expect(rows.first()).toContainText("统计负责人01");
   const baselineRequests = requests;
   await summary.locator(".ant-pagination-next").click();
-  await expect(rows.first()).toContainText("统计负责人06");
+  await expect(rows.first()).toContainText("统计负责人21");
   const search = summary.getByRole("searchbox", { name: "搜索项目负责人", exact: true });
-  await search.fill("统计负责人12");
+  await search.fill("统计负责人42");
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("统计负责人12");
+  await expect(rows.first()).toContainText("统计负责人42");
   await expect(summary.locator(".ant-pagination-item-active")).toHaveText("1");
   await search.fill("没有匹配的负责人");
   await expect(summary).toContainText("未找到匹配的项目负责人");
   await search.fill("");
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(20);
   await summary.locator(".ant-pagination-next").click();
-  await expect(rows.first()).toContainText("统计负责人06");
+  await expect(rows.first()).toContainText("统计负责人21");
   expect(requests).toBe(baselineRequests);
   await page.getByRole("combobox", { name: "选择统计月份", exact: true }).click();
   await page.getByTitle("2026 年 08 月", { exact: true }).click();

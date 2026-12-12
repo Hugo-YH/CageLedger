@@ -2,7 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect } from "./fixtures";
 
 export async function expectWorkspaceTableScroll(page: Page) {
-  const table = page.locator("main.workspace .ant-table-content");
+  const table = page.locator("main.workspace :is(.ant-table-body, .ant-table-content)");
   await expect(table).toBeVisible();
   await expect
     .poll(() =>

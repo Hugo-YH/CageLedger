@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_PAGE_SIZE } from "./pagination";
 import { individualPeople } from "./personNames";
 
 export const queryKeys = {
@@ -16,7 +17,8 @@ export const queryKeys = {
     ["feedback", "filter-options", column, filters] as const,
   feedbackDetail: (id: string) => ["feedback", "detail", id] as const,
   feedbackIntegration: ["feedback", "integration"] as const,
-  feedbackImport: (state: string, page: number) => ["feedback", "import", state, page] as const,
+  feedbackImport: (state: string, page: number, limit = DEFAULT_LIST_PAGE_SIZE) =>
+    ["feedback", "import", state, page, limit] as const,
   quarantine: ["quarantine"] as const,
   session: ["session"] as const,
   publicCageCard: (qrId: string) => ["public-cage-card", qrId] as const,

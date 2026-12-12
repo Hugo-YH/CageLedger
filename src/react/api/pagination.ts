@@ -1,3 +1,11 @@
+/** Displayed rows per page. Bulk reads keep their independent request size. */
+export const DEFAULT_LIST_PAGE_SIZE = 20;
+export const MOBILE_LIST_PAGE_SIZE = 10;
+
+export function listPageParams(page: number, pageSize: number) {
+  return { limit: String(pageSize), offset: String((page - 1) * pageSize) };
+}
+
 export type ServerPage<T> = {
   items: T[];
   page: {

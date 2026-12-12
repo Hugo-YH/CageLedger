@@ -43,7 +43,7 @@ it("keeps the last successful page and its page number on failure, then retries"
   api.load.mockImplementation(async (limit: number, offset: number) => {
     await Promise.resolve();
     if (offset && fail) throw new Error("offline");
-    return { items: [{ id: offset ? "第二页记录" : "第一页记录" }], page: { limit, offset, total: 20 } };
+    return { items: [{ id: offset ? "第二页记录" : "第一页记录" }], page: { limit, offset, total: 21 } };
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -60,5 +60,6 @@ it("keeps the last successful page and its page number on failure, then retries"
   fail = false;
   fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
   await screen.findByText("第二页记录");
+  expect(api.load).toHaveBeenLastCalledWith(20, 20);
   await waitFor(() => expect(screen.getByText(/显示第 2 页/)).toBeInTheDocument());
 });

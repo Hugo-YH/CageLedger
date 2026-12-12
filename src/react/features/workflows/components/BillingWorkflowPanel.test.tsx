@@ -41,7 +41,7 @@ vi.mock("../../../api/useBatchAdvanceWorkflow", () => ({
 }));
 vi.mock("../../../api/workflows", () => ({
   useBillingWorkflows: () => ({
-    data: { items: resultPage, page: { total: resultPage.length, limit: 10, offset: 0 } },
+    data: { items: resultPage, page: { total: resultPage.length, limit: 20, offset: 0 } },
     isFetching: fetching,
     isSuccess: true,
     refetch: api.refetch,

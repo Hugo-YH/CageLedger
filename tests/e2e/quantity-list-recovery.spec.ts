@@ -1,7 +1,7 @@
 import type { Page, Route, TestInfo } from "@playwright/test";
 import { expect, openSavedQuantitySheets, test } from "./fixtures";
 
-const sheets = Array.from({ length: 64 }, (_, index) => ({
+const sheets = Array.from({ length: 92 }, (_, index) => ({
   id: `list-recovery-${index + 1}`,
   month: "2026-09",
   iacuc: `LIST-${String(index + 1).padStart(3, "0")}`,
@@ -88,7 +88,7 @@ test("failed pagination retains rows and selection but blocks stale actions unti
   await page.locator('.quantity-saved-pagination [title="2"]').click();
   const error = page.getByRole("alert").filter({ hasText: "列表更新失败" });
   await expect(error).toBeVisible();
-  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(10);
+  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(20);
   await expect(selected).toBeChecked();
   await expect(selected).toBeDisabled();
   for (const name of ["编辑", "删除"])
@@ -101,7 +101,7 @@ test("failed pagination retains rows and selection but blocks stale actions unti
   const count = requests;
   fail = false;
   await error.getByRole("button", { name: "重试", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "选择 LIST-011", exact: true })).toBeEnabled();
+  await expect(page.getByRole("checkbox", { name: "选择 LIST-021", exact: true })).toBeEnabled();
   expect(requests).toBe(count + 1);
   await expect(page.getByText("已选 1 项", { exact: true })).toBeVisible();
 });
@@ -130,7 +130,7 @@ test("background refresh error retains cached rows and confirms no repeated writ
   const error = page.getByRole("alert").filter({ hasText: "列表更新失败" });
   await expect(error).toContainText("隔离后台刷新失败");
   await expect(row.getByRole("button", { name: "编辑", exact: true })).toBeDisabled();
-  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(10);
+  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(20);
   expect(writes).toBe(1);
   await screenshot(page, info, "after-refresh-error");
   fail = false;
@@ -146,7 +146,7 @@ test("workspace return restores applied preferences and scroll without bulk sele
     await respond(route);
   });
   await page.route("**/api/filter-options?*", (route) =>
-    route.fulfill({ json: { items: [{ value: "2026-09", label: "2026-09", count: 64 }] } }),
+    route.fulfill({ json: { items: [{ value: "2026-09", label: "2026-09", count: sheets.length }] } }),
   );
   await openSavedQuantitySheets(page);
   await page.getByRole("button", { name: "筛选月份", exact: true }).click();
@@ -159,17 +159,17 @@ test("workspace return restores applied preferences and scroll without bulk sele
   await expect(page.getByRole("button", { name: "筛选月份", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "IACUC，点击切换排序", exact: true }).click();
   await page.getByLabel("每页显示条数").click();
-  await page.getByRole("option", { name: "20 条/页", exact: true }).click();
+  await page.getByRole("option", { name: "50 条/页", exact: true }).click();
   await page.locator('.quantity-saved-pagination [title="2"]').click();
-  await expect(page.getByRole("checkbox", { name: "选择 LIST-021", exact: true })).toBeEnabled();
-  await page.getByRole("checkbox", { name: "选择 LIST-021", exact: true }).check();
+  await expect(page.getByRole("checkbox", { name: "选择 LIST-051", exact: true })).toBeEnabled();
+  await page.getByRole("checkbox", { name: "选择 LIST-051", exact: true }).check();
   const before = await scrollPosition(page, true);
   expect(before).toBeGreaterThan(0);
   const params = requests.at(-1)!.search;
   await page.getByRole("menuitem", { name: /总览$/ }).click();
   await openSavedQuantitySheets(page);
-  await expect(page.getByRole("checkbox", { name: "选择 LIST-021", exact: true })).toBeEnabled();
-  await expect(page.getByRole("checkbox", { name: "选择 LIST-021", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "选择 LIST-051", exact: true })).toBeEnabled();
+  await expect(page.getByRole("checkbox", { name: "选择 LIST-051", exact: true })).not.toBeChecked();
   await expect(page.locator(".quantity-saved-pagination .ant-pagination-item-active")).toHaveText("2");
   await expect.poll(() => scrollPosition(page)).toBe(before);
   await page.evaluate(
@@ -186,13 +186,13 @@ test("workspace return restores applied preferences and scroll without bulk sele
   await expect(page.getByRole("checkbox", { name: "选择 LIST-001", exact: true })).toBeEnabled();
   const reset = requests.at(-1)!;
   expect(reset.searchParams.get("offset")).toBe("0");
-  expect(reset.searchParams.get("limit")).toBe("10");
+  expect(reset.searchParams.get("limit")).toBe("20");
   expect(reset.searchParams.get("sortKey")).toBe("month");
   expect(reset.searchParams.get("columnFilters")).toBeNull();
 });
 
 test("a fresh smaller result corrects the page, while cancelled late results cannot replace it", async ({ page }) => {
-  let total = 24;
+  let total = 44;
   let held: Route | undefined;
   let hold = false;
   await page.route("**/api/quantity-sheets?*", async (route) => {
@@ -202,13 +202,13 @@ test("a fresh smaller result corrects the page, while cancelled late results can
     }
     await respond(route, total);
   });
-  await page.route("**/api/quantity-sheets/list-recovery-21", async (route) => {
+  await page.route("**/api/quantity-sheets/list-recovery-41", async (route) => {
     total = 3;
     await route.fulfill({ json: { ok: true } });
   });
   await openSavedQuantitySheets(page);
   await page.locator('.quantity-saved-pagination [title="3"]').click();
-  await page.locator('tr[data-row-key="list-recovery-21"]').getByRole("button", { name: "删除", exact: true }).click();
+  await page.locator('tr[data-row-key="list-recovery-41"]').getByRole("button", { name: "删除", exact: true }).click();
   await page
     .getByRole("dialog", { name: "删除数量统计表", exact: true })
     .getByRole("button", { name: "确认删除", exact: true })
@@ -220,7 +220,7 @@ test("a fresh smaller result corrects the page, while cancelled late results can
   await expect.poll(() => Boolean(held)).toBe(true);
   await page.getByRole("menuitem", { name: /总览$/ }).click();
   hold = false;
-  await respond(held!, 64);
+  await respond(held!);
   await openSavedQuantitySheets(page);
   await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(3);
   await expect(page.getByText("共 3 条", { exact: true }).first()).toBeVisible();
@@ -235,6 +235,11 @@ test("the five page sizes support mouse, keyboard and cancellation without losin
   await openSavedQuantitySheets(page);
   await expect(page.getByRole("checkbox", { name: "选择 LIST-001", exact: true })).toBeEnabled();
   const size = page.getByLabel("每页显示条数");
+  expect(requests[0].searchParams.get("limit")).toBe("20");
+  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(20);
+  await size.click();
+  await page.getByRole("option", { name: "10 条/页", exact: true }).click();
+  await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(10);
   await size.click();
   await page.getByRole("option", { name: "20 条/页", exact: true }).click();
   await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(20);
@@ -251,8 +256,6 @@ test("the five page sizes support mouse, keyboard and cancellation without losin
   await expect(size).toBeFocused();
   await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(10);
   expect(requests).toHaveLength(before);
-  // Returning to 10 uses the still-fresh Query cache; the last HTTP request
-  // can legitimately remain the earlier request for 20.
   await expect(page.locator(".quantity-saved-pagination .ant-select-content")).toHaveAttribute("title", "10 条/页");
   await expect(page.locator(".quantity-saved-pagination .ant-pagination-item-active")).toHaveText("1");
   for (const count of [5, 50, 100]) {

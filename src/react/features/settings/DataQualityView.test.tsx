@@ -68,7 +68,7 @@ it("shows latest issues despite a failed directory and pins its scan for paginat
     requests.push(target);
     if (target.includes("/scans?"))
       return Promise.resolve(new Response(JSON.stringify({ error: "目录不可用" }), { status: 500 }));
-    const second = target.includes("offset=10");
+    const second = target.includes("offset=20");
     return Promise.resolve(
       new Response(
         JSON.stringify({
@@ -85,7 +85,7 @@ it("shows latest issues despite a failed directory and pins its scan for paginat
               reviewStatusLabel: "待核对",
             },
           ],
-          page: { limit: 10, offset: second ? 10 : 0, total: 11, hasMore: !second },
+          page: { limit: 20, offset: second ? 20 : 0, total: 21, hasMore: !second },
           filterOptions: { code: [], reviewStatus: [] },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -106,7 +106,7 @@ it("shows latest issues despite a failed directory and pins its scan for paginat
   expect(await screen.findByText("固定留档第二页")).toBeTruthy();
   expect(screen.getByRole("cell", { name: "未记录" })).toBeVisible();
   await waitFor(() =>
-    expect(requests.some((url) => url.includes("/scans/first/issues?") && url.includes("offset=10"))).toBe(true),
+    expect(requests.some((url) => url.includes("/scans/first/issues?") && url.includes("offset=20"))).toBe(true),
   );
   expect(requests.filter((url) => url.includes("/latest/issues"))).toHaveLength(1);
   client.clear();
@@ -120,7 +120,7 @@ it("shows the empty archive state even while the directory request is pending", 
         JSON.stringify({
           scan: null,
           items: [],
-          page: { limit: 10, offset: 0, total: 0, hasMore: false },
+          page: { limit: 20, offset: 0, total: 0, hasMore: false },
           filterOptions: { code: [], reviewStatus: [] },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },

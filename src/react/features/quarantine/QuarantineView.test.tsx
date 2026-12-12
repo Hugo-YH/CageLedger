@@ -124,7 +124,7 @@ it.each([false, true])(
         },
       ],
       summary: { total: 1, draft: 0, issued: 1 },
-      page: { offset: 0, limit: 30, total: 1 },
+      page: { offset: 0, limit: 20, total: 1 },
     });
     const onOpen = vi.fn();
     renderWorkspace(<RecordWorklist reports={reports} onOpen={onOpen} onNew={vi.fn()} />);
@@ -146,7 +146,7 @@ it("shows separate total and issued record counts in the batch list", async () =
     const items = String(url).startsWith("/api/quarantine/batches?")
       ? [{ ...batch, recordCount: 3, issuedCount: 0 }]
       : [];
-    return Promise.resolve({ items, page: { offset: 0, limit: 30, total: items.length } });
+    return Promise.resolve({ items, page: { offset: 0, limit: 20, total: items.length } });
   });
   renderWorkspace(<QuarantineView mode="quarantine-batches" />);
   fireEvent.click(screen.getByRole("tab", { name: "检疫批次列表" }));

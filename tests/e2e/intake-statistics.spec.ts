@@ -5,7 +5,7 @@ import type { IntakeBatch, IntakeStatisticsBatch } from "../../src/contracts/int
 import { expect, openNavigationEntry, test } from "./fixtures";
 
 function sampleRows(): IntakeBatch[] {
-  return Array.from({ length: 12 }, (_, index) => ({
+  return Array.from({ length: 22 }, (_, index) => ({
     rawMessage: "统计验收",
     purchaseOrderNo: "",
     supplier: "验收供应商",
@@ -30,11 +30,11 @@ function sampleRows(): IntakeBatch[] {
     id: `statistics-${index}`,
     batchNo: `STAT-${index}`,
     iacuc: `Z2099${String(index).padStart(3, "0")}`,
-    intakeDate: [5, 11].includes(index) ? "2026-10-11" : "2026-10-10",
+    intakeDate: [5, 21].includes(index) ? "2026-10-11" : "2026-10-10",
     roomName: [2, 3].includes(index) ? "8015" : "8014",
-    finalCardCount: ({ 0: 10, 1: 5, 2: 6, 3: 4, 5: 3, 10: 2 } as Record<number, number>)[index] || 50,
-    intakePurpose: [4, 11].includes(index) ? "direct_sampling" : "housing",
-    quantity: index === 11 ? 4 : 8,
+    finalCardCount: ({ 0: 10, 1: 5, 2: 6, 3: 4, 5: 3, 20: 2 } as Record<number, number>)[index] || 50,
+    intakePurpose: [4, 21].includes(index) ? "direct_sampling" : "housing",
+    quantity: index === 21 ? 4 : 8,
     pi: "批次旧项目负责人",
     owner: "批次实验负责人",
     status: index === 1 ? "printed" : "pending_print",
@@ -50,7 +50,7 @@ async function prepare(page: Page, rows = sampleRows()) {
         { id, batchNo, intakeDate, roomName, intakePurpose, quantity, finalCardCount, iacuc, strainStandard },
         index,
       ) => {
-        const pi = [2, 5, 10].includes(index) ? "负责人乙" : [3, 11].includes(index) ? "负责人丙" : "负责人甲";
+        const pi = [2, 5, 20].includes(index) ? "负责人乙" : [3, 21].includes(index) ? "负责人丙" : "负责人甲";
         const snapshot: IntakeStatisticsBatch = {
           id,
           batchNo,
@@ -70,7 +70,7 @@ async function prepare(page: Page, rows = sampleRows()) {
   await page.route("**/api/intake-batches?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     const offset = Number(params.get("offset") || 0);
-    const limit = Number(params.get("limit") || 10);
+    const limit = Number(params.get("limit") || 20);
     return route.fulfill({
       json: {
         items: rows.slice(offset, offset + limit),
@@ -98,8 +98,9 @@ test("intake list reports real selection and loading while retaining rows across
   const list = page.getByRole("region", { name: "待接收批次列表" });
   const all = list.getByRole("checkbox", { name: "全选筛选结果" });
   const first = list.getByRole("checkbox", { name: "选择 STAT-0" });
-  const second = list.getByRole("checkbox", { name: "选择 STAT-1" });
+  const second = list.getByRole("checkbox", { name: "选择 STAT-1", exact: true });
   const toolbar = page.getByRole("group", { name: "待接收批次批量操作" });
+  await expect(list.locator("tbody tr[data-row-key]")).toHaveCount(20);
   await first.check();
 
   let releaseSelection: () => void = () => {};
@@ -114,7 +115,7 @@ test("intake list reports real selection and loading while retaining rows across
   await page.route("**/api/intake-batches?**", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get("limit") === "100") await selectionRead;
-    if (params.get("offset") === "10" && failSecondPage) {
+    if (params.get("offset") === "20" && failSecondPage) {
       await secondPageRead;
       return route.fulfill({ status: 503, json: { error: "第二页暂不可用" } });
     }
@@ -150,7 +151,7 @@ test("intake list reports real selection and loading while retaining rows across
 
     failSecondPage = false;
     await failure.getByRole("button", { name: "重新加载", exact: true }).click();
-    await expect(list.getByRole("checkbox", { name: "选择 STAT-10" })).toBeChecked();
+    await expect(list.getByRole("checkbox", { name: "选择 STAT-20", exact: true })).toBeChecked();
     await expect(list).toHaveAttribute("aria-busy", "false");
     await expect(failure).toBeHidden();
   } finally {
@@ -171,7 +172,7 @@ test("statistics includes cross-page selection and copies a next-week housing br
   for (const index of [0, 1, 2, 3, 4, 5])
     await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
   await page.locator(".ant-pagination-next").click();
-  for (const index of [10, 11]) await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
+  for (const index of [20, 21]) await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "接收批次统计", exact: true });
   await expect(dialog).toBeVisible();

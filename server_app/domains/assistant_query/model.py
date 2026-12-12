@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+DEFAULT_ROWS = 20
+
 
 @dataclass(frozen=True)
 class Field:

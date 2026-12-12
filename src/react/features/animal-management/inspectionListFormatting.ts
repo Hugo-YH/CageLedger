@@ -1,7 +1,5 @@
 import type { FindingStatus, InspectionModuleCode } from "../../api/contracts";
 
-export const pageSize = 10;
-
 export function moduleLabel(code: InspectionModuleCode) {
   return code === "basicAssessment" ? "基础" : code === "advancedAssessment" ? "进阶" : "异常小鼠";
 }

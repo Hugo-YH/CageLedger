@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../../hooks/useListPageSize";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
@@ -8,6 +9,7 @@ import { queryKeys } from "../../../api/queryKeys";
 import { BatchFailureDetails } from "../../../components/BatchFailureDetails";
 import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspaceMemory";
 import { useListPresentation } from "../../../components/ui/useListPresentation";
+import { ListRefreshStatus } from "../../../components/ui/ListRefreshStatus";
 import { ListViewControls } from "../../../components/ui/ListViewControls";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveConfirm as Popconfirm } from "../../../components/ui/ResponsiveConfirm";
@@ -63,7 +65,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   const batchTask = useRef<{ id: string; total: number } | null>(null);
   const batchLockActive = useRef(false);
   const [page, setPage] = useWorkspaceMemory("workflow:page", 1);
-  const [pageSize, setPageSize] = useWorkspaceMemory("workflow:pageSize", 10);
+  const [pageSize, setPageSize] = useWorkspacePageSize("workflow:pageSize");
   const [sort, setSort] = useWorkspaceMemory<{ key: string; dir: "asc" | "desc" }>("workflow:sort", {
     key: "month",
     dir: "desc",
@@ -296,7 +298,6 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         ariaLabel="结算流程批量操作"
         filters={
           <ListViewControls
-            refreshing={Boolean(data) && query.isFetching}
             clearLabel="清除列筛选"
             filters={!mobile && sourceType ? { ...filters, sourceType: [sourceType] } : filters}
             labels={workflowFilterLabels}
@@ -321,6 +322,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
               饲养费与技术服务费分别出单，共用流程：发起结算流程、交回登记、锁定归档；解锁后恢复未归档，经手人或锁定授权账号可撤回。点击表头漏斗筛选。表头勾选仅选择本页可锁定单据，翻页保留已选项。
             </HelpPopover>
             {data && <Tag color="blue">{total} 条结算流程</Tag>}
+            {!mobile && data && <ListRefreshStatus active={query.isFetching} />}
             {mobile && (
               <Select
                 aria-label="费用类型"

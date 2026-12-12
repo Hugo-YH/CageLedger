@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_PAGE_SIZE } from "../../../api/pagination";
 import { memo } from "react";
 import type { SettlementCandidate } from "../../../api/contracts";
 import { DataTable } from "../../../components/ui";
@@ -33,7 +34,7 @@ export const SettlementCandidateTable = memo(function SettlementCandidateTable({
         refreshing={mobile || !presentation ? refreshing : undefined}
         size={density}
         presentation={presentation}
-        sticky={!mobile && (columnsOptions.params.limit ?? 10) > 10}
+        sticky={!mobile && (columnsOptions.params.limit ?? DEFAULT_LIST_PAGE_SIZE) > 10}
         columns={columns}
         dataSource={items}
         locale={{

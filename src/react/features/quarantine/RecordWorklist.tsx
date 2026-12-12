@@ -1,3 +1,5 @@
+import { listPageParams } from "../../api/pagination";
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { QuarantineList, QuarantineDateRange } from "./QuarantineLayout";
 import { CellText } from "../../components/ui/CellText";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -47,8 +49,9 @@ export function RecordWorklist({
     dateTo: "",
   });
   const [page, setPage] = useWorkspaceMemory(listKey + ":page", 1);
+  const [pageSize] = useWorkspacePageSize(listKey + ":pageSize");
   const [search, setSearch] = useState(filters.search);
-  const params = new URLSearchParams({ ...filters, offset: String((page - 1) * 30) });
+  const params = new URLSearchParams({ ...filters, ...listPageParams(page, pageSize) });
   const path = `${reports ? "reports" : "records"}?${params}`;
   const query = useQuarantineQuery<QuarantineWorklist>(path, true, true);
   const retained = useRetainedListData(
@@ -132,7 +135,7 @@ export function RecordWorklist({
       }}
       pagination={{
         current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
-        pageSize: retained.data?.page.limit || 30,
+        pageSize: retained.data?.page.limit || pageSize,
         total: retained.data?.page.total,
         showSizeChanger: false,
         onChange: setPage,

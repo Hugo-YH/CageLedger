@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { useState } from "react";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ReloadOutlined, UploadOutlined } from "@ant-design/icons";
@@ -26,6 +27,7 @@ export function ResearcherImportDialog({
 }) {
   const mobile = useIsMobileLayout();
   const [page, setPage] = useState(1);
+  const [pageSize] = useListPageSize();
   const flow = useResearcherImportFlow(onImported);
   const confirmLeave = useUnsavedChanges(Boolean(flow.fileName), flow.importing);
   async function close() {
@@ -116,10 +118,10 @@ export function ResearcherImportDialog({
             <DataTable<ResearcherImportRow>
               mobileSummary={["name", "account", "action", "issues"]}
               rowKey={(row) => `${row.sheet}:${row.row}`}
-              dataSource={mobile ? flow.preview.rows.slice((page - 1) * 10, page * 10) : flow.preview.rows}
+              dataSource={mobile ? flow.preview.rows.slice((page - 1) * pageSize, page * pageSize) : flow.preview.rows}
               pagination={{
                 current: page,
-                pageSize: 10,
+                pageSize,
                 total: flow.preview.rows.length,
                 showSizeChanger: false,
                 onChange: setPage,

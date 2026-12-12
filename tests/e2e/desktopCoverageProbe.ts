@@ -277,9 +277,6 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
 export async function measureDesktopList(page: Page, info: TestInfo) {
   const list = page.locator(".quantity-saved-panel").first();
   const rows = list.locator("tr.ant-table-row");
-  await expect(rows).toHaveCount(10);
-  await page.getByLabel("每页显示条数", { exact: true }).first().click();
-  await page.getByRole("option", { name: "20 条/页", exact: true }).click();
   await expect(rows).toHaveCount(20);
   await expect(list.getByText("Z2099125", { exact: true }).first()).toBeVisible();
   await settled(page);

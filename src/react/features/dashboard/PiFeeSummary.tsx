@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { Empty as MobileEmpty } from "antd-mobile";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ResponsivePagination } from "../../components/ui/ResponsivePagination";
@@ -10,7 +11,6 @@ import type { PiOverview } from "../../api/dashboardOverview";
 import { DataTable, HelpPopover } from "../../components/ui";
 import { CellText } from "../../components/ui/CellText";
 
-const PAGE_SIZE = 5;
 const cny = new Intl.NumberFormat("zh-CN", {
   style: "currency",
   currency: "CNY",
@@ -60,11 +60,12 @@ export function PiFeeSummary({ items }: { items: PiOverview[] }) {
   const mobile = useIsMobileLayout();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize] = useListPageSize();
   const filteredItems = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase("zh-CN");
     return keyword ? items.filter((item) => item.pi.toLocaleLowerCase("zh-CN").includes(keyword)) : items;
   }, [items, search]);
-  const pageCount = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const allZero =
     items.length > 0 && items.every((item) => (!item.amountState || item.amountState === "ready") && item.amount === 0);
@@ -77,7 +78,7 @@ export function PiFeeSummary({ items }: { items: PiOverview[] }) {
   const NoData = mobile ? MobileEmpty : Empty;
   const pagination = {
     current: currentPage,
-    pageSize: PAGE_SIZE,
+    pageSize,
     showSizeChanger: false,
     showTotal: (total: number, [start, end]: [number, number]) => `第 ${start}–${end} 位，共 ${total} 位`,
     total: filteredItems.length,
@@ -110,9 +111,7 @@ export function PiFeeSummary({ items }: { items: PiOverview[] }) {
       <DataTable<PiOverview>
         className="ant-dashboard-pi-table"
         columns={columns}
-        dataSource={
-          mobile ? filteredItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE) : filteredItems
-        }
+        dataSource={mobile ? filteredItems.slice((currentPage - 1) * pageSize, currentPage * pageSize) : filteredItems}
         locale={{
           emptyText: <NoData description={items.length ? "未找到匹配的项目负责人" : "暂无项目负责人统计"} />,
         }}

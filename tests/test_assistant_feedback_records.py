@@ -11,6 +11,7 @@ from server_app.domains.assistant_query import conversation
 from server_app.domains.assistant_query.answer_shape import PlanMismatch
 from server_app.domains.assistant_query.business_routes import direct_plan
 from server_app.domains.assistant_query.feedback_records import direct_feedback, local_numbered_feedback_follow_up
+from server_app.domains.assistant_query.model import QueryError
 from server_app.domains.assistant_query.paging import PageExpired
 from server_app.domains.assistant_query.query import query_data, query_page
 from server_app.domains.assistant_query.query_continuity import remember_scope
@@ -45,6 +46,20 @@ class FeedbackRecordTests(unittest.TestCase):
                     for n in range(38)
                 ],
             )
+
+    def test_mobile_pages_keep_their_size_without_changing_totals_or_another_turn(self):
+        body = {"question": "现在站内反馈一共登记了多少条？标题也列一下。"}
+        with self.assertRaises(QueryError):
+            conversation.ask(self.actor, {**body, "pageSize": 0}, database_path=self.db)
+        mobile = conversation.ask(self.actor, {**body, "pageSize": 10}, database_path=self.db)
+        count, first = mobile["results"]
+        self.assertEqual(count["rows"][0]["records"], 37)
+        self.assertEqual((len(first["rows"]), first["nextOffset"]), (10, 10))
+        desktop = conversation.ask(self.actor, body, database_path=self.db)["results"][1]
+        self.assertEqual((len(desktop["rows"]), desktop["nextOffset"]), (20, 20))
+        second = query_page(self.actor, {"token": first["page"]["token"], "offset": 10}, database_path=self.db)
+        self.assertEqual(second["nextOffset"], 20)
+        self.assertEqual(first["rows"] + second["rows"], desktop["rows"])
 
     def test_count_and_title_roster_page_full_scope_then_narrow_the_same_count_without_remote_review(self):
         with (

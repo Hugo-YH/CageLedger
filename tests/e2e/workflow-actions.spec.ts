@@ -3,7 +3,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, openWorkflowCenter, selectAntOptionByKeyboard, test } from "./fixtures";
 
 async function mockPagedWorkflows(page: Page) {
-  const workflows = Array.from({ length: 12 }, (_, index) => {
+  const workflows = Array.from({ length: 22 }, (_, index) => {
     const number = String(index + 1).padStart(2, "0");
     return {
       id: `mock-page-${number}`,
@@ -12,7 +12,7 @@ async function mockPagedWorkflows(page: Page) {
       iacucs: [],
       totalAmount: 0,
       workflowStatus: "statement_sent",
-      sourceType: index === 11 ? "pi_merged_technical_service" : "feeding",
+      sourceType: index === 21 ? "pi_merged_technical_service" : "feeding",
     };
   });
   await page.route("**/api/billing-workflows?*", (route) => {
@@ -27,7 +27,7 @@ async function mockPagedWorkflows(page: Page) {
     if (params.get("sortKey") === "pi") {
       filtered.sort((left, right) => left.pi.localeCompare(right.pi) * (params.get("sortDir") === "desc" ? -1 : 1));
     }
-    const limit = Number(params.get("limit") || 10);
+    const limit = Number(params.get("limit"));
     const offset = Number(params.get("offset") || 0);
     return route.fulfill({
       json: { items: filtered.slice(offset, offset + limit), page: { total: filtered.length, limit, offset } },
@@ -79,7 +79,7 @@ for (const status of ["statement_sent", "statement_archived", "statement_locked"
       workflowStatus: status,
     };
     await page.route("**/api/billing-workflows?*", (route) =>
-      route.fulfill({ json: { items: [workflow], page: { total: 1, limit: 10, offset: 0 } } }),
+      route.fulfill({ json: { items: [workflow], page: { total: 1, limit: 20, offset: 0 } } }),
     );
     let writes = 0;
     let pending: Route | undefined;
@@ -145,7 +145,7 @@ test("revoke keeps the reason on failure and protects the pending retry until su
     workflowStatus: "statement_sent",
   };
   await page.route("**/api/billing-workflows?*", (route) =>
-    route.fulfill({ json: { items: [workflow], page: { total: 1, limit: 10, offset: 0 } } }),
+    route.fulfill({ json: { items: [workflow], page: { total: 1, limit: 20, offset: 0 } } }),
   );
   let writes = 0;
   let pending: Route | undefined;
@@ -215,7 +215,7 @@ test("batch locking keeps selected workflows across pages, page sizes and sortin
   const toolbar = page.getByRole("group", { name: "结算流程批量操作", exact: true });
   await page.getByRole("checkbox", { name: "选择 分页负责人 01 2026-08 结算流程", exact: true }).check();
   await panel.locator(".ant-pagination-next").click();
-  await page.getByRole("checkbox", { name: "选择 分页负责人 11 2026-08 结算流程", exact: true }).check();
+  await page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true }).check();
   await expect(toolbar).toContainText("已选 2 项");
   await page.getByLabel("每页显示条数").click();
   await page.getByRole("option", { name: "5 条/页", exact: true }).click();
@@ -224,7 +224,7 @@ test("batch locking keeps selected workflows across pages, page sizes and sortin
   const sort = page.getByRole("button", { name: "项目负责人，点击切换排序", exact: true });
   await sort.click();
   await sort.click();
-  await expect(page.getByRole("checkbox", { name: "选择 分页负责人 11 2026-08 结算流程", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "选择 分页负责人 01 2026-08 结算流程", exact: true })).toHaveCount(0);
   await expect(toolbar).toContainText("已选 2 项");
   await toolbar.getByRole("button", { name: "批量锁定", exact: true }).click();
@@ -236,7 +236,7 @@ test("batch locking keeps selected workflows across pages, page sizes and sortin
   await expect(toolbar).toContainText("正在处理");
   releaseFirst();
   await expect(page.getByRole("status").filter({ hasText: "已锁定 2 条结算流程。" })).toBeVisible();
-  expect(writes.map((payload) => payload.workflowId)).toEqual(["mock-page-01", "mock-page-11"]);
+  expect(writes.map((payload) => payload.workflowId)).toEqual(["mock-page-01", "mock-page-21"]);
   expect(writes.every((payload) => payload.toStatus === "statement_locked")).toBe(true);
 });
 
@@ -257,7 +257,7 @@ test("applying a workflow filter clears the selection and discards an unconfirme
   await expect(confirmation).toBeVisible();
   await page.getByRole("button", { name: "筛选项目负责人", exact: true }).click();
   const filterPanel = page.locator(".table-filter-panel:visible");
-  const option = filterPanel.getByRole("checkbox", { name: /分页负责人 12/ });
+  const option = filterPanel.getByRole("checkbox", { name: /分页负责人 22/ });
   // Ant synchronizes the controlled group value in an effect after the click.
   await expect(toolbar).toContainText("已选 1 项");
   await option.click();
@@ -269,11 +269,11 @@ test("applying a workflow filter clears the selection and discards an unconfirme
   expect(writes).toEqual([]);
   await expect(filterPanel).toBeVisible();
   await filterPanel.getByRole("button", { name: "完成", exact: true }).click();
-  await page.getByRole("checkbox", { name: "选择 分页负责人 12 2026-08 结算流程", exact: true }).check();
+  await page.getByRole("checkbox", { name: "选择 分页负责人 22 2026-08 结算流程", exact: true }).check();
   await toolbar.getByRole("button", { name: "批量锁定", exact: true }).click();
   await confirmation.getByRole("button", { name: "批量锁定", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "已锁定 1 条结算流程。" })).toBeVisible();
-  expect(writes).toEqual(["mock-page-12"]);
+  expect(writes).toEqual(["mock-page-22"]);
 });
 
 test("fee type uses one desktop filter and clears selection without changing the default order", async ({
@@ -297,12 +297,12 @@ test("fee type uses one desktop filter and clears selection without changing the
   await expect(page.getByLabel("已应用筛选")).toContainText("费用类型：技术服务费");
   await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(1);
   await expect(
-    page.getByRole("checkbox", { name: "选择 分页负责人 12 2026-08 结算流程", exact: true }),
+    page.getByRole("checkbox", { name: "选择 分页负责人 22 2026-08 结算流程", exact: true }),
   ).not.toBeChecked();
   await expect(toolbar.getByText(/^已选/)).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "批量锁定" })).toHaveCount(0);
   await page.getByRole("button", { name: "清除列筛选" }).click();
-  await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(10);
+  await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(20);
   await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
   await page.getByRole("button", { name: "结算月份，点击切换排序" }).click();
   await expect(month).toHaveAttribute("aria-sort", "ascending");
@@ -324,27 +324,27 @@ test(
     await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
     await page.getByRole("button", { name: "项目负责人，点击切换排序", exact: true }).click();
     await panel.locator(".ant-pagination-next").click();
-    await page.getByRole("checkbox", { name: "选择 分页负责人 11 2026-08 结算流程", exact: true }).check();
+    await page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true }).check();
     await page.getByRole("menuitem", { name: /总览/ }).click();
     await openWorkflowCenter(page);
     await expect(
-      page.getByRole("checkbox", { name: "选择 分页负责人 11 2026-08 结算流程", exact: true }),
+      page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true }),
     ).not.toBeChecked();
     await expect(page.locator(".ant-table-small").first()).toBeVisible();
     await expect(panel.locator(".ant-table")).toHaveClass(/ant-table-small/);
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("2");
     await page.getByRole("button", { name: "筛选项目负责人", exact: true }).click();
     const filter = page.locator(".table-filter-panel:visible");
-    await filter.getByRole("checkbox", { name: /分页负责人 12/ }).click();
+    await filter.getByRole("checkbox", { name: /分页负责人 22/ }).click();
     await filter.getByRole("button", { name: "完成", exact: true }).click();
-    await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 12");
+    await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 22");
     await page.getByRole("menuitem", { name: /总览/ }).click();
     await openWorkflowCenter(page);
-    await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 12");
+    await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 22");
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("1");
     await page.getByRole("button", { name: "清除列筛选", exact: true }).click();
     await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
-    await expect(panel.getByRole("checkbox", { name: /选择 分页负责人/ })).toHaveCount(10);
+    await expect(panel.getByRole("checkbox", { name: /选择 分页负责人/ })).toHaveCount(20);
   },
 );
 
@@ -445,13 +445,13 @@ test(
     const before = await scroll();
     await page.getByRole("menuitem", { name: /总览/ }).click();
     await openWorkflowCenter(page);
-    await expect(panel.locator(".ant-table-tbody > tr[data-row-key]")).toHaveCount(12);
-    await expect(panel.locator(".ant-pagination-options")).toContainText("20 条/页");
+    await expect(panel.locator(".ant-table-tbody > tr[data-row-key]")).toHaveCount(22);
+    await expect(panel.locator(".ant-pagination-options")).toContainText("50 条/页");
     await expect.poll(async () => Math.abs((await scroll()) - before)).toBeLessThan(5);
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
-    await expect(panel.locator(".ant-table-tbody > tr[data-row-key]")).toHaveCount(12);
+    await expect(panel.locator(".ant-table-tbody > tr[data-row-key]")).toHaveCount(22);
     await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
-    await expect(panel.locator(".ant-pagination-options")).toContainText("20 条/页");
+    await expect(panel.locator(".ant-pagination-options")).toContainText("50 条/页");
   },
 );
 
@@ -484,7 +484,7 @@ test("lock operators select only eligible statuses and changing month clears sel
   workflows[4].workflowStatus = "submitted_to_finance";
   await page.route("**/api/filter-options?*", (route) =>
     route.fulfill({
-      json: { items: ["2026-08", "2026-09"].map((month) => ({ value: month, label: month, count: 12 })) },
+      json: { items: ["2026-08", "2026-09"].map((month) => ({ value: month, label: month, count: workflows.length })) },
     }),
   );
   await openWorkflowCenter(page);
@@ -495,7 +495,7 @@ test("lock operators select only eligible statuses and changing month clears sel
   await expect(page.getByRole("checkbox", { name: "选择 分页负责人 02 2026-08 结算流程", exact: true })).toBeEnabled();
   await page.getByRole("checkbox", { name: "全选当前页可锁定的结算流程" }).check();
   const toolbar = page.getByRole("group", { name: "结算流程批量操作", exact: true });
-  await expect(toolbar).toContainText("已选 6 项");
+  await expect(toolbar).toContainText("已选 16 项");
   await expect(toolbar.getByRole("button", { name: "批量锁定", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "筛选结算月份", exact: true }).click();
   const filter = page.locator(".table-filter-panel:visible");

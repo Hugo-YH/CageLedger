@@ -1,4 +1,5 @@
 import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { Skeleton as MobileSkeleton } from "antd-mobile";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
@@ -22,6 +23,7 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
   const feedback = useOperationFeedback();
   const [state, setState] = useState<"all" | "open" | "closed">("all");
   const [page, setPage] = useState(1);
+  const [pageSize] = useListPageSize();
   const [numbers, setNumbers] = useState<number[]>([]);
   const [selectionRepository, setSelectionRepository] = useState("");
   const [result, setResult] = useState<FeedbackImportResult>();
@@ -29,7 +31,7 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [request, setRequest] = useState<{ requestId: string; repository: string; numbers: number[] } | null>(null);
   const locked = useRef(false);
-  const preview = useFeedbackImportPreview(state, page, true);
+  const preview = useFeedbackImportPreview(state, page, true, pageSize);
   const importing = useImportFeedback();
   const pending = busy || importing.isPending;
   const repository = preview.data?.repository;

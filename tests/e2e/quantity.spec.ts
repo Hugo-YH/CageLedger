@@ -326,7 +326,7 @@ test(
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.locator(".quantity-field-group-basic").screenshot({
+    await page.getByRole("form", { name: "统计表基本信息" }).screenshot({
       path: testInfo.outputPath("readonly-fields-mobile.png"),
       animations: "disabled",
     });
@@ -363,11 +363,13 @@ test(
     await expect(receipt).toContainText("E2E-IACUC-001");
     await expect(page.getByRole("combobox", { name: "IACUC 编号", exact: true })).toHaveValue("");
     await openSavedQuantitySheets(page);
-    const actionsHeader = page.locator(".quantity-saved-panel .ant-table-thead th.ant-table-cell-fix-end");
+    const actionsHeader = page
+      .locator(".quantity-saved-panel .ant-table-thead th.ant-table-cell-fix-end")
+      .filter({ hasText: "操作" });
     await expect(actionsHeader).toHaveText("操作");
     await expect(actionsHeader).toHaveCSS("position", "sticky");
     const actionsHeaderRight = await actionsHeader.evaluate((element) => {
-      const tableBody = element.closest(".ant-table-content");
+      const tableBody = element.closest(".ant-table-header, .ant-table-content");
       return {
         headerRight: element.getBoundingClientRect().right,
         tableRight: tableBody?.getBoundingClientRect().right ?? 0,
@@ -378,7 +380,7 @@ test(
       .getByRole("region", { name: "已保存数量统计表", exact: true })
       .and(page.locator('[data-ui="data-table"]'))
       .evaluate((element) => {
-        const content = element.querySelector<HTMLElement>(".ant-table-content");
+        const content = element.querySelector<HTMLElement>(".ant-table-body, .ant-table-content");
         return {
           contentCanScroll: Boolean(content && content.scrollWidth > content.clientWidth),
           regionCanScroll: element.scrollWidth > element.clientWidth,
@@ -407,8 +409,8 @@ test(
     await expect(rowActions.getByRole("button", { name: "删除", exact: true })).toHaveClass(/ant-btn-dangerous/);
     for (const button of await rowActions.getByRole("button").all()) {
       await expect(button.locator(".ant-btn-icon")).toHaveCount(0);
-      await expect(button).toHaveCSS("width", "64px");
-      await expect(button).toHaveCSS("height", "32px");
+      await expect(button).toHaveCSS("width", "44px");
+      await expect(button).toHaveCSS("height", "24px");
     }
     await rowActions.screenshot({ path: testInfo.outputPath("saved-quantity-row-actions.png") });
     await savedRow.getByRole("button", { name: "删除", exact: true }).click();

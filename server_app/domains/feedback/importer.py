@@ -85,10 +85,11 @@ def preview(conn, user, params):
     client = configured(user)
     state = params.get("state", "all")
     page = int(params.get("page", 1))
-    if state not in {"all", "open", "closed"} or not 1 <= page <= 10000:
+    limit = int(params.get("limit", 20))
+    if state not in {"all", "open", "closed"} or not 1 <= page <= 10000 or limit not in (10, 20):
         raise ValueError("工单预览范围无效")
     issues = client.request(
-        "GET", "/issues?" + urlencode({"state": state, "type": "issues", "limit": 20, "page": page})
+        "GET", "/issues?" + urlencode({"state": state, "type": "issues", "limit": limit, "page": page})
     )
     if not isinstance(issues, list):
         raise RemoteError("Gitea 工单列表响应无效", permanent=True)
@@ -120,7 +121,7 @@ def preview(conn, user, params):
         "repositoryUrl": client.repository_url,
         "items": items,
         "page": page,
-        "hasMore": len(issues) == 20,
+        "hasMore": len(issues) == limit,
     }
 
 

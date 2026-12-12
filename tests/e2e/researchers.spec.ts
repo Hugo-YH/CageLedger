@@ -273,11 +273,12 @@ test("researcher list keeps its card, filters, pagination and fixed actions insi
     await expect(card).toBeVisible();
     const right = async () => (await card.boundingBox())!.x + (await card.boundingBox())!.width;
     await expect.poll(right).toBeLessThanOrEqual(width);
-    const filters = card.locator('.researchers-filters :is(.ant-input-search, [data-ui="mobile-input-action"])');
+    const filters = card.locator(".researchers-filters > *");
+    await expect(filters).toHaveCount(2);
     await expect
-      .poll(async () => (await filters.boundingBox())!.x + (await filters.boundingBox())!.width)
+      .poll(() => filters.evaluateAll((nodes) => Math.max(...nodes.map((node) => node.getBoundingClientRect().right))))
       .toBeLessThanOrEqual(await right());
-    const pagination = card.locator(".ant-pagination");
+    const pagination = card.locator(width < 768 ? ".mobile-pager" : ".ant-pagination");
     await expect
       .poll(async () => (await pagination.boundingBox())!.x + (await pagination.boundingBox())!.width)
       .toBeLessThanOrEqual(await right());
@@ -285,24 +286,35 @@ test("researcher list keeps its card, filters, pagination and fixed actions insi
     await expect
       .poll(async () => (await edit.boundingBox())!.x + (await edit.boundingBox())!.width)
       .toBeLessThanOrEqual(await right());
-    const table = card.locator(".ant-table-content");
-    expect(await table.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
-    await table.evaluate((node) => {
-      node.scrollLeft = node.scrollWidth;
-    });
-    expect(await table.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
-    await expect
-      .poll(async () => (await edit.boundingBox())!.x + (await edit.boundingBox())!.width)
-      .toBeLessThanOrEqual(await right());
-    await table.evaluate((node) => {
-      node.scrollLeft = 0;
-    });
+    if (width < 768) {
+      await expect(card.locator('[data-ui="mobile-record-list"] article').first()).toBeVisible();
+      await expect(card.locator("table")).toHaveCount(0);
+      await expect(pagination.getByRole("button", { name: "每页显示条数" })).toContainText("20 条");
+    } else if (width === 1440) {
+      const table = card.locator(".ant-table-body, .ant-table-content");
+      await expect.poll(() => table.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    } else {
+      const table = card.locator(".ant-table-body, .ant-table-content");
+      expect(await table.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      await table.evaluate((node) => {
+        node.scrollLeft = node.scrollWidth;
+      });
+      expect(await table.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+      await expect
+        .poll(async () => (await edit.boundingBox())!.x + (await edit.boundingBox())!.width)
+        .toBeLessThanOrEqual(await right());
+      await table.evaluate((node) => {
+        node.scrollLeft = 0;
+      });
+    }
     await info.attach(`researcher-layout-${width}`, {
       body: JSON.stringify(
         await card.evaluate((node) => ({
           card: node.getBoundingClientRect().toJSON(),
           minWidth: getComputedStyle(node).minWidth,
-          tableOverflow: getComputedStyle(node.querySelector(".ant-table-content")!).overflowX,
+          tableOverflow: getComputedStyle(
+            node.querySelector(".ant-table-body, .ant-table-content, [data-ui=mobile-record-list]")!,
+          ).overflowX,
         })),
       ),
       contentType: "application/json",

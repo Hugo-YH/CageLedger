@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_PAGE_SIZE } from "../../api/pagination";
 import { memo, type RefObject } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Space, Tag } from "antd";
@@ -81,7 +82,7 @@ export const SavedServicesTable = memo(function SavedServicesTable({
       pagination={false}
       size={density}
       presentation={presentation}
-      sticky={!mobile && (params.limit ?? 10) > 10}
+      sticky={!mobile && (params.limit ?? DEFAULT_LIST_PAGE_SIZE) > 10}
       onRow={(row) =>
         row.id === highlightedRowId && !reducedMotion
           ? {

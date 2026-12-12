@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { ColumnSettings } from "../../components/ui/ColumnSettings";
 import { ResponsivePagination as Pagination } from "../../components/ui/ResponsivePagination";
 import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
@@ -77,7 +78,7 @@ export function ReceptionView() {
   const feedback = useOperationFeedback();
   const { message } = feedback;
   const [offset, setOffset] = useWorkspaceMemory("reception-list:offset", 0);
-  const [limit, setLimit] = useWorkspaceMemory("reception-list:limit", 20);
+  const [limit, setLimit] = useWorkspacePageSize("reception-list:limit");
   const [sortKey, setSortKey] = useWorkspaceMemory<ReceptionSortKey>("reception-list:sortKey", "receiptDate");
   const [sortDir, setSortDir] = useWorkspaceMemory<"asc" | "desc">("reception-list:sortDir", "desc");
   const [columnFilters, setColumnFilters] = useWorkspaceMemory<Record<string, string[]>>("reception-list:filters", {});

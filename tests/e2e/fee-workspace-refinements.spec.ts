@@ -23,11 +23,11 @@ async function filterColumn(page: Page, label: string, value: string) {
 }
 
 test("batch selection explains mixed fees, full-filter loading, paging and clearing", async ({ page }) => {
-  const items: SettlementCandidate[] = Array.from({ length: 12 }, (_, index) => ({
+  const items: SettlementCandidate[] = Array.from({ length: 22 }, (_, index) => ({
     id: "ux46-candidate-" + index,
     month: "2096-04",
     pi: "范围负责人 " + String(index + 1).padStart(2, "0"),
-    feeType: index === 0 ? undefined : index < 8 ? "feeding" : "technical_service",
+    feeType: index === 0 ? undefined : index < 18 ? "feeding" : "technical_service",
     iacucs: ["UX46"],
     manager: "范围登记员",
     totalAmount: 30,
@@ -55,7 +55,7 @@ test("batch selection explains mixed fees, full-filter loading, paging and clear
     route.fulfill({
       json: {
         items: [
-          { value: "feeding", label: "饲养费", count: 8 },
+          { value: "feeding", label: "饲养费", count: 18 },
           { value: "technical_service", label: "技术服务费", count: 4 },
         ],
       },
@@ -70,18 +70,18 @@ test("batch selection explains mixed fees, full-filter loading, paging and clear
   await expect(toolbar.getByRole("button", { name: "导出 PDF", exact: true })).toBeDisabled();
   await expect.poll(() => Boolean(held)).toBe(true);
   holdAll = false;
-  await held!.route.fulfill({ json: { items: held!.items, page: { total: 12, limit: 100, offset: 0 } } });
-  await expect(toolbar).toContainText("已选 12 项：饲养费 8 项、技术服务费 4 项");
+  await held!.route.fulfill({ json: { items: held!.items, page: { total: items.length, limit: 100, offset: 0 } } });
+  await expect(toolbar).toContainText("已选 22 项：饲养费 18 项、技术服务费 4 项");
   await page.locator(".ant-pagination-next").click();
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
-  await expect(toolbar).toContainText("已选 12 项：饲养费 8 项、技术服务费 4 项");
+  await expect(toolbar).toContainText("已选 22 项：饲养费 18 项、技术服务费 4 项");
   await toolbar.getByRole("button", { name: "清空选择", exact: true }).click();
   await expect(all).not.toBeChecked();
-  await expect(toolbar).not.toContainText("已选 12 项");
+  await expect(toolbar).not.toContainText("已选 22 项");
   await all.click();
-  await expect(toolbar).toContainText("已选 12 项");
+  await expect(toolbar).toContainText("已选 22 项");
   await filterColumn(page, "费用类型", "技术服务费");
-  await expect(toolbar).not.toContainText("已选 12 项");
+  await expect(toolbar).not.toContainText("已选 22 项");
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("1");
   await all.click();
   await expect(toolbar).toContainText("已选 4 项：饲养费 0 项、技术服务费 4 项");

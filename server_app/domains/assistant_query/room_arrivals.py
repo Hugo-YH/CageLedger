@@ -7,10 +7,10 @@ from server_app.domains.intake.animal_species import SPECIES_ALIASES, animal_lab
 
 from .animal_question import SPECIES_TERMS, mentioned_species
 from .answers import clarify_scope
-from .arrival_records import ARRIVAL_PAGE_SIZE, arrival_counts, arrival_result
+from .arrival_records import arrival_counts, arrival_result
 from .grounding import calendar_periods, resolve_room
 from .model import QueryError
-from .paging import remember_query
+from .paging import display_page_size, remember_query
 from .query import authorized_snapshot
 
 _ARRIVAL = re.compile(
@@ -96,8 +96,9 @@ def _natural_week(period):
 
 def _reply(conn, deadline, access, room, week, context, today):
     mode = context["mode"]
+    page_size = display_page_size.get()
     amounts, issues, batches, rows, targets = arrival_counts(
-        conn, deadline, {"id": room.id, "name": room.name}, week, mode, context.get("species")
+        conn, deadline, {"id": room.id, "name": room.name}, week, mode, context.get("species"), limit=page_size
     )
     source_week = week - timedelta(days=7)
     basis = {
@@ -129,10 +130,10 @@ def _reply(conn, deadline, access, room, week, context, today):
     detail = context.get("detail", False)
     results = []
     if rows:
-        result = arrival_result(rows, targets, batches, 0, ARRIVAL_PAGE_SIZE)
+        result = arrival_result(rows, targets, batches, 0, page_size)
         if result["nextOffset"] is not None:
             scope = {key: context[key] for key in ("roomId", "weekStart", "mode", "species") if key in context}
-            token = remember_query({"roomArrivals": scope, "limit": ARRIVAL_PAGE_SIZE}, access, None)
+            token = remember_query({"roomArrivals": scope, "limit": page_size}, access, None)
             if token:
                 result["page"] = {"token": token, "offset": 0, "previousOffset": None}
         results.append(result)

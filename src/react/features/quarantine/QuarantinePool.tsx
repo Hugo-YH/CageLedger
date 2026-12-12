@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { QuarantineList } from "./QuarantineLayout";
 import { CellText } from "../../components/ui/CellText";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
@@ -39,11 +40,12 @@ export function QuarantinePool({
   const [to, setTo] = useWorkspaceMemory("quarantine-pool:to", "");
   const [state, setState] = useWorkspaceMemory("quarantine-pool:state", "pending");
   const [page, setPage] = useWorkspaceMemory("quarantine-pool:page", 1);
+  const [pageSize] = useWorkspacePageSize("quarantine-pool:pageSize");
   const [selected, setSelected] = useState<QuarantineIntakeSource[]>([]);
-  const query = useQuarantineSources(from, to, page, true, state);
+  const query = useQuarantineSources(from, to, page, pageSize, true, state);
   const retained = useRetainedListData(
     query,
-    [...queryKeys.quarantine, quarantineSourcesPath(from, to, page, state)],
+    [...queryKeys.quarantine, quarantineSourcesPath(from, to, page, pageSize, state)],
     "quarantine-sources",
   );
   useSelectionScope(JSON.stringify([from, to, state]), () => setSelected([]), selected.length > 0);
@@ -278,7 +280,7 @@ export function QuarantinePool({
           }
           pagination={{
             current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
-            pageSize: retained.data?.page.limit || 30,
+            pageSize: retained.data?.page.limit || pageSize,
             total: retained.data?.page.total,
             showSizeChanger: false,
             onChange: setPage,

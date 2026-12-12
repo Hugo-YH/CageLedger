@@ -3,16 +3,38 @@
 import json
 from collections import OrderedDict
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import wraps
 from secrets import token_hex
 from threading import Lock
 from time import monotonic
 
-from .model import QueryError, ReadAccess
+from .model import DEFAULT_ROWS, QueryError, ReadAccess
 
 PAGE_LIFETIME_SECONDS = 30 * 60
 MAX_PAGE_REFERENCES = 256
 MAX_PAGE_REQUEST_BYTES = 32 * 1024
+
+
+display_page_size = ContextVar("assistant_page_size", default=DEFAULT_ROWS)
+
+
+def with_display_page_size(ask):
+    """Scope the requested display size to one turn. Later pages use the authorized token."""
+
+    @wraps(ask)
+    def wrapped(actor, body, **kwargs):
+        size = body.get("pageSize", DEFAULT_ROWS) if isinstance(body, dict) else DEFAULT_ROWS
+        if type(size) is not int or size not in (10, DEFAULT_ROWS):
+            raise QueryError("助手分页条数无效")
+        token = display_page_size.set(size)
+        try:
+            return ask(actor, body, **kwargs)
+        finally:
+            display_page_size.reset(token)
+
+    return wrapped
 
 
 class PageExpired(QueryError):

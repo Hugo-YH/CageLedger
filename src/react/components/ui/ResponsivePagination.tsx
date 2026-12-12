@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { Pagination, type PaginationProps } from "antd";
 import { useMobileFieldPopup } from "../../hooks/useMobileFieldPopup";
 import { MobileFieldPopup } from "./MobileFieldTrigger";
@@ -8,20 +9,22 @@ import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 export function ResponsivePagination(props: PaginationProps) {
   const mobile = useIsMobileLayout();
-  if (!mobile || props.current == null || !props.onChange) return <Pagination {...props} />;
-  return <MobilePager {...props} />;
+  const [initialSize] = useListPageSize();
+  if (!mobile || props.current == null || !props.onChange)
+    return <Pagination defaultPageSize={initialSize} {...props} />;
+  return <MobilePager {...props} pageSize={props.pageSize ?? props.defaultPageSize ?? initialSize} />;
 }
 
 function MobilePager({
   current = 1,
   total = 0,
-  pageSize = 10,
+  pageSize,
   pageSizeOptions,
   showSizeChanger,
   showTotal,
   disabled,
   onChange,
-}: PaginationProps) {
+}: PaginationProps & { pageSize: number }) {
   const [pick, setPick] = useState<"page" | "size">("page");
   const { visible, panelId, openFrom, close } = useMobileFieldPopup();
   function showPicker(event: React.MouseEvent<HTMLButtonElement>, type: "page" | "size") {

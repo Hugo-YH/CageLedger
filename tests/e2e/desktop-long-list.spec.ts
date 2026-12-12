@@ -32,7 +32,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       const filtered = Boolean(JSON.parse(params.get("columnFilters") ?? "{}").iacuc?.length);
       const count = filtered ? 1 : total;
       const offset = Number(params.get("offset") ?? 0);
-      const limit = Number(params.get("limit") ?? 10);
+      const limit = Number(params.get("limit"));
       const ids = params.get("view") === "ids";
       if (ids) idReads.push(offset);
       else pages.push({ limit, offset, count });
@@ -74,7 +74,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await openSavedQuantitySheets(page);
     const list = page.locator(".quantity-saved-list");
     const rows = list.locator("tr.ant-table-row");
-    await expect(rows).toHaveCount(10);
+    await expect(rows).toHaveCount(20);
     await expect(rows.first()).toContainText("L9000000");
     const readyMs = Date.now() - start;
     const full = rows.first().getByRole("button", { name: "查看完整内容：" + firstPi, exact: true });

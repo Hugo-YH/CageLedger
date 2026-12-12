@@ -50,7 +50,7 @@ from .intent import (
 )
 from .model import QueryError, QueryLimitError
 from .model_routing import note_model_repair, raise_if_model_turn_cancelled, track_model_turn
-from .paging import PageExpired
+from .paging import PageExpired, with_display_page_size
 from .planner_prompts import PLANNER, REVIEWER, SMART_PLANNER
 from .planner_repair import QueryRepair, repair_context
 from .provenance import with_business_evidence
@@ -118,6 +118,7 @@ def _review(catalog, question, history, dialogue, hint, metadata):
 
 
 @track_model_turn
+@with_display_page_size
 def ask(actor, body, *, refresh_actor=None, database_path=None, progress=None, cancelled=None):
     require_account(actor)
     question, history, dialogue = read_question(body)

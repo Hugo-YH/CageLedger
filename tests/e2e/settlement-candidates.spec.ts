@@ -147,6 +147,8 @@ test("selecting all settlement candidates fetches later pages concurrently witho
 });
 
 test("settlement candidates merge a principal investigator's IACUC sheets", async ({ page }) => {
+  // Include both real exports, the preview and the subsequent batch write in this test's budget.
+  test.setTimeout(60_000);
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
@@ -195,7 +197,7 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   await expect(monthOption).toBeChecked();
   await monthFilter.getByRole("button", { name: "完成", exact: true }).click();
   const settlementGeometry = await settlementRegion.evaluate((element) => {
-    const content = element.querySelector<HTMLElement>(".ant-table-content");
+    const content = element.querySelector<HTMLElement>(".ant-table-header, .ant-table-content");
     const actionsHeader = element.querySelector<HTMLElement>("th.ant-table-cell-fix-end");
     return {
       contentRight: Math.round(content?.getBoundingClientRect().right ?? 0),

@@ -251,7 +251,7 @@ beforeEach(() => {
   api.isError = false;
   api.isFetching = false;
   api.mutationPending = false;
-  api.total = 20;
+  api.total = 21;
   api.lastParams = {};
   api.mutation.mockReset();
   api.mutation.mockResolvedValue({});
@@ -380,7 +380,7 @@ describe("SavedServices", () => {
     rendered.unmount();
     view(rendered.memory);
 
-    expect(api.lastParams).toMatchObject({ limit: 10, offset: 10, columnFilters: {} });
+    expect(api.lastParams).toMatchObject({ limit: 20, offset: 20, columnFilters: {} });
     expect(document.querySelector("[data-size]")).toHaveAttribute("data-size", "small");
   });
 
@@ -472,12 +472,12 @@ describe("SavedServices", () => {
   it("returns to the final available page after deletion reduces the result count", async () => {
     api.mutation.mockImplementation(() => {
       api.items = [];
-      api.total = 10;
+      api.total = 20;
       return Promise.resolve();
     });
     view();
     fireEvent.click(screen.getByRole("button", { name: "第 1 页" }));
-    await waitFor(() => expect(api.lastParams).toMatchObject({ offset: 10 }));
+    await waitFor(() => expect(api.lastParams).toMatchObject({ offset: 20 }));
     fireEvent.click(screen.getAllByRole("button", { name: /删\s*除/ })[0]);
     fireEvent.click(
       within(screen.getByText("删除技术服务明细").closest(".ant-modal")!).getByRole("button", { name: /删\s*除/ }),

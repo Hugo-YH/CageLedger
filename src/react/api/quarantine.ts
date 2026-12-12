@@ -1,3 +1,4 @@
+import { listPageParams } from "./pagination";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   QuarantineTest,
@@ -32,18 +33,31 @@ export function useQuarantineQuery<T>(path: string, enabled = true, retainList =
     },
   });
 }
-export function quarantineBatchesPath(search: string, page: number, method?: QuarantineMethod | "elisa", state = "") {
-  return `batches?search=${encodeURIComponent(search)}&offset=${(page - 1) * 30}${method ? `&method=${method}` : ""}&state=${state}`;
+export function quarantineBatchesPath(
+  search: string,
+  page: number,
+  pageSize: number,
+  method?: QuarantineMethod | "elisa",
+  state = "",
+) {
+  const params = new URLSearchParams({
+    search,
+    ...listPageParams(page, pageSize),
+    ...(method ? { method } : {}),
+    state,
+  });
+  return `batches?${params}`;
 }
 export function useQuarantineBatches(
   search: string,
   page: number,
+  pageSize: number,
   enabled = true,
   method?: QuarantineMethod | "elisa",
   state = "",
 ) {
   return useQuarantineQuery<QuarantinePage<QuarantineBatch>>(
-    quarantineBatchesPath(search, page, method, state),
+    quarantineBatchesPath(search, page, pageSize, method, state),
     enabled,
   );
 }
@@ -91,12 +105,26 @@ async function updateTest(client: QueryClient, item: QuarantineTest, attachment?
       : (current?.attachments ?? []),
   }));
 }
-export function quarantineSourcesPath(from: string, to: string, page: number, state = "pending") {
-  return `sources?view=summary&dateFrom=${from}&dateTo=${to}&offset=${(page - 1) * 30}&state=${state}`;
+export function quarantineSourcesPath(from: string, to: string, page: number, pageSize: number, state = "pending") {
+  const params = new URLSearchParams({
+    view: "summary",
+    dateFrom: from,
+    dateTo: to,
+    ...listPageParams(page, pageSize),
+    state,
+  });
+  return `sources?${params}`;
 }
-export function useQuarantineSources(from: string, to: string, page: number, enabled: boolean, state = "pending") {
+export function useQuarantineSources(
+  from: string,
+  to: string,
+  page: number,
+  pageSize: number,
+  enabled: boolean,
+  state = "pending",
+) {
   return useQuarantineQuery<QuarantinePage<QuarantineIntakeSource>>(
-    quarantineSourcesPath(from, to, page, state),
+    quarantineSourcesPath(from, to, page, pageSize, state),
     enabled,
     true,
   );
@@ -110,21 +138,29 @@ export function useQuarantineCatalog(enabled = true) {
 export function useSupplierHistory(filters: Record<string, string>, enabled: boolean) {
   return useQuarantineQuery<{ items: SupplierHistory[] }>(`suppliers?${new URLSearchParams(filters)}`, enabled, true);
 }
-export function supplierSummaryPath(filters: Record<string, string>, page: number) {
-  const params = new URLSearchParams({ ...filters, limit: "10", offset: String((page - 1) * 10) });
+export function supplierSummaryPath(filters: Record<string, string>, page: number, pageSize: number) {
+  const params = new URLSearchParams({ ...filters, ...listPageParams(page, pageSize) });
   return `suppliers/summary?${params}`;
 }
-export function useSupplierHistorySummary(filters: Record<string, string>, page: number) {
-  return useQuarantineQuery<QuarantinePage<SupplierHistorySummary>>(supplierSummaryPath(filters, page), true, true);
+export function useSupplierHistorySummary(filters: Record<string, string>, page: number, pageSize: number) {
+  return useQuarantineQuery<QuarantinePage<SupplierHistorySummary>>(
+    supplierSummaryPath(filters, page, pageSize),
+    true,
+    true,
+  );
 }
-export function supplierDetailsPath(filters: Record<string, string>, group: SupplierHistorySummary, page: number) {
+export function supplierDetailsPath(
+  filters: Record<string, string>,
+  group: Pick<SupplierHistorySummary, "supplier" | "method" | "retest">,
+  page: number,
+  pageSize: number,
+) {
   const params = new URLSearchParams({
     ...filters,
     groupSupplier: group.supplier,
     groupMethod: group.method,
     groupRetest: String(group.retest),
-    limit: "10",
-    offset: String((page - 1) * 10),
+    ...listPageParams(page, pageSize),
   });
   return `suppliers/details?${params}`;
 }
@@ -132,9 +168,10 @@ export function useSupplierHistoryDetails(
   filters: Record<string, string>,
   group: SupplierHistorySummary,
   page: number,
+  pageSize: number,
 ) {
   return useQuarantineQuery<QuarantinePage<SupplierHistoryDetail>>(
-    supplierDetailsPath(filters, group, page),
+    supplierDetailsPath(filters, group, page, pageSize),
     true,
     true,
   );

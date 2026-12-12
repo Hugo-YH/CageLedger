@@ -18,8 +18,8 @@ from .arrival_records import read_arrival_page
 from .catalog import DATASETS
 from .enum_filters import metadata as enum_metadata
 from .feeding_fee import FEEDING_FEE_DATASET, feeding_fee_rows
-from .model import Field, QueryError, QueryLimitError
-from .paging import read_reference, remember_query
+from .model import DEFAULT_ROWS, Field, QueryError, QueryLimitError
+from .paging import display_page_size, read_reference, remember_query
 from .read_catalog import bind_read_access, visible_catalog
 from .settings import require_access, require_account
 
@@ -27,7 +27,6 @@ DATASETS = {**DATASETS, "feeding_fee_monthly": FEEDING_FEE_DATASET}
 MAX_ROWS = 100
 MAX_RESULT_BYTES = 256 * 1024
 QUERY_SECONDS = 5
-DEFAULT_ROWS = 20
 MAX_COLUMNS = 16
 MAX_FILTERS = 12
 MAX_RELATION_DEPTH = 3
@@ -402,8 +401,11 @@ class Query:
         self.projection = ", ".join(projection)
         self.params = [*params, *related_params, self.limit + 1, self.offset]
 
-    def execute(self, conn, check_deadline, fee_sources, *, record_keys=None):
+    def execute(self, conn, check_deadline, fee_sources, *, record_keys=None, page_size=None):
+        limit = self.limit if page_size is None else page_size
         source, params = self.spec.source, self.params
+        if limit != self.limit:
+            params = [*self.params[:-2], limit + 1, self.offset]
         if self.name == "feeding_fee_monthly":
             projected = ", ".join(f"value ->> '$.{name}' AS {_identifier(name)}" for name in self.spec.fields)
             source = f"SELECT {projected} FROM json_each(?)"
@@ -429,7 +431,7 @@ class Query:
         matched_count = None
         for record in cursor:
             check_deadline()
-            if len(rows) == self.limit:
+            if len(rows) == limit:
                 has_more = True
                 break
             if self.extreme_projection:
@@ -452,7 +454,7 @@ class Query:
             if record_keys is not None and self.record_key_sql:
                 record_keys.append(tuple(record[f"__record{i}"] for i in range(len(self.record_key_sql))))
             targets.append(target)
-        next_offset = self.offset + self.limit
+        next_offset = self.offset + limit
         return {
             "dataset": self.name,
             "label": self.spec.label,
@@ -532,11 +534,13 @@ def record_result(result, keys, access, *, balance_period=None):
 
 def execute_pageable(query, conn, check_deadline, fee_sources, access, *, present=None, page_request=None):
     keys = []
-    result = query.execute(conn, check_deadline, fee_sources, record_keys=keys)
+    limit = query.limit if "limit" in query.request else display_page_size.get(query.limit)
+    result = query.execute(conn, check_deadline, fee_sources, record_keys=keys, page_size=limit)
     if present is not None:
         result = present(result)
     if result["nextOffset"] is not None:
-        if token := remember_query(query.request if page_request is None else page_request, access, present):
+        request = query.request if page_request is None else page_request
+        if token := remember_query({**request, "limit": limit}, access, present):
             result["page"] = {"token": token, "offset": query.offset, "previousOffset": None}
     return record_result(result, keys, access)
 

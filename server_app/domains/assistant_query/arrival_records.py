@@ -7,9 +7,7 @@ from datetime import date, timedelta
 
 from server_app.domains.reception.dates import valid_date
 
-from .model import QueryError
-
-ARRIVAL_PAGE_SIZE = 50
+from .model import DEFAULT_ROWS, QueryError
 
 # A task is created per confirmed card. Its animalCount can be a default and is
 # deliberately absent. For sibling rooms we need only the comparison with the
@@ -196,9 +194,7 @@ def _batch(row, room_name, dates, mode):
     return totals
 
 
-def arrival_counts(
-    conn, deadline, room, week, mode, species, *, offset=0, limit=ARRIVAL_PAGE_SIZE, receipt_period=None
-):
+def arrival_counts(conn, deadline, room, week, mode, species, *, offset=0, limit=DEFAULT_ROWS, receipt_period=None):
     """Summaries are computed over all matching batches independently of the detail display limit."""
     room_name = room["name"].strip()
     unique = conn.execute("SELECT COUNT(*) FROM rooms WHERE trim(name)=?", (room_name,)).fetchone()[0] == 1

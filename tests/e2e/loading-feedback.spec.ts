@@ -70,46 +70,61 @@ test.describe("batch pagination on mobile", () => {
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await openNavigationEntry(page, "检疫管理", "检疫批次");
 
+    const batches = Array.from({ length: 11 }, (_, index) => ({
+      id: `batch-${index}`,
+      name: `测试批次 ${index + 1}`,
+      sources: [],
+    }));
     let allowPageTwo = false;
     let allowSearch = false;
     await page.route("**/api/quarantine/batches?*", async (route) => {
       const query = new URL(route.request().url()).searchParams;
       const offset = Number(query.get("offset"));
+      const limit = Number(query.get("limit"));
+      expect(limit).toBe(10);
+      expect([0, 10]).toContain(offset);
       if (query.get("search") && !allowSearch) {
         await route.fulfill({ status: 403, json: { error: "当前无法查看检疫批次" } });
       } else if (offset && !allowPageTwo) {
         await route.fulfill({ status: 503, json: { error: "第二页暂不可用" } });
       } else {
-        const items = query.get("search")
-          ? []
-          : [{ id: `batch-${offset}`, name: `测试第 ${offset ? 2 : 1} 页`, sources: [] }];
-        await route.fulfill({ json: { items, page: { limit: 30, offset, total: query.get("search") ? 0 : 31 } } });
+        const matches = query.get("search") ? [] : batches;
+        const items = matches.slice(offset, offset + limit);
+        await route.fulfill({ json: { items, page: { limit, offset, total: matches.length } } });
       }
     });
 
     await page.getByRole("tab", { name: "检疫批次列表", exact: true }).click();
-    const first = page.getByRole("row", { name: /测试第 1 页/ });
-    const activePage = page.locator(".ant-pagination-item-active");
+    const cards = page.locator('[data-ui="mobile-record-list"] article');
+    const first = cards.first();
+    const pager = page.getByRole("group", { name: "列表分页" });
+    await expect(cards).toHaveCount(10);
+    await expect(first).toContainText("测试批次 1");
     await expect(first).toBeVisible();
-    await page.getByTitle("2", { exact: true }).click();
+    await pager.getByRole("button", { name: "下一页" }).click();
     await expect(page.getByText("第二页暂不可用，暂显示上次结果", { exact: true })).toBeVisible();
-    await expect(activePage).toHaveText("1");
+    await expect(pager.getByRole("button", { name: "第 1 页，共 2 页" })).toBeVisible();
+    await expect(cards).toHaveCount(10);
+    await expect(first).toContainText("测试批次 1");
     await expect(first.getByRole("button", { name: "查看", exact: true })).toBeDisabled();
 
     allowPageTwo = true;
     await page.getByRole("button", { name: "重试", exact: true }).click();
-    await expect(activePage).toHaveText("2");
-    await expect(page.getByRole("row", { name: /测试第 2 页/ })).toBeVisible();
+    await expect(pager.getByRole("button", { name: "第 2 页，共 2 页" })).toBeVisible();
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("测试批次 11");
 
     const search = page.getByRole("searchbox", { name: "搜索检疫批次", exact: true });
     await search.fill("无匹配");
     await search.press("Enter");
     await expect(page.getByText("当前无法查看检疫批次", { exact: true })).toBeVisible();
-    await expect(page.getByRole("table")).toHaveCount(0);
+    await expect(cards).toHaveCount(0);
+    await expect(pager).toHaveCount(0);
 
     allowSearch = true;
     await page.getByRole("button", { name: "重试", exact: true }).click();
-    await expect(page.getByRole("table").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("暂无匹配的检疫批次", { exact: true })).toBeVisible();
+    await expect(pager.getByRole("button", { name: "第 1 页，共 1 页" })).toBeDisabled();
     await expect(page.getByText("当前无法查看检疫批次", { exact: true })).toHaveCount(0);
   });
 });
@@ -122,6 +137,7 @@ for (const size of [
   { width: 390, height: 844 },
 ]) {
   test.describe(`loading feedback ${size.width}`, () => {
+    const mobile = size.width < 768;
     test.use({ hasTouch: size.width === 390 });
     test("cold placeholder and retained refresh remain operable", async ({ page }, testInfo) => {
       await page.setViewportSize(size);
@@ -133,8 +149,10 @@ for (const size of [
         if (request.url().includes("/api/quarantine/")) requests.push(request.url());
       });
       await page.route("**/api/quarantine/sources?*", async (route) => {
+        const limit = Number(new URL(route.request().url()).searchParams.get("limit"));
+        expect(limit).toBe(mobile ? 10 : 20);
         await responseGate;
-        await route.fulfill({ json: { items: [], page: { total: 0, limit: 30, offset: 0 } } });
+        await route.fulfill({ json: { items: [], page: { total: 0, limit, offset: 0 } } });
       });
       await page.goto("/app");
       await page.getByLabel("用户名", { exact: true }).fill("admin");
@@ -143,14 +161,17 @@ for (const size of [
       await openNavigationEntry(page, "检疫管理", "检疫批次");
       const skeleton = page.getByRole("status", { name: "待检疫列表正在加载" });
       await expect(skeleton).toBeVisible();
-      await expect(skeleton.locator(".page-skeleton-table .ant-skeleton-input")).toHaveCount(44);
+      const placeholders = mobile ? ".mobile-list-skeleton .adm-skeleton" : ".page-skeleton-table .ant-skeleton-input";
+      await expect(skeleton.locator(placeholders)).toHaveCount(mobile ? 12 : 44);
       const buttonStyle = await page.getByRole("button", { name: "新建检疫批次", exact: true }).evaluate((button) => ({
         height: button.getBoundingClientRect().height,
         transition: getComputedStyle(button).transitionDuration,
       }));
       const styles = await skeleton.evaluate((element, buttonStyle) => {
-        const grid = element.querySelector(".page-skeleton-table-row")!;
-        const control = document.querySelector('[aria-label="检疫池接收起始日期"]')!.closest(".ant-picker")!;
+        const grid = element.querySelector(".page-skeleton-table-row, .mobile-list-skeleton")!;
+        const control = document
+          .querySelector('[aria-label="检疫池接收起始日期"]')!
+          .closest('.ant-picker, [data-ui="mobile-field-trigger"]')!;
         return {
           display: getComputedStyle(grid).display,
           columns: getComputedStyle(grid).gridTemplateColumns,
@@ -161,13 +182,14 @@ for (const size of [
           overflow: document.documentElement.scrollWidth > innerWidth,
           inputHeight: control.getBoundingClientRect().height,
           buttonHeight: buttonStyle.height,
-          animation: getComputedStyle(element.querySelector(".ant-skeleton-input")!, "::after").animationName,
+          animation: getComputedStyle(element.querySelector(".ant-skeleton-input, .adm-skeleton")!, "::after")
+            .animationName,
           transition: buttonStyle.transition,
         };
       }, buttonStyle);
       expect(styles.overflow).toBe(false);
-      expect(styles.inputHeight).toBe(size.width < 768 ? 40 : 32);
-      expect(styles.buttonHeight).toBe(size.width < 768 ? 44 : 32);
+      expect(styles.inputHeight).toBe(mobile ? 44 : 32);
+      expect(styles.buttonHeight).toBe(mobile ? 44 : 32);
       expect(styles.animation).toBe("none");
       await testInfo.attach("loading-computed-style", {
         body: JSON.stringify(styles),
@@ -178,10 +200,13 @@ for (const size of [
       release();
       await expect(skeleton).toBeHidden();
       responseGate = new Promise<void>((resolve) => (release = resolve));
-      if (size.width < 768) {
+      if (mobile) {
         await page.getByRole("button", { name: "检疫池范围", exact: true }).click();
         const scopePicker = page.getByRole("dialog", { name: "检疫池范围", exact: true });
         await scopePicker.getByRole("button", { name: "选择下一项：全部已接收动物", exact: true }).press("Enter");
+        await expect(
+          scopePicker.getByRole("button", { name: "当前选择的是：全部已接收动物", exact: true }),
+        ).toBeAttached();
         await scopePicker.getByRole("button", { name: "确定", exact: true }).press("Enter");
       } else {
         await page.getByRole("combobox", { name: "检疫池范围" }).click();
@@ -189,10 +214,13 @@ for (const size of [
       }
       await expect(page.getByText("正在更新，暂显示上次结果", { exact: true })).toBeVisible();
       await expect(skeleton).toBeHidden();
-      await expect(page.locator(".ant-table")).toBeVisible();
-      const date = page.getByRole("textbox", { name: "检疫池接收起始日期" });
-      await date.click();
-      await expect(page.locator(".ant-picker-dropdown").filter({ visible: true })).toBeInViewport();
+      await expect(page.locator(mobile ? '[data-ui="mobile-record-list"]' : ".ant-table")).toBeVisible();
+      const label = "检疫池接收起始日期";
+      await page.getByRole(mobile ? "button" : "textbox", { name: label, exact: true }).click();
+      const picker = mobile
+        ? page.getByRole("dialog", { name: label }).locator(".adm-popup-body")
+        : page.locator(".ant-picker-dropdown").filter({ visible: true });
+      await expect(picker).toBeInViewport();
       await page.keyboard.press("Escape");
       await page.screenshot({ path: testInfo.outputPath("refresh.png"), fullPage: true });
       release();

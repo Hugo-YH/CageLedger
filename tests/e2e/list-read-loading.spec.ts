@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { ensureTestInfrastructure, expect, openNavigationEntry, openSettingsView, test } from "./fixtures";
 
-const batches = Array.from({ length: 12 }, (_, index) => ({
+const batches = Array.from({ length: 22 }, (_, index) => ({
   status: "pending_print",
   intakePurpose: "housing",
   finalCardCount: 2,
@@ -31,7 +31,7 @@ async function mockBatches(page: Page) {
   });
   await page.route("**/api/intake-batches?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
-    const limit = Number(params.get("limit") || 10);
+    const limit = Number(params.get("limit") || 20);
     const offset = Number(params.get("offset") || 0);
     return route.fulfill({
       json: {
@@ -62,9 +62,10 @@ test("delayed room directory does not block intake list, page changes, or select
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
     const list = page.getByRole("region", { name: "待接收批次列表" });
     await expect(list).toBeVisible();
+    await expect(list.locator("tbody tr[data-row-key]")).toHaveCount(20);
     await list.getByRole("checkbox", { name: "选择 LIST-READ-0" }).check();
     await page.locator(".intake-list-pagination .ant-pagination-next").click();
-    await expect(list.getByRole("checkbox", { name: "选择 LIST-READ-10" })).toBeVisible();
+    await expect(list.getByRole("checkbox", { name: "选择 LIST-READ-20" })).toBeVisible();
     await expect(page.getByText("已选 1 项", { exact: true })).toBeVisible();
     expect(roomsCompleted).toBe(false);
     await expect(page.getByText("正在加载房间信息；列表可先浏览。", { exact: true })).toBeVisible();

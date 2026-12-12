@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_PAGE_SIZE } from "../../../api/pagination";
 import { formatPersonNames } from "../../../../domain/personNames";
 import {
   documentReturnLabels,
@@ -32,7 +33,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   refreshing,
   readOnly = false,
   density,
-  pageSize = 10,
+  pageSize = DEFAULT_LIST_PAGE_SIZE,
   presentation,
   filters,
   sourceType,

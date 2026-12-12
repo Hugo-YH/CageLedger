@@ -23,7 +23,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     ]) {
       if (entry === "PCR检测") await page.setViewportSize({ width: 760, height: 900 });
       await openNavigationEntry(page, group, entry);
-      const scroller = page.locator(selector).locator(".ant-table-content");
+      if (entry === "PCR检测") {
+        // The phone uses cards. Switch to the narrowest desktop width to exercise the table track.
+        await expect(page.getByRole("group", { name: "列表分页" })).toBeVisible();
+        await page.setViewportSize({ width: 768, height: 900 });
+      }
+      const scroller = page.locator(selector).locator(".ant-table-body, .ant-table-content");
       await expect(scroller).toBeVisible();
       // Populated tables can be taller than the viewport; reveal their actual bottom track.
       await scroller.evaluate((element) => element.scrollIntoView({ block: "end", inline: "nearest" }));

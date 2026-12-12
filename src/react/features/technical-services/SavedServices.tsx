@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
@@ -24,7 +25,7 @@ const optionalColumns = { iacuc: "IACUC", facility: "服务设施", serviceDayCo
 export function SavedServices() {
   const feedback = useOperationFeedback();
   const [page, setPage] = useWorkspaceMemory("technical-services:saved:page", 1);
-  const [pageSize, setPageSize] = useWorkspaceMemory("technical-services:saved:pageSize", 10);
+  const [pageSize, setPageSize] = useWorkspacePageSize("technical-services:saved:pageSize");
   const [viewing, setViewing] = useState<TechnicalServiceListItem | null>(null);
   const [editing, setEditing] = useState<TechnicalServiceListItem | null>(null);
   const [editingSheet, setEditingSheet] = useState<TechnicalServiceSheet | null>(null);

@@ -69,6 +69,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("keeps mobile and desktop import previews in separate pages of the cache", async () => {
+  const { client, wrapper } = setup();
+  const read = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(() => Promise.resolve(json({ items: [], page: 2, hasMore: false })));
+  const { result, rerender } = renderHook((limit: number) => useFeedbackImportPreview("all", 2, true, limit), {
+    initialProps: 10,
+    wrapper,
+  });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  rerender(20);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(read.mock.calls.map(([url]) => new URL(String(url), "http://localhost").searchParams.get("limit"))).toEqual([
+    "10",
+    "20",
+  ]);
+  for (const size of [10, 20]) expect(client.getQueryData(queryKeys.feedbackImport("all", 2, size))).toBeDefined();
+});
+
 it("requests an independently keyed summary while leaving full-list cache entries intact", async () => {
   const { client, wrapper } = setup();
   const full = { items: [item], total: 1, limit: 20, offset: 0 };

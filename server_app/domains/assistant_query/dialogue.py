@@ -108,6 +108,7 @@ def read_question(body):
         "roomId",
         "record",
         "arrivalContext",
+        "pageSize",
         "clarificationChoice",
     }:
         raise QueryError("助手请求格式无效")

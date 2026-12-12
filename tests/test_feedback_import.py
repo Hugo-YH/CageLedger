@@ -45,8 +45,9 @@ class ImportRemote(fixtures.FakeGitea):
             query = parse_qs(urlparse(path).query)
             state = query["state"][0]
             rows = [row for row in self.issues if state == "all" or row["state"] == state]
-            start = (int(query["page"][0]) - 1) * 20
-            return copy.deepcopy(rows[start : start + 20])
+            limit = int(query["limit"][0])
+            start = (int(query["page"][0]) - 1) * limit
+            return copy.deepcopy(rows[start : start + limit])
         result = super().request(method, path, body)
         if self.barrier and path.startswith("/issues/") and path.count("/") == 2:
             self.barrier.wait(timeout=5)
@@ -93,6 +94,14 @@ class FeedbackImportTests(unittest.TestCase):
             last = importer.preview(conn, fixtures.ADMIN, {"page": "2"})
             self.assertEqual([item["number"] for item in last["items"]], [21, 22])
             self.assertFalse(last["hasMore"])
+            mobile = importer.preview(conn, fixtures.ADMIN, {"page": "2", "limit": "10"})
+            self.assertEqual([item["number"] for item in mobile["items"]], list(range(11, 21)))
+            self.assertTrue(mobile["hasMore"])
+            self.assertEqual(
+                importer.preview(conn, fixtures.ADMIN, {"page": "3", "limit": "10"})["items"], last["items"]
+            )
+            with self.assertRaises(ValueError):
+                importer.preview(conn, fixtures.ADMIN, {"limit": "999"})
             with patch.object(service, "CAGELEDGER_GITEA_TOKEN", ""), self.assertRaises(ValueError):
                 importer.preview(conn, fixtures.ADMIN, {})
 

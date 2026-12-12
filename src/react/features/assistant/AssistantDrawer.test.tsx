@@ -412,6 +412,7 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     action,
     expect.any(Function),
     clarification,
+    { pageSize: 10 },
   ]);
   expect(screen.getByText("128 只")).toBeVisible();
   expect(screen.getByText("负责人组合 张三、李四")).toBeVisible();
@@ -429,6 +430,7 @@ it("uses clarification selection and reuses the confirmed scope for a typed foll
     undefined,
     expect.any(Function),
     anchor,
+    { pageSize: 10 },
   ]);
 });
 
@@ -504,6 +506,7 @@ it("asks for a source and switches sources while retaining the selected animal s
     { source: "cage_map" },
     expect.any(Function),
     undefined,
+    { pageSize: 10 },
   ]);
 
   fireEvent.click(screen.getByRole("button", { name: "改按数量统计表" }));
@@ -526,6 +529,7 @@ it("asks for a source and switches sources while retaining the selected animal s
     { source: "quantity_sheets" },
     expect.any(Function),
     undefined,
+    { pageSize: 10 },
   ]);
   fireEvent.click(screen.getByRole("button", { name: "打开数量统计表" }));
   await waitFor(() => expect(locate).toHaveBeenCalledExactlyOnceWith(target));
@@ -575,6 +579,7 @@ it("keeps useful separate results and uses a standalone clarification without st
     undefined,
     expect.any(Function),
     undefined,
+    { pageSize: 10 },
   ]);
 
   fireEvent.change(question, { target: { value: "今天呢？" } });
@@ -588,6 +593,7 @@ it("keeps useful separate results and uses a standalone clarification without st
     undefined,
     expect.any(Function),
     undefined,
+    { pageSize: 10 },
   ]);
 });
 
@@ -667,6 +673,7 @@ it("posts a typed choice of experiment owner and distinguishes that identity fro
     { personRole: "owner" },
     expect.any(Function),
     undefined,
+    { pageSize: 10 },
   ]);
 });
 
@@ -825,7 +832,7 @@ it("shows the scoped list before its evidence and starts a new topic without dis
   expect(topicButton).toHaveAttribute("aria-pressed", "false");
   const [, history, , context, , , dialogue, focus] = ask.mock.calls[1];
   expect(history).toEqual([]);
-  expect([context, dialogue, focus]).toEqual([undefined, undefined, undefined]);
+  expect([context, dialogue, focus]).toEqual([undefined, undefined, { pageSize: 10 }]);
 });
 
 const feedbackTable = {

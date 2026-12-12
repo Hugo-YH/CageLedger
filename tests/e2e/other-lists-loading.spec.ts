@@ -22,7 +22,9 @@ async function mockPages(page: Page, path: string, response: PageResponse) {
   await page.route(path, async (route: Route) => {
     const params = new URL(route.request().url()).searchParams;
     const offset = Number(params.get("offset") || 0);
-    const limit = Number(params.get("limit") || 30);
+    const limit = Number(params.get("limit"));
+    expect(limit).toBe(20);
+    expect([0, 20]).toContain(offset);
     if (offset > 0 && fail) return route.fulfill({ status: 403, json: { error: "第二页读取失败" } });
     await route.fulfill({ json: response(offset, limit) });
   });
@@ -304,7 +306,7 @@ test("data quality scan changes never display another scan's findings", async ({
             referenceId: "",
           },
         ],
-        page: { offset: 0, limit: 10, total: 1, hasMore: false },
+        page: { offset: 0, limit: 20, total: 1, hasMore: false },
         filterOptions: { code: [], reviewStatus: [] },
       },
     });
@@ -351,7 +353,7 @@ test("quarantine method changes never display the previous method's rows", async
             correctionOf: "",
           },
         ],
-        page: { offset: 0, limit: 30, total: 1, hasMore: false },
+        page: { offset: 0, limit: 20, total: 1, hasMore: false },
         summary: { total: 1, draft: 1, issued: 0 },
       },
     });
@@ -371,37 +373,42 @@ test("quarantine method changes never display the previous method's rows", async
 
 test("supplier details retain their page on failure and isolate supplier groups", async ({ page }) => {
   await login(page);
+  const total = 22;
   const group = (supplier: string) => ({
     supplier,
     method: "elisa_mouse",
     retest: false,
-    intakeCount: 20,
-    batchCount: 20,
-    poolCount: 20,
-    portionCount: 20,
+    intakeCount: total,
+    batchCount: total,
+    poolCount: total,
+    portionCount: total,
     confirmed: 0,
     pending: 0,
     resolved: 0,
-    normal: 20,
+    normal: total,
     incomplete: 0,
   });
-  await page.route("**/api/quarantine/suppliers/summary?*", (route) =>
-    route.fulfill({
-      json: { items: [group("供应商甲"), group("供应商乙")], page: { offset: 0, limit: 10, total: 2, hasMore: false } },
-    }),
-  );
+  await page.route("**/api/quarantine/suppliers/summary?*", (route) => {
+    const limit = Number(new URL(route.request().url()).searchParams.get("limit"));
+    expect(limit).toBe(20);
+    return route.fulfill({
+      json: { items: [group("供应商甲"), group("供应商乙")], page: { offset: 0, limit, total: 2, hasMore: false } },
+    });
+  });
   let fail = true;
   let otherGroup: Route | undefined;
   await page.route("**/api/quarantine/suppliers/details?*", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     const supplier = params.get("groupSupplier");
     const offset = Number(params.get("offset") || 0);
+    const limit = Number(params.get("limit"));
+    expect(limit).toBe(20);
     if (supplier === "供应商乙") {
       otherGroup = route;
       return;
     }
     if (offset && fail) return route.fulfill({ status: 403, json: { error: "明细第二页失败" } });
-    const items = Array.from({ length: 10 }, (_, index) => ({
+    const items = Array.from({ length: Math.min(limit, total - offset) }, (_, index) => ({
       batchId: `batch-${offset + index}`,
       batchName: `甲批次${offset + index + 1}`,
       testId: `test-${offset + index}`,
@@ -409,7 +416,7 @@ test("supplier details retain their page on failure and isolate supplier groups"
       status: "normal",
       sharedPools: false,
     }));
-    await route.fulfill({ json: { items, page: { offset, limit: 10, total: 20, hasMore: offset === 0 } } });
+    await route.fulfill({ json: { items, page: { offset, limit, total, hasMore: offset + limit < total } } });
   });
   await openNavigationEntry(page, "检疫管理", "检疫报告");
   await page.getByRole("tab", { name: "供应商历史", exact: true }).click();
@@ -419,6 +426,7 @@ test("supplier details retain their page on failure and isolate supplier groups"
   const firstButton = page.getByRole("button", { name: "甲批次1 · 2026-10-01" });
   await expect(firstButton).toBeVisible();
   const detail = page.locator(".ant-table-expanded-row:visible").first();
+  await expect(detail.getByRole("button", { name: /^甲批次/ })).toHaveCount(20);
   await detail.locator(".ant-pagination-next").click();
   const error = detail.getByRole("alert").filter({ hasText: "明细更新失败，暂显示上次结果" });
   await expect(error).toBeVisible();
@@ -427,15 +435,15 @@ test("supplier details retain their page on failure and isolate supplier groups"
   await expect(detail.locator(".ant-pagination-item-active")).toHaveText("1");
   fail = false;
   await error.getByRole("button", { name: /重\s*试/ }).click();
-  await expect(page.getByRole("button", { name: "甲批次11 · 2026-10-01" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "甲批次21 · 2026-10-01" })).toBeEnabled();
   await expect(detail.locator(".ant-pagination-item-active")).toHaveText("2");
   await first.getByRole("button", { name: "关闭行" }).click();
   await second.getByRole("button", { name: "展开行" }).click();
   await expect.poll(() => Boolean(otherGroup)).toBe(true);
-  await expect(page.getByRole("button", { name: "甲批次11 · 2026-10-01" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "甲批次21 · 2026-10-01" })).toBeHidden();
   await otherGroup!.fulfill({ status: 403, json: { error: "乙分组不可用" } });
   await expect(page.getByText("明细读取失败")).toBeVisible();
-  await expect(page.getByRole("button", { name: "甲批次11 · 2026-10-01" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "甲批次21 · 2026-10-01" })).toBeHidden();
 });
 
 test("saved quantity keeps selection and the displayed page after page failure", async ({ page }) => {

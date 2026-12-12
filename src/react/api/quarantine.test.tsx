@@ -5,6 +5,10 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { requestJson } from "./client";
 import {
+  quarantineBatchesPath,
+  quarantineSourcesPath,
+  supplierDetailsPath,
+  supplierSummaryPath,
   useQuarantineAttachmentWrite,
   useQuarantineOverview,
   useQuarantineQuery,
@@ -16,6 +20,21 @@ import type { QuarantineAttachment, QuarantineTest } from "../../contracts/quara
 vi.mock("./client", () => ({ requestJson: vi.fn(), requestDownload: vi.fn(), requestMultipart: vi.fn() }));
 
 afterEach(() => vi.resetAllMocks());
+
+it.each([10, 20])("sends matching limits and offsets for quarantine pages of %i rows", (pageSize) => {
+  for (const page of [1, 2, 3]) {
+    for (const path of [
+      quarantineBatchesPath("测试 A", page, pageSize, "pcr"),
+      quarantineSourcesPath("", "", page, pageSize),
+      supplierSummaryPath({}, page, pageSize),
+      supplierDetailsPath({}, { supplier: "测试 A", method: "pcr", retest: false }, page, pageSize),
+    ]) {
+      const params = new URLSearchParams(path.split("?")[1]);
+      expect(params.get("limit")).toBe(String(pageSize));
+      expect(params.get("offset")).toBe(String((page - 1) * pageSize));
+    }
+  }
+});
 
 it("retains the previous worklist only for the same endpoint and method", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -30,7 +49,7 @@ it("retains the previous worklist only for the same endpoint and method", async 
     { wrapper, initialProps: { path: "records?method=pcr&offset=0" } },
   );
   await waitFor(() => expect(result.current.data?.items).toEqual(["first"]));
-  rerender({ path: "records?method=pcr&offset=30" });
+  rerender({ path: "records?method=pcr&offset=20" });
   expect(result.current.isPlaceholderData).toBe(true);
   expect(result.current.data?.items).toEqual(["first"]);
   rerender({ path: "records?method=parasite&offset=0" });

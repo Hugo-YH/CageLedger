@@ -1,3 +1,4 @@
+import { useListPageSize } from "../../hooks/useListPageSize";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ReloadOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
@@ -33,7 +34,7 @@ export function ResearchersView({ user }: { user: SessionUser }) {
   const [q, setQ] = useState("");
   const [department, setDepartment] = useState<string | undefined>();
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useListPageSize();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const params = useMemo(() => ({ q, department, limit, offset: (page - 1) * limit }), [q, department, limit, page]);

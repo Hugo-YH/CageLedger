@@ -27,7 +27,7 @@ export type AssistantArrivalContext = {
 };
 
 export type AssistantFocus = { roomId?: string; record?: AssistantRecord; arrivalContext?: AssistantArrivalContext };
-export type AssistantAskOptions = AssistantFocus & { clarificationChoice?: string };
+export type AssistantAskOptions = AssistantFocus & { clarificationChoice?: string; pageSize?: number };
 
 export type AssistantQueryResult = {
   dataset: string;

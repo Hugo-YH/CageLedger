@@ -10,6 +10,7 @@ import type {
   AssistantRoom,
   AssistantTarget,
 } from "../../../contracts/assistant";
+import { MOBILE_LIST_PAGE_SIZE } from "../../api/pagination";
 import { askAssistant } from "../../api/assistant";
 import { ApiError } from "../../api/client";
 import { PageSkeleton } from "../../components/PageSkeleton";
@@ -187,8 +188,14 @@ export function AssistantDrawer({
     const clarificationChoice =
       anchored && "clarificationChoice" in anchored ? anchored.clarificationChoice : undefined;
     const options =
-      selectedRoom || record || arrivalContext || clarificationChoice
-        ? { roomId: selectedRoom?.id, record, arrivalContext, clarificationChoice }
+      mobile || selectedRoom || record || arrivalContext || clarificationChoice
+        ? {
+            roomId: selectedRoom?.id,
+            record,
+            arrivalContext,
+            clarificationChoice,
+            pageSize: mobile ? MOBILE_LIST_PAGE_SIZE : undefined,
+          }
         : undefined;
     void runAttempt({
       question,

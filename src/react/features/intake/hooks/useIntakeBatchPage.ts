@@ -1,3 +1,4 @@
+import { useWorkspacePageSize } from "../../../hooks/useListPageSize";
 import { useEffect, useMemo, useState } from "react";
 import type { IntakeListParams } from "../../../api/contracts";
 import { useIntakeBatches } from "../../../api/intake";
@@ -6,7 +7,7 @@ import { useWorkspaceMemory, useWorkspaceListScroll } from "../../../state/works
 
 export function useIntakeBatchPage(mode: "entry" | "batches") {
   const [page, setPage] = useWorkspaceMemory("intake-batches:page", 1);
-  const [pageSize, setPageSize] = useWorkspaceMemory("intake-batches:pageSize", 10);
+  const [pageSize, setPageSize] = useWorkspacePageSize("intake-batches:pageSize");
   // Keep an unset initial key: the server puts undetermined dates first.
   const [sort, setSort] = useWorkspaceMemory<{ key: string; dir: "asc" | "desc" }>("intake-batches:sort", {
     key: "",

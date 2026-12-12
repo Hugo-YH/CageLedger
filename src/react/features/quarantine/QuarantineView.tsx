@@ -1,6 +1,7 @@
 import { QuarantineList, QuarantineTable as Table, QuarantineTabs as Tabs } from "./QuarantineLayout";
 import { CellText } from "../../components/ui/CellText";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useWorkspacePageSize } from "../../hooks/useListPageSize";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
@@ -92,6 +93,7 @@ export function QuarantineView({
   const [search, setSearch] = useWorkspaceMemory(`${mode}:batch-search`, "");
   const [draftSearch, setDraftSearch] = useState(search);
   const [page, setPage] = useWorkspaceMemory(`${mode}:batch-page`, 1);
+  const [pageSize] = useWorkspacePageSize(`${mode}:batch-pageSize`);
   const [batchState, setBatchState] = useWorkspaceMemory(`${mode}:batch-state`, "");
   const [batchId, setBatchId] = useState("");
   const [batchEditor, setBatchEditor] = useState<QuarantineBatch | "new" | null>(null);
@@ -118,13 +120,14 @@ export function QuarantineView({
   const batches = useQuarantineBatches(
     search,
     page,
+    pageSize,
     (listVisible && isBatchManagement) || batchPicker,
     batchMethod,
     batchFilter,
   );
   const retainedBatches = useRetainedListData(
     batches,
-    [...queryKeys.quarantine, quarantineBatchesPath(search, page, batchMethod, batchFilter)],
+    [...queryKeys.quarantine, quarantineBatchesPath(search, page, pageSize, batchMethod, batchFilter)],
     `quarantine-batches:${mode}:${batchPicker ? "picker" : "list"}:${batchMethod ?? ""}`,
   );
   const batchPage = isAccessDenied(batches.error) ? undefined : retainedBatches.data;

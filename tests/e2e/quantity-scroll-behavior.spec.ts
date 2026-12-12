@@ -27,7 +27,6 @@ test("native saved-list scrolling keeps the sticky toolbar and keyboard focus st
   await page.getByLabel("每页显示条数").click();
   // Keep enough scroll distance for the wheel gesture even when every row fits on one line.
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page.locator(".quantity-saved-list tbody tr[data-row-key]")).toHaveCount(50);
   await page.getByRole("checkbox", { name: "选择 NATIVE-0", exact: true }).check();
