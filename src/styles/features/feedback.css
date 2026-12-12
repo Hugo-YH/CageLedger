@@ -2,6 +2,14 @@
   min-width: 0;
 }
 
+@media (width >= 768px) {
+  [data-feature="feedback"] .feedback-classification {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: var(--space-4);
+  }
+}
+
 [data-feature="feedback"] .feedback-diagnostics {
   display: grid;
   min-width: 0;
@@ -31,8 +39,8 @@
 
 [data-feature="feedback"] .feedback-title-cell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 2px;
   justify-items: start;
 }
 

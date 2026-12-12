@@ -17,7 +17,7 @@ export function FeedbackColumnTitle({
   column: FeedbackListColumn;
   label: string;
   filters: FeedbackFilters["columnFilters"];
-  onFilter: (values: string[]) => void;
+  onFilter: (values: string[], labels: Record<string, string>) => void;
   onSort: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +47,15 @@ export function FeedbackColumnTitle({
       error={options.isError ? options.error.message : undefined}
       onRetry={() => void options.refetch()}
       onOpenChange={setOpen}
-      onFilter={onFilter}
+      onFilter={(values) => {
+        const selected = new Set(values);
+        onFilter(
+          values,
+          Object.fromEntries(
+            items.filter((item) => selected.has(item.value)).map(({ value, label }) => [value, label]),
+          ),
+        );
+      }}
       onSort={onSort}
     />
   );

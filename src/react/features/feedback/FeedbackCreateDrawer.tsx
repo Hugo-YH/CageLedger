@@ -271,12 +271,17 @@ export function FeedbackCreateDrawer({
         >
           <Input showCount={mobile ? undefined : true} maxLength={200} />
         </Form.Item>
-        <Form.Item name="kind" label="类型" rules={[{ required: true }]}>
-          <Select aria-label="类型" options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))} />
-        </Form.Item>
-        <Form.Item name="module" label="涉及模块" rules={[{ required: true, message: "请填写涉及模块" }]}>
-          <Input maxLength={100} placeholder="例如：笼位管理" />
-        </Form.Item>
+        <div className="feedback-classification">
+          <Form.Item name="kind" label="类型" rules={[{ required: true }]}>
+            <Select
+              aria-label="类型"
+              options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))}
+            />
+          </Form.Item>
+          <Form.Item name="module" label="涉及模块" rules={[{ required: true, message: "请填写涉及模块" }]}>
+            <Input maxLength={100} placeholder="例如：笼位管理" />
+          </Form.Item>
+        </div>
         <Form.Item name="description" label="问题描述" rules={[{ required: true, message: "请描述遇到的情况" }]}>
           <Input.TextArea
             rows={7}

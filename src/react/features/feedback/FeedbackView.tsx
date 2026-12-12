@@ -14,6 +14,7 @@ import type {
 } from "../../../contracts/feedback";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import { useFeedbackIntegration, useFeedbackList } from "../../api/feedback";
 import type { FeedbackFilters, FeedbackListColumn } from "../../api/feedback";
@@ -21,6 +22,10 @@ import { useSystemInfo } from "../../api/administration";
 import type { SessionUser } from "../../api/contracts";
 import { DataTable, Feedback, HelpPopover, ModalPresence, StatusTag } from "../../components/ui";
 import { CommandBar } from "../../components/ui/CommandBar";
+import { CellText } from "../../components/ui/CellText";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ListViewControls } from "../../components/ui/ListViewControls";
+import { useListPresentation } from "../../components/ui/useListPresentation";
 import { formatDateTime, PageSkeleton, Pager } from "../../components/WorkspaceUi";
 import { FeedbackImportDrawer } from "./FeedbackImportDrawer";
 import { FeedbackColumnTitle } from "./FeedbackColumnTitle";
@@ -31,7 +36,22 @@ import { KIND_LABEL, STATUS_LABEL, STATUS_TONE, SYNC_LABEL, SYNC_TONE } from "./
 export { FeedbackCreateDrawer } from "./FeedbackCreateDrawer";
 export { FeedbackDetailDrawer } from "./FeedbackDetailDrawer";
 
+const optionalColumns = { kind: "类型", module: "模块", encounterCount: "遇到人数", createdAt: "提出时间" };
+const columnLabels: Record<FeedbackListColumn, string> = {
+  ...optionalColumns,
+  number: "编号",
+  title: "反馈内容",
+  status: "状态",
+  author: "提出人",
+  syncStatus: "同步",
+};
+
 export function FeedbackView({ user, page }: { user: SessionUser; page: string }) {
+  const mobile = useIsMobileLayout();
+  const [filterLabels, setFilterLabels] = useWorkspaceMemory<Record<string, Record<string, string>>>(
+    "feedback:filterLabels",
+    {},
+  );
   const [columnFilters, setColumnFilters] = useWorkspaceMemory<FeedbackFilters["columnFilters"]>(
     "feedback:filters",
     {},
@@ -41,6 +61,10 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
     dir: "desc",
   });
   const [pageNumber, setPageNumber] = useWorkspaceMemory("feedback:page", 1);
+  const presentation = useListPresentation("feedback-list", optionalColumns, columnFilters, {
+    key: sort.key === "title" ? "content" : sort.key === "author" ? "createdBy" : sort.key,
+    dir: sort.dir,
+  });
   const [pageSize, setPageSize] = useWorkspaceMemory("feedback:pageSize", 20);
   const [drawer, setDrawer] = useState<"create" | "detail" | null>(null);
   const systemInfo = useSystemInfo(drawer === "create");
@@ -88,11 +112,11 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
     setDrawer("create");
   }
 
-  function columnTitle(column: FeedbackListColumn, label: string) {
+  function columnTitle(column: FeedbackListColumn) {
     return (
       <FeedbackColumnTitle
         column={column}
-        label={label}
+        label={columnLabels[column]}
         filters={columnFilters}
         onSort={() => {
           setSort((current) => ({
@@ -101,7 +125,13 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
           }));
           setPageNumber(1);
         }}
-        onFilter={(values) => {
+        onFilter={(values, labels) => {
+          setFilterLabels((current) => ({
+            ...current,
+            [column]: Object.fromEntries(
+              values.map((value) => [value, labels[value] ?? current[column]?.[value] ?? value]),
+            ),
+          }));
           setColumnFilters((current) => ({ ...current, [column]: values }));
           setPageNumber(1);
         }}
@@ -110,11 +140,12 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
   }
 
   const columns: TableColumnsType<FeedbackListItem> = [
-    { title: columnTitle("number", "编号"), dataIndex: "number", width: 88, render: (number) => `#${number}` },
+    { title: columnTitle("number"), dataIndex: "number", width: 96, render: (number) => `#${number}` },
     {
-      title: columnTitle("title", "反馈内容"),
+      title: columnTitle("title"),
       key: "content",
-      width: 260,
+      width: 204,
+      minWidth: 144,
       render: (_, item) => (
         <div className="feedback-title-cell">
           <Tooltip title={item.title}>
@@ -131,35 +162,40 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
       ),
     },
     {
-      title: columnTitle("kind", "类型"),
+      title: columnTitle("kind"),
       dataIndex: "kind",
-      width: 100,
+      width: 96,
       render: (value: FeedbackKind) => KIND_LABEL[value],
     },
-    { title: columnTitle("module", "模块"), dataIndex: "module", width: 120 },
     {
-      title: columnTitle("status", "状态"),
+      title: columnTitle("module"),
+      dataIndex: "module",
+      width: 96,
+      render: (value: string) => (mobile ? value : <CellText text={value || "—"} />),
+    },
+    {
+      title: columnTitle("status"),
       dataIndex: "status",
-      width: 118,
+      width: 100,
       render: (value: FeedbackStatus) => <StatusTag tone={STATUS_TONE[value]}>{STATUS_LABEL[value]}</StatusTag>,
     },
     {
-      title: columnTitle("author", "提出人"),
+      title: columnTitle("author"),
       dataIndex: "createdBy",
-      width: 120,
-      render: (value: FeedbackListItem["createdBy"]) => value.name,
+      width: 108,
+      render: (value: FeedbackListItem["createdBy"]) => (mobile ? value.name : <CellText text={value.name || "—"} />),
     },
     {
-      title: columnTitle("syncStatus", "同步"),
+      title: columnTitle("syncStatus"),
       dataIndex: "syncStatus",
-      width: 120,
+      width: 104,
       render: (value: FeedbackSyncStatus) => <StatusTag tone={SYNC_TONE[value]}>{SYNC_LABEL[value]}</StatusTag>,
     },
-    { title: columnTitle("encounterCount", "遇到人数"), dataIndex: "encounterCount", width: 110, align: "right" },
+    { title: columnTitle("encounterCount"), dataIndex: "encounterCount", width: 124, align: "right" },
     {
-      title: columnTitle("createdAt", "提出时间"),
+      title: columnTitle("createdAt"),
       dataIndex: "createdAt",
-      width: 180,
+      width: 164,
       render: (value: string) => <Typography.Text type="secondary">{formatDateTime(value)}</Typography.Text>,
     },
   ];
@@ -176,7 +212,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
                 提交使用问题、功能建议或故障；处理状态和 Gitea 同步结果由系统返回。
               </HelpPopover>
               {user.role === "admin" && integration.data ? <IntegrationStatus {...integration.data} /> : null}
-              {activeFilters ? (
+              {mobile && activeFilters ? (
                 <Space size={8}>
                   <Tag>已筛选 {activeFilters} 列</Tag>
                   <Button
@@ -262,13 +298,39 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
           ) : null}
           {retained.data ? (
             <>
+              {!mobile && (
+                <ListViewControls
+                  filters={columnFilters}
+                  labels={columnLabels}
+                  valueLabels={filterLabels}
+                  clearLabel="清空筛选"
+                  onFiltersChange={(next) => {
+                    setColumnFilters(next);
+                    setPageNumber(1);
+                  }}
+                  density={presentation.density}
+                  onDensity={presentation.setDensity}
+                  presentation={presentation}
+                  refreshing={list.isFetching}
+                />
+              )}
               <DataTable
                 className="feedback-table"
+                aria-label="反馈列表"
                 columns={columns}
                 dataSource={retained.data.items}
-                locale={{ emptyText: "暂无反馈记录" }}
+                locale={{
+                  emptyText: mobile ? (
+                    "暂无反馈记录"
+                  ) : (
+                    <EmptyState title={activeFilters ? "当前筛选无匹配反馈" : "暂无反馈记录"} />
+                  ),
+                }}
                 pagination={false}
-                refreshing={list.isFetching}
+                refreshing={mobile ? list.isFetching : undefined}
+                size={presentation.density}
+                presentation={presentation}
+                sticky={!mobile && shownSize > 10}
                 mobileRefresh={refreshFeedback}
                 resizeKey="feedback-list"
                 mobileSummary={["content", "status", "number", "module", "createdAt"]}
