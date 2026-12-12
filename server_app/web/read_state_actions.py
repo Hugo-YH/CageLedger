@@ -63,12 +63,12 @@ class ReadStateActionsMixin:
                 )[0]
 
             calculation = DashboardCalculation(conn, calculate, user)
-            send_overview(
-                self,
-                dashboard_overview_payload(
-                    conn, month, calculate=calculation, prepare_calculations=calculation.prepare
-                ),
+            payload = dashboard_overview_payload(
+                conn, month, calculate=calculation, prepare_calculations=calculation.prepare
             )
+        # A cold read can update candidate snapshots. Commit those derived
+        # writes before computing the ETag or waiting on the client socket.
+        send_overview(self, payload)
         return
 
     def get_principal_identities(self, path):

@@ -82,7 +82,7 @@ export function ReceptionView() {
   const [certificateSource, setCertificateSource] = useState<ReceptionRecord | null>(null);
   const [receiptReversal, setReceiptReversal] = useState<ReceptionRecord[] | null>(null);
   const revertStatus = useRevertIntakeBatchStatus();
-  const session = useSession();
+  const session = useSession(false);
   const canWriteReception =
     session.data?.user?.active !== false && ["admin", "room_admin"].includes(session.data?.user?.role ?? "");
   const params: ReceptionListParams = { limit, offset, sortKey, sortDir, columnFilters };

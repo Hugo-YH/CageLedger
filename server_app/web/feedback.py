@@ -15,7 +15,7 @@ from server_app.config import (
     FEEDBACK_FILES_PATH,
 )
 from server_app.db import connect_db
-from server_app.domains.feedback import attachment_cache, files, importer, repository, service
+from server_app.domains.feedback import attachment_cache, files, importer, repository, service, worker
 from server_app.domains.feedback.gitea import Client, RemoteError, repository_identity
 from server_app.runtime_logging import emit_event
 from server_app.web.multipart import parse_multipart_upload
@@ -36,6 +36,9 @@ def handle(handler, method, path):
             return True
         with connect_db() as conn:
             payload = dispatch(handler, conn, user, method, parts, params)
+            changed = conn.total_changes > 0
+        if changed:
+            worker.wake()
         if method == "GET" and (not parts or (len(parts) == 1 and parts[0] not in {"integration", "filter-options"})):
             send_read(handler, payload)
         else:

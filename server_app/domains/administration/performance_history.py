@@ -36,7 +36,6 @@ def start_performance_history_sampler(snapshot_factory):
         if _SAMPLER_STARTED:
             return
         _SAMPLER_STARTED = True
-    _capture_safely(snapshot_factory)
     threading.Thread(
         target=_run_sampler,
         args=(snapshot_factory,),
@@ -58,6 +57,7 @@ def list_performance_history(hours):
 
 
 def _run_sampler(snapshot_factory):
+    _capture_safely(snapshot_factory)
     while not _SAMPLER_STOP_EVENT.wait(PERFORMANCE_HISTORY_INTERVAL_SECONDS):
         _capture_safely(snapshot_factory)
 
@@ -96,10 +96,21 @@ def _capture(environment):
             "documentWork": performance.get("documentWork"),
         },
     }
-    with _connect_history_db() as conn:
-        insert_snapshot(conn, snapshot)
-        delete_expired_snapshots(conn, PERFORMANCE_HISTORY_RETENTION_DAYS)
-        conn.commit()
+    # Retry the same sample only after the failed transaction has closed. Never
+    # hold the writer lock, rebuild the counters or block startup during backoff.
+    delays = (0, 0.5, 2)
+    for attempt, delay in enumerate(delays, start=1):
+        if delay and _SAMPLER_STOP_EVENT.wait(delay):
+            return
+        try:
+            with _connect_history_db() as conn:
+                insert_snapshot(conn, snapshot)
+                delete_expired_snapshots(conn, PERFORMANCE_HISTORY_RETENTION_DAYS)
+                conn.commit()
+            break
+        except sqlite3.OperationalError as exc:
+            if attempt == len(delays) or getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
+                raise
     _PREVIOUS_PERFORMANCE = performance
 
 

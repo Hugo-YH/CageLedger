@@ -10,6 +10,7 @@ from __future__ import annotations
 import calendar
 import json
 from collections import Counter, defaultdict
+from contextlib import ExitStack
 from datetime import date
 
 from server_app.cache import (
@@ -25,6 +26,7 @@ from server_app.domains.billing.profiles import billing_profile_for_room
 from server_app.domains.iacuc.rules import normalize_iacuc_number
 from server_app.domains.intake.strain_standard import standardize_strain
 from server_app.repositories.dashboard import intake_statistics_rows
+from server_app.runtime_logging import log_stage
 from server_app.shared import as_int, clean_text
 from server_app.shared.money_fields import money_sum
 
@@ -46,6 +48,10 @@ def invalidate_dashboard_overview_cache():
     invalidate_data_cache_prefixes("dashboard_overview::")
 
 
+def _dashboard_stage(stage):
+    return log_stage("dashboard_overview", stage, component="dashboard", slow_only=True)
+
+
 def dashboard_overview_payload(conn, month: str, rooms=None, *, calculate=None, prepare_calculations=None):
     month = clean_text(month)
     database = next((row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"), "")
@@ -54,7 +60,9 @@ def dashboard_overview_payload(conn, month: str, rooms=None, *, calculate=None, 
     cached = cache_get(cache_key_value, connection=conn) if database else None
     if cached is not None:
         return cached
-    with cache_build_lock(cache_key_value, conn):
+    with ExitStack() as stack:
+        with _dashboard_stage("cache_wait"):
+            stack.enter_context(cache_build_lock(cache_key_value, conn))
         return _cached_overview(conn, month, rooms, cache_key_value, database, calculate, prepare_calculations)
 
 
@@ -66,23 +74,26 @@ def _cached_overview(conn, month, rooms, key, database, calculate, prepare_calcu
     if cached is not None:
         return cached
 
-    rooms = rooms if rooms is not None else _read_rooms(conn)
-    room_by_id = {clean_text(room.get("id", "")): room for room in rooms}
-    room_by_name = {clean_text(room.get("name", "")): room for room in rooms}
-
-    intake = _intake_overview(conn, month)
-    rooms_overview = _rooms_overview(conn, month, room_by_id, room_by_name)
-    pi_overview = _pi_overview(conn, month, calculate=calculate, prepare_calculations=prepare_calculations)
-
-    payload = {
-        "month": month,
-        "availableMonths": _available_months(conn),
-        "intake": intake,
-        "rooms": rooms_overview,
-        "pi": pi_overview,
-        "feedingFeeTotal": _feeding_fee_total(pi_overview),
-        "quantitySheetIacucCount": _quantity_sheet_iacuc_count(conn, month),
-    }
+    with _dashboard_stage("room_catalog"):
+        rooms = rooms if rooms is not None else _read_rooms(conn)
+        room_by_id = {clean_text(room.get("id", "")): room for room in rooms}
+        room_by_name = {clean_text(room.get("name", "")): room for room in rooms}
+    with _dashboard_stage("intake"):
+        intake = _intake_overview(conn, month)
+    with _dashboard_stage("rooms"):
+        rooms_overview = _rooms_overview(conn, month, room_by_id, room_by_name)
+    with _dashboard_stage("billing_candidates"):
+        pi_overview = _pi_overview(conn, month, calculate=calculate, prepare_calculations=prepare_calculations)
+    with _dashboard_stage("summary"):
+        payload = {
+            "month": month,
+            "availableMonths": _available_months(conn),
+            "intake": intake,
+            "rooms": rooms_overview,
+            "pi": pi_overview,
+            "feedingFeeTotal": _feeding_fee_total(pi_overview),
+            "quantitySheetIacucCount": _quantity_sheet_iacuc_count(conn, month),
+        }
     ttl_seconds = DASHBOARD_HISTORY_CACHE_TTL_SECONDS if month == "all" else DASHBOARD_CACHE_TTL_SECONDS
     return cache_set(
         key,

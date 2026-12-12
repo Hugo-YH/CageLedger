@@ -51,10 +51,15 @@ def frozen_workflow_versions(conn, keys, source_type, statuses):
         batch = keys[offset : offset + 200]
         scopes = ",".join("(?,?)" for _ in batch)
         marks = ",".join("?" for _ in statuses)
+        # Drive the indexed lookup once per requested month. Joining by PI
+        # first can reparse that month's workflow JSON for every requested PI
+        # or scan frozen workflows across all historical months.
         rows = conn.execute(
             f"""WITH requested(month,pi) AS (VALUES {scopes})
                 SELECT requested.month,requested.pi,w.id AS workflow_id,v.id AS version_id,v.payload,v.version_status
-                FROM requested JOIN billing_workflows w
+                FROM (SELECT DISTINCT month FROM requested) months
+                CROSS JOIN billing_workflows w ON w.month=months.month
+                JOIN requested
                   ON w.month=requested.month AND COALESCE(json_extract(w.payload,'$.pi'),'')=requested.pi
                 LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
                 WHERE w.source_type=? AND w.workflow_status IN ({marks})

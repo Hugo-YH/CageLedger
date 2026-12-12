@@ -58,6 +58,22 @@ class AuditStorageTests(unittest.TestCase):
         self.assertEqual(self.list(), before)
         self.assertEqual(self.conn.execute("SELECT actor_user_id FROM audit_events").fetchone()[0], ACTOR["id"])
 
+    def test_new_payload_needs_no_readback_and_rejects_a_conflicting_orphan(self):
+        event = self.event()
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        write_audit_events(self.conn, [event])
+        self.conn.set_trace_callback(None)
+        self.assertFalse(any("FROM audit_events" in statement for statement in statements))
+        self.assertEqual(json.loads(read_payload(self.conn, event["id"])), event)
+        self.conn.commit()
+        self.conn.execute("PRAGMA foreign_keys=OFF")
+        other = self.event()
+        self.conn.execute("UPDATE audit_event_payload_blocks SET event_id=?", (other["id"],))
+        with self.assertRaises(AuditStorageError):
+            write_audit_events(self.conn, [other])
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM audit_events WHERE id=?", (other["id"],)).fetchone())
+
     def test_historical_json_text_and_rowids_survive_roundtrip_and_small_events_stay_json(self):
         event = self.event()
         event["after"] = {"value": 0}

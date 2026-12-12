@@ -17,6 +17,7 @@ from server_app.domains.reception.certificate_routes import handle as reception_
 from server_app.domains.reception.routes import prepare as prepare_reception
 from server_app.domains.reception.routes import read as read_reception
 from server_app.domains.system_features.session import session_payload
+from server_app.runtime_logging import log_stage
 from server_app.web.cage_strains import cage_strains_handler
 from server_app.web.iacuc import iacuc_expiry_handler, iacuc_index_handler, iacuc_lookup_handler
 from server_app.web.intake_ai import (
@@ -34,12 +35,16 @@ from server_app.web.router import Router
 
 
 def current_session_response(handler, params):
-    if parse_qs(urlparse(handler.path).query).get("include", []) == ["features"]:
+    include = parse_qs(urlparse(handler.path).query).get("include", [])
+    if include in (["features"], ["workspace"]):
         with connect_db() as conn:
-            user = user_from_token(conn, handler.session_token())
+            conn.execute("BEGIN")
+            with log_stage("workspace", "account", component="auth", slow_only=True):
+                user = user_from_token(conn, handler.session_token())
             if not user:
                 return JsonResponse({"user": None}, HTTPStatus.UNAUTHORIZED)
-            return JsonResponse(session_payload(conn, user, True))
+            handler._actor_id = user["id"]
+            return JsonResponse(session_payload(conn, user, True, include_assistant=include == ["workspace"]))
     user = handler.current_user()
     if not user:
         return JsonResponse({"user": None}, HTTPStatus.UNAUTHORIZED)
@@ -65,11 +70,12 @@ def post_release_announcement_acknowledgement(handler, params):
 
 
 def get_release_announcement_acknowledgements(handler, _params):
-    user = handler.current_user()
-    if not user:
-        return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
-    handler._actor_id = user["id"]
     with connect_db() as conn:
+        conn.execute("BEGIN")
+        user = user_from_token(conn, handler.session_token())
+        if not user:
+            return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
+        handler._actor_id = user["id"]
         return JsonResponse(release_announcement_acknowledgements(conn, user["id"]))
 
 

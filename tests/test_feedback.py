@@ -557,6 +557,46 @@ class FeedbackTests(FeedbackFixture, unittest.TestCase):
         self.assertEqual(self.detail(item["id"])["item"]["description"], "详细描述")
         self.assertEqual(len(self.client.issues), 1)
 
+    def test_refresh_outage_defers_other_reads_but_create_and_recovery_still_work(self):
+        items = [self.create() for _ in range(4)]
+        self.run_worker()
+        with self.connect() as conn:
+            for item in items:
+                repo.enqueue(conn, item["id"], "refresh")
+        schedule = worker.RefreshSchedule()
+        with patch.object(worker.time, "monotonic", return_value=100):
+            for _ in range(2):
+                self.client.fail = RemoteError("timeout", category="network_timeout")
+                self.assertTrue(worker.run_once(self.connect, self.client, self.root, schedule))
+            self.assertEqual(schedule.retry_at, 130)
+            self.assertFalse(worker.run_once(self.connect, self.client, self.root, schedule))
+            self.assertEqual(schedule.idle_seconds, 30)
+            extra = self.create()
+            self.assertTrue(worker.run_once(self.connect, self.client, self.root, schedule))
+            self.assertTrue(self.detail(extra["id"])["item"]["issueNumber"])
+            self.assertFalse(worker.run_once(self.connect, self.client, self.root, schedule))
+        with patch.object(worker.time, "monotonic", return_value=130):
+            self.assertTrue(worker.run_once(self.connect, self.client, self.root, schedule))
+        self.assertEqual(schedule.failures, 0)
+        self.make_due()
+        self.run_worker()
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM feedback_tasks WHERE state!='done'").fetchone()[0], 0)
+
+    def test_idle_worker_wait_respects_nearest_retry_and_stop_wakes_it(self):
+        schedule = worker.RefreshSchedule()
+        self.assertFalse(worker.run_once(self.connect, self.client, self.root, schedule))
+        self.assertEqual(schedule.idle_seconds, 30)
+        self.create()
+        with self.connect() as conn:
+            conn.execute("UPDATE feedback_tasks SET due_at=103")
+        with patch.object(worker.time, "time", return_value=100):
+            self.assertFalse(worker.run_once(self.connect, self.client, self.root, schedule))
+        self.assertEqual(schedule.idle_seconds, 3)
+        with patch.multiple(worker, _stop=threading.Event(), _wake=threading.Event()):
+            worker.stop()
+            self.assertTrue(worker._wake.is_set())
+
     def test_credential_recovery_is_limited_to_the_same_repository(self):
         item, other = self.create(), self.create()
         with self.connect() as conn:

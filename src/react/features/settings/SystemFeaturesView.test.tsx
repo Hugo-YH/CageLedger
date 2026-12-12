@@ -75,6 +75,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([true, false])("toggles once via the label and respects pending saves (mobile=%s)", (mobile) => {
+  vi.stubGlobal("matchMedia", () => ({ addEventListener() {}, matches: mobile, removeEventListener() {} }));
+  const rendered = render(view());
+  const label = screen.getByText("检疫管理");
+  const control = screen.getByRole("switch", { name: "检疫管理" });
+  fireEvent.click(label);
+  expect(control).toHaveAttribute("aria-checked", "false");
+  api.save.isPending = true;
+  rendered.rerender(view());
+  fireEvent.click(label);
+  expect(control).toHaveAttribute("aria-checked", "false");
+});
+
 it("retains an unsaved draft through a background server update and discards to the latest server version", () => {
   const rendered = render(view());
   const intake = screen.getByRole("switch", { name: "笼卡管理" });

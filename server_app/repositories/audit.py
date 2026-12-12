@@ -9,6 +9,7 @@ def insert_audit_events(conn, events):
 
 def _insert_audit_events(conn, events):
     for event in events:
+        payload = dump_json(event)
         conn.execute(
             """
             INSERT INTO audit_events (
@@ -28,7 +29,7 @@ def _insert_audit_events(conn, events):
                 event["message"],
                 dump_json(event["slotIds"]),
                 event["at"],
-                dump_json(event),
+                payload,
             ),
         )
-        compact_event(conn, event["id"])
+        compact_event(conn, event["id"], inserted_payload=payload)

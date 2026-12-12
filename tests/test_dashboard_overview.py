@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import server
+from server_app import config, runtime_logging
 from server_app.domains import dashboard_overview
 from server_app.domains.billing.candidate_calculation import CandidateCalculation
 from server_app.domains.billing.candidates import dashboard_candidate_snapshots
@@ -43,6 +44,28 @@ class DashboardOverviewCacheTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(second, third)
         self.assertEqual(intake.call_count, 2)
+
+    def test_dashboard_slow_stages_have_request_context_and_skip_warm_reads(self):
+        events = []
+
+        def record(event, **fields):
+            events.append((event, runtime_logging.capture_log_context(), fields))
+
+        with (
+            patch.object(config, "SLOW_DATABASE_THRESHOLD_MS", 0),
+            patch.object(runtime_logging, "emit_event", side_effect=record),
+            runtime_logging.log_context(requestId="probe"),
+        ):
+            for _ in range(2):
+                dashboard_overview.dashboard_overview_payload(self.conn, "2026-07")
+        self.assertEqual(
+            [context["stage"] for _, context, _ in events],
+            ["cache_wait", "room_catalog", "intake", "rooms", "billing_candidates", "summary"],
+        )
+        for event, context, fields in events:
+            self.assertEqual(event, "dashboard_overview_stage_completed")
+            self.assertEqual(context["requestId"], "probe")
+            self.assertEqual(set(fields), {"durationMs"})
 
     def test_dashboard_cache_uses_a_one_minute_ttl_for_a_month(self):
         with patch(

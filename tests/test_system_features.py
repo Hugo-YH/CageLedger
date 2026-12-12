@@ -88,6 +88,33 @@ class SystemFeatureTests(unittest.TestCase):
         self.assertEqual(result.status, 401)
         self.assertEqual(result.payload, {"user": None})
 
+    def test_workspace_reads_live_access_on_one_snapshot_and_fails_closed(self):
+        handler = Mock(path="/api/auth/me?include=workspace")
+        actor = {**STAFF, "active": True}
+        with (
+            patch.object(router_registry, "connect_db", return_value=self.conn) as connect,
+            patch.object(router_registry, "user_from_token", return_value=actor) as auth,
+            patch("server_app.domains.system_features.session.settings.read_access") as access,
+        ):
+
+            def current_access(conn, user):
+                self.assertIs(conn, self.conn)
+                self.assertTrue(conn.in_transaction)
+                self.assertEqual(user, actor)
+                return {"canUse": True, "dataScope": "authorized"}
+
+            access.side_effect = current_access
+            result = router_registry.current_session_response(handler, {})
+            connect.assert_called_once()
+            self.assertEqual(result.payload["assistantAccess"], {"canUse": True, "dataScope": "authorized"})
+            access.side_effect = sqlite3.OperationalError("unavailable")
+            result = router_registry.current_session_response(handler, {})
+            self.assertIsNone(result.payload["assistantAccess"])
+            self.assertEqual(result.payload["features"], service.read(self.conn, actor))
+            auth.return_value = None
+            self.assertEqual(router_registry.current_session_response(handler, {}).status, 401)
+            self.assertEqual(access.call_count, 2)
+
     def test_save_and_restore_keep_complete_actor_and_before_after_audit(self):
         previous_updated = read_updated_at(self.conn)
         with self.conn:

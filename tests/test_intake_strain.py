@@ -1,5 +1,9 @@
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
+from server_app.domains.intake import strain_standard
 from server_app.web.intake_strain import intake_strain_standardize_handler
 
 
@@ -19,6 +23,32 @@ class FakeHandler:
 
 
 class IntakeStrainHandlerTests(unittest.TestCase):
+    def test_concurrent_first_lookups_share_one_complete_index(self):
+        ready = threading.Barrier(3)
+
+        def lookup():
+            ready.wait(timeout=3)
+            return strain_standard.standardize_strain("B6.Cg-Foxn1<nu>/J")
+
+        with (
+            patch.object(strain_standard, "_index_map", None),
+            patch.object(strain_standard, "_INDEX_PATH", wraps=strain_standard._INDEX_PATH) as source,
+            ThreadPoolExecutor(max_workers=3) as pool,
+        ):
+            results = [pool.submit(lookup) for _ in range(3)]
+            self.assertEqual([task.result(timeout=5) for task in results], ["B6.Cg-Foxn1<nu>/J"] * 3)
+            source.read_text.assert_called_once_with(encoding="utf-8")
+
+    def test_failed_index_load_can_retry_without_publishing_partial_data(self):
+        with patch.object(strain_standard, "_index_map", None), patch.object(strain_standard, "_INDEX_PATH") as source:
+            source.read_text.side_effect = ['{"entries":[["abc","old"],["malformed"]]}', '{"entries":[["abc","new"]]}']
+            with self.assertRaises(ValueError):
+                strain_standard.standardize_strain("abc")
+            self.assertIsNone(strain_standard._index_map)
+            self.assertEqual(strain_standard.standardize_strain("abc"), "new")
+            self.assertEqual(strain_standard.standardize_strain("abc"), "new")
+            self.assertEqual(source.read_text.call_count, 2)
+
     def test_requires_login(self):
         response = intake_strain_standardize_handler(FakeHandler(None), {})
         self.assertEqual(response.status, 401)

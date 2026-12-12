@@ -35,8 +35,8 @@ def iacuc_expiry_handler(handler, _params):
     user = handler.current_user()
     if not user:
         return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
-    with connect_db() as conn:
-        payload = read_iacuc_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
+    with log_stage("iacuc_index", "expiry", component="iacuc", slow_only=True), connect_db() as conn:
+        payload = read_iacuc_search_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
     items = [
         {"iacuc": item.get("iacuc"), "projectEndDate": item.get("projectEndDate")}
         for item in payload.get("items", [])

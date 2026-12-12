@@ -102,11 +102,15 @@ def read_payload(conn, identity):
     return payloads_for_rows(conn, [row])[0]
 
 
-def compact_event(conn, identity):
+def compact_event(conn, identity, *, inserted_payload=None):
     if not has_storage(conn):
         return False
-    payload = read_payload(conn, identity)
+    # Only the INSERT caller knows the exact JSON just persisted in this savepoint.
+    # Existing events still require full block, identity and summary validation.
+    payload = read_payload(conn, identity) if inserted_payload is None else inserted_payload
     if conn.execute("SELECT 1 FROM audit_event_payload_blocks WHERE event_id=?", (identity,)).fetchone():
+        if inserted_payload is not None:
+            raise AuditStorageError("新审计记录已有冲突的压缩详情")
         return False
     block = encode_payload(identity, payload)
     if not block:

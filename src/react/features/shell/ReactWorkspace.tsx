@@ -269,7 +269,6 @@ function Workspace({ user }: { user: SessionUser }) {
   async function signOut() {
     if (navigationGuard.current && !(await navigationGuard.current())) return;
     await logout.mutateAsync();
-    window.dispatchEvent(new CustomEvent("cageledger:session-changed"));
   }
 
   const items: MenuProps["items"] = [

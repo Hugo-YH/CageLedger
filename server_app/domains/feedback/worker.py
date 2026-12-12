@@ -24,6 +24,7 @@ _lock = threading.Lock()
 _thread = None
 _stop = threading.Event()
 _resume = threading.Event()
+_wake = threading.Event()
 _health_lock = threading.Lock()
 _health_state = "recovering"
 _health_error = ""
@@ -64,18 +65,45 @@ def requeue_configuration_errors(conn, repository):
         conn.execute(f"UPDATE feedback_tasks SET state='pending',due_at=0,error='' {eligible}", arguments)
 
 
-def run_once(connect, client, root):
+class RefreshSchedule:
+    """Limit outage probes across refresh jobs without delaying queued writes."""
+
+    def __init__(self):
+        self.failures = 0
+        self.retry_at = 0.0
+        self.idle_seconds = 30.0
+
+    def record_failure(self, error):
+        if error.category not in {"connection_timeout", "network_timeout", "network"} and not (
+            error.http_status and error.http_status >= 500
+        ):
+            return
+        self.failures += 1
+        if self.failures >= 2:
+            delay = min(300, 30 * 2 ** min(self.failures - 2, 4))
+            self.retry_at = time.monotonic() + delay
+
+    def reset(self):
+        self.failures = 0
+        self.retry_at = 0.0
+
+
+def run_once(connect, client, root, schedule=None):
     if client.auth_blocked:
         return False
     with log_context(component="feedback", stage="claim"), connect() as conn:
         # An idle queue needs no writer lock. Recheck the task after acquiring the transaction.
-        if not conn.execute(
-            "SELECT 1 FROM feedback_tasks WHERE state='pending' AND due_at<=? LIMIT 1", (time.time(),)
-        ).fetchone():
+        remaining = schedule.retry_at - time.monotonic() if schedule else 0
+        eligible = "state='pending'" + (" AND kind!='refresh'" if remaining > 0 else "")
+        next_due = conn.execute(f"SELECT MIN(due_at) FROM feedback_tasks WHERE {eligible}").fetchone()[0]
+        now = time.time()
+        if next_due is None or next_due > now:
+            if schedule:
+                schedule.idle_seconds = min(30, remaining if remaining > 0 else 30, next_due - now if next_due else 30)
             return False
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            """SELECT * FROM feedback_tasks WHERE state='pending' AND due_at<=?
+            f"""SELECT * FROM feedback_tasks WHERE {eligible} AND due_at<=?
                ORDER BY CASE kind WHEN 'create' THEN 0 WHEN 'comment' THEN 1 WHEN 'asset' THEN 2 ELSE 3 END,id LIMIT 1""",
             (time.time(),),
         ).fetchone()
@@ -123,6 +151,8 @@ def run_once(connect, client, root):
             if exc.http_status != 404 or not feedback["issue_number"] or not sync.confirmed_deleted(client, feedback):
                 raise
             result = {"deleted": True}
+        if schedule and task["kind"] == "refresh":
+            schedule.reset()
         phase = "persist"
         with log_context(component="feedback", stage="sync_persist", jobId=task["id"]), connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -161,6 +191,8 @@ def run_once(connect, client, root):
             raise
         if not isinstance(exc, RemoteError):
             exc = RemoteError("同步响应或本地附件无效，请管理员检查", permanent=True, uncertain=mutating)
+        if schedule and phase == "remote" and task["kind"] == "refresh" and not exc.permanent:
+            schedule.record_failure(exc)
         attempts = task["attempts"] + 1
         delay = min(3600, 15 * 2 ** min(attempts, 8))
         with connect() as conn:
@@ -202,8 +234,10 @@ def _run():
     needs_recovery = True
     restore_config_blocked_tasks = True
     failed_stage = None
+    schedule = RefreshSchedule()
     while not _stop.is_set():
         try:
+            _wake.clear()
             # Recovery belongs to the protected loop too: repeated DB locks must not kill the worker.
             if needs_recovery:
                 stage = "recover"
@@ -215,6 +249,7 @@ def _run():
                 restore_config_blocked_tasks = False
             if _resume.is_set():
                 client.auth_blocked = False
+                schedule.reset()
                 _resume.clear()
             if not client.auth_blocked and time.monotonic() - last_poll >= 300:
                 stage = "queue_stale"
@@ -222,7 +257,7 @@ def _run():
                     repo.queue_stale(conn, repository=client.repository)
                 last_poll = time.monotonic()
             stage = "claim_or_sync"
-            worked = run_once(connect_db, client, FEEDBACK_FILES_PATH)
+            worked = run_once(connect_db, client, FEEDBACK_FILES_PATH, schedule)
             _set_health(
                 "blocked" if client.auth_blocked else "running",
                 "Gitea 凭据或工单权限不足，请管理员处理后重试同步" if client.auth_blocked else "",
@@ -230,7 +265,11 @@ def _run():
             if failed_stage is not None:
                 emit_event("feedback_worker_recovered", component="feedback", stage=failed_stage)
                 failed_stage = None
-            _stop.wait(0.2 if worked else 2)
+            if worked:
+                _stop.wait(0.2)
+            elif not _stop.is_set():
+                until_sweep = 300 - (time.monotonic() - last_poll)
+                _wake.wait(30 if client.auth_blocked else max(0, min(schedule.idle_seconds, until_sweep)))
         except Exception as exc:
             emit_event("feedback_worker_failed", level=logging.WARNING, error=exc, stage=stage, rate_limit=True)
             failed_stage = stage
@@ -261,8 +300,14 @@ def start():
 
 def stop():
     _stop.set()
+    _wake.set()
+
+
+def wake():
+    _wake.set()
 
 
 def resume():
     _resume.set()
+    _wake.set()
     start()

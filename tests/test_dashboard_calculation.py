@@ -12,7 +12,9 @@ from server_app import cache
 from server_app.domains.billing import dashboard_calculation as amounts
 from server_app.domains.billing.candidates import dashboard_candidate_snapshots
 from server_app.repositories.billing_candidate_batches import candidate_room_payloads, quantity_sheet_payloads_many
+from server_app.repositories.billing_statements import replace_billing_statement_version_lines
 from server_app.repositories.infrastructure import insert_room_record
+from server_app.web import read_state_actions
 from tests import test_reimbursement_ledger as ledger
 
 ADMIN = {"id": "overview-test", "username": "overview-test", "displayName": "合成管理员", "role": "admin"}
@@ -132,6 +134,7 @@ class DashboardCalculationTests(unittest.TestCase):
     def test_issued_snapshot_and_corrupt_detail_never_fall_back_to_live_amount(self):
         self.sheet("a")
         ledger.ReimbursementLedgerTests._insert_statement_on(self.conn, "wf", "version", "2026-09", "A", "Za", 12.34)
+        replace_billing_statement_version_lines(self.conn, "version", [{"date": "2026-09-01", "amount": 12.34}])
         self.conn.execute(
             "UPDATE billing_workflows SET source_type='pi_merged_quantity_sheet',iacuc='pi::A',workflow_status='statement_sent',payload=json_set(payload,'$.pi','A')"
         )
@@ -192,6 +195,52 @@ class DashboardCalculationTests(unittest.TestCase):
         self.assertEqual(before, self.protected())
         self.conn.rollback()
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM billing_candidate_snapshots").fetchone()[0], 0)
+
+    def test_cold_dashboard_releases_write_lock_before_sending_and_survives_disconnect(self):
+        self.sheet("a")
+        self.conn.commit()
+        before = self.protected()
+        handler = Mock(path="/api/dashboard/overview?month=2026-09", headers={})
+        handler.require_user.return_value = ADMIN
+
+        def disconnect(payload, **_kwargs):
+            self.writer.execute("BEGIN IMMEDIATE")
+            row = self.writer.execute("SELECT total_amount FROM billing_candidate_snapshots").fetchone()
+            self.writer.rollback()
+            self.assertEqual(row[0], payload["feedingFeeTotal"]["amount"])
+            raise BrokenPipeError
+
+        handler.send_json.side_effect = disconnect
+        with patch.object(read_state_actions, "connect_db", return_value=self.conn), self.assertRaises(BrokenPipeError):
+            read_state_actions.ReadStateActionsMixin.get_dashboard_overview(handler, handler.path)
+        self.assertEqual(before, self.protected())
+
+    def test_failed_candidate_commit_rolls_back_before_any_success_response(self):
+        self.sheet("a")
+        self.conn.commit()
+        handler = Mock(path="/api/dashboard/overview?month=2026-09", headers={})
+        handler.require_user.return_value = ADMIN
+
+        def deny_commit(action, operation, *_args):
+            if action == sqlite3.SQLITE_TRANSACTION and operation == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        self.conn.set_authorizer(deny_commit)
+        try:
+            with (
+                patch.object(read_state_actions, "connect_db", return_value=self.conn),
+                self.assertRaises(sqlite3.DatabaseError),
+            ):
+                read_state_actions.ReadStateActionsMixin.get_dashboard_overview(handler, handler.path)
+        finally:
+            self.conn.set_authorizer(None)
+        handler.send_json.assert_not_called()
+        self.assertEqual(self.writer.execute("SELECT COUNT(*) FROM billing_candidate_snapshots").fetchone()[0], 0)
+        with patch.object(read_state_actions, "connect_db", return_value=self.conn):
+            read_state_actions.ReadStateActionsMixin.get_dashboard_overview(handler, handler.path)
+        handler.send_json.assert_called_once()
+        self.assertEqual(self.writer.execute("SELECT COUNT(*) FROM billing_candidate_snapshots").fetchone()[0], 1)
 
     def test_concurrent_change_discards_prepared_totals_before_first_registry_publish(self):
         value = self.sheet("a")

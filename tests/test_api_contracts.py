@@ -212,6 +212,17 @@ class ApiContractTests(unittest.TestCase):
             opener=self.opener,
         )
         self.assertEqual(login_combined, combined)
+        _, access, _ = request_json(self.base_url, "/api/assistant/access", opener=self.opener)
+        _, workspace, _ = request_json(self.base_url, "/api/auth/me?include=workspace", opener=self.opener)
+        self.assertEqual(workspace, {**combined, "assistantAccess": access})
+        _, login_workspace, _ = request_json(
+            self.base_url,
+            "/api/auth/login",
+            method="POST",
+            body={"username": "admin", "password": "admin123", "includeFeatures": True, "includeAssistantAccess": True},
+            opener=self.opener,
+        )
+        self.assertEqual(login_workspace, workspace)
 
     def test_iacuc_batch_lookup_is_authorized_bounded_and_read_only(self):
         path = "/api/iacuc-index/lookup"

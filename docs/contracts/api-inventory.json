@@ -650,8 +650,8 @@
           "method": "GET",
           "path": "/api/auth/me",
           "purpose": "当前会话",
-          "request": "Cookie；可选include=features",
-          "response": "{user,features?}；不传include仍user-only；无会话401",
+          "request": "Cookie，可选 include=features 或 include=workspace",
+          "response": "{user,features?,assistantAccess?}，默认仅 user，workspace 包含助手授权摘要，策略读取失败时摘要为 null，无会话返回 401",
           "protection": "read",
           "permission": "public"
         },
@@ -659,8 +659,8 @@
           "method": "POST",
           "path": "/api/auth/login",
           "purpose": "登录",
-          "request": "{username,password,includeFeatures?}",
-          "response": "{user,features?}；不启用组合读取仍user-only",
+          "request": "{username,password,includeFeatures?,includeAssistantAccess?}",
+          "response": "{user,features?,assistantAccess?}，默认仅 user，显式请求的助手授权摘要在策略读取失败时为 null",
           "protection": "authentication",
           "permission": "public"
         },

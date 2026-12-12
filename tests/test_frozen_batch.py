@@ -15,6 +15,7 @@ from server_app.repositories.billing_snapshot_storage import (
     expand_version,
     read_lines_many,
 )
+from server_app.repositories.billing_statements import replace_billing_statement_version_lines
 from tests import test_billing_snapshot_storage as snapshot_fixture
 from tests import test_reimbursement_ledger as ledger_fixture
 
@@ -71,6 +72,17 @@ class FrozenBatchTests(unittest.TestCase):
         self.assertEqual(frozen_statements(self.conn, [self.key], "pi_merged_technical_service"), {})
         self.assertEqual(frozen_statements(self.conn, [], "quantity_sheet"), {})
 
+    def test_large_lookup_only_reads_requested_months_and_preserves_month_pi_pairs(self):
+        earlier = self.add_workflow("earlier", self.key[1], "Z2026002", 40, month="2026-09")
+        self.add_workflow("old", "无关记录", "Z2026003", 80, month="2025-01")
+        self.conn.execute("UPDATE billing_workflows SET payload='{' WHERE id='old'")
+        other = self.add_workflow("other", "其他负责人", "Z2026004", 90)
+        last = self.add_workflow("last", "批尾负责人", "Z2026005", 60)
+        # A PI requested for September alone must not match their October workflow.
+        keys = [self.key, earlier, (earlier[0], other[1]), *(("2026-10", str(n)) for n in range(210)), last]
+        expected = {key: frozen_statement(self.conn, *key, "quantity_sheet") for key in (self.key, earlier, last)}
+        self.assertEqual(frozen_statements(self.conn, keys, "quantity_sheet"), expected)
+
     def test_wrong_workflow_version_and_missing_statement_keep_errors(self):
         other = self.add_workflow("other", "另一个负责人", "Z2026002", 40)
         self.conn.execute(
@@ -84,9 +96,10 @@ class FrozenBatchTests(unittest.TestCase):
             (self.fixture.version_id, self.fixture.workflow_id),
         )
         self.conn.execute("UPDATE billing_statement_versions SET payload='{}' WHERE id=?", (self.fixture.version_id,))
+        with self.assertRaisesRegex(ValueError, "结算版本内容缺失，请核查历史记录") as single:
+            frozen_statement(self.conn, *self.key, "quantity_sheet")
         self.assertEqual(
-            str(frozen_statements(self.conn, [self.key], "quantity_sheet")[self.key]),
-            "已发起流程的结算内容缺失，请核查历史记录",
+            str(frozen_statements(self.conn, [self.key], "quantity_sheet")[self.key]), str(single.exception)
         )
 
     def test_large_batch_uses_bounded_queries_and_retains_date_order(self):
@@ -227,12 +240,15 @@ class FrozenBatchTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     calculation(month, pi)
 
-    def add_workflow(self, identity, pi, iacuc, amount):
+    def add_workflow(self, identity, pi, iacuc, amount, *, month="2026-10"):
         ledger_fixture.ReimbursementLedgerTests._insert_statement_on(
-            self.conn, identity, identity + "-version", "2026-10", pi, iacuc, amount
+            self.conn, identity, identity + "-version", month, pi, iacuc, amount
+        )
+        replace_billing_statement_version_lines(
+            self.conn, identity + "-version", [{"date": month + "-01", "amount": amount}]
         )
         payload = json.dumps({"pi": pi})
         self.conn.execute(
             "UPDATE billing_workflows SET workflow_status='statement_sent',payload=? WHERE id=?", (payload, identity)
         )
-        return ("2026-10", pi)
+        return (month, pi)

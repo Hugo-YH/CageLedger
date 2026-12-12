@@ -12,7 +12,7 @@ import { queryKeys } from "./queryKeys";
 import { useSession } from "./session";
 
 function useActorScope() {
-  const session = useSession();
+  const session = useSession(false);
   const user = session.data?.user;
   return {
     enabled: Boolean(user),

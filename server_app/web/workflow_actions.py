@@ -85,6 +85,7 @@ from server_app.repositories.iacuc import IACUC_INDEX_CACHE_KEYS
 from server_app.repositories.reimbursement import (
     reimbursement_record_list_item,
 )
+from server_app.runtime_logging import log_stage
 from server_app.services.reimbursement import (
     reimbursement_has_manual_entry,
 )
@@ -124,13 +125,15 @@ class WorkflowActionsMixin:
             )
             return
         with connect_db() as conn:
-            user = authenticate(conn, username, password)
+            with log_stage("login", "authenticate", component="auth", slow_only=True):
+                user = authenticate(conn, username, password)
             if not user:
                 LOGIN_THROTTLE.record_failure(client_ip, username)
                 self.send_json({"error": "用户名或密码错误"}, HTTPStatus.UNAUTHORIZED)
                 return
             LOGIN_THROTTLE.clear_account(client_ip, username)
-            token, expires_at = create_session(conn, user["id"], commit=False)
+            with log_stage("login", "session", component="auth", slow_only=True):
+                token, expires_at = create_session(conn, user["id"], commit=False)
             now = now_iso()
             event = audit_event(
                 user,
@@ -148,9 +151,16 @@ class WorkflowActionsMixin:
                     "userAgent": self.headers.get("User-Agent", ""),
                 },
             )
-            write_audit_events(conn, [event])
-            conn.commit()
-            response = session_payload(conn, user, body.get("includeFeatures") is True)
+            with log_stage("login", "audit", component="auth", slow_only=True):
+                write_audit_events(conn, [event])
+            with log_stage("login", "commit", component="auth", slow_only=True):
+                conn.commit()
+            response = session_payload(
+                conn,
+                user,
+                body.get("includeFeatures") is True,
+                include_assistant=body.get("includeAssistantAccess") is True,
+            )
         self.send_response(HTTPStatus.OK)
         body_bytes = json.dumps(response, ensure_ascii=False).encode("utf-8")
         self.send_header("Content-Type", "application/json; charset=utf-8")

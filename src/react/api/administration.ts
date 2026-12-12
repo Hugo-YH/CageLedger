@@ -19,6 +19,7 @@ import type {
 } from "./contracts";
 import { requestJson, requestMultipart } from "./client";
 import { queryKeys } from "./queryKeys";
+import { notifySessionChange } from "./sessionNotices";
 
 export function useUsers(enabled = true) {
   return useQuery({
@@ -44,11 +45,16 @@ export function useSaveUser() {
         method: id ? "PUT" : "POST",
         body: JSON.stringify({ ...user, expectedUpdatedAt: id ? expectedUpdatedAt : "" }),
       }),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: ({ user }) => {
+      if (client.getQueryData<SessionResponse>(queryKeys.session)?.user?.id === user.id) {
+        notifySessionChange("account");
+        void client.invalidateQueries({ queryKey: queryKeys.session });
+      }
+      return Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.users }),
         client.invalidateQueries({ queryKey: queryKeys.auditEventsRoot }),
-      ]),
+      ]);
+    },
   });
 }
 

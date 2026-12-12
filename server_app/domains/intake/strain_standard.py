@@ -9,11 +9,14 @@ fallback so known variants always resolve to the same standard name.
 
 import json
 import re
+import threading
 import unicodedata
 from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from typing import Any
+
+from server_app.runtime_logging import log_stage
 
 _ALIAS_PATH = Path(__file__).resolve().parent.parent.parent / "resources" / "intake" / "mgi-strain-aliases.json"
 _INDEX_PATH = Path(__file__).resolve().parent.parent.parent / "resources" / "intake" / "mgi-strain-index.json"
@@ -24,6 +27,7 @@ _DESCRIPTION_KEYS = frozenset(("3w", "黑鼠", "小黑鼠", "白鼠", "小白鼠
 
 _alias_map: dict[str, str] | None = None
 _index_map: dict[str, str] | None = None
+_INDEX_LOCK = threading.Lock()
 
 
 def normalize_strain_key(raw: str) -> str:
@@ -53,10 +57,16 @@ def _alias_map_cached() -> dict[str, str]:
 
 def _index_map_cached() -> dict[str, str]:
     global _index_map
-    if _index_map is None:
-        data = json.loads(_INDEX_PATH.read_text(encoding="utf-8"))
-        _index_map = {key: name for key, name in data["entries"]}
-    return _index_map
+    if _index_map is not None:
+        return _index_map
+    # The bundled index is immutable for this process. Publish only a
+    # complete map so a failed cold load can be retried by the next caller.
+    with _INDEX_LOCK:
+        if _index_map is None:
+            with log_stage("strain_index", "load", component="intake", slow_only=True):
+                data = json.loads(_INDEX_PATH.read_text(encoding="utf-8"))
+                _index_map = {key: name for key, name in data["entries"]}
+        return _index_map
 
 
 def standardize_strain(raw: str) -> str:

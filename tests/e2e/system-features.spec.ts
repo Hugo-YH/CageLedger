@@ -262,12 +262,39 @@ test.describe("global system feature visibility", () => {
     await page.goto("/app");
     await expect(page.getByRole("menuitem", { name: /笼卡管理$/ })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /检疫管理$/ })).toHaveCount(0);
-    expect(requests.some((url) => url.includes("/api/auth/me?include=features"))).toBe(true);
+    expect(requests.filter((url) => url.includes("/api/auth/me?include=workspace"))).toHaveLength(1);
+    expect(requests.some((url) => new URL(url).pathname === "/api/assistant/access")).toBe(false);
     expect(requests.some((url) => new URL(url).pathname === "/api/system/features")).toBe(false);
   });
 
+  test("a feature save revalidates a second tab without sharing its session payload", async ({ page }) => {
+    const observer = await page.context().newPage();
+    try {
+      await observer.route("**/api/release-announcements", (route) =>
+        route.fulfill({ json: { acknowledgedVersions: [APP_VERSION] } }),
+      );
+      await observer.goto("/app");
+      const menu = observer.locator(".ant-main-menu").getByRole("menuitem", { name: /检疫管理$/ });
+      await expect(menu).toBeVisible();
+      const checks: string[] = [];
+      observer.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (["/api/auth/me", "/api/system/features", "/api/assistant/access"].includes(path)) checks.push(path);
+      });
+      await page.goto("/app");
+      await openFeatures(page);
+      await setFeature(page, "检疫管理", false);
+      await saveFeatures(page);
+      await observer.bringToFront();
+      await expect(menu).toHaveCount(0);
+      expect(checks).toEqual(["/api/auth/me"]);
+    } finally {
+      await observer.close();
+    }
+  });
+
   test("shows a retryable loading error without treating it as all features enabled", async ({ page }) => {
-    await page.route("**/api/auth/me?include=features", async (route) => {
+    await page.route("**/api/auth/me?include=workspace", async (route) => {
       const response = await route.fetch();
       const session = await response.json();
       delete session.features;

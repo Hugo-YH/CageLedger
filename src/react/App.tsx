@@ -4,8 +4,8 @@ import { Button, Result } from "antd";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "./api/client";
-import { queryKeys } from "./api/queryKeys";
-import { useSession } from "./api/session";
+import { sessionScope, useSession } from "./api/session";
+import { watchSessionChanges } from "./api/sessionNotices";
 
 const LoginView = lazy(() => import("./features/auth/LoginView").then((module) => ({ default: module.LoginView })));
 const ProjectHome = lazy(() =>
@@ -43,18 +43,14 @@ function AuthenticatedApp() {
   const queryClient = useQueryClient();
   const session = useSession();
 
-  useEffect(() => {
-    const refreshSession = () => void queryClient.invalidateQueries({ queryKey: queryKeys.session });
-    window.addEventListener("cageledger:session-changed", refreshSession);
-    return () => window.removeEventListener("cageledger:session-changed", refreshSession);
-  }, [queryClient]);
+  useEffect(() => watchSessionChanges(queryClient), [queryClient]);
 
   if (session.isPending) return <LoadingScreen />;
-  if (session.error && (!(session.error instanceof ApiError) || session.error.status !== 401)) {
+  if (!session.data && session.error && (!(session.error instanceof ApiError) || session.error.status !== 401)) {
     return <ServiceError />;
   }
   if (!session.data?.user) return <LoginView />;
-  return <ReactWorkspace user={session.data.user} />;
+  return <ReactWorkspace key={sessionScope(session.data.user)} user={session.data.user} />;
 }
 
 function ServiceError() {

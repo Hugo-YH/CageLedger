@@ -58,6 +58,23 @@ class IacucMetadataTests(unittest.TestCase):
         self.assertEqual(read_index_status(self.conn, self.data, self.legacy)["count"], 2)
         self.assertEqual(read_index_status(self.conn, self.data, self.legacy)["source"], "legacy")
 
+    def test_expiry_reuses_search_projection_without_losing_duplicates_dates_or_order(self):
+        rows = [{"iacuc": "A", "projectEndDate": "2027-01-31"}, {"iacuc": "A"}, {"iacuc": ""}]
+        self.conn.executemany(
+            "INSERT INTO experiment_applications VALUES (?, 'now')", [(json.dumps(row),) for row in rows]
+        )
+        self.conn.commit()
+        self.search()
+        handler = SimpleNamespace(current_user=lambda: {"id": "reader"})
+        with (
+            patch.object(iacuc, "connect_db", return_value=self.conn),
+            patch("server_app.repositories.iacuc._load_iacuc_index", side_effect=AssertionError("duplicate load")),
+        ):
+            self.assertEqual(
+                iacuc.iacuc_expiry_handler(handler, {}).payload,
+                {"items": [rows[0], {"iacuc": "A", "projectEndDate": None}], "count": 2},
+            )
+
     def test_search_projection_stays_cacheable_when_full_index_is_too_large(self):
         notes = "synthetic" * 1500
         records = [

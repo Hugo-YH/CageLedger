@@ -31,6 +31,7 @@ from server_app.http import send_file_download
 from server_app.repositories.billing import find_latest_quantity_sheet_pi as find_latest_quantity_sheet_pi_repository
 from server_app.repositories.payload import read_payloads
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, attachment_rows_for_sheets
+from server_app.runtime_logging import log_stage
 from server_app.shared import clean_text
 from server_app.shared.concurrency import StaleWriteError, require_exact_version
 from server_app.web.pdf_exports import download_quantity_sheet_pdf
@@ -47,10 +48,12 @@ class ReadQuantityActionsMixin:
             self.send_json({"error": "列表视图无效"}, HTTPStatus.BAD_REQUEST)
             return
         with connect_db() as conn:
-            result = list_quantity_sheets_page(conn, self.list_filters(), ids_only=view == "ids")
+            with log_stage("quantity_list", "page", component="quantity", slow_only=True):
+                result = list_quantity_sheets_page(conn, self.list_filters(), ids_only=view == "ids")
             if view != "ids":
-                result = {**result, "items": quantity_sheet_presentation(conn, result["items"])}
-            self.send_json(result)
+                with log_stage("quantity_list", "presentation", component="quantity", slow_only=True):
+                    result = {**result, "items": quantity_sheet_presentation(conn, result["items"])}
+        self.send_json(result)
         return
 
     def get_quantity_sheets_filter_options(self, path):
