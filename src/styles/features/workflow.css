@@ -44,6 +44,14 @@
   gap: 4px;
 }
 
+[data-feature="workflow"] .workflow-row-actions[data-lock-slot="false"] {
+  grid-template-columns: repeat(2, 64px);
+}
+
+[data-feature="workflow"] .workflow-row-actions[data-lock-slot="false"] .workflow-row-action-slot:last-child {
+  display: none;
+}
+
 [data-feature="workflow"] .workflow-row-action-slot {
   min-width: 0;
 }

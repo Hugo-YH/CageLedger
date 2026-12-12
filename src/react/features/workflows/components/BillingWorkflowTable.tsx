@@ -4,7 +4,11 @@ import { memo } from "react";
 import { Empty, Space, Tag, Typography } from "antd";
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
+import { CellText } from "../../../components/ui/CellText";
+import { formatMoney } from "../../../components/money";
 import { DataTable } from "../../../components/ui";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import type { ListPresentation } from "../../../components/ui/useListPresentation";
 import type { ListDensity } from "../../../components/ui/ListViewControls";
 import { FeeTypeTag, ReimbursementReturnTag } from "../../../components/BillingTags";
 import { workflowTagColor } from "../../../components/billingTagColors";
@@ -20,6 +24,8 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   refreshing,
   readOnly = false,
   density,
+  pageSize = 10,
+  presentation,
   filters,
   sourceType,
   selectedLockable,
@@ -37,6 +43,8 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   items: BillingWorkflow[];
   refreshing: boolean;
   readOnly?: boolean;
+  pageSize?: number;
+  presentation?: ListPresentation;
   density: ListDensity;
   filters: Record<string, string[]>;
   sourceType?: string;
@@ -51,6 +59,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   onDetail: (item: BillingWorkflow) => void;
   onRevoke: (target: WorkflowRevokeTarget) => void;
 }) {
+  const mobile = useIsMobileLayout();
   function columnTitle(column: string, label: string) {
     return (
       <WorkflowColumnTitle
@@ -74,7 +83,8 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
               <WorkflowLockCheckbox
                 aria-label="全选当前页可锁定的结算流程"
                 checked={allLockableSelected}
-                disabled={!hasLockableItems}
+                indeterminate={!allLockableSelected && items.some((item) => selectedLockable.includes(item.id))}
+                disabled={readOnly || !hasLockableItems}
                 onChange={onToggleAllLockable}
               />
             ),
@@ -83,7 +93,9 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
               <WorkflowLockCheckbox
                 aria-label={`选择 ${item.pi} ${item.month} 结算流程`}
                 checked={selectedLockable.includes(item.id)}
-                disabled={item.workflowStatus !== "statement_sent" && item.workflowStatus !== "statement_archived"}
+                disabled={
+                  readOnly || (item.workflowStatus !== "statement_sent" && item.workflowStatus !== "statement_archived")
+                }
                 onChange={(checked) => onToggleLockable(item, checked)}
               />
             ),
@@ -93,46 +105,35 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
     {
       key: "feeType",
       title: "费用类型",
-      width: 110,
+      width: 100,
       render: (_: unknown, item: BillingWorkflow) => (
         <FeeTypeTag feeType={item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding"} />
       ),
     },
-    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 100 },
+    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 116 },
     {
       key: "pi",
       title: columnTitle("pi", "项目负责人"),
       dataIndex: "pi",
-      width: 140,
-      render: (value: string) => formatPersonNames(value),
-    },
-    {
-      key: "iacuc",
-      title: columnTitle("iacuc", "IACUC"),
-      width: 160,
-      render: (_: unknown, item: BillingWorkflow) => (
-        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
-          {item.iacucs.join("、") || "-"}
-        </Typography.Paragraph>
-      ),
-    },
-    {
-      key: "manager",
-      title: columnTitle("manager", "登记人员"),
-      width: 110,
-      render: (_: unknown, item: BillingWorkflow) => item.manager || "-",
+      width: 134,
+      render: (value: string) =>
+        mobile ? (
+          formatPersonNames(value)
+        ) : (
+          <CellText text={formatPersonNames(value) || "-"} copyLabel="复制负责人" copyable={Boolean(value)} />
+        ),
     },
     {
       key: "totalAmount",
       title: columnTitle("totalAmount", "结算金额"),
       align: "right" as const,
       width: 110,
-      render: (_: unknown, item: BillingWorkflow) => `¥${Number(item.totalAmount || 0).toFixed(2)}`,
+      render: (_: unknown, item: BillingWorkflow) => formatMoney(item.totalAmount ?? 0),
     },
     {
       key: "progress",
       title: columnTitle("progress", "办理进度"),
-      width: 176,
+      width: 148,
       render: (_: unknown, item: BillingWorkflow) => {
         const showReturns = item.workflowStatus === "statement_archived" || item.workflowStatus === "statement_locked";
         if (!showReturns) {
@@ -167,10 +168,27 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       },
     },
     {
+      key: "iacuc",
+      title: columnTitle("iacuc", "IACUC"),
+      width: 124,
+      render: (_: unknown, item: BillingWorkflow) => (
+        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
+          {item.iacucs.join("、") || "-"}
+        </Typography.Paragraph>
+      ),
+    },
+    {
+      key: "manager",
+      title: columnTitle("manager", "登记人员"),
+      width: 110,
+      render: (_: unknown, item: BillingWorkflow) => item.manager || "-",
+    },
+    {
       key: "actions",
       title: "操作",
       fixed: "right" as const,
-      width: 240,
+      width: user.billingLockAllowed ? 232 : 164,
+      minWidth: user.billingLockAllowed ? 224 : 156,
       render: (_: unknown, item: BillingWorkflow) => (
         <WorkflowTableActions
           item={item}
@@ -188,10 +206,12 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
   return (
     <div className="ant-table-region" role="region" aria-label="结算流程表格" tabIndex={0}>
       <DataTable
-        refreshing={refreshing}
+        refreshing={mobile || !presentation ? refreshing : undefined}
         aria-busy={refreshing}
         className="antd-data-table reimbursement-table"
         size={density}
+        presentation={presentation}
+        sticky={!mobile && pageSize > 10}
         columns={columns}
         dataSource={items}
         locale={{
@@ -209,7 +229,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
         resizeKey="billing-workflows"
         mobileSummary={["pi", "totalAmount", "progress", "archive", "month", "feeType"]}
         rowKey="id"
-        scroll={{ x: 1064 }}
       />
     </div>
   );

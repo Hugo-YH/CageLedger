@@ -6,7 +6,8 @@ import { useListPageBounds } from "../../../hooks/useListPageBounds";
 import { queryKeys } from "../../../api/queryKeys";
 import { BatchFailureDetails } from "../../../components/BatchFailureDetails";
 import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspaceMemory";
-import { ListViewControls, type ListDensity } from "../../../components/ui/ListViewControls";
+import { useListPresentation } from "../../../components/ui/useListPresentation";
+import { ListViewControls } from "../../../components/ui/ListViewControls";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveConfirm as Popconfirm } from "../../../components/ui/ResponsiveConfirm";
 import { Alert, Tag } from "antd";
@@ -45,6 +46,7 @@ const workflowFilterLabels = {
   archive: "归档",
 };
 
+const optionalColumns = { iacuc: "IACUC", manager: "登记人员" };
 export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   const feedback = useOperationFeedback();
   const tasks = useTaskFeedback();
@@ -57,7 +59,8 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
     dir: "desc",
   });
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("workflow:filters", {});
-  const [density, setDensity] = useWorkspaceMemory<ListDensity>("workflow:density", "middle");
+  const presentation = useListPresentation("workflow", optionalColumns, filters, sort);
+  const { density, setDensity } = presentation;
   const [sourceType, setSourceType] = useWorkspaceMemory("workflow:feeType", "");
   const selectionScope = JSON.stringify([user.id, sourceType, filters]);
   const scopeRevision = useRef(0);
@@ -85,7 +88,7 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
   }, [query.isSuccess, query.isPlaceholderData, params]);
   const data = query.data ?? displayed.data;
   const advance = useAdvanceWorkflow();
-  const rowInteractionBlocked = query.isPlaceholderData || query.isError || !query.data;
+  const rowInteractionBlocked = query.isFetching || query.isPlaceholderData || query.isError || !query.data;
   const lockAction = useAsyncFormAction("结算流程操作失败，请重试");
   const batchAdvance = useBatchAdvanceWorkflow();
   const [registerTarget, setRegisterTarget] = useState<BillingWorkflow | null>(null);
@@ -119,6 +122,21 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
       items.filter((item) => item.workflowStatus === "statement_sent" || item.workflowStatus === "statement_archived"),
     [items],
   );
+  // Only a complete first page proves that an off-screen selection has disappeared.
+  useLayoutEffect(() => {
+    if (rowInteractionBlocked || batchLocking || !selectedRows.current.size) return;
+    const complete = data?.page.offset === 0 && items.length === total;
+    const visible = new Map(items.map((item) => [item.id, item]));
+    const expired = new Set<string>();
+    for (const [id, selected] of selectedRows.current) {
+      const row = visible.get(id);
+      if (row ? row.workflowStatus !== selected.workflowStatus : complete) expired.add(id);
+    }
+    if (!expired.size) return;
+    for (const id of expired) selectedRows.current.delete(id);
+    setSelectedLockable((current) => current.filter((id) => !expired.has(id)));
+    feedback.info("可锁定范围已变化", `已取消 ${expired.size} 条勾选，请核对后再锁定。`);
+  }, [items, data?.page.offset, total, rowInteractionBlocked, batchLocking, feedback]);
   const allLockableSelected =
     lockableItems.length > 0 && lockableItems.every((item) => selectedLockable.includes(item.id));
 
@@ -231,6 +249,9 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
       await runLockAction(
         () => advanceWorkflow(payload),
         () => {
+          if (payload.toStatus === "statement_locked" && selectedRows.current.delete(payload.workflowId)) {
+            setSelectedLockable((current) => current.filter((id) => id !== payload.workflowId));
+          }
           const item = items.find((workflow) => workflow.id === payload.workflowId);
           feedback.success(
             payload.toStatus === "statement_locked" ? "结算流程已锁定" : "结算流程已解锁",
@@ -258,7 +279,12 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         ariaLabel="结算流程批量操作"
         filters={
           <ListViewControls
+            presentation={presentation}
+            refreshing={Boolean(data) && query.isFetching}
+            clearLabel="清除列筛选"
+            emptyHint={sourceType ? "当前费用类型 · 点击表头漏斗筛选" : undefined}
             filters={filters}
+            scope={user.billingLockAllowed && <Tag>本页可锁定 {lockableItems.length} 项</Tag>}
             labels={workflowFilterLabels}
             valueLabels={{ progress: workflowProgressLabels, archive: workflowArchiveLabels }}
             onFiltersChange={(next) => {
@@ -302,6 +328,8 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
         primaryAction={
           user.billingLockAllowed && selectedLockable.length ? (
             <Popconfirm
+              key={JSON.stringify(selectedLockable)}
+              okButtonProps={{ disabled: rowInteractionBlocked || lockAction.pending }}
               title={`批量锁定 ${selectedLockable.length} 条结算流程？`}
               description="锁定后标记为已归档，流程进入只读，单据交回状态保持当前记录；仅授权账号可解锁。"
               okText="批量锁定"
@@ -351,6 +379,8 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
       {data ? (
         <WorkflowLockContext.Provider value={lockState}>
           <BillingWorkflowTable
+            pageSize={pageSize}
+            presentation={presentation}
             user={user}
             items={items}
             refreshing={query.isFetching}

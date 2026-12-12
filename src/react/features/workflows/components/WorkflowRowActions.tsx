@@ -11,7 +11,7 @@ export function WorkflowRowActions({
   lock?: ReactNode;
 }) {
   return (
-    <div className="workflow-row-actions">
+    <div className="workflow-row-actions" data-lock-slot={Boolean(lock)}>
       <span className="workflow-row-action-slot">{primary}</span>
       <span aria-hidden={!revoke} className="workflow-row-action-slot">
         {revoke}

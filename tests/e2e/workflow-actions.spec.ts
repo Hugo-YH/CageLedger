@@ -296,7 +296,7 @@ test(
     await openWorkflowCenter(page);
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 12");
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("1");
-    await page.getByRole("button", { name: "清除全部筛选", exact: true }).click();
+    await page.getByRole("button", { name: "清除列筛选", exact: true }).click();
     await expect(page.getByLabel("已应用筛选")).toContainText("全部结果");
     await expect(panel.getByRole("checkbox", { name: /选择 分页负责人/ })).toHaveCount(10);
   },

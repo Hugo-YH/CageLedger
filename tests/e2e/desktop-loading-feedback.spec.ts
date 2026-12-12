@@ -41,6 +41,7 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   });
   await page.route("**/api/billing-workflows/advance", (route) => {
     writes += 1;
+    items[10] = { ...items[10], workflowStatus: "statement_locked" };
     return route.fulfill({ json: { ok: true, item: items[10] } });
   });
   await login(page);
@@ -69,6 +70,9 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   await expect(page.locator(".pager .ant-pagination-item-active")).toHaveText("2");
   await row.getByRole("checkbox").click();
   await expect(row.getByRole("checkbox")).toBeChecked();
+  const retained = page.getByRole("row").filter({ hasText: items[11].pi });
+  await retained.getByRole("checkbox").check();
+  await expect(retained.getByRole("checkbox")).toBeChecked();
   const headerTop = () =>
     page.locator(".app-data-table thead").evaluate((element) => element.getBoundingClientRect().top);
   const before = await headerTop();
@@ -89,7 +93,9 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   const error = page.getByRole("alert").filter({ hasText: "结算流程加载失败" });
   await expect(error).toContainText("暂显示上次结果");
   await expect(row).toBeVisible();
-  await expect(row.getByRole("checkbox")).toBeChecked();
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  await expect(retained.getByRole("checkbox")).toBeChecked();
+  await expect(retained.getByRole("checkbox")).toBeDisabled();
   await expect(row.getByRole("button", { name: "登记", exact: true })).toBeDisabled();
   await expect(row.getByRole("button", { name: "撤回", exact: true })).toBeDisabled();
   await expect(row.getByRole("button", { name: "锁定", exact: true })).toBeDisabled();
@@ -103,8 +109,11 @@ test("desktop workflow keeps rows and selection through paging, failed refresh a
   mode = "ready";
   await held!.fulfill({ json: response(held!) });
   await expect(error).toBeHidden();
-  await expect(row.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
-  await expect(row.getByRole("checkbox")).toBeChecked();
+  await expect(row.getByRole("button", { name: "解锁", exact: true })).toBeEnabled();
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  await expect(row.getByRole("checkbox")).toBeDisabled();
+  await expect(retained.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
+  await expect(retained.getByRole("checkbox")).toBeChecked();
   expect(writes).toBe(1);
   await writeFile(
     info.outputPath("refresh-geometry.json"),
