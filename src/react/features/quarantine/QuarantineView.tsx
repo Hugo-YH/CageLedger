@@ -425,7 +425,7 @@ export function QuarantineView({
                   />
                 ),
               }}
-              mobileSummary={["name", "state", "sources", "progress"]}
+              mobileSummary={["name", "sources", "progress", "state"]}
               rowKey="id"
               size="small"
               aria-busy={batches.isFetching}
@@ -443,23 +443,6 @@ export function QuarantineView({
                 },
                 { title: "覆盖来源", key: "sources", width: 96, align: "right", render: (_, b) => b.sources.length },
                 {
-                  title: "检疫状态",
-                  key: "state",
-                  width: 104,
-                  minWidth: 88,
-                  render: (_, b) => {
-                    const state = b.completedAt ? "已检疫" : "检疫中";
-                    return <Tag color={quarantineStatusColor(state)}>{state}</Tag>;
-                  },
-                },
-                {
-                  title: "检测进度",
-                  key: "progress",
-                  width: 152,
-                  minWidth: 128,
-                  render: (_, b) => `${b.issuedCount ?? 0} / ${b.recordCount ?? 0} 条已出具`,
-                },
-                {
                   title: "检测类型",
                   key: "methods",
                   width: 184,
@@ -474,6 +457,23 @@ export function QuarantineView({
                     ) : (
                       "—"
                     ),
+                },
+                {
+                  title: "检测进度",
+                  key: "progress",
+                  width: 152,
+                  minWidth: 128,
+                  render: (_, b) => `${b.issuedCount ?? 0} / ${b.recordCount ?? 0} 条已出具`,
+                },
+                {
+                  title: "检疫状态",
+                  key: "state",
+                  width: 104,
+                  minWidth: 88,
+                  render: (_, b) => {
+                    const state = b.completedAt ? "已检疫" : "检疫中";
+                    return <Tag color={quarantineStatusColor(state)}>{state}</Tag>;
+                  },
                 },
                 {
                   title: "最终结论",

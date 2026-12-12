@@ -191,6 +191,60 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     });
   }
 
+  test("business lists group identifiers, amounts and progress before row actions", async ({ page }, info) => {
+    const leading: Partial<Record<WorkspaceView, string[]>> = {
+      "billing-quantity-saved": ["月份", "负责人", "IACUC", "房间"],
+      "technical-service-saved": ["月份", "项目负责人", "IACUC", "服务项目", "计费数量", "金额（元）", "状态"],
+      "billing-settlement": ["结算月份", "项目负责人姓名", "IACUC", "费用类型", "金额", "结算状态", "登记人员", "操作"],
+      "workflow-center": [
+        "结算月份",
+        "项目负责人",
+        "IACUC",
+        "费用类型",
+        "结算金额",
+        "办理进度",
+        "归档",
+        "登记人员",
+        "操作",
+      ],
+      "intake-batches": ["接收日期", "批次号", "项目负责人", "状态"],
+      "reception-list": ["接收日期", "批次编号", "项目负责人", "合格证状态"],
+      "quarantine-batches": ["接收日期", "到货批次", "课题组", "检疫状态"],
+      "animal-inspection-records": ["饲养间", "评估模块", "异常", "状态"],
+      "animal-inspection-findings": ["饲养间", "位置/动物", "评估模块", "异常项目"],
+      feedback: ["编号", "反馈内容", "类型", "模块", "状态", "同步"],
+      logs: ["发生时间", "操作人", "操作类型", "操作记录"],
+    };
+    const viewport = { width: 1280, height: 720 };
+    await page.setViewportSize(viewport);
+    await prepareCoverage(page, "admin");
+    const { snap } = desktopCoverageProbe(page, info, "columns");
+    await page.goto("/app");
+    await ready(page);
+    for (const [view, label] of entries) {
+      const expected = leading[view];
+      if (!expected) continue;
+      await navigate(page, view, label);
+      const headers = page.locator('[data-ui="workspace"] .app-data-table thead th:visible');
+      await headers.first().waitFor();
+      const names = (await headers.allInnerTexts()).map((text) => text.trim()).filter(Boolean);
+      expect.soft(names.slice(0, expected.length), label).toEqual(expected);
+      await snap(view, label);
+      if (view === "billing-settlement" || view === "workflow-center") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const fields = page.getByRole("article").first().locator("dt:visible");
+        await expect(fields).toHaveText(
+          view === "billing-settlement"
+            ? ["结算月份", "费用类型", "金额", "结算状态"]
+            : ["结算月份", "费用类型", "结算金额", "办理进度", "归档"],
+        );
+        await snap(view, label);
+        await page.setViewportSize(viewport);
+        await headers.first().waitFor();
+      }
+    }
+  });
+
   test("desktop coverage widths", async ({ page }, info) => {
     await prepareCoverage(page, "admin");
     const { snap } = desktopCoverageProbe(page, info, "widths");

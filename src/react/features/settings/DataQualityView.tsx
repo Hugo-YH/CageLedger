@@ -92,19 +92,6 @@ export function DataQualityView() {
   const columns: TableColumnsType<DataQualityFinding> = [
     { key: "code", title: title("code"), width: 204, render: (_, item) => item.codeLabel },
     {
-      key: "reviewStatus",
-      title: title("reviewStatus"),
-      width: 132,
-      render: (_, item) =>
-        mobile ? (
-          <MobileTag color={item.reviewStatus === "needs_review" ? "warning" : "default"} fill="outline">
-            {item.reviewStatusLabel}
-          </MobileTag>
-        ) : (
-          <Tag color={item.reviewStatus === "needs_review" ? "warning" : "default"}>{item.reviewStatusLabel}</Tag>
-        ),
-    },
-    {
       key: "summary",
       title: "问题与关联记录",
       width: 420,
@@ -121,6 +108,19 @@ export function DataQualityView() {
           ) : null}
         </Flex>
       ),
+    },
+    {
+      key: "reviewStatus",
+      title: title("reviewStatus"),
+      width: 132,
+      render: (_, item) =>
+        mobile ? (
+          <MobileTag color={item.reviewStatus === "needs_review" ? "warning" : "default"} fill="outline">
+            {item.reviewStatusLabel}
+          </MobileTag>
+        ) : (
+          <Tag color={item.reviewStatus === "needs_review" ? "warning" : "default"}>{item.reviewStatusLabel}</Tag>
+        ),
     },
     {
       key: "actions",
@@ -271,7 +271,7 @@ export function DataQualityView() {
                     />
                   )}
                   <DataTable
-                    mobileSummary={["code", "reviewStatus", "summary"]}
+                    mobileSummary={["code", "summary", "reviewStatus"]}
                     aria-label="数据核查问题"
                     className="app-data-table"
                     refreshing={mobile ? list.isFetching : undefined}

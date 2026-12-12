@@ -20,7 +20,7 @@ import { ServiceDetails } from "./ServiceDetails";
 import { SavedServicesTable } from "./SavedServicesTable";
 import { PageSkeleton, PageState, Pager } from "../../components/WorkspaceUi";
 
-const optionalColumns = { facility: "服务设施", serviceDayCount: "服务日数", iacuc: "IACUC" };
+const optionalColumns = { iacuc: "IACUC", facility: "服务设施", serviceDayCount: "服务日数" };
 export function SavedServices() {
   const feedback = useOperationFeedback();
   const [page, setPage] = useWorkspaceMemory("technical-services:saved:page", 1);

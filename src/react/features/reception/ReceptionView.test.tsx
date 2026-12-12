@@ -270,6 +270,8 @@ it.each([
     // Check visible column labels without computing accessible names for every
     // nested sort/filter control in the Ant Design headers.
     const headers = screen.getAllByRole("columnheader").map((header) => header.textContent ?? "");
+    expect(headers.slice(1, 5)).toEqual(["接收日期", "批次编号", "项目负责人", "合格证状态"]);
+    expect(headers.slice(5, 11)).toEqual(["实验负责人", "房间", "品系", "预约数量", "IACUC编号", "项目匹配"]);
     expect(headers.some((text) => text.includes("预约性别"))).toBe(false);
     expect(headers.some((text) => text.includes("预约规格"))).toBe(false);
     expect(headers).toEqual(expect.arrayContaining([expect.stringContaining("采购单号")]));

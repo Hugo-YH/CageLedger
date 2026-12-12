@@ -93,17 +93,11 @@ export const SavedServicesTable = memo(function SavedServicesTable({
           : {}
       }
       columns={[
-        { title: title("month", "月份"), dataIndex: "month", width: 98 },
-        {
-          title: title("iacuc", "IACUC"),
-          dataIndex: "iacuc",
-          width: 116,
-          render: (value: string) => (mobile ? value : <CellText text={value || "-"} copyable={Boolean(value)} />),
-        },
+        { title: title("month", "月份"), dataIndex: "month", width: 80 },
         {
           title: title("pi", "项目负责人"),
           dataIndex: "pi",
-          width: 128,
+          width: 114,
           render: (value: string) =>
             mobile ? (
               formatPersonNames(value)
@@ -112,21 +106,34 @@ export const SavedServicesTable = memo(function SavedServicesTable({
             ),
         },
         {
+          title: title("iacuc", "IACUC"),
+          dataIndex: "iacuc",
+          width: 94,
+          render: (value: string) => (mobile ? value : <CellText text={value || "-"} copyable={Boolean(value)} />),
+        },
+        {
           title: title("serviceName", "服务项目"),
           dataIndex: "serviceName",
-          width: 146,
+          width: 104,
           render: (name: string) => (mobile ? name : <CellText text={name || "-"} />),
         },
         {
+          title: title("quantity", "计费数量"),
+          width: 104,
+          align: "right",
+          key: "quantity",
+          render: (_, row) => `${row.totalQuantity} ${row.unit}`,
+        },
+        {
           title: title("amount", "金额（元）"),
-          width: 128,
+          width: 118,
           key: "amount",
           align: "right",
           render: (_, row) => formatAmount(row.totalAmount),
         },
         {
           title: title("status", "状态"),
-          width: 112,
+          width: 96,
           key: "status",
           render: (_, row) => (
             <Tag color={row.protected ? "processing" : "default"}>{row.protected ? "已发起结算" : "可编辑"}</Tag>
@@ -139,13 +146,6 @@ export const SavedServicesTable = memo(function SavedServicesTable({
           render: (_, row) => (row.facility === "zhujiang" ? "珠江新城" : "生物岛"),
         },
         { title: title("serviceDayCount", "服务日数"), dataIndex: "serviceDayCount", width: 108, align: "right" },
-        {
-          title: title("quantity", "计费数量"),
-          width: 108,
-          align: "right",
-          key: "quantity",
-          render: (_, row) => `${row.totalQuantity} ${row.unit}`,
-        },
         {
           title: "操作",
           key: "actions",

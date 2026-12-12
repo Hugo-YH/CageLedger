@@ -23,7 +23,7 @@ import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspac
 import { quarantineSourcesPath, useQuarantineSources } from "../../api/quarantine";
 import { intakeSource, quarantineReceiptDate, quarantineStatusColor } from "./shared";
 
-const optionalColumns = { supplier: "供应商", strain: "品系", species: "种类", pi: "课题组" };
+const optionalColumns = { pi: "课题组", species: "种类", strain: "品系", supplier: "供应商" };
 
 export function QuarantinePool({
   onCreate,
@@ -254,7 +254,7 @@ export function QuarantinePool({
               },
             },
           }}
-          mobileSummary={["batchNo", "state", "receiptDate", "quantity", "pi", "batches"]}
+          mobileSummary={["batchNo", "receiptDate", "pi", "state", "quantity", "batches"]}
           rowKey="id"
           size="small"
           aria-busy={query.isFetching}
@@ -300,18 +300,18 @@ export function QuarantinePool({
                 isMobile ? value : <CellText text={value || "—"} copyable={Boolean(value)} />,
             },
             {
+              title: "课题组",
+              dataIndex: "pi",
+              width: 128,
+              render: (value: string) =>
+                isMobile ? formatPersonNames(value) : <CellText text={formatPersonNames(value) || "—"} />,
+            },
+            {
               title: "检疫状态",
               key: "state",
               width: 104,
               minWidth: 96,
               render: (_, s) => <Tag color={quarantineStatusColor(s.quarantineStatus)}>{s.quarantineStatus}</Tag>,
-            },
-            {
-              title: "数量",
-              dataIndex: "quantity",
-              width: 72,
-              align: "right",
-              render: (value: number | null) => value ?? "—",
             },
             { title: "种类", key: "species", width: 80, render: (_, s) => speciesLabel(s.species) || "—" },
             {
@@ -322,11 +322,11 @@ export function QuarantinePool({
                 isMobile ? s.strainStandard || s.strainRaw : <CellText text={s.strainStandard || s.strainRaw || "—"} />,
             },
             {
-              title: "课题组",
-              dataIndex: "pi",
-              width: 128,
-              render: (value: string) =>
-                isMobile ? formatPersonNames(value) : <CellText text={formatPersonNames(value) || "—"} />,
+              title: "数量",
+              dataIndex: "quantity",
+              width: 72,
+              align: "right",
+              render: (value: number | null) => value ?? "—",
             },
             {
               title: "供应商",

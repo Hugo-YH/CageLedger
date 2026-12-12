@@ -70,13 +70,13 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
     },
     ...(
       [
-        { key: "month", label: "结算月份", width: 120 },
-        { key: "feeType", label: "费用类型", width: 110 },
-        { key: "pi", label: "项目负责人姓名", width: 150 },
-        { key: "workflow", label: "结算状态", width: 110 },
-        { key: "amount", label: "金额", width: 130 },
-        { key: "iacuc", label: "IACUC", width: 140 },
-        { key: "manager", label: "登记人员", width: 110 },
+        { key: "month", label: "结算月份", width: 108 },
+        { key: "pi", label: "项目负责人姓名", width: 138 },
+        { key: "iacuc", label: "IACUC", width: 128 },
+        { key: "feeType", label: "费用类型", width: 106 },
+        { key: "amount", label: "金额", width: 112 },
+        { key: "workflow", label: "结算状态", width: 108 },
+        { key: "manager", label: "登记人员", width: 106 },
       ] as const
     ).map(({ key, label, width }) => ({
       key,

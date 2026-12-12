@@ -18,8 +18,9 @@ import { CommandBar } from "../../components/ui";
 import { methodLabels, quarantineTestStateColor } from "./shared";
 import { tagColors } from "../../../theme/visual-system.mjs";
 
-const optionalRecordColumns = { samples: "样本 / 项目", suppliers: "供应商", updatedAt: "最近更新" };
-const optionalReportColumns = { ...optionalRecordColumns, issuer: "出具人", updatedAt: "出具时间" };
+const sampleColumns = { samples: "样本 / 项目", suppliers: "供应商" };
+const optionalRecordColumns = { ...sampleColumns, updatedAt: "最近更新" };
+const optionalReportColumns = { ...sampleColumns, issuer: "出具人", updatedAt: "出具时间" };
 
 export function RecordWorklist({
   title = "检测记录",
@@ -106,8 +107,8 @@ export function RecordWorklist({
       refreshing={query.isFetching}
       mobileSummary={
         reports
-          ? ["report", "batchName", "method", "testDate", "state"]
-          : ["batchName", "method", "testDate", "state", "result"]
+          ? ["report", "testDate", "batchName", "method", "state"]
+          : ["batchName", "testDate", "method", "state", "result"]
       }
       rowKey="id"
       size="small"
@@ -161,6 +162,13 @@ export function RecordWorklist({
             ]
           : []),
         {
+          title: "检测日期",
+          dataIndex: "testDate",
+          width: 120,
+          minWidth: 112,
+          render: (value: string) => value || "待填写",
+        },
+        {
           title: "检疫批次",
           dataIndex: "batchName",
           width: 152,
@@ -175,13 +183,6 @@ export function RecordWorklist({
           width: !method || method === "elisa" ? 168 : 112,
         },
         {
-          title: "检测日期",
-          dataIndex: "testDate",
-          width: 120,
-          minWidth: 112,
-          render: (value: string) => value || "待填写",
-        },
-        {
           title: "状态",
           key: "state",
           width: 96,
@@ -194,23 +195,8 @@ export function RecordWorklist({
             </Space>
           ),
         },
-        {
-          title: "样本 / 项目",
-          key: "samples",
-          align: "right",
-          width: 112,
-          minWidth: 96,
-          render: (_, row) => `${row.sampleCount} / ${row.projectCount}`,
-        },
         ...(reports
-          ? [
-              {
-                title: "出具人",
-                key: "issuer",
-                width: 100,
-                render: (_: unknown, row: QuarantineRecordRow) => row.issuedBy?.name || "—",
-              },
-            ]
+          ? []
           : [
               {
                 title: "结果提示",
@@ -228,12 +214,30 @@ export function RecordWorklist({
               },
             ]),
         {
+          title: "样本 / 项目",
+          key: "samples",
+          align: "right",
+          width: 112,
+          minWidth: 96,
+          render: (_, row) => `${row.sampleCount} / ${row.projectCount}`,
+        },
+        {
           title: "供应商",
           key: "suppliers",
           width: 144,
           render: (_, row) =>
             mobile ? row.suppliers.join("、") || "—" : <CellText text={row.suppliers.join("、") || "—"} />,
         },
+        ...(reports
+          ? [
+              {
+                title: "出具人",
+                key: "issuer",
+                width: 100,
+                render: (_: unknown, row: QuarantineRecordRow) => row.issuedBy?.name || "—",
+              },
+            ]
+          : []),
         {
           title: reports ? "出具时间" : "最近更新",
           dataIndex: "updatedAt",

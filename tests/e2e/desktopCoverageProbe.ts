@@ -228,12 +228,12 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
     // A fixed action column can cover the values while the document itself fits.
     // Compare the new desktop layout with the original layout using the same probe.
     const essential: Record<string, string[]> = {
-      "billing-quantity-saved": ["负责人"],
-      "billing-settlement": ["金额", "结算状态"],
+      "billing-quantity-saved": ["负责人", "IACUC", "更新时间"],
+      "billing-settlement": ["IACUC", "金额", "结算状态", "登记人员"],
       "workflow-center": ["办理进度", "归档", "结算金额"],
       "technical-service-saved": ["金额（元）", "状态"],
-      "intake-batches": ["项目负责人"],
-      "reception-list": ["实验负责人"],
+      "intake-batches": ["项目负责人", "状态"],
+      "reception-list": ["实验负责人", "合格证状态"],
     };
     if (geometry.desktopNavigation && size.width >= 1280 && essential[view]) {
       const action = geometry.columns.find((column) => column.name === "操作");

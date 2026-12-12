@@ -189,6 +189,12 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                     render: (value: string) => <CellText text={value || "—"} />,
                   },
                   {
+                    title: "位置/动物",
+                    key: "location",
+                    width: 184,
+                    render: (_, item) => <CellText text={findingLocation(item)} />,
+                  },
+                  {
                     title: "评估模块",
                     dataIndex: "moduleCode",
                     width: 160,
@@ -201,12 +207,6 @@ export function InspectionFindings({ navigate }: { navigate: (view: WorkspaceVie
                     render: (value: string) => (
                       <CellText text={value || "—"} copyable={Boolean(value)} copyLabel="复制异常项目编号" />
                     ),
-                  },
-                  {
-                    title: "位置/动物",
-                    key: "location",
-                    width: 184,
-                    render: (_, item) => <CellText text={findingLocation(item)} />,
                   },
                   {
                     title: "状态",

@@ -45,15 +45,21 @@ import { ReceptionCertificateSourceModal } from "./ReceptionCertificateSourceMod
 
 const selectionLimit = 200;
 const emptyFilterValues: string[] = [];
-const columnDefinitions: Array<{ key: ReceptionSortKey; label: string; width: number }> = [
+const columnDefinitions: Array<{
+  key: ReceptionSortKey | "registrationStatus" | "strain";
+  label: string;
+  width: number;
+}> = [
   { key: "receiptDate", label: "接收日期", width: 128 },
   { key: "batchNo", label: "批次编号", width: 168 },
+  { key: "pi", label: "项目负责人", width: 132 },
+  { key: "registrationStatus", label: "合格证状态", width: 148 },
+  { key: "owner", label: "实验负责人", width: 132 },
+  { key: "roomName", label: "房间", width: 96 },
+  { key: "strain", label: "品系", width: 160 },
   { key: "quantity", label: "预约数量", width: 104 },
   { key: "iacuc", label: "IACUC编号", width: 128 },
-  { key: "pi", label: "项目负责人", width: 132 },
-  { key: "owner", label: "实验负责人", width: 132 },
   { key: "projectMatched", label: "项目匹配", width: 120 },
-  { key: "roomName", label: "房间", width: 96 },
   { key: "supplier", label: "购买单位", width: 144 },
   { key: "purchaseOrderNo", label: "采购单号", width: 168 },
 ];
@@ -62,9 +68,9 @@ const optionalColumns = {
   pi: labels.pi,
   owner: labels.owner,
   roomName: labels.roomName,
+  strain: labels.strain,
   supplier: labels.supplier,
   purchaseOrderNo: labels.purchaseOrderNo,
-  strain: "品系",
 };
 const projectLabels: Record<string, string> = { true: "已匹配", false: "未匹配" };
 
@@ -165,34 +171,28 @@ export function ReceptionView() {
     }
   }
 
-  const registrationStatus: ColumnType<ReceptionRecord> = {
-    key: "registrationStatus",
-    title: "合格证状态",
-    width: 148,
-    minWidth: 120,
-    render: (_, item) => (
-      <Space orientation="vertical" size={0}>
-        <Tag
-          color={
-            item.registrationStatus === "confirmed" ? "green" : item.registrationStatus === "stale" ? "gold" : undefined
-          }
-        >
-          {item.registrationStatus === "confirmed"
-            ? "已确认登记"
-            : item.registrationStatus === "stale"
-              ? "待重新核对"
-              : "未确认登记"}
-        </Tag>
-        <Space wrap size={8}>
-          <Typography.Text type="secondary">{item.certificateCount ?? 0} 份原件</Typography.Text>
-          {(item.registrationStatus === "confirmed" || item.registrationStatus === "stale") &&
-          item.registeredQuantity != null ? (
-            <Typography.Text>登记 {item.registeredQuantity} 只</Typography.Text>
-          ) : null}
-        </Space>
+  const renderRegistrationStatus: ColumnType<ReceptionRecord>["render"] = (_, item) => (
+    <Space orientation="vertical" size={0}>
+      <Tag
+        color={
+          item.registrationStatus === "confirmed" ? "green" : item.registrationStatus === "stale" ? "gold" : undefined
+        }
+      >
+        {item.registrationStatus === "confirmed"
+          ? "已确认登记"
+          : item.registrationStatus === "stale"
+            ? "待重新核对"
+            : "未确认登记"}
+      </Tag>
+      <Space wrap size={8}>
+        <Typography.Text type="secondary">{item.certificateCount ?? 0} 份原件</Typography.Text>
+        {(item.registrationStatus === "confirmed" || item.registrationStatus === "stale") &&
+        item.registeredQuantity != null ? (
+          <Typography.Text>登记 {item.registeredQuantity} 只</Typography.Text>
+        ) : null}
       </Space>
-    ),
-  };
+    </Space>
+  );
   const columns: TableProps<ReceptionRecord>["columns"] = [
     {
       key: "selection",
@@ -225,13 +225,22 @@ export function ReceptionView() {
         />
       ),
     },
-    ...columnDefinitions.flatMap(({ key, label, width }) => [
-      ...(key === "quantity" ? [registrationStatus] : []),
-      {
+    ...columnDefinitions.map<ColumnType<ReceptionRecord>>(({ key, label, width }) => {
+      if (key === "registrationStatus")
+        return { key, title: label, width, minWidth: 120, render: renderRegistrationStatus };
+      if (key === "strain")
+        return {
+          key,
+          title: label,
+          dataIndex: key,
+          width,
+          render: (value: string) => (isMobile ? value || "—" : <CellText text={value || "—"} />),
+        };
+      return {
         key,
         width,
         minWidth: key === "quantity" ? 96 : Math.min(width, 56 + label.length * 14),
-        align: key === "quantity" ? ("right" as const) : undefined,
+        align: key === "quantity" ? "right" : undefined,
         title: (
           <ReceptionColumnTitle
             column={key}
@@ -281,15 +290,8 @@ export function ReceptionView() {
             />
           );
         },
-      },
-    ]),
-    {
-      key: "strain",
-      title: "品系",
-      dataIndex: "strain",
-      width: 160,
-      render: (value: string) => (isMobile ? value || "—" : <CellText text={value || "—"} />),
-    },
+      };
+    }),
     {
       key: "actions",
       title: "操作",
@@ -477,7 +479,7 @@ export function ReceptionView() {
                       dataSource={items}
                       rowKey="id"
                       resizeKey="reception-list"
-                      mobileSummary={["batchNo", "registrationStatus", "receiptDate", "pi", "quantity"]}
+                      mobileSummary={["batchNo", "receiptDate", "pi", "registrationStatus", "quantity"]}
                       pagination={false}
                       refreshing={isMobile ? query.isFetching : undefined}
                       locale={{

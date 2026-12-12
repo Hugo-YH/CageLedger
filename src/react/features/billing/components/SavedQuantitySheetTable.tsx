@@ -37,7 +37,7 @@ export const SavedQuantitySheetTable = memo(function SavedQuantitySheetTable({
       }}
       pagination={false}
       resizeKey="quantity-saved"
-      mobileSummary={["iacuc", "pi", "month", "roomName"]}
+      mobileSummary={["iacuc", "month", "pi", "roomName"]}
       rowKey="id"
     />
   );

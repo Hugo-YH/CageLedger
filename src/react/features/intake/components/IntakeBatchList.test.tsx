@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createIntakeDraft } from "../../../../domain/intake";
 import type { IntakeBatchListItem, IntakeListParams } from "../../../api/contracts";
 import { IntakeBatchList } from "./IntakeBatchList";
+import { intakeBatchColumns } from "./intakeBatchColumns";
 
 const counts = vi.hoisted(() => ({ tables: 0, cells: 0 }));
 vi.mock("../../../components/ui", () => ({
@@ -85,6 +86,23 @@ const props = {
   params,
   filters,
 };
+
+it("starts with batch identification and status, then groups the animal and cage counts", () => {
+  const columns = intakeBatchColumns({
+    ...callbacks(),
+    selectedIds: new Set(),
+    total: 1,
+    allFilteredSelected: false,
+    selectionBlocked: false,
+    actionBlocked: false,
+    filters,
+    params,
+  });
+  const keys = columns?.map((column) => column.key);
+  expect(keys?.slice(0, 5)).toEqual(["selection", "intakeDate", "batchNo", "pi", "status"]);
+  expect(keys?.slice(5, 10)).toEqual(["owner", "roomName", "strainStandard", "quantity", "cardCount"]);
+  expect(keys?.at(-1)).toBe("actions");
+});
 
 describe("IntakeBatchList render isolation", () => {
   afterEach(cleanup);

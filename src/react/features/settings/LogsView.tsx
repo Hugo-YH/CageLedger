@@ -31,21 +31,11 @@ export function LogsView() {
   const shownPage = retained.data ? Math.floor(retained.data.page.offset / shownPageSize) + 1 : page;
   const columns: TableColumnsType<AuditEvent> = [
     {
-      title: "操作记录",
-      dataIndex: "message",
-      key: "message",
-      width: 380,
-      render: (message: string | undefined, item) =>
-        mobile ? (
-          <div className="audit-table-message">
-            <Typography.Text strong>{message || "操作记录"}</Typography.Text>
-            <Typography.Text type="secondary">
-              {item.actorDisplayName || "未记录账号"} · {item.action || "manual"}
-            </Typography.Text>
-          </div>
-        ) : (
-          <CellText text={message || "操作记录"} />
-        ),
+      title: "发生时间",
+      dataIndex: "at",
+      key: "at",
+      width: 196,
+      render: (at: string) => <Typography.Text type="secondary">{formatDateTime(at)}</Typography.Text>,
     },
     {
       hidden: mobile,
@@ -64,12 +54,21 @@ export function LogsView() {
       render: (action: string) => <CellText text={action || "manual"} copyable copyLabel="复制操作类型" />,
     },
     {
-      title: "发生时间",
-      dataIndex: "at",
-      key: "at",
-      width: 196,
-      align: "right",
-      render: (at: string) => <Typography.Text type="secondary">{formatDateTime(at)}</Typography.Text>,
+      title: "操作记录",
+      dataIndex: "message",
+      key: "message",
+      width: 380,
+      render: (message: string | undefined, item) =>
+        mobile ? (
+          <div className="audit-table-message">
+            <Typography.Text strong>{message || "操作记录"}</Typography.Text>
+            <Typography.Text type="secondary">
+              {item.actorDisplayName || "未记录账号"} · {item.action || "manual"}
+            </Typography.Text>
+          </div>
+        ) : (
+          <CellText text={message || "操作记录"} />
+        ),
     },
   ];
   const pages = Math.max(Math.ceil(total / shownPageSize), 1);

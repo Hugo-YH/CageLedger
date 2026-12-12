@@ -73,16 +73,16 @@ export function intakeBatchColumns({
       [
         { key: "intakeDate", label: "接收日期", width: 128 },
         { key: "batchNo", label: "批次号", width: 200 },
+        { key: "pi", label: "项目负责人", width: 136 },
         { key: "status", label: "状态", width: 96 },
-        { key: "intakePurpose", label: "接收用途", width: 120 },
+        { key: "owner", label: "实验负责人", width: 136 },
+        { key: "roomName", label: "房间", width: 96 },
+        { key: "strainStandard", label: "品系", width: 160 },
         { key: "quantity", label: "数量", width: 88 },
         { key: "cardCount", label: "笼卡", width: 96 },
-        { key: "pi", label: "项目负责人", width: 136 },
-        { key: "roomName", label: "房间", width: 96 },
-        { key: "owner", label: "实验负责人", width: 136 },
+        { key: "intakePurpose", label: "接收用途", width: 120 },
         { key: "supplier", label: "购买单位", width: 128 },
         { key: "purchaseOrderNo", label: "采购单号", width: 168 },
-        { key: "strainStandard", label: "品系", width: 160 },
       ] as const
     ).map(({ key, label, width }) => ({
       key,

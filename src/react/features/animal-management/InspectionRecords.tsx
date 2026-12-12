@@ -206,7 +206,7 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
           ) : (
             <>
               <DataTable
-                mobileSummary={["room", "status", "moduleCodes", "creator", "updatedAt", "findings"]}
+                mobileSummary={["room", "moduleCodes", "findings", "status", "creator", "updatedAt"]}
                 className="inspection-table"
                 resizeKey="inspection-records"
                 presentation={presentation}
@@ -228,6 +228,13 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                     dataIndex: "moduleCodes",
                     width: 176,
                     render: (codes: InspectionModuleCode[]) => textCell(codes.map(moduleLabel).join("、")),
+                  },
+                  {
+                    title: "异常",
+                    key: "findings",
+                    width: 88,
+                    align: "right",
+                    render: (_, item) => `${item.findingSummary?.total || 0} 项`,
                   },
                   {
                     title: "状态",
@@ -263,13 +270,6 @@ export function InspectionRecords({ user, navigate }: { user: SessionUser; navig
                     sortOrder: sortOrder("updatedAt"),
                     width: 168,
                     render: formatDate,
-                  },
-                  {
-                    title: "异常",
-                    key: "findings",
-                    width: 88,
-                    align: "right",
-                    render: (_, item) => `${item.findingSummary?.total || 0} 项`,
                   },
                   {
                     title: "操作",

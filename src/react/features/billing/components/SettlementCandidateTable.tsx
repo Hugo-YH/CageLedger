@@ -41,7 +41,7 @@ export const SettlementCandidateTable = memo(function SettlementCandidateTable({
         }}
         pagination={false}
         resizeKey="settlement-candidates"
-        mobileSummary={["pi", "amount", "workflow", "month", "feeType"]}
+        mobileSummary={["pi", "month", "feeType", "amount", "workflow"]}
         rowKey="id"
       />
     </div>

@@ -35,13 +35,13 @@ import { QuantityColumnTitle } from "./QuantityColumnTitle";
 import { QuantityPreviewModal } from "./QuantityPreviewModal";
 
 const EMPTY_SHEETS: QuantitySheetListItem[] = [];
-const monthColumn = { key: "month", label: "月份", width: 104 } as const;
-const iacucColumn = { key: "iacuc", label: "IACUC", width: 112 } as const;
-const remainingColumns = [
-  { key: "roomName", label: "房间", width: 156 },
+const quantityColumns = [
+  { key: "month", label: "月份", width: 80 },
   { key: "pi", label: "负责人", width: 120 },
-  { key: "manager", label: "登记人员", width: 108 },
-  { key: "updatedAt", label: "更新时间", width: 160 },
+  { key: "iacuc", label: "IACUC", width: 96 },
+  { key: "roomName", label: "房间", width: 122 },
+  { key: "manager", label: "登记人员", width: 106 },
+  { key: "updatedAt", label: "更新时间", width: 158 },
 ] as const;
 
 const optionalColumns = { roomName: "房间", manager: "登记人员", updatedAt: "更新时间" };
@@ -128,7 +128,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
           />
         ),
       },
-      ...[monthColumn, iacucColumn, ...remainingColumns].map(({ key, label, width }) => ({
+      ...quantityColumns.map(({ key, label, width }) => ({
         key,
         dataIndex: key,
         width,

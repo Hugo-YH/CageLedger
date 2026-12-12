@@ -105,6 +105,29 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           },
         ]
       : []),
+    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 108 },
+    {
+      key: "pi",
+      title: columnTitle("pi", "项目负责人"),
+      dataIndex: "pi",
+      width: 108,
+      render: (value: string) =>
+        mobile ? (
+          formatPersonNames(value)
+        ) : (
+          <CellText text={formatPersonNames(value) || "-"} copyLabel="复制负责人" copyable={Boolean(value)} />
+        ),
+    },
+    {
+      key: "iacuc",
+      title: columnTitle("iacuc", "IACUC"),
+      width: 96,
+      render: (_: unknown, item: BillingWorkflow) => (
+        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
+          {item.iacucs.join("、") || "-"}
+        </Typography.Paragraph>
+      ),
+    },
     {
       key: "feeType",
       title: mobile ? (
@@ -136,35 +159,22 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           </Dropdown>
         </span>
       ),
-      width: 104,
+      width: 100,
       render: (_: unknown, item: BillingWorkflow) => (
         <FeeTypeTag feeType={item.sourceType === "pi_merged_technical_service" ? "technical_service" : "feeding"} />
       ),
-    },
-    { key: "month", title: columnTitle("month", "结算月份"), dataIndex: "month", width: 108 },
-    {
-      key: "pi",
-      title: columnTitle("pi", "项目负责人"),
-      dataIndex: "pi",
-      width: 120,
-      render: (value: string) =>
-        mobile ? (
-          formatPersonNames(value)
-        ) : (
-          <CellText text={formatPersonNames(value) || "-"} copyLabel="复制负责人" copyable={Boolean(value)} />
-        ),
     },
     {
       key: "totalAmount",
       title: columnTitle("totalAmount", "结算金额"),
       align: "right" as const,
-      width: 110,
+      width: 106,
       render: (_: unknown, item: BillingWorkflow) => formatMoney(item.totalAmount ?? 0),
     },
     {
       key: "progress",
       title: columnTitle("progress", "办理进度"),
-      width: 130,
+      width: 118,
       render: (_: unknown, item: BillingWorkflow) => {
         const showReturns = item.workflowStatus === "statement_archived" || item.workflowStatus === "statement_locked";
         if (!showReturns) {
@@ -188,7 +198,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
     {
       key: "archive",
       title: columnTitle("archive", "归档"),
-      width: 78,
+      width: 76,
       render: (_: unknown, item: BillingWorkflow) => {
         const archived = item.workflowStatus === "statement_locked";
         return (
@@ -197,16 +207,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           </Tag>
         );
       },
-    },
-    {
-      key: "iacuc",
-      title: columnTitle("iacuc", "IACUC"),
-      width: 110,
-      render: (_: unknown, item: BillingWorkflow) => (
-        <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: "展开" }}>
-          {item.iacucs.join("、") || "-"}
-        </Typography.Paragraph>
-      ),
     },
     {
       key: "manager",
@@ -258,7 +258,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
         }}
         pagination={false}
         resizeKey="billing-workflows"
-        mobileSummary={["pi", "totalAmount", "progress", "archive", "month", "feeType"]}
+        mobileSummary={["pi", "month", "feeType", "totalAmount", "progress", "archive"]}
         rowKey="id"
       />
     </div>

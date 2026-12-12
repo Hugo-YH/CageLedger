@@ -186,18 +186,18 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
       render: (value: FeedbackStatus) => <StatusTag tone={STATUS_TONE[value]}>{STATUS_LABEL[value]}</StatusTag>,
     },
     {
-      title: columnTitle("author"),
-      dataIndex: "createdBy",
-      width: 108,
-      render: (value: FeedbackListItem["createdBy"]) => (mobile ? value.name : <CellText text={value.name || "—"} />),
-    },
-    {
       title: columnTitle("syncStatus"),
       dataIndex: "syncStatus",
       width: 104,
       render: (value: FeedbackSyncStatus) => <StatusTag tone={SYNC_TONE[value]}>{SYNC_LABEL[value]}</StatusTag>,
     },
     { title: columnTitle("encounterCount"), dataIndex: "encounterCount", width: 124, align: "right" },
+    {
+      title: columnTitle("author"),
+      dataIndex: "createdBy",
+      width: 108,
+      render: (value: FeedbackListItem["createdBy"]) => (mobile ? value.name : <CellText text={value.name || "—"} />),
+    },
     {
       title: columnTitle("createdAt"),
       dataIndex: "createdAt",
@@ -336,7 +336,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
                 sticky={!mobile && shownSize > 10}
                 mobileRefresh={refreshFeedback}
                 resizeKey="feedback-list"
-                mobileSummary={["content", "status", "number", "module", "createdAt"]}
+                mobileSummary={["content", "number", "module", "status", "createdAt"]}
                 rowKey="id"
                 onRow={(item) => ({ onDoubleClick: () => openDetail(item.id) })}
               />

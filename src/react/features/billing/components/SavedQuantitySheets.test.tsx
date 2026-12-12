@@ -142,9 +142,17 @@ it("puts the IACUC and PI before the month and keeps editing on the same mobile 
       </QueryClientProvider>,
     );
     const columns = state.tableRender.mock.lastCall?.[0] as Array<{ key: string; width?: number }>;
-    expect(columns[0].key).toBe("selection");
-    expect(state.tableRender.mock.lastCall?.[1]).toEqual(["iacuc", "pi", "month", "roomName"]);
-    expect(columns.at(-1)?.key).toBe("actions");
+    expect(columns.map(({ key }) => key)).toEqual([
+      "selection",
+      "month",
+      "pi",
+      "iacuc",
+      "roomName",
+      "manager",
+      "updatedAt",
+      "actions",
+    ]);
+    expect(state.tableRender.mock.lastCall?.[1]).toEqual(["iacuc", "month", "pi", "roomName"]);
     const card = within(screen.getByRole("region", { name: "sheet-1" }));
     expect(card.getByRole("button", { name: "预览" })).toBeEnabled();
     expect(card.getByRole("button", { name: "删除" })).toBeEnabled();

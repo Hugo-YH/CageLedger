@@ -1,6 +1,6 @@
 import type * as Antd from "antd";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { QuarantinePool } from "./QuarantinePool";
@@ -165,6 +165,12 @@ it("keeps mobile selections across pages and selects only eligible rows on the c
     </QueryClientProvider>,
   );
   fireEvent.click(await screen.findByRole("checkbox", { name: "全选当前页待检疫动物" }));
+  const first = screen.getByRole("article", { name: "第 1 条记录" });
+  expect(
+    within(first)
+      .getAllByRole("term")
+      .map((label) => label.textContent),
+  ).toEqual(["接收日期", "课题组", "检疫状态", "数量", "关联检疫批次"]);
   expect(screen.getByRole("checkbox", { name: "选择不可选1" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
   await screen.findByText("批次2");

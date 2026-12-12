@@ -27,13 +27,13 @@ import { intakeBatchColumns } from "./intakeBatchColumns";
 import { ProjectPeopleCopyProvider } from "../../../components/ProjectPeopleCopyButton";
 
 const optionalColumns = {
-  purchaseOrderNo: "采购单号",
-  supplier: "购买单位",
   pi: "项目负责人",
   owner: "实验负责人",
-  strainStandard: "品系",
   roomName: "房间",
+  strainStandard: "品系",
   cardCount: "笼卡张数",
+  supplier: "购买单位",
+  purchaseOrderNo: "采购单号",
 };
 
 type IntakeBatchListProps = {
@@ -336,7 +336,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             }}
             pagination={false}
             resizeKey="intake-batch"
-            mobileSummary={["batchNo", "status", "pi", "roomName", "quantity", "intakeDate"]}
+            mobileSummary={["batchNo", "intakeDate", "pi", "status", "roomName", "quantity"]}
             rowKey="id"
           />
         </div>
