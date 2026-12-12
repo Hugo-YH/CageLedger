@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { Researcher } from "../../../contracts/researchers";
@@ -56,15 +57,17 @@ const person: Researcher = {
 
 function host(children: React.ReactNode) {
   return (
-    <UiProvider>
-      <AntdProvider>{children}</AntdProvider>
-    </UiProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <UiProvider>
+        <AntdProvider>{children}</AntdProvider>
+      </UiProvider>
+    </QueryClientProvider>
   );
 }
 
 beforeEach(() => {
   api.list.mockReset().mockReturnValue({
-    data: { items: [person], departments: [person.department], page: { total: 1 } },
+    data: { items: [person], departments: [person.department], page: { total: 1, limit: 20, offset: 0 } },
     isPending: false,
     isError: false,
     isFetching: false,
@@ -101,6 +104,9 @@ it("lets a room administrator search and view the independent directory without 
   await waitFor(() =>
     expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: "source-account", offset: 0 })),
   );
+  fireEvent.click(screen.getByRole("button", { name: "清除全部筛选" }));
+  expect(screen.getByRole("searchbox", { name: "搜索实验人员" })).toHaveValue("");
+  expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: "", offset: 0 }));
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
   expect(await screen.findByRole("dialog")).toHaveTextContent("source-account");
   expect(screen.queryByRole("button", { name: "保存资料" })).toBeNull();
