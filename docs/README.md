@@ -15,19 +15,20 @@
 
 ## 仓库内资料
 
-| 位置                                                                    | 内容与使用边界                                                                                              |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`contracts/`](contracts/README.md)                                     | 按任务查当前规则、事实来源和验证要求                                                                        |
-| [`archives/`](archives/README.md)                                       | 追溯当时的计划、决策、版本和验收结果                                                                        |
-| `plan/`、`progress/`                                                    | 专项计划与交接记录。旧索引继续指向对应归档，新任务按需要留下记录                                            |
-| `analysis/`                                                             | 专项分析和资料，结合各文件的日期与源码基线阅读                                                              |
-| [数据架构与 SQLite 优化](analysis/2026-12-09-database-architecture.md)  | 数据模型、表关系、迁移保护、恢复验证和性能对照                                                              |
-| [运行日志专项优化](analysis/2026-12-09-runtime-log-optimization.md)     | 反馈同步、写锁、结算及目录请求的日志归因和复测                                                              |
-| [工作台轮询和长尾延迟](analysis/2026-12-12-runtime-log-optimization.md) | 生产请求分布、总览冷热对照、后台故障退避和复测边界                                                          |
-| [移动工作台](contracts/mobile-workspace.md)                             | [路由与角色](analysis/2026-12-12-mobile-coverage.md) · [验证记录](analysis/2026-12-12-mobile-validation.md) |
-| [媒体维护](media/README.md)                                             | 截图采集、原创图示、图注与引用来源的统一维护                                                                |
-| `templates/`                                                            | 按需使用的记录模板                                                                                          |
-| [性能清单](PERFORMANCE_TODO.md)、[演示记录](DEMO_PREP.md)               | 原路径的历史索引                                                                                            |
+| 位置                                                                    | 内容与使用边界                                                                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [`contracts/`](contracts/README.md)                                     | 按任务查当前规则、事实来源和验证要求                                                                          |
+| [`archives/`](archives/README.md)                                       | 追溯当时的计划、决策、版本和验收结果                                                                          |
+| `plan/`、`progress/`                                                    | 专项计划与交接记录。旧索引继续指向对应归档，新任务按需要留下记录                                              |
+| `analysis/`                                                             | 专项分析和资料，结合各文件的日期与源码基线阅读                                                                |
+| [数据架构与 SQLite 优化](analysis/2026-12-09-database-architecture.md)  | 数据模型、表关系、迁移保护、恢复验证和性能对照                                                                |
+| [运行日志专项优化](analysis/2026-12-09-runtime-log-optimization.md)     | 反馈同步、写锁、结算及目录请求的日志归因和复测                                                                |
+| [工作台轮询和长尾延迟](analysis/2026-12-12-runtime-log-optimization.md) | 生产请求分布、总览冷热对照、后台故障退避和复测边界                                                            |
+| [桌面工作台](contracts/desktop-workspace.md)                            | [路由与角色](analysis/2026-12-12-desktop-coverage.md) · [验证记录](analysis/2026-12-12-desktop-validation.md) |
+| [移动工作台](contracts/mobile-workspace.md)                             | [路由与角色](analysis/2026-12-12-mobile-coverage.md) · [验证记录](analysis/2026-12-12-mobile-validation.md)   |
+| [媒体维护](media/README.md)                                             | 截图采集、原创图示、图注与引用来源的统一维护                                                                  |
+| `templates/`                                                            | 按需使用的记录模板                                                                                            |
+| [性能清单](PERFORMANCE_TODO.md)、[演示记录](DEMO_PREP.md)               | 原路径的历史索引                                                                                              |
 
 ## 维护与生成规则
 
