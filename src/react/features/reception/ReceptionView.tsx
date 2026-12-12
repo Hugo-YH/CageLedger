@@ -34,6 +34,7 @@ import {
 import { FilterableColumnTitle } from "../../components/FilterableTableHeader";
 import { ConfirmDialog, PageSkeleton, PageState } from "../../components/WorkspaceUi";
 import { ActionIcon, CommandBar, DataTable, EmptyState, Modal, ModalPresence } from "../../components/ui";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
@@ -45,37 +46,26 @@ import { ReceptionCertificateSourceModal } from "./ReceptionCertificateSourceMod
 
 const selectionLimit = 200;
 const emptyFilterValues: string[] = [];
-const columnDefinitions: Array<{
-  key: ReceptionSortKey | "registrationStatus" | "registeredQuantity" | "certificateCount" | "strain";
-  label: string;
-  width: number;
-}> = [
-  { key: "receiptDate", label: "接收日期", width: 108 },
-  { key: "batchNo", label: "批次编号", width: 144 },
-  { key: "pi", label: "项目负责人", width: 114 },
-  { key: "registrationStatus", label: "合格证状态", width: 104 },
-  { key: "owner", label: "实验负责人", width: 122 },
-  { key: "quantity", label: "预约数量", width: 96 },
-  { key: "registeredQuantity", label: "登记数量", width: 88 },
-  { key: "certificateCount", label: "原件份数", width: 88 },
-  { key: "roomName", label: "房间", width: 96 },
-  { key: "strain", label: "品系", width: 160 },
-  { key: "iacuc", label: "IACUC编号", width: 128 },
-  { key: "projectMatched", label: "项目匹配", width: 120 },
-  { key: "supplier", label: "购买单位", width: 144 },
-  { key: "purchaseOrderNo", label: "采购单号", width: 168 },
-];
+const columnDefinitions = [
+  { key: "receiptDate", label: "接收日期", width: 108, wide: 108 },
+  { key: "purchaseOrderNo", label: "采购单号", width: 104, wide: 130 },
+  { key: "batchNo", label: "批次编号", width: 106, wide: 144 },
+  { key: "pi", label: "项目负责人", width: 106, wide: 118 },
+  { key: "owner", label: "实验负责人", width: 106, wide: 118 },
+  { key: "strain", label: "品系", width: 60, wide: 98 },
+  { key: "quantity", label: "数量", width: 50, wide: 62 },
+  { key: "supplier", label: "购买单位", width: 94, wide: 108 },
+  { key: "registrationStatus", label: "合格证状态", width: 88, wide: 94 },
+] as const;
 const labels = Object.fromEntries(columnDefinitions.map(({ key, label }) => [key, label]));
 const optionalColumns = {
+  purchaseOrderNo: labels.purchaseOrderNo,
   pi: labels.pi,
   owner: labels.owner,
-  certificateCount: labels.certificateCount,
-  roomName: labels.roomName,
   strain: labels.strain,
   supplier: labels.supplier,
-  purchaseOrderNo: labels.purchaseOrderNo,
 };
-const projectLabels: Record<string, string> = { true: "已匹配", false: "未匹配" };
+const mobileSummary = ["batchNo", ...columnDefinitions.map(({ key }) => key).filter((key) => key !== "batchNo")];
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -83,6 +73,7 @@ function errorMessage(error: unknown, fallback: string) {
 
 export function ReceptionView() {
   const isMobile = useIsMobileLayout();
+  const wide = useMediaQuery("(min-width: 1440px)");
   const feedback = useOperationFeedback();
   const { message } = feedback;
   const [offset, setOffset] = useWorkspaceMemory("reception-list:offset", 0);
@@ -177,9 +168,8 @@ export function ReceptionView() {
   const columns: TableProps<ReceptionRecord>["columns"] = [
     {
       key: "selection",
-      fixed: "left",
-      width: 48,
-      minWidth: 48,
+      fixed: "start",
+      width: 40,
       title: (
         <SelectionCheckbox
           aria-label="全选当前页"
@@ -206,37 +196,20 @@ export function ReceptionView() {
         />
       ),
     },
-    ...columnDefinitions.map<ColumnType<ReceptionRecord>>(({ key, label, width }) => {
+    ...columnDefinitions.map<ColumnType<ReceptionRecord>>(({ key, label, width: compact, wide: expanded }) => {
+      const width = wide ? expanded : compact;
       if (key === "registrationStatus")
         return {
           key,
           title: label,
+          fixed: "end",
           width,
-          minWidth: 104,
+          minWidth: compact,
           render: (_, { registrationStatus: status }) => (
             <Tag color={status === "confirmed" ? "green" : status === "stale" ? "gold" : undefined}>
               {status === "confirmed" ? "已确认登记" : status === "stale" ? "待重新核对" : "未确认登记"}
             </Tag>
           ),
-        };
-      if (key === "registeredQuantity")
-        return {
-          key,
-          title: label,
-          width,
-          align: "right",
-          render: (_, { registrationStatus: status, registeredQuantity }) => {
-            if (registeredQuantity == null || (status !== "confirmed" && status !== "stale")) return "—";
-            return status === "stale" ? `${registeredQuantity} 只（待核对）` : `${registeredQuantity} 只`;
-          },
-        };
-      if (key === "certificateCount")
-        return {
-          key,
-          title: label,
-          width,
-          align: "right",
-          render: (_, item) => `${item.certificateCount ?? 0} 份`,
         };
       if (key === "strain")
         return {
@@ -249,7 +222,7 @@ export function ReceptionView() {
       return {
         key,
         width,
-        minWidth: key === "quantity" ? 96 : Math.min(width, 56 + label.length * 14),
+        minWidth: Math.min(compact, 56 + label.length * 14),
         align: key === "quantity" ? "right" : undefined,
         title: (
           <ReceptionColumnTitle
@@ -269,10 +242,6 @@ export function ReceptionView() {
         render: (_: unknown, item: ReceptionRecord) => {
           if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={retained.blocked} />;
           if (key === "quantity") return item.quantity == null ? "—" : `${item.quantity} 只`;
-          if (key === "projectMatched")
-            return (
-              <Tag color={item.projectMatched ? "green" : "gold"}>{item.projectMatched ? "已匹配" : "未匹配"}</Tag>
-            );
           if (key === "receiptDate")
             return item.receiptDateSource === "original" ? (
               <Space orientation="vertical" size={0}>
@@ -282,22 +251,19 @@ export function ReceptionView() {
             ) : (
               item.receiptDates.join("、") || "—"
             );
-          const value =
-            key === "purchaseOrderNo" || key === "orderNo" ? normalizeIntakeOrderIdentifiers(item)[key] : item[key];
+          const value = key === "purchaseOrderNo" ? normalizeIntakeOrderIdentifiers(item).purchaseOrderNo : item[key];
           const text =
             key === "supplier"
               ? abbreviateSupplier(String(value || ""))
               : key === "pi"
                 ? formatPersonNames(String(value || ""))
                 : value;
-          const displayText = String(
-            text === "" || text == null ? (key === "purchaseOrderNo" || key === "orderNo" ? "-" : "—") : text,
-          );
+          const displayText = text || (key === "purchaseOrderNo" ? "-" : "—");
           return (
             <CellText
               text={displayText}
               fullText={key === "supplier" && value ? String(value) : displayText}
-              copyable={Boolean(value) && ["purchaseOrderNo", "orderNo", "batchNo", "iacuc"].includes(key)}
+              copyable={Boolean(value) && (key === "purchaseOrderNo" || key === "batchNo")}
             />
           );
         },
@@ -306,9 +272,9 @@ export function ReceptionView() {
     {
       key: "actions",
       title: "操作",
-      fixed: "right",
-      width: 120,
-      minWidth: 112,
+      fixed: "end",
+      width: wide ? 98 : 96,
+      minWidth: 96,
       render: (_, item) => {
         const confirmed = item.registrationStatus === "confirmed";
         const needsReview = item.registrationStatus === "stale";
@@ -468,12 +434,7 @@ export function ReceptionView() {
                       filters={columnFilters}
                       labels={labels}
                       clearLabel="清空筛选"
-                      valueLabels={Object.fromEntries(
-                        Object.keys(columnFilters).map((key) => [
-                          key,
-                          key === "projectMatched" ? projectLabels : { "": "未填写" },
-                        ]),
-                      )}
+                      valueLabels={Object.fromEntries(Object.keys(columnFilters).map((key) => [key, { "": "未填写" }]))}
                       refreshing={query.isFetching}
                       onFiltersChange={(next) => {
                         setColumnFilters(next);
@@ -484,20 +445,14 @@ export function ReceptionView() {
                   <ProjectPeopleCopyProvider>
                     <DataTable<ReceptionRecord>
                       size={presentation.density}
+                      styles={{ header: { cell: { paddingInline: 4 } }, body: { cell: { paddingInline: 4 } } }}
                       presentation={presentation}
                       rowClassName={(item) => (selectedIds.has(item.id) ? "reception-selected-row" : "")}
                       columns={columns}
                       dataSource={items}
                       rowKey="id"
                       resizeKey="reception-list"
-                      mobileSummary={[
-                        "batchNo",
-                        "receiptDate",
-                        "pi",
-                        "registrationStatus",
-                        "quantity",
-                        "registeredQuantity",
-                      ]}
+                      mobileSummary={mobileSummary}
                       pagination={false}
                       refreshing={isMobile ? query.isFetching : undefined}
                       locale={{
@@ -609,9 +564,7 @@ function ReceptionColumnTitle({
       options={(options.data?.items ?? []).map((option) =>
         column === "purchaseOrderNo"
           ? { ...option, label: normalizeIntakeOrderIdentifiers({ purchaseOrderNo: option.label }).purchaseOrderNo }
-          : column === "projectMatched"
-            ? { ...option, label: projectLabels[option.value] ?? option.label }
-            : option,
+          : option,
       )}
       dateHierarchy={column === "receiptDate" ? "day" : undefined}
       filterable={filterable}

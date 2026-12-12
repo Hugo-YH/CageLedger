@@ -233,7 +233,7 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
       "workflow-center": ["办理进度", "归档", "结算金额", ...(size.width >= 1440 ? ["结算单", "报销单"] : [])],
       "technical-service-saved": ["金额（元）", "状态"],
       "intake-batches": ["项目负责人", "状态"],
-      "reception-list": ["实验负责人", "合格证状态", "预约数量", "登记数量"],
+      "reception-list": ["采购单号", "批次编号", "实验负责人", "品系", "数量", "购买单位", "合格证状态"],
     };
     if (geometry.desktopNavigation && size.width >= 1280 && essential[view]) {
       const action = geometry.columns.find((column) => column.name === "操作");

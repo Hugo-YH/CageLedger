@@ -248,14 +248,49 @@ it("asks for the original source before opening a file picker and keeps the list
 });
 
 it.each([
-  { status: "confirmed" as const, quantity: 12, label: "已确认登记", displayed: "12 只", action: "查看/编辑" },
-  { status: "stale" as const, quantity: 9, label: "待重新核对", displayed: "9 只（待核对）", action: "重新核对" },
-  { status: "unconfirmed" as const, quantity: 0, label: "未确认登记", displayed: "—", action: "合格证识别" },
-  { status: "confirmed" as const, quantity: null, label: "已确认登记", displayed: "—", action: "查看/编辑" },
-  { status: "confirmed" as const, quantity: 0, label: "已确认登记", displayed: "0 只", action: "查看/编辑" },
+  {
+    status: "confirmed" as const,
+    quantity: 6,
+    registeredQuantity: 12,
+    label: "已确认登记",
+    displayed: "6 只",
+    action: "查看/编辑",
+  },
+  {
+    status: "stale" as const,
+    quantity: 6,
+    registeredQuantity: 9,
+    label: "待重新核对",
+    displayed: "6 只",
+    action: "重新核对",
+  },
+  {
+    status: "unconfirmed" as const,
+    quantity: 6,
+    registeredQuantity: null,
+    label: "未确认登记",
+    displayed: "6 只",
+    action: "合格证识别",
+  },
+  {
+    status: "confirmed" as const,
+    quantity: null,
+    registeredQuantity: 3,
+    label: "已确认登记",
+    displayed: "—",
+    action: "查看/编辑",
+  },
+  {
+    status: "confirmed" as const,
+    quantity: 0,
+    registeredQuantity: 4,
+    label: "已确认登记",
+    displayed: "0 只",
+    action: "查看/编辑",
+  },
 ])(
-  "distinguishes reservation fields from registered quantities for $status ($quantity)",
-  async ({ status, quantity, label, displayed, action }) => {
+  "keeps the batch quantity and certificate action for $status ($quantity)",
+  async ({ status, quantity, registeredQuantity, label, displayed, action }) => {
     const previous = vi.mocked(requestJson).getMockImplementation()!;
     vi.mocked(requestJson).mockImplementation(async (url, init) => {
       const result = await previous(url, init);
@@ -266,7 +301,8 @@ it.each([
           {
             ...record,
             registrationStatus: status,
-            registeredQuantity: quantity,
+            quantity,
+            registeredQuantity,
             certificateCount: status === "unconfirmed" ? 0 : 2,
           },
         ],
@@ -274,32 +310,24 @@ it.each([
     });
     render(view());
     await screen.findByText(record.batchNo);
-    expect(screen.getByText("预约数量")).toBeInTheDocument();
-    // Check visible column labels without computing accessible names for every
-    // nested sort/filter control in the Ant Design headers.
     const headers = screen.getAllByRole("columnheader").map((header) => header.textContent ?? "");
-    expect(headers.slice(1, 5)).toEqual(["接收日期", "批次编号", "项目负责人", "合格证状态"]);
-    expect(headers.slice(5, 13)).toEqual([
+    expect(headers.slice(1)).toEqual([
+      "接收日期",
+      "采购单号",
+      "批次编号",
+      "项目负责人",
       "实验负责人",
-      "预约数量",
-      "登记数量",
-      "原件份数",
-      "房间",
       "品系",
-      "IACUC编号",
-      "项目匹配",
+      "数量",
+      "购买单位",
+      "合格证状态",
+      "操作",
     ]);
-    expect(headers.some((text) => text.includes("预约性别"))).toBe(false);
-    expect(headers.some((text) => text.includes("预约规格"))).toBe(false);
-    expect(headers).toEqual(expect.arrayContaining([expect.stringContaining("采购单号")]));
-    expect(headers.some((text) => text.includes("订单编号"))).toBe(false);
     const row = screen.getByText(record.batchNo).closest("tr")!;
     expect(within(row).getByRole("button", { name: action })).toBeEnabled();
     const value = (name: string) => row.cells[headers.indexOf(name)].textContent;
     expect(value("合格证状态")).toBe(label);
-    expect(value("预约数量")).toBe("6 只");
-    expect(value("登记数量")).toBe(displayed);
-    expect(value("原件份数")).toBe(status === "unconfirmed" ? "0 份" : "2 份");
+    expect(value("数量")).toBe(displayed);
   },
 );
 

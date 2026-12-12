@@ -49,7 +49,20 @@ test("reception list uses received batches, previews sources and downloads the r
     await expect(region.getByText(id, { exact: true })).toBeVisible();
     const historicalRow = region.locator("tr", { hasText: id });
     await expect(historicalRow).toContainText("2026-10-30");
-    await expect(historicalRow).toContainText("原记录，待确认");
+    const originalDate = historicalRow.getByText("原记录，待确认", { exact: true });
+    await expect(originalDate).toBeVisible();
+    expect(
+      await originalDate.evaluate(
+        (tag) => tag.getBoundingClientRect().right <= tag.closest("td")!.getBoundingClientRect().right,
+      ),
+    ).toBe(true);
+    const status = historicalRow.getByText("未确认登记", { exact: true });
+    await expect(status).toBeInViewport({ ratio: 1 });
+    expect(
+      await status.evaluate(
+        (tag) => tag.getBoundingClientRect().right <= tag.closest("tr")!.lastElementChild!.getBoundingClientRect().left,
+      ),
+    ).toBe(true);
     await expect(region.getByText(pendingId, { exact: true })).toHaveCount(0);
     await expect(region.getByText("预约旧负责人不能回填", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toHaveCount(0);
@@ -118,6 +131,18 @@ test("reception list uses received batches, previews sources and downloads the r
     await expect(page.getByRole("heading", { name: "接收列表", exact: true })).toBeVisible();
     await expect(page.locator(".ant-mobile-navigation-sheet")).toBeHidden();
     await expect(region.getByText(id, { exact: true })).toBeVisible();
+    const card = region.getByRole("article").filter({ hasText: id });
+    await expect(card.locator("dt")).toHaveText([
+      "接收日期",
+      "采购单号",
+      "项目负责人",
+      "实验负责人",
+      "品系",
+      "数量",
+      "购买单位",
+      "合格证状态",
+    ]);
+    await expect(card.getByText("6 只", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("reception-mobile-390.png"), animations: "disabled" });
     await page.getByRole("button", { name: "导出Excel", exact: true }).click();

@@ -222,13 +222,15 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       "intake-batches": ["接收日期", "批次号", "项目负责人", "状态"],
       "reception-list": [
         "接收日期",
+        "采购单号",
         "批次编号",
         "项目负责人",
-        "合格证状态",
         "实验负责人",
-        "预约数量",
-        "登记数量",
-        "原件份数",
+        "品系",
+        "数量",
+        "购买单位",
+        "合格证状态",
+        "操作",
       ],
       "quarantine-batches": ["接收日期", "到货批次", "课题组", "检疫状态"],
       "animal-inspection-records": ["饲养间", "评估模块", "异常", "状态"],
@@ -256,7 +258,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         await expect(month).toHaveText(/^\d{4}-\d{2}$/);
         expect(await month.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       }
-      if (view === "workflow-center" || view === "billing-quantity-saved") {
+      if (view === "workflow-center" || view === "billing-quantity-saved" || view === "reception-list") {
         await page.setViewportSize({ width: 1440, height: 900 });
         await snap(view, label);
         await page.setViewportSize(viewport);
