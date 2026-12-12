@@ -1,9 +1,9 @@
 import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Alert, Col, Empty, Flex, Row, Statistic, Tag, Typography } from "antd";
+import { Alert, Empty, Flex, Statistic, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { DataQualityColumn, DataQualityFinding, DataQualityParams } from "../../../contracts/dataQuality";
 import { queryKeys } from "../../api/queryKeys";
@@ -13,13 +13,20 @@ import { FilterableColumnTitle } from "../../components/FilterableTableHeader";
 import { formatDateTime, PageSkeleton, PageState, Pager } from "../../components/WorkspaceUi";
 import { ActionButton, CommandBar, DataTable, ModalPresence } from "../../components/ui";
 import { ActionIcon } from "../../components/ui/ActionIcon";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ListViewControls } from "../../components/ui/ListViewControls";
+import { useListPresentation } from "../../components/ui/useListPresentation";
 import { List, Tag as MobileTag } from "antd-mobile";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { DataQualityDetail } from "./components/DataQualityDetail";
 
+const qualityColumns = { code: "问题分类", reviewStatus: "留档分类" };
+const requiredColumns = {};
+
 export function DataQualityView() {
   const mobile = useIsMobileLayout();
+  const triggerPrefix = useId();
   const client = useQueryClient();
   const landscapeControl = useMediaQuery("(min-width: 768px) and (max-height: 500px)");
   const scans = useDataQualityScans();
@@ -30,6 +37,10 @@ export function DataQualityView() {
   const [pageSize, setPageSize] = useState(10);
   const [filters, setFilters] = useState<DataQualityParams["columnFilters"]>({});
   const [sort, setSort] = useState<Pick<DataQualityParams, "sortKey" | "sortDir">>({});
+  const presentation = useListPresentation("data-quality", requiredColumns, filters, {
+    key: sort.sortKey,
+    dir: sort.sortDir,
+  });
   const [detail, setDetail] = useState<{ scanId: string; issueId: string } | null>(null);
   const params = useMemo(
     () => ({
@@ -56,10 +67,12 @@ export function DataQualityView() {
     { title: "待核对", value: scan?.needsReview || 0 },
     { title: "保留历史", value: scan?.retainedHistory || 0 },
   ];
-  function title(column: DataQualityColumn, label: string) {
+  const filtered = Object.values(filters).some((values) => values?.length);
+  const emptyTitle = filtered ? "当前筛选无匹配问题" : "本次留档未发现该核查范围内的关联问题";
+  function title(column: DataQualityColumn) {
     return (
       <FilterableColumnTitle
-        label={label}
+        label={qualityColumns[column]}
         values={filters[column] || []}
         options={retained.data?.filterOptions[column] || []}
         onFilter={(values) => {
@@ -77,10 +90,10 @@ export function DataQualityView() {
     );
   }
   const columns: TableColumnsType<DataQualityFinding> = [
-    { key: "code", title: title("code", "问题分类"), width: 204, render: (_, item) => item.codeLabel },
+    { key: "code", title: title("code"), width: 204, render: (_, item) => item.codeLabel },
     {
       key: "reviewStatus",
-      title: title("reviewStatus", "留档分类"),
+      title: title("reviewStatus"),
       width: 132,
       render: (_, item) =>
         mobile ? (
@@ -113,9 +126,15 @@ export function DataQualityView() {
       key: "actions",
       title: "操作",
       width: 88,
+      minWidth: 72,
       fixed: "right",
       render: (_, item) => (
-        <ActionButton size="small" disabled={retained.blocked} onClick={() => setDetail({ scanId, issueId: item.id })}>
+        <ActionButton
+          id={`${triggerPrefix}-issue-${item.id}`}
+          size="small"
+          disabled={retained.blocked}
+          onClick={() => setDetail({ scanId, issueId: item.id })}
+        >
           查看
         </ActionButton>
       ),
@@ -160,48 +179,60 @@ export function DataQualityView() {
               />
             )}
             <Card>
-              <Flex wrap gap="medium" align="center">
-                <label htmlFor="data-quality-scan">核查留档</label>
-                <Select
-                  id="data-quality-scan"
-                  aria-label="核查留档"
-                  className="data-quality-scan-select"
-                  size={landscapeControl ? "large" : undefined}
-                  value={scanId}
-                  loading={scans.isFetching}
-                  options={(scan && !archives.some((item) => item.id === scan.id) ? [scan, ...archives] : archives).map(
-                    (item) => ({
-                      value: item.id,
-                      label: `${formatDateTime(item.scannedAt)} · ${item.trigger === "upgrade" ? "升级核查" : "离线核查"} · ${item.findingCount} 项`,
-                    }),
-                  )}
-                  onChange={(value) => {
-                    setSelectedScan(value);
-                    setPage(1);
-                    setFilters({});
-                    setSort({});
-                    setDetail(null);
-                  }}
-                />
-                {scans.hasNextPage ? (
-                  <ActionButton
-                    icon={<ActionIcon name="history" />}
-                    loading={scans.isFetchingNextPage}
-                    onClick={() => void scans.fetchNextPage()}
-                  >
-                    加载更早留档
-                  </ActionButton>
-                ) : null}
-              </Flex>
-              {scan ? (
-                <Typography.Paragraph type="secondary" className="data-quality-scope">
-                  核查时间：{formatDateTime(scan.scannedAt)} · 核查人员：{scan.actorName}
-                  <br />
-                  {scan.scope}
-                </Typography.Paragraph>
-              ) : null}
+              <div className="data-quality-overview">
+                <div>
+                  <Flex wrap gap="medium" align="center">
+                    <label htmlFor="data-quality-scan">核查留档</label>
+                    <Select
+                      id="data-quality-scan"
+                      aria-label="核查留档"
+                      className="data-quality-scan-select"
+                      size={landscapeControl ? "large" : undefined}
+                      value={scanId}
+                      loading={scans.isFetching}
+                      options={(scan && !archives.some((item) => item.id === scan.id)
+                        ? [scan, ...archives]
+                        : archives
+                      ).map((item) => ({
+                        value: item.id,
+                        label: `${formatDateTime(item.scannedAt)} · ${item.trigger === "upgrade" ? "升级核查" : "离线核查"} · ${item.findingCount} 项`,
+                      }))}
+                      onChange={(value) => {
+                        setSelectedScan(value);
+                        setPage(1);
+                        setFilters({});
+                        setSort({});
+                        setDetail(null);
+                      }}
+                    />
+                    {scans.hasNextPage ? (
+                      <ActionButton
+                        icon={<ActionIcon name="history" />}
+                        loading={scans.isFetchingNextPage}
+                        onClick={() => void scans.fetchNextPage()}
+                      >
+                        加载更早留档
+                      </ActionButton>
+                    ) : null}
+                  </Flex>
+                  {scan ? (
+                    <Typography.Paragraph type="secondary" className="data-quality-scope">
+                      核查时间：{formatDateTime(scan.scannedAt)} · 核查人员：{scan.actorName}
+                      <br />
+                      {scan.scope}
+                    </Typography.Paragraph>
+                  ) : null}
+                </div>
+                {!mobile && scan && (
+                  <div className="data-quality-counts">
+                    {counts.map((item) => (
+                      <Statistic key={item.title} title={item.title} value={item.value} suffix="项" />
+                    ))}
+                  </div>
+                )}
+              </div>
             </Card>
-            {mobile ? (
+            {mobile && (
               <List className="mobile-settings-counts">
                 {counts.map(({ title, value }) => (
                   <List.Item key={title} extra={`${value} 项`}>
@@ -209,16 +240,6 @@ export function DataQualityView() {
                   </List.Item>
                 ))}
               </List>
-            ) : (
-              <Row gutter={[16, 16]}>
-                {counts.map((item) => (
-                  <Col xs={24} sm={8} key={item.title}>
-                    <Card>
-                      <Statistic title={item.title} value={item.value} suffix="项" />
-                    </Card>
-                  </Col>
-                ))}
-              </Row>
             )}
             <Card>
               {retained.loading ? (
@@ -234,22 +255,38 @@ export function DataQualityView() {
                       action={<Button onClick={() => void list.refetch()}>重试</Button>}
                     />
                   )}
+                  {!mobile && (
+                    <ListViewControls
+                      filters={filters}
+                      labels={qualityColumns}
+                      valueLabels={{
+                        code: Object.fromEntries((scan?.categories ?? []).map(({ value, label }) => [value, label])),
+                        reviewStatus: { needs_review: "待核对", retained_history: "保留历史" },
+                      }}
+                      onFiltersChange={(next) => {
+                        setFilters(next);
+                        setPage(1);
+                      }}
+                      density={presentation.density}
+                      onDensity={presentation.setDensity}
+                      refreshing={list.isFetching}
+                    />
+                  )}
                   <DataTable
                     mobileSummary={["code", "reviewStatus", "summary"]}
                     aria-label="数据核查问题"
                     className="app-data-table"
-                    refreshing={list.isFetching}
+                    refreshing={mobile ? list.isFetching : undefined}
+                    presentation={presentation}
+                    sticky={!mobile && (retained.data?.page.limit || pageSize) > 10}
+                    size={presentation.density}
                     rowKey="id"
                     columns={columns}
                     dataSource={retained.data?.items || []}
                     pagination={false}
                     scroll={{ x: 844 }}
                     resizeKey="data-quality"
-                    locale={{
-                      emptyText: Object.values(filters).some((values) => values?.length)
-                        ? "当前筛选无匹配问题"
-                        : "本次留档未发现该核查范围内的关联问题",
-                    }}
+                    locale={{ emptyText: mobile ? emptyTitle : <EmptyState title={emptyTitle} /> }}
                   />
                   <Pager
                     page={retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page}
@@ -274,6 +311,14 @@ export function DataQualityView() {
             key={`${detail.scanId}:${detail.issueId}`}
             selection={detail}
             onClose={() => setDetail(null)}
+            afterClose={() => {
+              // The card/table breakpoint replaces Ant's original focus target.
+              requestAnimationFrame(() => {
+                if (document.activeElement === document.body) {
+                  document.getElementById(`${triggerPrefix}-issue-${detail.issueId}`)?.focus();
+                }
+              });
+            }}
           />
         ) : null}
       </ModalPresence>

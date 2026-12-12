@@ -20,7 +20,12 @@ const api = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
 
 vi.mock("../../../api/administration", () => ({ useSaveUser: () => api }));
 vi.mock("../../../components/ui", () => ({
-  CommandBar: ({ title }: { title: string }) => <h2>{title}</h2>,
+  CommandBar: ({ title, actions }: { title: string; actions: ReactNode }) => (
+    <>
+      <h2>{title}</h2>
+      {actions}
+    </>
+  ),
 }));
 vi.mock("antd", () => {
   const Input = ({
@@ -30,7 +35,14 @@ vi.mock("antd", () => {
   }: {
     value?: string;
     onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
-  }) => <input {...props} value={value} onChange={onChange} />;
+    type?: string;
+    "aria-label"?: string;
+  }) =>
+    props.type === "search" ? (
+      <input type="search" aria-label={props["aria-label"]} value={value} onChange={onChange} />
+    ) : (
+      <input {...props} value={value} onChange={onChange} />
+    );
   Input.Password = Input;
   return {
     Alert: ({ title, action }: { title: ReactNode; action?: ReactNode }) => (
@@ -127,6 +139,21 @@ function view() {
 describe("user management save boundaries", () => {
   beforeEach(() => api.mutateAsync.mockReset());
   afterEach(cleanup);
+
+  it("preserves an open account draft while narrowing the list by name or phone", () => {
+    render(view());
+    const beta = screen.getByLabelText("账号 beta");
+    fireEvent.change(within(beta).getByDisplayValue("200"), { target: { value: "beta-draft" } });
+    const search = screen.getByLabelText("检索工作人员");
+    fireEvent.change(search, { target: { value: "100" } });
+    expect(beta).not.toBeVisible();
+    fireEvent.change(search, { target: { value: "乙" } });
+    expect(within(beta).getByDisplayValue("beta-draft")).toBeVisible();
+    expect(screen.getByLabelText("账号 alpha")).not.toBeVisible();
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.getByLabelText("账号 alpha")).toBeVisible();
+    expect(api.mutateAsync).not.toHaveBeenCalled();
+  });
 
   it("coalesces a double save, retains another account draft, and preserves expectedUpdatedAt", async () => {
     const pending = deferred();

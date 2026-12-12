@@ -10,8 +10,14 @@ import { useAuditEvents } from "../../api/administration";
 import type { AuditEvent } from "../../api/contracts";
 import { formatDateTime, PageSkeleton, PageState, Pager } from "../../components/WorkspaceUi";
 import { CommandBar, DataTable } from "../../components/ui";
+import { ActionIcon } from "../../components/ui/ActionIcon";
+import { CellText } from "../../components/ui/CellText";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ListRefreshStatus } from "../../components/ui/ListRefreshStatus";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 export function LogsView() {
+  const mobile = useIsMobileLayout();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const query = useAuditEvents(pageSize, (page - 1) * pageSize);
@@ -28,14 +34,34 @@ export function LogsView() {
       title: "操作记录",
       dataIndex: "message",
       key: "message",
-      render: (message: string | undefined, item) => (
-        <div className="audit-table-message">
-          <Typography.Text strong>{message || "操作记录"}</Typography.Text>
-          <Typography.Text type="secondary">
-            {item.actorDisplayName || "未记录账号"} · {item.action || "manual"}
-          </Typography.Text>
-        </div>
-      ),
+      width: 380,
+      render: (message: string | undefined, item) =>
+        mobile ? (
+          <div className="audit-table-message">
+            <Typography.Text strong>{message || "操作记录"}</Typography.Text>
+            <Typography.Text type="secondary">
+              {item.actorDisplayName || "未记录账号"} · {item.action || "manual"}
+            </Typography.Text>
+          </div>
+        ) : (
+          <CellText text={message || "操作记录"} />
+        ),
+    },
+    {
+      hidden: mobile,
+      title: "操作人",
+      key: "actorDisplayName",
+      dataIndex: "actorDisplayName",
+      width: 148,
+      render: (actor: string) => <CellText text={actor || "未记录账号"} />,
+    },
+    {
+      hidden: mobile,
+      title: "操作类型",
+      key: "actionCode",
+      dataIndex: "action",
+      width: 228,
+      render: (action: string) => <CellText text={action || "manual"} copyable copyLabel="复制操作类型" />,
     },
     {
       title: "发生时间",
@@ -50,7 +76,24 @@ export function LogsView() {
   return (
     <section className="workspace-view settings-workspace" data-feature="administration">
       <div className="workspace-body settings-workspace-body">
-        <CommandBar title="操作日志" ariaLabel="操作日志" />
+        <CommandBar
+          title="操作日志"
+          ariaLabel="操作日志"
+          context={!mobile && retained.data ? <ListRefreshStatus active={query.isFetching} /> : null}
+          responsiveActions={
+            mobile
+              ? undefined
+              : [
+                  {
+                    key: "refresh",
+                    label: "刷新日志",
+                    icon: <ActionIcon name="refresh" />,
+                    loading: query.isFetching,
+                    onClick: () => void query.refetch(),
+                  },
+                ]
+          }
+        />
         <Card className="settings-log-card">
           {retained.loading ? (
             <PageSkeleton label="操作日志" variant="table" />
@@ -67,13 +110,14 @@ export function LogsView() {
               )}
               <DataTable
                 mobileSummary={["message", "at"]}
-                refreshing={query.isFetching}
+                refreshing={mobile ? query.isFetching : undefined}
+                sticky={!mobile && shownPageSize > 10}
                 className="app-data-table audit-log-table"
                 columns={columns}
                 dataSource={retained.data?.items || []}
                 rowKey="id"
                 resizeKey="audit-log"
-                locale={{ emptyText: "暂无操作日志" }}
+                locale={{ emptyText: mobile ? "暂无操作日志" : <EmptyState title="暂无操作日志" /> }}
                 pagination={false}
               />
               <Pager

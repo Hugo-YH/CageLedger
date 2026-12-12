@@ -51,9 +51,12 @@ export function UsersView({ currentUser }: { currentUser: SessionUser }) {
   const roomsReady = Boolean(rooms.data) && !rooms.isError;
   return (
     <section className="workspace-view settings-workspace" data-feature="administration">
-      <WorkspaceToolbar ariaLabel="工作人员管理" title="工作人员管理" />
+      <WorkspaceToolbar
+        ariaLabel="工作人员管理"
+        title="工作人员管理"
+        context={<ListRefreshStatus active={users.isFetching} />}
+      />
       <div className="workspace-body settings-workspace-body">
-        <ListRefreshStatus active={users.isFetching} />
         {users.isError ? (
           <Alert
             role="alert"

@@ -74,7 +74,7 @@ export function RoomEditor({
   return (
     <ModalShell
       ariaLabel={draft.name ? "编辑饲养间" : "新增饲养间"}
-      className="settings-editor-modal"
+      className="settings-editor-modal settings-room-editor"
       busy={busy}
       onClose={close}
     >

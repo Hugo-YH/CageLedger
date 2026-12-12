@@ -2,7 +2,7 @@ import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch
 import { List } from "antd-mobile";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { Alert, Card, Flex, Typography } from "antd";
+import { Alert, Card, Flex, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
 
 import {
@@ -52,7 +52,7 @@ export function SystemFeaturesView() {
   const save = useSaveSystemFeatures();
   const [draft, setDraft] = useState<SystemFeatureFlags | null>(null);
   const [baseline, setBaseline] = useState<SystemFeatures | null>(null);
-  const FeatureList = mobile ? List : Flex;
+  const FeatureList = mobile ? List : "div";
   const dirty = Boolean(draft && baseline && !sameFlags(draft, baseline.enabled));
 
   useEffect(() => {
@@ -65,6 +65,7 @@ export function SystemFeaturesView() {
 
   const currentDraft = draft ?? features.data?.enabled ?? DEFAULT_SYSTEM_FEATURE_FLAGS;
   const enabledCount = SYSTEM_FEATURE_KEYS.filter((key) => currentDraft[key]).length;
+  const changed = SYSTEM_FEATURE_KEYS.filter((key) => baseline && currentDraft[key] !== baseline.enabled[key]);
 
   if (features.isPending && !features.data) {
     return (
@@ -102,19 +103,24 @@ export function SystemFeaturesView() {
     if (!latest) return;
     setDraft(latest.enabled);
     setBaseline(latest);
+    setSaveError("");
   }
 
   return (
     <section className="workspace-view settings-workspace system-features-page" data-feature="administration">
-      {saveError ? <Alert showIcon type="error" title={saveError} /> : null}
       <CommandBar
         ariaLabel="业务入口设置"
         title="业务入口设置"
+        sticky={!mobile}
         description="控制业务入口是否显示；关闭入口后，已有记录、历史数据和业务规则仍会保留。"
         context={
-          <Typography.Text type="secondary">
-            已启用 {enabledCount} / {SYSTEM_FEATURE_KEYS.length} 个功能
-          </Typography.Text>
+          <>
+            <Typography.Text type="secondary" aria-live="polite">
+              已启用 {enabledCount} / {SYSTEM_FEATURE_KEYS.length} 个功能
+            </Typography.Text>
+            {changed.length > 0 && !mobile && <Tag color="warning">{changed.length} 项未保存</Tag>}
+            <ListRefreshStatus active={features.isFetching && !save.isPending} />
+          </>
         }
         responsiveActions={[
           {
@@ -149,7 +155,7 @@ export function SystemFeaturesView() {
         }
       />
       <div className="workspace-body settings-workspace-body">
-        <ListRefreshStatus active={features.isFetching && !save.isPending} />
+        {saveError ? <Alert showIcon type="error" title={saveError} /> : null}
         {features.isError ? (
           <Alert
             showIcon
@@ -166,7 +172,7 @@ export function SystemFeaturesView() {
             }
           />
         ) : null}
-        <FeatureList {...(mobile ? { className: "mobile-settings-features" } : { gap: 12, vertical: true })}>
+        <FeatureList className={mobile ? "mobile-settings-features" : "settings-option-grid"}>
           {SYSTEM_FEATURE_KEYS.map((key) => {
             const feature = featureDetails[key];
             const controlId = `system-feature-${key}`;
@@ -198,10 +204,13 @@ export function SystemFeaturesView() {
                 </List.Item>
               );
             return (
-              <Card key={key} size="small">
+              <Card key={key} size="small" className={changed.includes(key) ? "settings-feature-edited" : undefined}>
                 <Flex align="center" gap={16} justify="space-between">
                   {label}
-                  {control}
+                  <Flex align="center" gap={8}>
+                    {changed.includes(key) && <Tag color="warning">{currentDraft[key] ? "待启用" : "待关闭"}</Tag>}
+                    {control}
+                  </Flex>
                 </Flex>
               </Card>
             );

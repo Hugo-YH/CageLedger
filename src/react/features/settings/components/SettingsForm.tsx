@@ -8,7 +8,7 @@ export function SettingsForm({ children, disabled = false }: { children: ReactNo
   const mobile = useIsMobileLayout();
   if (!mobile)
     return (
-      <Form disabled={disabled} className="user-fields-react" layout="vertical" requiredMark={false}>
+      <Form disabled={disabled} className="user-fields-react" layout="vertical">
         {children}
       </Form>
     );

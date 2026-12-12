@@ -5,7 +5,7 @@ import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
-import { Alert, Flex, Radio, Space, Typography, theme } from "antd";
+import { Alert, Flex, Radio, Tag, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
 
 import type {
@@ -133,14 +133,18 @@ export function AssistantSettingsView() {
 
   return (
     <section className="workspace-view settings-workspace" data-feature="administration">
-      {saveError ? <Alert type="error" showIcon title={saveError} /> : null}
       <CommandBar
         ariaLabel="AI 助手设置"
         title="AI 助手设置"
+        sticky={!mobile}
         context={
-          <Typography.Text type="secondary">
-            {settings.data.item.enabled ? (canUse ? "当前账号已获授权" : "当前账号未获授权") : "助手已停用"}
-          </Typography.Text>
+          <>
+            <Typography.Text type="secondary">
+              {settings.data.item.enabled ? (canUse ? "当前账号已获授权" : "当前账号未获授权") : "助手已停用"}
+            </Typography.Text>
+            {dirty && !mobile && <Tag color="warning">修改未保存</Tag>}
+            <ListRefreshStatus active={refreshing && !save.isPending} />
+          </>
         }
         responsiveActions={[
           {
@@ -176,9 +180,9 @@ export function AssistantSettingsView() {
         }
       />
       <div className="workspace-body settings-workspace-body">
-        <ListRefreshStatus active={refreshing && !save.isPending} />
-        <Flex vertical gap={token.marginSM}>
-          {settings.isError ? <Alert type="warning" showIcon title="助手设置刷新失败，当前草稿已保留。" /> : null}
+        {saveError ? <Alert type="error" showIcon title={saveError} /> : null}
+        {settings.isError ? <Alert type="warning" showIcon title="助手设置刷新失败，当前草稿已保留。" /> : null}
+        <div className="settings-option-grid">
           <Card title="启用状态" size="small">
             <Flex align="center" justify="space-between" gap={token.marginSM}>
               <label htmlFor="assistant-settings-enabled">启用 AI 助手</label>
@@ -206,7 +210,7 @@ export function AssistantSettingsView() {
                 />
               ) : (
                 <Radio.Group aria-label="使用权限" name="assistant-access" value={values.accessMode}>
-                  <Space wrap>
+                  <div className="settings-access-options">
                     {accessOptions.map(({ value, label }) => (
                       <Radio
                         key={value}
@@ -217,7 +221,7 @@ export function AssistantSettingsView() {
                         {label}
                       </Radio>
                     ))}
-                  </Space>
+                  </div>
                 </Radio.Group>
               )}
               {selectedMode ? (
@@ -233,8 +237,14 @@ export function AssistantSettingsView() {
                     />
                   ) : (
                     <>
-                      {" "}
-                      <label htmlFor="assistant-settings-users">可使用助手的{accountLabel}</label>
+                      <Flex justify="space-between" align="center" gap={token.marginXS} wrap>
+                        <label htmlFor="assistant-settings-users">可使用助手的{accountLabel}</label>
+                        {eligible && (
+                          <Typography.Text type="secondary" aria-live="polite">
+                            已选 {allowedIds.length} / {eligible.length} 人
+                          </Typography.Text>
+                        )}
+                      </Flex>
                       <Select<string[]>
                         id="assistant-settings-users"
                         aria-label={`可使用助手的${accountLabel}`}
@@ -247,6 +257,8 @@ export function AssistantSettingsView() {
                         loading={users.isFetching}
                         disabled={save.isPending || !eligible || users.isError}
                         status={invalidSelection ? "error" : undefined}
+                        aria-invalid={invalidSelection}
+                        aria-describedby={invalidSelection ? "assistant-settings-users-error" : undefined}
                         onChange={(allowedUserIds) => setDraft({ ...values, allowedUserIds })}
                       />
                     </>
@@ -255,7 +267,9 @@ export function AssistantSettingsView() {
                     <Typography.Text type="danger">{accountLabel}名单加载失败，请刷新后重试。</Typography.Text>
                   ) : null}
                   {invalidSelection ? (
-                    <Typography.Text type="danger">启用时请至少选择一位{accountLabel}。</Typography.Text>
+                    <Typography.Text id="assistant-settings-users-error" type="danger">
+                      启用时请至少选择一位{accountLabel}。
+                    </Typography.Text>
                   ) : null}
                   {eligible && allowedIds.length < values.allowedUserIds.length ? (
                     <Typography.Text type="secondary">不符合当前模式的账号会在保存时移除。</Typography.Text>
@@ -271,12 +285,13 @@ export function AssistantSettingsView() {
                 <Switch
                   id="assistant-settings-all-data"
                   aria-label="普通账号可查询全部业务数据"
+                  aria-describedby="assistant-settings-scope"
                   checked={values.allowAllData}
                   disabled={save.isPending}
                   onChange={(allowAllData) => setDraft({ ...values, allowAllData })}
                 />
               </Flex>
-              <Typography.Text type="secondary">
+              <Typography.Text id="assistant-settings-scope" type="secondary" aria-live="polite">
                 {values.allowAllData
                   ? "获准使用助手的普通账号可查完整业务目录，包括跨饲养间记录。"
                   : "普通账号按已授权饲养间、本人记录和已有业务授权查询。"}
@@ -285,16 +300,16 @@ export function AssistantSettingsView() {
           </Card>
           <Card title="模型状态" size="small">
             <Flex align="center" gap={token.marginSM} wrap>
-              <Typography.Text type={model.configured ? undefined : "warning"}>
+              <Tag color={model.configured ? "success" : "warning"}>
                 {model.configured ? "模型已配置" : "模型未配置"}
-              </Typography.Text>
+              </Tag>
               {model.name ? <Typography.Text code>{model.name}</Typography.Text> : null}
             </Flex>
             {!model.configured ? (
               <Typography.Text type="secondary">模型配置完成后可使用自然语言查询。</Typography.Text>
             ) : null}
           </Card>
-        </Flex>
+        </div>
       </div>
     </section>
   );

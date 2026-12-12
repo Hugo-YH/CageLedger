@@ -110,6 +110,7 @@ export function ModalShell({
   width = "min(1120px, calc(100vw - 32px))",
   children,
   onClose,
+  afterClose,
   busy = false,
 }: {
   ariaLabel: string;
@@ -117,6 +118,7 @@ export function ModalShell({
   width?: number | string;
   children: ReactNode;
   onClose: () => void;
+  afterClose?: () => void;
   busy?: boolean;
 }) {
   const shellRef = useRef<HTMLElement | null>(null);
@@ -134,6 +136,7 @@ export function ModalShell({
   return (
     <Modal
       aria-label={ariaLabel}
+      afterClose={afterClose}
       centered
       closable={false}
       footer={null}

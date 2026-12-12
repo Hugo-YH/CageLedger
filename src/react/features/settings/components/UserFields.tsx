@@ -159,11 +159,12 @@ export function UserFields({
         validateStatus={errors.username ? "error" : undefined}
         htmlFor={`${id}-username`}
         label="登录名"
-        required={creating}
+        required={creating || !mobile}
       >
         <Input
           id={`${id}-username`}
           aria-invalid={Boolean(errors.username)}
+          aria-required
           aria-describedby={errors.username ? `${id}-username_help` : undefined}
           autoComplete="username"
           value={draft.username}
@@ -205,6 +206,7 @@ export function UserFields({
         <Input.Password
           id={`${id}-password`}
           aria-invalid={Boolean(errors.password)}
+          aria-required={creating || undefined}
           aria-describedby={errors.password ? `${id}-password_help` : undefined}
           autoComplete="new-password"
           value={draft.password}
@@ -246,7 +248,7 @@ export function UserFields({
       ) : (
         <p className="muted">系统管理员默认访问全部饲养间。</p>
       )}
-      <SettingsField label="结算流程锁定权限">
+      <SettingsField className="settings-billing-access" label="结算流程锁定权限">
         {mobile ? (
           <MobileCheckbox
             checked={draft.billingLockAllowed}

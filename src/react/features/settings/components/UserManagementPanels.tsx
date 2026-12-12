@@ -1,4 +1,4 @@
-import { Collapse as MobileCollapse, Button as MobileButton, Tag as MobileTag } from "antd-mobile";
+import { AccountPanel } from "./AccountPanel";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import { SettingsField, SettingsForm } from "./SettingsForm";
@@ -7,7 +7,7 @@ import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useEffect, useId, useRef, useState, memo, useCallback, useContext, type ReactNode } from "react";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
-import { Alert, Card, Collapse, Space, Tag, Typography } from "antd";
+import { Alert, Card, Space, Tag, Typography } from "antd";
 
 import type { CageRoom, ManagedUser } from "../../../api/contracts";
 import { useSaveUser } from "../../../api/administration";
@@ -139,102 +139,74 @@ export const UserList = memo(function UserList({
   onRetryRooms?: () => void;
   onDelete: (user: ManagedUser) => void;
 }) {
+  const mobile = useIsMobileLayout();
+  const [search, setSearch] = useState("");
+  const keyword = mobile ? "" : search.trim().toLowerCase();
+  const matches = keyword
+    ? new Set(
+        items
+          .filter((item) =>
+            [item.username, item.displayName, item.phone].some((value) => value?.toLowerCase().includes(keyword)),
+          )
+          .map((item) => item.id),
+      )
+    : null;
   return (
     <Card className="settings-user-list-card">
       <CommandBar
         ariaLabel="账号列表"
         title="账号列表"
         titleSize="section"
+        actions={
+          !mobile && (
+            <Input
+              type="search"
+              allowClear
+              prefix={<ActionIcon name="search" />}
+              aria-label="检索工作人员"
+              placeholder="登录名、姓名或电话"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          )
+        }
         context={
-          <Tag>
-            管理员 {items.filter((item) => item.role === "admin").length} · 房间管理员{" "}
-            {items.filter((item) => item.role === "room_admin").length}
-          </Tag>
+          matches ? (
+            <Tag aria-live="polite">
+              匹配 {matches.size} / {items.length} 个账号
+            </Tag>
+          ) : (
+            <Tag>
+              管理员 {items.filter((item) => item.role === "admin").length} · 房间管理员{" "}
+              {items.filter((item) => item.role === "room_admin").length}
+            </Tag>
+          )
         }
       />
       <div className="mobile-settings-accounts">
+        {matches && !matches.size ? (
+          <Typography.Text type="secondary">没有匹配的账号，请修改或清空检索条件。</Typography.Text>
+        ) : null}
+        {/* Keep editors mounted while searching so drafts and pending writes survive a filter change. */}
         {items.map((item) => (
-          <UserEditor
-            key={item.id}
-            user={item}
-            current={item.id === currentUserId}
-            rooms={rooms}
-            roomsReady={roomsReady}
-            roomsError={roomsError}
-            onRetryRooms={onRetryRooms}
-            onDelete={onDelete}
-          />
+          <div key={item.id} hidden={matches ? !matches.has(item.id) : false}>
+            <UserEditor
+              user={item}
+              current={item.id === currentUserId}
+              rooms={rooms}
+              roomsReady={roomsReady}
+              roomsError={roomsError}
+              onRetryRooms={onRetryRooms}
+              onDelete={onDelete}
+            />
+          </div>
         ))}
       </div>
     </Card>
   );
 });
 
-function UserListLabel({ current, user }: { current: boolean; user: ManagedUser }) {
-  return (
-    <Space size={8} wrap>
-      <Typography.Text strong>{user.displayName}</Typography.Text>
-      <Typography.Text type="secondary">{user.username}</Typography.Text>
-      <Tag color={user.role === "admin" ? "blue" : "default"}>
-        {user.role === "admin" ? "系统管理员" : `${user.roomIds.length} 个授权饲养间`}
-      </Tag>
-      {current ? <Tag color="processing">当前账号</Tag> : null}
-    </Space>
-  );
-}
-
-function AccountPanel({ user, current, children }: { user: ManagedUser; current: boolean; children: ReactNode }) {
-  const mobile = useIsMobileLayout();
-  const [expanded, setExpanded] = useState<string[]>([]);
-  if (mobile)
-    return (
-      <MobileCollapse activeKey={expanded} onChange={setExpanded}>
-        <MobileCollapse.Panel
-          key={user.id}
-          title={
-            <MobileButton
-              fill="none"
-              block
-              className="mobile-settings-account-heading"
-              aria-expanded={expanded.includes(user.id)}
-            >
-              <strong>{user.displayName || user.username}</strong> {user.username}
-              <span>
-                <MobileTag color={user.role === "admin" ? "primary" : "default"} fill="outline">
-                  {user.role === "admin" ? "系统管理员" : `${user.roomIds.length} 个授权饲养间`}
-                </MobileTag>{" "}
-                {current && (
-                  <MobileTag color="primary" fill="outline">
-                    当前账号
-                  </MobileTag>
-                )}
-              </span>
-            </MobileButton>
-          }
-        >
-          <div inert={!expanded.includes(user.id)}>{children}</div>
-        </MobileCollapse.Panel>
-      </MobileCollapse>
-    );
-  return (
-    <Collapse
-      className="settings-user-collapse"
-      classNames={{ header: "settings-user-collapse-header", body: "settings-user-collapse-body" }}
-      activeKey={expanded}
-      onChange={setExpanded}
-      items={[
-        {
-          key: user.id,
-          className: "settings-user-collapse-item",
-          label: <UserListLabel current={current} user={user} />,
-          children,
-        },
-      ]}
-    />
-  );
-}
-
-function UserEditor({
+const UserEditor = memo(function UserEditor({
   user,
   current,
   rooms,
@@ -315,7 +287,7 @@ function UserEditor({
   };
   if (current)
     return (
-      <AccountPanel current={current} user={user}>
+      <AccountPanel current={current} user={user} dirty={dirty}>
         <div ref={editor} className="settings-user-editor">
           {conflictNotice}
           {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
@@ -344,7 +316,7 @@ function UserEditor({
       </AccountPanel>
     );
   return (
-    <AccountPanel current={current} user={user}>
+    <AccountPanel current={current} user={user} dirty={dirty}>
       <div ref={editor} className="settings-user-editor">
         {conflictNotice}
         {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
@@ -373,7 +345,7 @@ function UserEditor({
       </div>
     </AccountPanel>
   );
-}
+});
 
 export function UserCreateForm({
   rooms,

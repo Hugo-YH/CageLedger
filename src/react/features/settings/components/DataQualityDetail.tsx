@@ -70,9 +70,11 @@ const EvidenceContent = memo(function EvidenceContent({ value }: { value: unknow
 export function DataQualityDetail({
   selection,
   onClose,
+  afterClose,
 }: {
   selection: { scanId: string; issueId: string };
   onClose: () => void;
+  afterClose?: () => void;
 }) {
   const query = useDataQualityIssue(selection.scanId, selection.issueId);
   const detail = query.data;
@@ -86,6 +88,7 @@ export function DataQualityDetail({
     <ModalShell
       ariaLabel="核查留档详情"
       className="data-quality-detail-modal"
+      afterClose={afterClose}
       width="min(900px, calc(100vw - 32px))"
       onClose={onClose}
     >

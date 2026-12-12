@@ -5,6 +5,7 @@ import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { Alert, Empty, Space, Tag, Typography } from "antd";
 
 import { sortRoomsByName } from "../../../domain/rooms";
@@ -138,6 +139,7 @@ export function RoomsView({ user }: { user: SessionUser }) {
       <WorkspaceToolbar
         ariaLabel="饲养间与笼架操作"
         title="饲养间与笼架"
+        context={<ListRefreshStatus active={query.isFetching} />}
         responsiveActions={[
           {
             key: "create-rack",
@@ -156,7 +158,6 @@ export function RoomsView({ user }: { user: SessionUser }) {
         }
       />
       <div className="workspace-body settings-workspace-body">
-        <ListRefreshStatus active={query.isFetching} />
         {query.isError ? (
           <Alert
             role="alert"
@@ -265,6 +266,15 @@ const RoomStructureList = memo(function RoomStructureList({
   const canManageRooms = user.role === "admin";
   const mobile = useIsMobileLayout();
   const { rooms: visibleRooms, racks: cageRacks, roomSummaries, rackSummaries } = data;
+  const [search, setSearch] = useState("");
+  const keyword = mobile ? "" : search.trim().toLowerCase();
+  const matches = keyword
+    ? visibleRooms.filter((room) =>
+        [room.name, room.area, room.roomManager, facilityLabel(room.facility)].some((value) =>
+          value?.toLowerCase().includes(keyword),
+        ),
+      )
+    : visibleRooms;
   const racksByRoom = useMemo(() => {
     const groups = new Map<string, CageRack[]>();
     for (const rack of cageRacks) {
@@ -286,92 +296,116 @@ const RoomStructureList = memo(function RoomStructureList({
   return (
     <Card
       className="settings-rooms-card"
+      title={
+        mobile ? undefined : (
+          <Input
+            type="search"
+            allowClear
+            prefix={<ActionIcon name="search" />}
+            className="settings-room-search"
+            aria-label="检索饲养间"
+            placeholder="饲养间、区域、设施或管理员"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        )
+      }
       extra={
         mobile ? (
           <MobileTag color="primary" fill="outline">
             {summary}
           </MobileTag>
         ) : (
-          <Tag color="processing">{summary}</Tag>
+          <Tag color="processing" aria-live="polite">
+            {keyword ? `匹配 ${matches.length} / ${visibleRooms.length} 间` : summary}
+          </Tag>
         )
       }
     >
-      {visibleRooms.length ? (
-        visibleRooms.map((room) => {
-          const roomRacks = racksByRoom.get(room.id) || [];
-          return (
-            <Card key={room.id} className="settings-room-card" size="small" style={{ width: "100%" }}>
-              <div className="settings-room-content">
-                <div className="settings-room-header">
-                  <div>
-                    <Typography.Text strong>{room.name}</Typography.Text>
-                    <Typography.Paragraph type="secondary">
-                      {room.area || "未设置区域"} · {facilityLabel(room.facility)} · 房间管理员：
-                      {room.roomManager || "未设置"}
-                    </Typography.Paragraph>
+      <div className="settings-room-results">
+        {matches.length ? (
+          matches.map((room) => {
+            const roomRacks = racksByRoom.get(room.id) || [];
+            return (
+              <Card key={room.id} className="settings-room-card" size="small" style={{ width: "100%" }}>
+                <div className="settings-room-content">
+                  <div className="settings-room-header">
+                    <div>
+                      <Typography.Text strong className="settings-room-name">
+                        {room.name}
+                      </Typography.Text>
+                      <Typography.Paragraph type="secondary">
+                        {room.area || "未设置区域"} · {facilityLabel(room.facility)} · 房间管理员：
+                        {room.roomManager || "未设置"}
+                      </Typography.Paragraph>
+                    </div>
+                    <Space wrap>
+                      {canManageRooms ? <Button onClick={() => onEditRoom(room)}>编辑房间</Button> : null}
+                      {roomRacks.length > 0 && canEditLayout(user, room.id) ? (
+                        <Button icon={<ActionIcon name="edit" />} onClick={() => onEditLayout(room.id)}>
+                          编辑布局
+                        </Button>
+                      ) : null}
+                      {canManageRooms && visibleRooms.length > 1 ? (
+                        <Button
+                          danger
+                          type="link"
+                          onClick={() => onDelete({ kind: "room", id: room.id, label: room.name })}
+                        >
+                          删除
+                        </Button>
+                      ) : null}
+                    </Space>
                   </div>
-                  <Space wrap>
-                    {canManageRooms ? <Button onClick={() => onEditRoom(room)}>编辑房间</Button> : null}
-                    {roomRacks.length > 0 && canEditLayout(user, room.id) ? (
-                      <Button icon={<ActionIcon name="edit" />} onClick={() => onEditLayout(room.id)}>
-                        编辑布局
-                      </Button>
-                    ) : null}
-                    {canManageRooms && visibleRooms.length > 1 ? (
-                      <Button
-                        danger
-                        type="link"
-                        onClick={() => onDelete({ kind: "room", id: room.id, label: room.name })}
-                      >
-                        删除
-                      </Button>
-                    ) : null}
-                  </Space>
+                  <RoomRacks count={roomRacks.length} roomName={room.name}>
+                    {roomRacks.length ? (
+                      roomRacks.map((rack) => (
+                        <RackRow key={rack.id}>
+                          <div className="settings-rack-description">
+                            <Typography.Text strong>笼架 {rack.index}</Typography.Text>
+                            <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                              {rack.rows} 行 × {rack.cols} 列 · {summaryByRack.get(rack.id)?.slotCount ?? 0} 笼位
+                            </Typography.Paragraph>
+                          </div>
+                          <Space>
+                            <Button onClick={() => onOpenRack({ ...rack }, true)}>编辑</Button>
+                            <Button
+                              danger
+                              type="link"
+                              onClick={() =>
+                                onDelete({
+                                  kind: "rack",
+                                  id: rack.id,
+                                  label: `${room.name} 笼架 ${rack.index}`,
+                                })
+                              }
+                            >
+                              删除
+                            </Button>
+                          </Space>
+                        </RackRow>
+                      ))
+                    ) : (
+                      <Typography.Text type="secondary">当前房间尚未创建笼架。</Typography.Text>
+                    )}
+                  </RoomRacks>
+                  <Button
+                    block
+                    icon={<ActionIcon name="create" />}
+                    onClick={() => onOpenRack(newRackDraft(room, cageRacks), false)}
+                  >
+                    在此房间新增笼架
+                  </Button>
                 </div>
-                <RoomRacks count={roomRacks.length} roomName={room.name}>
-                  {roomRacks.length ? (
-                    roomRacks.map((rack) => (
-                      <RackRow key={rack.id}>
-                        <div>
-                          <Typography.Text strong>笼架 {rack.index}</Typography.Text>
-                          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                            {rack.rows} 行 × {rack.cols} 列 · {summaryByRack.get(rack.id)?.slotCount ?? 0} 笼位
-                          </Typography.Paragraph>
-                        </div>
-                        <Space>
-                          <Button onClick={() => onOpenRack({ ...rack }, true)}>编辑</Button>
-                          <Button
-                            danger
-                            type="link"
-                            onClick={() =>
-                              onDelete({
-                                kind: "rack",
-                                id: rack.id,
-                                label: `${room.name} 笼架 ${rack.index}`,
-                              })
-                            }
-                          >
-                            删除
-                          </Button>
-                        </Space>
-                      </RackRow>
-                    ))
-                  ) : (
-                    <Typography.Text type="secondary">当前房间尚未创建笼架。</Typography.Text>
-                  )}
-                </RoomRacks>
-                <Button block onClick={() => onOpenRack(newRackDraft(room, cageRacks), false)}>
-                  在此房间新增笼架
-                </Button>
-              </div>
-            </Card>
-          );
-        })
-      ) : mobile ? (
-        <MobileEmpty description="当前没有可管理的饲养间。" />
-      ) : (
-        <Empty description="当前没有可管理的饲养间。" />
-      )}
+              </Card>
+            );
+          })
+        ) : mobile ? (
+          <MobileEmpty description="当前没有可管理的饲养间。" />
+        ) : (
+          <Empty description={keyword ? "没有匹配的饲养间，请修改或清空检索条件。" : "当前没有可管理的饲养间。"} />
+        )}
+      </div>
     </Card>
   );
 });

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ChangeEventHandler, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { CageRack, CageRoom } from "../../api/contracts";
@@ -123,15 +123,18 @@ vi.mock("antd", () => {
   const Container = ({
     children,
     extra,
+    title,
     className,
   }: {
     children?: ReactNode;
     extra?: ReactNode;
+    title?: ReactNode;
     className?: string;
   }) => {
     if (className === "settings-rooms-card") api.listRenders();
     return (
       <div className={className}>
+        {title}
         {extra}
         {children}
       </div>
@@ -145,6 +148,15 @@ vi.mock("antd", () => {
       </button>
     ),
     Card: Container,
+    Input: ({
+      value,
+      onChange,
+      "aria-label": label,
+    }: {
+      value: string;
+      onChange: ChangeEventHandler<HTMLInputElement>;
+      "aria-label": string;
+    }) => <input type="search" aria-label={label} value={value} onChange={onChange} />,
     Empty: () => null,
     Space: Container,
     Tag: Container,
@@ -171,6 +183,19 @@ beforeEach(() => {
   api.slots = { data: undefined, isFetching: true, isError: false, refetch: vi.fn() };
 });
 afterEach(cleanup);
+
+it("narrows the visible rooms locally without fetching slots or changing room permissions", () => {
+  const roomAdmin = { ...user, role: "room_admin" as const, roomIds: ["room"] };
+  render(<RoomsView user={roomAdmin} />);
+  const search = screen.getByRole("searchbox", { name: "检索饲养间" });
+  fireEvent.change(search, { target: { value: "8015" } });
+  expect(screen.queryByText("8014")).toBeNull();
+  fireEvent.change(search, { target: { value: "8014" } });
+  expect(screen.getByText("8014")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "编辑房间" })).toBeNull();
+  expect(screen.getByRole("button", { name: "编辑布局" })).toBeEnabled();
+  expect(api.slotIds).toHaveBeenLastCalledWith("");
+});
 
 it("loads slots only for existing rack, retries failure, then preserves the slot delta", async () => {
   const view = render(<RoomsView user={user} />);

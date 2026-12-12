@@ -141,6 +141,16 @@
   --modal-width: 720px;
 }
 
+@media (width >= 768px) and (height <= 500px) {
+  /* Keep the header and actions outside the form's existing scroll region. */
+  .app-modal-root:not(.cl-mobile-overlay) .settings-room-editor[data-ui="modal"] {
+    height: calc(100dvh - var(--space-8));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    padding-block: var(--space-4);
+  }
+}
+
 .quantity-react-preview {
   --modal-width: 1060px;
 }
@@ -301,9 +311,10 @@
 
 .settings-split-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(280px, 0.7fr);
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 488px), 1fr));
+  gap: var(--space-4);
   align-items: start;
+  width: min(100%, 1200px);
 }
 
 .settings-split-layout > * {
@@ -338,7 +349,6 @@
   padding-top: 12px;
 }
 
-.settings-side-panel,
 .settings-side-stack {
   position: sticky;
   top: 16px;
@@ -349,8 +359,68 @@
   gap: 16px;
 }
 
-.user-fields-react {
+[data-feature="administration"] .user-fields-react {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-4);
+  align-items: start;
+}
+
+[data-feature="administration"] .settings-allowance-change {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+}
+
+[data-feature="administration"] .settings-billing-access {
+  grid-column: 1 / -1;
+}
+
+[data-feature="administration"] .settings-room-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+[data-feature="administration"] .settings-import-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+@media (width >= 768px) {
+  [data-feature="administration"] .settings-import-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: var(--space-4);
+    overflow-wrap: anywhere;
+  }
+
+  [data-feature="administration"] .settings-room-search {
+    width: min(100%, 360px);
+    font-weight: 400;
+  }
+
+  [data-feature="administration"] .settings-room-name {
+    font-size: var(--text-lg);
+    line-height: var(--leading-section);
+    overflow-wrap: anywhere;
+  }
+
+  [data-feature="administration"] .settings-rack-description {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+  }
+
+  [data-feature="administration"] .settings-rack-description > :first-child {
+    min-width: 6em;
+  }
 }
 
 .room-access-fieldset {
@@ -434,11 +504,6 @@
 }
 
 @media (width <= 1180px) {
-  .settings-split-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settings-side-panel,
   .settings-side-stack {
     position: static;
   }
@@ -450,7 +515,6 @@
 
 @media (width < 768px) {
   .workflow-filter-bar .command-bar-filters,
-  .user-fields-react,
   .workflow-detail-summary {
     grid-template-columns: 1fr;
   }
@@ -989,7 +1053,36 @@
 }
 
 [data-feature="administration"] .data-quality-scan-select {
-  width: min(100%, 520px);
+  width: min(100%, 420px);
+}
+
+@media (width >= 768px) {
+  [data-feature="administration"] .data-quality-overview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+
+  [data-feature="administration"] .data-quality-overview > :first-child {
+    flex: 2 1 520px;
+    min-width: 0;
+  }
+
+  [data-feature="administration"] .data-quality-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1 1 360px;
+    min-width: 0;
+  }
+
+  [data-feature="administration"] .data-quality-counts > * {
+    padding-inline-start: var(--space-4);
+    border-inline-start: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 [data-feature="administration"] .data-quality-scope {
@@ -1017,6 +1110,35 @@
 .data-quality-detail-modal [data-feature="administration"] .ant-descriptions-item-content {
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+[data-feature="administration"] .settings-option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 408px), 1fr));
+  width: min(100%, 1200px);
+  gap: var(--space-4);
+}
+
+[data-feature="administration"] .settings-option-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="administration"] .settings-feature-edited {
+  border-color: var(--warning-line);
+}
+
+[data-feature="administration"] .settings-access-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@media (width < 768px) {
+  [data-feature="administration"] .settings-option-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 
 [data-feature="administration"].system-features-page .system-feature-label {

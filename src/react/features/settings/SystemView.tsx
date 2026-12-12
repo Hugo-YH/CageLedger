@@ -65,7 +65,7 @@ export function SystemView({ user, navigate }: { user: SessionUser; navigate: (v
   const content = (
     <div className="system-status-page" data-feature="administration" data-ui="system-status-page">
       <SystemStatusToolbar
-        environment={environment.data}
+        environment={environment.isError ? undefined : environment.data}
         info={info}
         isAdmin={user.role === "admin"}
         onCheckUpdate={() => {
@@ -215,6 +215,14 @@ function SystemStatusToolbar({
   );
 }
 
+function RetryRead({ loading, retry }: { loading: boolean; retry: () => void }) {
+  return (
+    <Button icon={<ActionIcon name="refresh" />} loading={loading} onClick={retry} size="small">
+      重新读取
+    </Button>
+  );
+}
+
 function RuntimeDashboard({
   environment,
   performanceHistory,
@@ -229,19 +237,10 @@ function RuntimeDashboard({
       </Card>
     );
   }
-  if (environment.isError || !environment.data) {
+  if (!environment.data) {
     return (
       <Alert
-        action={
-          <Button
-            icon={<ActionIcon name="refresh" />}
-            loading={environment.isFetching}
-            onClick={() => void environment.refetch()}
-            size="small"
-          >
-            重新读取
-          </Button>
-        }
+        action={<RetryRead loading={environment.isFetching} retry={() => void environment.refetch()} />}
         description={environment.error?.message || "未返回运行状态"}
         showIcon
         title="运行状态获取失败"
@@ -281,6 +280,14 @@ function RuntimeDashboard({
         }
       />
 
+      {environment.isError && (
+        <Alert
+          type="warning"
+          showIcon
+          title="运行状态刷新失败，以下为上次读取的结果"
+          description={environment.error.message}
+        />
+      )}
       <div aria-live="polite" className="system-pulse-strip">
         <PulseTile health={overall} icon={<ThunderboltOutlined aria-hidden />} label="服务状态" value={overall.label} />
         <PulseTile health={cache} label="缓存命中率" value={formatPercent(performance.cache.hitRate)} />
@@ -315,19 +322,10 @@ function PerformanceHistoryCard({ history }: { history: ReturnType<typeof useSys
       </Card>
     );
   }
-  if (history.isError || !history.data) {
+  if (!history.data) {
     return (
       <Alert
-        action={
-          <Button
-            icon={<ActionIcon name="refresh" />}
-            loading={history.isFetching}
-            onClick={() => void history.refetch()}
-            size="small"
-          >
-            重新读取
-          </Button>
-        }
+        action={<RetryRead loading={history.isFetching} retry={() => void history.refetch()} />}
         description={history.error?.message || "未返回历史性能记录"}
         showIcon
         title="性能历史读取失败"
@@ -360,6 +358,14 @@ function PerformanceHistoryCard({ history }: { history: ReturnType<typeof useSys
           </Button>
         }
       />
+      {history.isError && (
+        <Alert
+          type="warning"
+          showIcon
+          title="性能历史刷新失败，以下为上次读取的结果"
+          description={history.error.message}
+        />
+      )}
       <div aria-live="polite" className="system-history-summary">
         <Statistic title="已记录周期" value={formatCount(items.length)} />
         <Statistic title="周期内请求" value={formatCount(requestCount)} />

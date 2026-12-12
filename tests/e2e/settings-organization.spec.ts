@@ -38,16 +38,32 @@ test("imports the application summary from project information and finds PI and 
   await page.setViewportSize({ width: 390, height: 844 });
   await openSettingsView(page, "项目负责人管理");
   await expect(page.getByRole("heading", { name: "项目负责人管理", exact: true })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "设置验收负责人", exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "检索项目负责人", exact: true }).fill("设置验收负责人");
+  const mobileRecords = page.locator("main.workspace").getByRole("article");
+  await expect(mobileRecords.filter({ hasText: "设置验收负责人" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "设置验收负责人 的负责人身份", exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 768, height: 900 });
+  const piCell = page.getByRole("cell").filter({ hasText: "设置验收负责人" });
+  await expect(piCell).toBeVisible();
+  await expect(piCell).toHaveText("设置验收负责人");
   await expect(page.getByText("上传 IACUC CSV", { exact: true })).toHaveCount(0);
   await expectWorkspaceTableScroll(page);
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await openSettingsView(page, "历史台账导入");
   await expect(page.getByRole("heading", { name: "历史台账导入", exact: true })).toBeVisible();
   await expect(page.getByText("导入月汇总 Excel", { exact: true })).toBeVisible();
   await expect(page.getByText("导入欠缴汇算 Excel", { exact: true })).toBeVisible();
   await openSettingsView(page, "操作日志");
   await expect(page.getByRole("heading", { name: "操作日志", exact: true })).toBeVisible();
+  await expect(mobileRecords.first()).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 768, height: 900 });
   await expectWorkspaceTableScroll(page);
 });
 

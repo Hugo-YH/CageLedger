@@ -58,6 +58,14 @@ function view() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   api.query = {
     data: item(),
     isError: false,
@@ -94,6 +102,8 @@ it("retains an unsaved draft through a background server update and discards to 
   const quarantine = screen.getByRole("switch", { name: "检疫管理" });
   fireEvent.click(quarantine);
   expect(quarantine).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByText("1 项未保存")).toBeInTheDocument();
+  expect(screen.getByText("待关闭")).toBeInTheDocument();
 
   api.query = { ...api.query, data: item({ intake: false }, "2026-10-15T01:00:00Z") };
   rendered.rerender(view());
@@ -101,6 +111,8 @@ it("retains an unsaved draft through a background server update and discards to 
   expect(quarantine).toHaveAttribute("aria-checked", "false");
 
   fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+  expect(screen.queryByText("1 项未保存")).not.toBeInTheDocument();
+  expect(screen.queryByText("待关闭")).not.toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "笼卡管理" })).toHaveAttribute("aria-checked", "false");
   expect(screen.getByRole("switch", { name: "检疫管理" })).toHaveAttribute("aria-checked", "true");
 });

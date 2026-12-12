@@ -99,6 +99,14 @@ beforeEach(() => {
   api.query = { data: initial, isError: false, isFetching: false, refetch: vi.fn().mockResolvedValue({}) };
   api.save.mutateAsync.mockReset();
   feedback.success.mockClear();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("matchMedia", () => ({ addEventListener() {}, matches: false, removeEventListener() {} }));
 });
 
@@ -122,6 +130,8 @@ it("keeps settings accessible when use is denied and saves only selected active 
   const saveButton = screen.getByRole("button", { name: "保存设置" });
   expect(saveButton).toBeDisabled();
   const admins = screen.getByLabelText("可使用助手的管理员");
+  expect(screen.getByText("修改未保存")).toBeInTheDocument();
+  expect(screen.getByText("已选 0 / 2 人")).toBeInTheDocument();
   expect(
     within(admins)
       .getAllByRole("option")
@@ -130,6 +140,7 @@ it("keeps settings accessible when use is denied and saves only selected active 
   const allowed = within(admins).getByRole<HTMLOptionElement>("option", { name: "另一管理员（other-admin）" });
   allowed.selected = true;
   fireEvent.change(admins);
+  expect(screen.getByText("已选 1 / 2 人")).toBeInTheDocument();
   fireEvent.click(saveButton);
   await waitFor(() =>
     expect(api.save.mutateAsync).toHaveBeenCalledExactlyOnceWith({
@@ -141,6 +152,7 @@ it("keeps settings accessible when use is denied and saves only selected active 
     }),
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled());
+  expect(screen.queryByText("修改未保存")).not.toBeInTheDocument();
 });
 
 it("keeps an unsaved draft through conflicts and discards to the latest available settings", async () => {

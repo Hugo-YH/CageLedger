@@ -72,8 +72,12 @@ async function checkLayout(page: Page, info: TestInfo, name: string, dialog?: Lo
               button && Math.abs(button.getBoundingClientRect().height - expectedHeight) < 0.1,
             );
             const select = element.querySelector<HTMLElement>(".data-quality-scan-select");
+            const picker = select?.querySelector<HTMLElement>('[data-ui="mobile-field-trigger"]');
+            const expectedSelect = options.mobile ? 44 : options.touch ? 40 : 32;
             const selectReady =
-              !select || Math.abs(select.getBoundingClientRect().height - (options.touch ? 40 : 32)) < 0.1;
+              !select ||
+              (Boolean(picker) === options.mobile &&
+                Math.abs((picker ?? select).getBoundingClientRect().height - expectedSelect) < 0.1);
             const body = element.querySelector<HTMLElement>(".modal-shell-body")?.getBoundingClientRect();
             return {
               bounds,
@@ -83,7 +87,7 @@ async function checkLayout(page: Page, info: TestInfo, name: string, dialog?: Lo
               selectReady,
             };
           },
-          { modal: Boolean(dialog), touch },
+          { modal: Boolean(dialog), touch, mobile: width < 768 },
         ),
       )
       .toEqual({ bounds: true, bodyFits: true, pageFits: true, buttonReady: true, selectReady: true });
