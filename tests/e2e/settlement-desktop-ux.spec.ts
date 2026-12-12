@@ -167,15 +167,20 @@ for (const width of [1180, 1440]) {
             exact: true,
           });
           await expect(panel.locator(".ant-table-tbody > tr[data-row-key]").first()).toBeVisible();
-          const geometry = await panel.evaluate(async (element) => {
-            const content = element.querySelector<HTMLElement>(".ant-table-body, .ant-table-content")!;
+          await panel.locator(".ant-table-body, .ant-table-content").evaluate(async (content) => {
             content.scrollLeft = content.scrollWidth - content.clientWidth;
             await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          });
+          const amountHeader = panel.getByRole("columnheader", { name: /金额/ });
+          await amountHeader.hover();
+          await expect(amountHeader.getByRole("button", { name: /筛选/ })).toHaveCSS("opacity", "1");
+          const geometry = await panel.evaluate((element) => {
+            const content = element.querySelector<HTMLElement>(".ant-table-body, .ant-table-content")!;
             const headers = [...element.querySelectorAll<HTMLElement>("thead th")];
             const amount = headers.find((header) => header.innerText.includes("金额"))!;
             const actions = headers.find((header) => header.innerText === "操作")!;
             const text = document.querySelector<HTMLElement>("[aria-label='列表总数']")!;
-            const icon = element.querySelector<HTMLElement>(".filterable-column-title button:last-child .anticon")!;
+            const icon = amount.querySelector<HTMLElement>(".table-filter-button .anticon")!;
             const colors = (target: HTMLElement) => {
               const layers = [];
               for (let node: HTMLElement | null = target; node; node = node.parentElement) {

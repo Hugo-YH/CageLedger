@@ -523,21 +523,20 @@ body:has(
   padding: 0 4px !important;
   color: var(--ant-color-text-secondary);
   border-radius: 4px;
-  opacity: 1;
-  pointer-events: auto;
   transform: none !important;
 }
 
-.app-data-table .filterable-column-title:hover .table-filter-button,
+.app-data-table th:hover .table-filter-button,
 .app-data-table .filterable-column-title:focus-within .table-filter-button,
 .app-data-table .filterable-column-title.is-filtered .table-filter-button,
-.app-data-table .filterable-column-title.is-filter-open .table-filter-button {
+.app-data-table .filterable-column-title.is-filter-open .table-filter-button,
+.app-data-table .table-filter-button.ant-dropdown-open {
   color: var(--primary-text);
-  opacity: 1;
 }
 
 .app-data-table .filterable-column-title.is-filtered .table-filter-button,
-.app-data-table .filterable-column-title.is-filter-open .table-filter-button {
+.app-data-table .filterable-column-title.is-filter-open .table-filter-button,
+.app-data-table .table-filter-button.ant-dropdown-open {
   background: var(--ant-color-primary-bg);
 }
 

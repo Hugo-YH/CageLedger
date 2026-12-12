@@ -704,23 +704,25 @@ button.app-mobile-page-actions-trigger[data-ui="mobile-page-actions"] {
   min-height: 38px;
   padding: 0 !important;
   vertical-align: top;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(4px);
   transition:
     opacity var(--cl-motion-fast) var(--cl-ease-out),
-    transform var(--cl-motion-fast) var(--cl-ease-out),
     color var(--cl-motion-fast) var(--cl-ease-out),
     background-color var(--cl-motion-fast) var(--cl-ease-out);
 }
 
-.filterable-th:hover .table-filter-button,
-.filterable-th:focus-within .table-filter-button,
-.filterable-th.is-filtered .table-filter-button,
-.filterable-th.is-filter-open .table-filter-button {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(0);
+/* Keep the trigger in the layout and tab order. Touch users have no hover step. */
+@media (hover: hover) and (pointer: fine) {
+  th .table-filter-button {
+    opacity: 0;
+  }
+
+  th:hover .table-filter-button,
+  th:has(:focus-visible) .table-filter-button,
+  .table-filter-button[aria-pressed="true"],
+  .table-filter-button[aria-expanded="true"],
+  [data-ui="data-table"] .table-filter-button.ant-dropdown-open {
+    opacity: 1;
+  }
 }
 
 .table-filter-button svg {

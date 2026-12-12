@@ -1,6 +1,7 @@
 import type { Route } from "@playwright/test";
 
-import { expect, openNavigationEntry, test } from "./fixtures";
+import { openAuthenticatedAuditPage } from "./auditSession";
+import { expect, openNavigationEntry, openWorkflowCenter, test } from "./fixtures";
 
 for (const [group, label, columnLabel] of [
   ["笼卡管理", "待接收批次", "项目负责人"],
@@ -29,10 +30,24 @@ for (const [group, label, columnLabel] of [
     await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
     await openNavigationEntry(page, group, label);
     const trigger = page.getByRole("button", { name: `筛选${columnLabel}`, exact: true });
+    const header = page.getByRole("columnheader").filter({ has: trigger });
+    await expect(trigger).toHaveCSS("opacity", "0");
+    const before = await header.boundingBox();
+    await header.hover({ position: { x: 16, y: 2 } });
+    await expect(trigger).toHaveCSS("opacity", "1");
+    expect(await header.boundingBox()).toEqual(before);
+    await page.mouse.move(0, 0);
+    await expect(trigger).toHaveCSS("opacity", "0");
+    await header.getByRole("button", { name: /点击切换排序/ }).focus();
+    await page.keyboard.press("Tab");
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveCSS("opacity", "1");
     await trigger.click();
     const panel = page.getByRole("group", { name: `筛选${columnLabel}选项`, exact: true });
     await expect(panel.getByRole("alert")).toContainText("筛选选项加载失败");
     await expect(panel).not.toContainText("当前列没有可选项");
+    await panel.hover();
+    await expect(trigger).toHaveCSS("opacity", "1");
     await page.screenshot({ path: info.outputPath("filter-error.png"), animations: "disabled" });
     mode = "hold";
     await panel.getByRole("button", { name: "重试", exact: true }).click();
@@ -76,5 +91,21 @@ for (const [group, label, columnLabel] of [
     await expect(panel).toBeHidden();
     await expect(trigger).toHaveAttribute("aria-pressed", "true");
     await expect(trigger).toBeFocused();
+    await trigger.blur();
+    await expect(trigger).toHaveCSS("opacity", "1");
   });
 }
+
+test.describe("touch devices with desktop tables", () => {
+  test.use({ hasTouch: true, viewport: { width: 1180, height: 800 } });
+
+  test("column filters are visible and tappable without hovering", async ({ page }) => {
+    await openAuthenticatedAuditPage(page);
+    await openWorkflowCenter(page);
+    const trigger = page.getByRole("button", { name: "筛选结算月份", exact: true });
+    await expect(trigger).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("button", { name: "筛选费用类型" })).toHaveCSS("opacity", "1");
+    await trigger.tap();
+    await expect(page.getByRole("group", { name: "筛选结算月份选项" })).toBeVisible();
+  });
+});

@@ -289,12 +289,27 @@ test("fee type uses one desktop filter and clears selection without changing the
   await expect(page.getByRole("combobox", { name: "费用类型" })).toHaveCount(0);
   await expect(page.getByText("紧凑", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
+  const feeFilter = page.getByRole("button", { name: "筛选费用类型", exact: true });
+  const monthFilter = month.getByRole("button", { name: "筛选结算月份", exact: true });
+  await expect(feeFilter).toHaveCSS("opacity", "0");
+  await expect(monthFilter).toHaveCSS("opacity", "0");
   await page.screenshot({ path: info.outputPath("default.png"), animations: "disabled" });
+  await month.hover();
+  await expect(monthFilter).toHaveCSS("opacity", "1");
+  await expect(feeFilter).toHaveCSS("opacity", "0");
+  await page.screenshot({ path: info.outputPath("hover-month.png"), animations: "disabled" });
   await page.getByRole("checkbox", { name: "选择 分页负责人 01 2026-08 结算流程", exact: true }).check();
   await expect(toolbar).toContainText("已选 1 项");
-  await page.getByRole("button", { name: "筛选费用类型", exact: true }).click();
-  await page.getByRole("menuitem", { name: "技术服务费", exact: true }).click();
+  await page.getByRole("columnheader", { name: /费用类型/ }).hover();
+  await expect(feeFilter).toHaveCSS("opacity", "1");
+  await expect(monthFilter).toHaveCSS("opacity", "0");
+  await feeFilter.click();
+  const technicalService = page.getByRole("menuitem", { name: "技术服务费", exact: true });
+  await technicalService.hover();
+  await expect(feeFilter).toHaveCSS("opacity", "1");
+  await technicalService.click();
   await expect(page.getByLabel("已应用筛选")).toContainText("费用类型：技术服务费");
+  await expect(feeFilter).toHaveCSS("opacity", "1");
   await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(1);
   await expect(
     page.getByRole("checkbox", { name: "选择 分页负责人 22 2026-08 结算流程", exact: true }),
@@ -302,6 +317,7 @@ test("fee type uses one desktop filter and clears selection without changing the
   await expect(toolbar.getByText(/^已选/)).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "批量锁定" })).toHaveCount(0);
   await page.getByRole("button", { name: "清除列筛选" }).click();
+  await expect(feeFilter).toHaveCSS("opacity", "0");
   await expect(page.getByRole("row").filter({ hasText: "分页负责人" })).toHaveCount(20);
   await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
   await page.getByRole("button", { name: "结算月份，点击切换排序" }).click();
