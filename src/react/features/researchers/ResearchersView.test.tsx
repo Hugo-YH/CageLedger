@@ -213,3 +213,20 @@ it("keeps an edit draft through background refresh and CAS conflict and only rel
   fireEvent.click(screen.getByRole("button", { name: "放弃当前草稿，按最新资料重新编辑" }));
   expect(screen.getByRole("textbox", { name: "手机" })).toHaveValue("13900000002");
 });
+
+it("shows the mobile directory as records and preserves the room administrator's read-only access", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 767px"),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const view = render(host(<ResearchersView user={{ role: "room_admin" } as SessionUser} />));
+  expect(view.container.querySelector('[data-ui="mobile-record-list"]')).not.toBeNull();
+  expect(screen.queryByRole("button", { name: "导入 Excel" })).toBeNull();
+  expect(screen.getByText("source-account")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "查看" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector(".adm-list")).not.toBeNull();
+  expect(dialog).toHaveTextContent("Zhang San");
+  expect(screen.queryByRole("button", { name: "保存资料" })).toBeNull();
+});

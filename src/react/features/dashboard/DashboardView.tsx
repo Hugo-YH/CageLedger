@@ -1,7 +1,8 @@
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ApartmentOutlined, ClockCircleOutlined, InboxOutlined } from "@ant-design/icons";
-import { Alert, Badge, Button, Card, Col, Row, Skeleton, Statistic, Tag, Typography, theme } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Badge, Card, Col, Row, Skeleton, Statistic, Tag, Typography, theme } from "antd";
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { AreaConfig } from "@ant-design/plots/es/components/area";
@@ -12,6 +13,15 @@ import type { DashboardOverviewResponse } from "../../api/dashboardOverview";
 import { useDashboardOverview } from "../../api/dashboardOverview";
 import { formatMoney, PageState } from "../../components/WorkspaceUi";
 import { CommandBar, ListRefreshStatus } from "../../components/ui";
+import {
+  Button as MobileButton,
+  Card as MobileCard,
+  List,
+  Skeleton as MobileSkeleton,
+  Tabs,
+  Tag as MobileTag,
+} from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { WorkspaceView } from "../../state/ui";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
@@ -38,10 +48,15 @@ const RoseChart = memo(function RoseChart(config: RoseConfig) {
 });
 
 function ChartPlaceholder({ height }: { height: number }) {
+  const mobile = useIsMobileLayout();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
     <div aria-busy="true" className="ant-dashboard-chart-loading" style={{ height }}>
-      <Skeleton active={!reducedMotion} paragraph={{ rows: 3, width: "100%" }} title={false} />
+      {mobile ? (
+        <MobileSkeleton.Paragraph animated={!reducedMotion} lineCount={3} />
+      ) : (
+        <Skeleton active={!reducedMotion} paragraph={{ rows: 3, width: "100%" }} title={false} />
+      )}
     </div>
   );
 }
@@ -159,6 +174,7 @@ function DashboardContent({
   failed: boolean;
   retry: () => void;
 }) {
+  const mobile = useIsMobileLayout();
   const { token } = theme.useToken();
   const { colorText, colorTextSecondary, fontSizeSM } = token;
   const chartTheme = useMemo(
@@ -203,13 +219,36 @@ function DashboardContent({
     },
   ];
 
+  function taskLabel(task: (typeof tasks)[number]) {
+    return (
+      task.ariaLabel ??
+      (typeof task.value === "number" ? `查看${task.label}，当前 ${task.value} 项` : `查看${task.label}，暂无统计`)
+    );
+  }
+  const trend = (
+    <IntakeTrend
+      items={intake.trend}
+      unit={intake.trendUnit}
+      batches={intake.batches}
+      animals={intake.animals}
+      chartTheme={chartTheme}
+    />
+  );
   return (
     <section className="workspace-view dashboard-view ant-dashboard-view" data-feature="dashboard">
       <CommandBar
         title="实验动物笼位管理与计费系统"
         description="接收、饲养与结算的运营概览，数据来自笼卡管理、数量统计表与项目负责人结算。"
         ariaLabel="运营工作台"
-        context={<Tag color="blue">{APP_VERSION}</Tag>}
+        context={
+          mobile ? (
+            <MobileTag color="primary" fill="outline">
+              {APP_VERSION}
+            </MobileTag>
+          ) : (
+            <Tag color="blue">{APP_VERSION}</Tag>
+          )
+        }
       />
       <div className="workspace-body dashboard-workspace-body ant-dashboard-body">
         <div className="ant-dashboard-month-bar">
@@ -220,7 +259,7 @@ function DashboardContent({
               ...availableMonths.map((value) => ({ value, label: `${value.slice(0, 4)} 年 ${value.slice(5)} 月` })),
             ]}
             value={month ?? data.month}
-            style={{ width: 160 }}
+            style={{ width: mobile ? "100%" : 160 }}
             onChange={(value) => onMonthChange(value)}
           />
           <Typography.Text type="secondary">当前统计月份：{currentMonth}</Typography.Text>
@@ -238,114 +277,173 @@ function DashboardContent({
             }
           />
         ) : null}
-        <Card className="ant-dashboard-section" size="small" title="待办任务">
-          <Row gutter={[0, { xs: 0, sm: 0, md: 12 }]}>
-            {tasks.map((task) => {
-              const shown = visible(task.view);
-              const isAmount = task.kind === "amount";
-              const action = shown ? (
-                <Typography.Text className="ant-dashboard-task-action">查看详情</Typography.Text>
-              ) : null;
-              const contentClassName = `ant-dashboard-task-content${isAmount ? " is-amount" : ""}`;
-              const content = (
-                <>
-                  <span className="ant-dashboard-task-icon" aria-hidden="true">
-                    {task.icon}
-                  </span>
-                  <span className="ant-dashboard-task-copy">
-                    {isAmount ? (
-                      <>
-                        <span className="ant-dashboard-task-heading">
-                          <Typography.Text title={task.label}>{task.label}</Typography.Text>
-                          {action}
-                        </span>
-                        <Typography.Text className="ant-dashboard-task-amount" title={String(task.value)}>
-                          {task.value}
-                        </Typography.Text>
-                      </>
-                    ) : (
-                      <>
-                        <Typography.Text title={task.label}>{task.label}</Typography.Text>
-                        {action}
-                      </>
-                    )}
-                  </span>
-                  {!isAmount ? (
-                    <Badge
-                      className="ant-dashboard-task-count"
-                      count={task.value}
-                      overflowCount={9999}
-                      showZero
-                      styles={
-                        task.value === 0
-                          ? { indicator: { background: token.colorFillSecondary, color: token.colorTextSecondary } }
-                          : undefined
-                      }
-                    />
-                  ) : null}
-                </>
-              );
-              return (
-                <Col key={task.label} lg={8} md={12} sm={12} xs={24}>
-                  {shown ? (
-                    <Button
-                      aria-label={
-                        task.ariaLabel ??
-                        (typeof task.value === "number"
-                          ? `查看${task.label}，当前 ${task.value} 项`
-                          : `查看${task.label}，暂无统计`)
-                      }
-                      className={`ant-dashboard-task is-${task.tone}`}
-                      classNames={{ content: contentClassName }}
-                      block
-                      type="text"
-                      onClick={() => navigate(task.view)}
-                    >
-                      {content}
-                    </Button>
-                  ) : (
-                    <div className={`ant-dashboard-task is-${task.tone} is-hidden`}>
-                      <span className={contentClassName}>{content}</span>
+        {mobile ? (
+          <>
+            <MobileCard title="待办任务" className="dashboard-mobile-tasks">
+              <List>
+                {tasks.map((task) => {
+                  const shown = visible(task.view);
+                  const amount = task.kind === "amount";
+                  const content = (
+                    <span className={`ant-dashboard-task-content${amount ? " is-amount" : ""}`}>
+                      <span className="ant-dashboard-task-icon" aria-hidden="true">
+                        {task.icon}
+                      </span>
+                      <span className="ant-dashboard-task-copy">
+                        <span className="ant-dashboard-task-heading">{task.label}</span>
+                        {amount && <strong className="ant-dashboard-task-amount">{task.value}</strong>}
+                      </span>
+                      {!amount && <strong>{task.value}</strong>}
+                    </span>
+                  );
+                  return (
+                    <List.Item key={task.view} className={`is-${task.tone}`}>
+                      {shown ? (
+                        <MobileButton
+                          block
+                          fill="none"
+                          className="dashboard-mobile-task"
+                          aria-label={taskLabel(task)}
+                          onClick={() => navigate(task.view)}
+                        >
+                          {content}
+                        </MobileButton>
+                      ) : (
+                        content
+                      )}
+                    </List.Item>
+                  );
+                })}
+              </List>
+            </MobileCard>
+            <MobileCard className="dashboard-mobile-charts">
+              <Tabs defaultActiveKey="intake">
+                <Tabs.Tab key="intake" title="接收动物">
+                  <dl className="dashboard-mobile-counts">
+                    <div>
+                      <dt>接收批次</dt>
+                      <dd>{intake.batches}</dd>
                     </div>
-                  )}
-                </Col>
-              );
-            })}
-          </Row>
-        </Card>
-
-        <Row gutter={[16, 16]}>
-          <Col lg={14} xs={24}>
-            <Card className="ant-dashboard-section" size="small" title="接收动物统计">
-              <Row gutter={[16, 16]}>
-                <Col span={12}>
-                  <Statistic title="接收批次" value={intake.batches} />
-                </Col>
-                <Col span={12}>
-                  <Statistic title="接收只数" value={intake.animals} />
-                </Col>
+                    <div>
+                      <dt>接收只数</dt>
+                      <dd>{intake.animals}</dd>
+                    </div>
+                  </dl>
+                  {trend}
+                </Tabs.Tab>
+                <Tabs.Tab key="strains" title="品系分布">
+                  <StrainDistribution items={intake.strains} chartTheme={chartTheme} />
+                </Tabs.Tab>
+                <Tabs.Tab key="rooms" title="饲养间">
+                  <RoomOverviewCard rooms={rooms} chartTheme={chartTheme} />
+                </Tabs.Tab>
+              </Tabs>
+            </MobileCard>
+            <MobileCard title="饲养费统计">
+              <PiFeeSummary key={data.month} items={pi} />
+            </MobileCard>
+          </>
+        ) : (
+          <>
+            <Card className="ant-dashboard-section" size="small" title="待办任务">
+              <Row gutter={[0, { xs: 0, sm: 0, md: 12 }]}>
+                {tasks.map((task) => {
+                  const shown = visible(task.view);
+                  const isAmount = task.kind === "amount";
+                  const action = shown ? (
+                    <Typography.Text className="ant-dashboard-task-action">查看详情</Typography.Text>
+                  ) : null;
+                  const contentClassName = `ant-dashboard-task-content${isAmount ? " is-amount" : ""}`;
+                  const content = (
+                    <>
+                      <span className="ant-dashboard-task-icon" aria-hidden="true">
+                        {task.icon}
+                      </span>
+                      <span className="ant-dashboard-task-copy">
+                        {isAmount ? (
+                          <>
+                            <span className="ant-dashboard-task-heading">
+                              <Typography.Text title={task.label}>{task.label}</Typography.Text>
+                              {action}
+                            </span>
+                            <Typography.Text className="ant-dashboard-task-amount" title={String(task.value)}>
+                              {task.value}
+                            </Typography.Text>
+                          </>
+                        ) : (
+                          <>
+                            <Typography.Text title={task.label}>{task.label}</Typography.Text>
+                            {action}
+                          </>
+                        )}
+                      </span>
+                      {!isAmount ? (
+                        <Badge
+                          className="ant-dashboard-task-count"
+                          count={task.value}
+                          overflowCount={9999}
+                          showZero
+                          styles={
+                            task.value === 0
+                              ? { indicator: { background: token.colorFillSecondary, color: token.colorTextSecondary } }
+                              : undefined
+                          }
+                        />
+                      ) : null}
+                    </>
+                  );
+                  return (
+                    <Col key={task.label} lg={8} md={12} sm={12} xs={24}>
+                      {shown ? (
+                        <Button
+                          aria-label={taskLabel(task)}
+                          className={`ant-dashboard-task is-${task.tone}`}
+                          classNames={{ content: contentClassName }}
+                          block
+                          type="text"
+                          onClick={() => navigate(task.view)}
+                        >
+                          {content}
+                        </Button>
+                      ) : (
+                        <div className={`ant-dashboard-task is-${task.tone} is-hidden`}>
+                          <span className={contentClassName}>{content}</span>
+                        </div>
+                      )}
+                    </Col>
+                  );
+                })}
               </Row>
-              <IntakeTrend
-                items={intake.trend}
-                unit={intake.trendUnit}
-                batches={intake.batches}
-                animals={intake.animals}
-                chartTheme={chartTheme}
-              />
             </Card>
-          </Col>
-          <Col lg={10} xs={24}>
-            <Card className="ant-dashboard-section" size="small" title="品系分布">
-              <StrainDistribution items={intake.strains} chartTheme={chartTheme} />
+
+            <Row gutter={[16, 16]}>
+              <Col lg={14} xs={24}>
+                <Card className="ant-dashboard-section" size="small" title="接收动物统计">
+                  <Row gutter={[16, 16]}>
+                    <Col span={12}>
+                      <Statistic title="接收批次" value={intake.batches} />
+                    </Col>
+                    <Col span={12}>
+                      <Statistic title="接收只数" value={intake.animals} />
+                    </Col>
+                  </Row>
+                  {trend}
+                </Card>
+              </Col>
+              <Col lg={10} xs={24}>
+                <Card className="ant-dashboard-section" size="small" title="品系分布">
+                  <StrainDistribution items={intake.strains} chartTheme={chartTheme} />
+                </Card>
+              </Col>
+            </Row>
+
+            <RoomOverviewCard rooms={rooms} chartTheme={chartTheme} />
+
+            <Card className="ant-dashboard-section" size="small" title="饲养费统计">
+              <PiFeeSummary key={data.month} items={pi} />
             </Card>
-          </Col>
-        </Row>
-
-        <RoomOverviewCard rooms={rooms} chartTheme={chartTheme} />
-
-        <Card className="ant-dashboard-section" size="small" title="饲养费统计">
-          <PiFeeSummary key={data.month} items={pi} />
-        </Card>
+          </>
+        )}
       </div>
     </section>
   );
@@ -521,6 +619,7 @@ const RoomOverviewCard = memo(function RoomOverviewCard({
   rooms: RoomOverview[];
   chartTheme: DashboardChartTheme;
 }) {
+  const mobile = useIsMobileLayout();
   const [selected, setSelected] = useState("__all__");
   const options = useMemo(
     () => [
@@ -590,14 +689,14 @@ const RoomOverviewCard = memo(function RoomOverviewCard({
     }),
     [chartData, chartTheme, palette, roomColors, selected, selectedColor],
   );
-  return (
-    <Card className="ant-dashboard-section" size="small" title="饲养间笼位统计">
+  const statistics = (
+    <>
       <div className="ant-dashboard-room-toolbar">
         <Select
           aria-label="选择饲养间"
           options={options}
           value={selected}
-          style={{ width: 180 }}
+          style={{ width: mobile ? "100%" : 180 }}
           onChange={setSelected}
         />
         <Typography.Text type="secondary">总笼日 {totalCageDays}</Typography.Text>
@@ -614,11 +713,20 @@ const RoomOverviewCard = memo(function RoomOverviewCard({
           </DashboardChartState>
         </DeferredChart>
       </div>
+    </>
+  );
+  return mobile ? (
+    statistics
+  ) : (
+    <Card className="ant-dashboard-section" size="small" title="饲养间笼位统计">
+      {statistics}
     </Card>
   );
 });
 
 function DashboardSkeleton() {
+  const mobile = useIsMobileLayout();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   return (
     <section
       aria-busy="true"
@@ -636,37 +744,54 @@ function DashboardSkeleton() {
         />
       </div>
       <div aria-hidden="true" className="workspace-body dashboard-workspace-body ant-dashboard-body">
-        <div className="ant-dashboard-month-bar">
-          <Skeleton.Input active size="medium" style={{ width: 160 }} />
-          <Skeleton.Input active size="small" style={{ width: 132 }} />
-        </div>
-        <Card
-          className="ant-dashboard-section"
-          size="small"
-          title={<Skeleton.Input active size="small" style={{ width: 72 }} />}
-        >
-          <Row gutter={[0, { xs: 0, sm: 0, md: 12 }]}>
-            {Array.from({ length: 3 }, (_, index) => (
-              <Col key={index} lg={8} md={12} sm={12} xs={24}>
-                <div className="ant-dashboard-task dashboard-skeleton-task">
-                  <Skeleton.Avatar active shape="square" size="medium" />
-                  <Skeleton active paragraph={{ rows: 1, width: ["72%"] }} title={false} />
-                  <Skeleton.Button active size="small" />
-                </div>
-              </Col>
+        {mobile ? (
+          <>
+            <MobileSkeleton
+              animated={!reducedMotion}
+              style={{ "--width": "100%", "--height": "var(--cl-action-height-mobile)" }}
+            />
+            {[3, 5, 3].map((lines, index) => (
+              <MobileCard key={index}>
+                <MobileSkeleton.Title animated={!reducedMotion} />
+                <MobileSkeleton.Paragraph animated={!reducedMotion} lineCount={lines} />
+              </MobileCard>
             ))}
-          </Row>
-        </Card>
-        <Row gutter={[16, 16]}>
-          <Col lg={14} xs={24}>
+          </>
+        ) : (
+          <>
+            <div className="ant-dashboard-month-bar">
+              <Skeleton.Input active size="medium" style={{ width: 160 }} />
+              <Skeleton.Input active size="small" style={{ width: 132 }} />
+            </div>
+            <Card
+              className="ant-dashboard-section"
+              size="small"
+              title={<Skeleton.Input active size="small" style={{ width: 72 }} />}
+            >
+              <Row gutter={[0, { xs: 0, sm: 0, md: 12 }]}>
+                {Array.from({ length: 3 }, (_, index) => (
+                  <Col key={index} lg={8} md={12} sm={12} xs={24}>
+                    <div className="ant-dashboard-task dashboard-skeleton-task">
+                      <Skeleton.Avatar active shape="square" size="medium" />
+                      <Skeleton active paragraph={{ rows: 1, width: ["72%"] }} title={false} />
+                      <Skeleton.Button active size="small" />
+                    </div>
+                  </Col>
+                ))}
+              </Row>
+            </Card>
+            <Row gutter={[16, 16]}>
+              <Col lg={14} xs={24}>
+                <DashboardSkeletonCard chart />
+              </Col>
+              <Col lg={10} xs={24}>
+                <DashboardSkeletonCard chart />
+              </Col>
+            </Row>
             <DashboardSkeletonCard chart />
-          </Col>
-          <Col lg={10} xs={24}>
             <DashboardSkeletonCard chart />
-          </Col>
-        </Row>
-        <DashboardSkeletonCard chart />
-        <DashboardSkeletonCard chart />
+          </>
+        )}
       </div>
     </section>
   );

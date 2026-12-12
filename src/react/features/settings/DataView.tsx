@@ -1,6 +1,9 @@
+import { SettingsPanel as Card } from "./components/SettingsPanel";
+import { List, Button as MobileButton } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { InboxOutlined } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Card, Space, Statistic, Typography, Upload } from "antd";
+import { Alert, Space, Statistic, Typography, Upload } from "antd";
 import type { UploadProps } from "antd";
 import { useRef, useState } from "react";
 
@@ -16,6 +19,7 @@ import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 type ImportKind = "iacuc" | "monthly" | "arrears";
 
 export function DataView({ user }: { user: SessionUser }) {
+  const mobile = useIsMobileLayout();
   const status = useIacucStatus();
   const { importError, uploading, upload } = useDataImport();
   return (
@@ -36,6 +40,17 @@ export function DataView({ user }: { user: SessionUser }) {
             <PageSkeleton compact label="索引状态" rows={3} variant="detail" />
           ) : status.isError ? (
             <PageState title="索引状态加载失败" retry={() => status.refetch()} />
+          ) : mobile ? (
+            <List className="mobile-settings-status">
+              <List.Item
+                title="已索引记录"
+                description={
+                  status.data?.updatedAt ? `最后更新 ${formatDateTime(status.data.updatedAt)}` : "尚未上传索引"
+                }
+              >
+                {status.data?.count || 0} 条
+              </List.Item>
+            </List>
           ) : (
             <Space orientation="vertical" size={12} style={{ width: "100%" }}>
               <Statistic title="已索引记录" value={status.data?.count || 0} suffix="条" />
@@ -145,6 +160,7 @@ function ImportDragger({
   disabled: boolean;
   onFile: (file?: File) => void;
 }) {
+  const mobile = useIsMobileLayout();
   const props: UploadProps = {
     accept,
     disabled,
@@ -155,6 +171,22 @@ function ImportDragger({
       return Upload.LIST_IGNORE;
     },
   };
+  if (mobile)
+    return (
+      <Upload {...props} className="mobile-settings-import">
+        <MobileButton
+          block
+          color="primary"
+          fill="outline"
+          disabled={disabled}
+          loading={pending}
+          loadingText="正在处理文件"
+          aria-label={label}
+        >
+          <InboxOutlined aria-hidden /> {label}
+        </MobileButton>
+      </Upload>
+    );
   return (
     <Upload.Dragger {...props} aria-label={label} className="data-import-dragger">
       <p className="ant-upload-drag-icon">

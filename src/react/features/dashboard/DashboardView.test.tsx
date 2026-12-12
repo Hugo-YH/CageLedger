@@ -265,3 +265,20 @@ it("preserves strain totals/log values, room color order and selection while res
   expect(latest("rose").data).toBe(data);
   expect(state.mounts).toHaveBeenCalledTimes(3);
 });
+
+it("loads mobile chart tabs on demand and keeps shortcuts available", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 767px"),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const view = render(content());
+  expect(view.container.querySelector(".adm-list")).not.toBeNull();
+  expect(screen.getByRole("tab", { name: "接收动物" })).toHaveAttribute("aria-selected", "true");
+  await waitFor(() => expect(state.mounts).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("img", { name: "品系图" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "品系分布" }));
+  expect(await screen.findByRole("img", { name: "品系图" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /查看待接收批次/ }));
+  expect(navigate).toHaveBeenCalledWith("intake-batches");
+});

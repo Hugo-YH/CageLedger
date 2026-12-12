@@ -443,92 +443,108 @@
     min-height: 56px;
     gap: 8px;
     padding-inline: 16px;
+    justify-content: space-between;
+    flex-wrap: wrap;
   }
 
-  .project-home-nav,
-  [data-feature="project-home"] .project-home-header-actions .ant-btn:not(.ant-btn-primary) {
-    display: none;
+  .project-home-brand {
+    min-height: var(--cl-action-height-mobile);
   }
 
-  .project-home-header-actions {
-    margin-left: auto;
-  }
-
-  .project-section {
+  .project-mobile main {
+    display: grid;
+    gap: 24px;
     width: min(100% - 32px, 620px);
-    padding-block: 48px;
+    margin-inline: auto;
+    padding-block: 24px;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+    scroll-margin-top: 56px;
   }
 
-  .project-hero {
-    grid-template-columns: 1fr;
-    min-height: auto;
-    padding-top: 64px;
+  .project-mobile main > * {
+    min-width: 0;
+    scroll-margin-top: 64px;
   }
 
-  .project-hero h1.ant-typography {
-    font-size: 38px;
+  .project-mobile h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 600;
+    text-wrap: balance;
   }
 
-  .project-hero-copy > .ant-typography {
+  .project-mobile h2 {
+    margin: 0 0 12px;
     font-size: 16px;
+    line-height: 24px;
+    font-weight: 600;
   }
 
-  .project-hero-actions {
-    display: grid !important;
-    grid-template-columns: 1fr 1fr;
+  .project-mobile p,
+  .project-mobile footer {
+    color: var(--app-text-secondary);
+    font-size: 14px;
+    line-height: 22px;
+    margin-block: 8px 16px;
   }
 
-  .project-hero-actions .ant-btn-primary {
-    grid-column: 1 / -1;
+  .project-mobile .project-mobile-icon {
+    color: var(--primary-text);
   }
 
-  .project-hero-actions .ant-btn {
-    width: 100%;
+  .project-mobile-links {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
   }
 
-  .project-hero-panel .ant-card-body,
-  .project-workflow-card .ant-card-body {
-    padding: 20px;
+  .project-mobile main a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--cl-action-height-mobile);
+    min-width: var(--cl-action-height-mobile);
+    flex: 1 1 auto;
   }
 
-  .project-demo {
-    padding: 20px;
+  .project-mobile .project-demo {
+    padding: 4px;
+  }
+
+  .project-demo-head {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .project-demo-head strong {
+    font-size: 16px;
   }
 
   .project-demo-content {
     grid-template-columns: 1fr;
+    margin-top: 16px;
+    gap: 12px;
   }
 
   .project-demo-cages {
-    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 8px;
+  }
+
+  .project-demo-cage {
+    aspect-ratio: auto;
+    min-height: 24px;
   }
 
   .project-demo-ledger {
     align-items: flex-start;
     flex-direction: column;
+    gap: 8px;
   }
 
   .project-demo-ledger > div {
     justify-content: flex-start;
-  }
-
-  .project-capability-card .ant-card-body,
-  .project-resource-card .ant-card-body {
-    min-height: 0;
-  }
-
-  .project-workflow-card .ant-steps {
-    display: grid;
-    gap: 16px;
-  }
-
-  .project-workflow-card .ant-steps-item {
-    min-width: 0;
-  }
-
-  .project-home-footer {
-    width: min(100% - 32px, 620px);
-    align-items: flex-start;
-    flex-direction: column;
   }
 }

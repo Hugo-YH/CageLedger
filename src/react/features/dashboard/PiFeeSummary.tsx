@@ -1,3 +1,6 @@
+import { Empty as MobileEmpty } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { ResponsivePagination } from "../../components/ui/ResponsivePagination";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { formatPersonNames } from "../../../domain/personNames";
 import { Empty, Typography, type TableProps } from "antd";
@@ -53,6 +56,7 @@ const columns: TableProps<PiOverview>["columns"] = [
 ];
 
 export function PiFeeSummary({ items }: { items: PiOverview[] }) {
+  const mobile = useIsMobileLayout();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const filteredItems = useMemo(() => {
@@ -69,6 +73,15 @@ export function PiFeeSummary({ items }: { items: PiOverview[] }) {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);
 
+  const NoData = mobile ? MobileEmpty : Empty;
+  const pagination = {
+    current: currentPage,
+    pageSize: PAGE_SIZE,
+    showSizeChanger: false,
+    showTotal: (total: number) => `共 ${total} 位项目负责人`,
+    total: filteredItems.length,
+    onChange: setPage,
+  };
   return (
     <section aria-label="负责人饲养费统计" className="ant-dashboard-pi-summary">
       <div className="ant-dashboard-pi-toolbar">
@@ -95,27 +108,19 @@ export function PiFeeSummary({ items }: { items: PiOverview[] }) {
       <DataTable<PiOverview>
         className="ant-dashboard-pi-table"
         columns={columns}
-        dataSource={filteredItems}
-        locale={{
-          emptyText: <Empty description={items.length ? "未找到匹配的项目负责人" : "暂无项目负责人统计"} />,
-        }}
-        pagination={
-          filteredItems.length
-            ? {
-                current: currentPage,
-                pageSize: PAGE_SIZE,
-                showSizeChanger: false,
-                showTotal: (total) => `共 ${total} 位项目负责人`,
-                total: filteredItems.length,
-                onChange: setPage,
-              }
-            : false
+        dataSource={
+          mobile ? filteredItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE) : filteredItems
         }
+        locale={{
+          emptyText: <NoData description={items.length ? "未找到匹配的项目负责人" : "暂无项目负责人统计"} />,
+        }}
+        pagination={!mobile && filteredItems.length ? pagination : false}
         rowKey="pi"
         size="small"
         scroll={{ x: "100%" }}
         tableLayout="fixed"
       />
+      {mobile && filteredItems.length > 0 && <ResponsivePagination {...pagination} />}
     </section>
   );
 }

@@ -1,6 +1,8 @@
+import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
-import { Alert, Button, Card, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Space, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
 
@@ -98,6 +100,7 @@ export function PrincipalIdentitiesView({ user }: { user: SessionUser }) {
                 />
               ) : null}
               <DataTable
+                mobileSummary={["pi", "principalType", "freeCageAllowance"]}
                 className="app-data-table"
                 columns={columns}
                 dataSource={visibleRows}

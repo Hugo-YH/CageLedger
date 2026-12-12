@@ -13,6 +13,7 @@ const operationFeedback = vi.hoisted(() => ({
   error: vi.fn(),
   message: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
+vi.mock("../../../hooks/useUnsavedChanges", () => ({ useUnsavedChanges: vi.fn() }));
 vi.mock("../../../hooks/useOperationFeedback", () => ({ useOperationFeedback: () => operationFeedback }));
 
 const api = vi.hoisted(() => ({ mutateAsync: vi.fn() }));

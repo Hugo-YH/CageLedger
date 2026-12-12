@@ -1,3 +1,7 @@
+import { MobileScrollRegion } from "../../components/ui/MobileScrollRegion";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { ResponsiveSelector as Selector } from "../../components/ui/ResponsiveSelector";
+import { List } from "antd-mobile";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PerformanceStagesCard } from "./components/PerformanceStagesCard";
 import {
@@ -11,7 +15,8 @@ import {
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { useState, type ReactNode } from "react";
-import { Alert, Button, Card, Flex, Progress, Segmented, Skeleton, Space, Statistic, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Flex, Progress, Segmented, Skeleton, Space, Statistic, Tag, Typography } from "antd";
 
 import {
   useSystemEnvironment,
@@ -464,7 +469,11 @@ function RequestBreakdownCard({ performance }: { performance: SystemPerformance 
       {items.length === 0 ? (
         <Typography.Text type="secondary">尚无可分析的 HTTP 请求样本。</Typography.Text>
       ) : (
-        <div className="system-request-breakdown-scroll">
+        <MobileScrollRegion
+          className="system-request-breakdown-scroll"
+          label="请求分布对照"
+          hint="左右滑动查看完整表格"
+        >
           <table aria-label="HTTP 请求分布" className="system-request-breakdown-table">
             <thead>
               <tr>
@@ -482,7 +491,7 @@ function RequestBreakdownCard({ performance }: { performance: SystemPerformance 
               ))}
             </tbody>
           </table>
-        </div>
+        </MobileScrollRegion>
       )}
     </Card>
   );
@@ -590,17 +599,28 @@ function DiagnosticCard({
   title: string;
 }) {
   return (
-    <Card
+    <SettingsPanel
       className="system-diagnostic-card"
       extra={extra}
       title={<SectionTitle icon={icon} subtitle={subtitle} title={title} />}
     >
       {children}
-    </Card>
+    </SettingsPanel>
   );
 }
 
 function MetricRows({ items }: { items: Array<[string, string]> }) {
+  const mobile = useIsMobileLayout();
+  if (mobile)
+    return (
+      <List className="mobile-settings-metrics">
+        {items.map(([label, value]) => (
+          <List.Item title={label} key={label}>
+            {value}
+          </List.Item>
+        ))}
+      </List>
+    );
   return (
     <dl className="system-metric-rows">
       {items.map(([label, value]) => (
@@ -615,7 +635,7 @@ function MetricRows({ items }: { items: Array<[string, string]> }) {
 
 function ClientToolsCard() {
   return (
-    <Card className="system-tool-card">
+    <SettingsPanel className="system-tool-card">
       <CommandBar
         ariaLabel="客户端工具"
         description="启用内网 HTTPS 下的摄像头、剪贴板等安全能力。"
@@ -640,7 +660,7 @@ function ClientToolsCard() {
       <Typography.Paragraph type="secondary">
         仅在受控设备上安装 CageLedger 公开根证书。私钥保留在部署端证书管理中，不会包含在下载文件里。
       </Typography.Paragraph>
-    </Card>
+    </SettingsPanel>
   );
 }
 
@@ -651,8 +671,14 @@ function AppearanceCard({
   onThemeChange: (theme: "system" | "light" | "dark") => void;
   theme: "system" | "light" | "dark";
 }) {
+  const mobile = useIsMobileLayout();
+  const options: Array<{ label: string; value: typeof theme }> = [
+    { label: "跟随系统", value: "system" },
+    { label: "浅色", value: "light" },
+    { label: "深色", value: "dark" },
+  ];
   return (
-    <Card
+    <SettingsPanel
       className="system-tool-card"
       title={
         <SectionTitle
@@ -662,18 +688,21 @@ function AppearanceCard({
         />
       }
     >
-      <Segmented
-        aria-label="显示模式"
-        block
-        onChange={(value) => onThemeChange(value as "system" | "light" | "dark")}
-        options={[
-          { label: "跟随系统", value: "system" },
-          { label: "浅色", value: "light" },
-          { label: "深色", value: "dark" },
-        ]}
-        value={theme}
-      />
-    </Card>
+      {mobile ? (
+        <Selector
+          aria-label="显示模式"
+          value={[theme]}
+          options={options}
+          columns={3}
+          showCheckMark={false}
+          onChange={([value]) => {
+            if (value) onThemeChange(value);
+          }}
+        />
+      ) : (
+        <Segmented aria-label="显示模式" block onChange={onThemeChange} options={options} value={theme} />
+      )}
+    </SettingsPanel>
   );
 }
 

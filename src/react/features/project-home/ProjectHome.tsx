@@ -13,8 +13,12 @@ import {
   RightOutlined,
   TagsOutlined,
 } from "@ant-design/icons";
-import { Anchor, Button, Card, Col, Divider, Layout, Row, Space, Steps, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Anchor, Card, Col, Divider, Layout, Row, Space, Steps, Tag, Typography } from "antd";
+import { Card as MobileCard, List, SafeArea, Steps as MobileSteps, Tag as MobileTag } from "antd-mobile";
 import type { ReactNode } from "react";
+
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 import { PROJECT_METADATA, PROJECT_RESOURCE_LINKS } from "./projectMetadata";
 
@@ -75,6 +79,8 @@ const anchorItems = [
 ];
 
 export function ProjectHome() {
+  const mobile = useIsMobileLayout();
+  if (mobile) return <MobileProjectHome />;
   return (
     <Layout className="project-home" data-feature="project-home">
       <header className="project-home-header">
@@ -202,7 +208,93 @@ function SectionHeading({ eyebrow, title, detail }: { eyebrow: string; title: st
   );
 }
 
-function ProductScene() {
+function MobileProjectHome() {
+  return (
+    <div data-feature="project-home" className="project-home project-mobile">
+      <SafeArea position="top" />
+      <header className="project-home-header">
+        <a className="project-home-brand" href="#overview">
+          <img alt="" src="/cageledger-icon.svg" />
+          <span>{PROJECT_METADATA.name}</span>
+        </a>
+        <MobileTag>v{PROJECT_METADATA.version}</MobileTag>
+      </header>
+      <main id="overview">
+        <div className="project-hero-copy">
+          <h1>{PROJECT_METADATA.productName}</h1>
+          <p>{PROJECT_METADATA.summary}</p>
+          <div className="project-mobile-links">
+            <Button icon={<ActionIcon name="enter" />} href="/app" type="primary">
+              进入系统
+            </Button>
+            <Button icon={<ActionIcon name="document" />} href={PROJECT_METADATA.docsUrl}>
+              查看文档
+            </Button>
+          </div>
+        </div>
+        <MobileCard>
+          <ProductScene mobile />
+        </MobileCard>
+        <section id="capabilities">
+          <h2>核心能力</h2>
+          <List>
+            {capabilityItems.map((item) => (
+              <List.Item
+                key={item.title}
+                prefix={
+                  <span aria-hidden className="project-mobile-icon">
+                    {item.icon}
+                  </span>
+                }
+                description={item.detail}
+              >
+                {item.title}
+              </List.Item>
+            ))}
+          </List>
+        </section>
+        <section id="workflow">
+          <h2>工作流程</h2>
+          <MobileCard>
+            <MobileSteps direction="vertical" current={-1}>
+              {workflowItems.map((item) => (
+                <MobileSteps.Step key={item.title} title={item.title} description={item.content} />
+              ))}
+            </MobileSteps>
+          </MobileCard>
+        </section>
+        <section id="resources">
+          <h2>文档、版本与部署资源</h2>
+          <List>
+            {PROJECT_RESOURCE_LINKS.map((item) => (
+              <List.Item key={item.title} description={item.description} arrowIcon={<RightOutlined aria-hidden />}>
+                <a href={item.href} target="_blank" rel="noreferrer">
+                  {item.title}
+                </a>
+              </List.Item>
+            ))}
+          </List>
+        </section>
+        <footer>
+          <div>{PROJECT_METADATA.organization}</div>
+          <div className="project-mobile-links">
+            <a href={PROJECT_METADATA.repositoryUrl} target="_blank" rel="noreferrer">
+              Gitea
+            </a>
+            <a href={PROJECT_METADATA.docsUrl}>文档</a>
+            <a href={PROJECT_METADATA.releasesUrl} target="_blank" rel="noreferrer">
+              Release
+            </a>
+          </div>
+        </footer>
+      </main>
+      <SafeArea position="bottom" />
+    </div>
+  );
+}
+
+function ProductScene({ mobile = false }: { mobile?: boolean }) {
+  const Label = mobile ? MobileTag : Tag;
   return (
     <div aria-label="CageLedger 运营闭环示意" className="project-demo" role="img">
       <div className="project-demo-head">
@@ -210,9 +302,15 @@ function ProductScene() {
           <span className="project-eyebrow">运营闭环示意</span>
           <strong>接收、饲养到单据跟踪</strong>
         </div>
-        <Tag color="success" icon={<CheckCircleFilled />} variant="filled">
-          本地受控
-        </Tag>
+        {mobile ? (
+          <MobileTag color="success" fill="outline">
+            本地受控
+          </MobileTag>
+        ) : (
+          <Tag color="success" icon={<CheckCircleFilled />} variant="filled">
+            本地受控
+          </Tag>
+        )}
       </div>
 
       <div className="project-demo-content">
@@ -259,10 +357,10 @@ function ProductScene() {
       <div className="project-demo-ledger">
         <span>统一业务键</span>
         <div>
-          <Tag>IACUC</Tag>
-          <Tag>数量统计</Tag>
-          <Tag>结算单</Tag>
-          <Tag>报销登记</Tag>
+          <Label>IACUC</Label>
+          <Label>数量统计</Label>
+          <Label>结算单</Label>
+          <Label>报销登记</Label>
         </div>
       </div>
     </div>

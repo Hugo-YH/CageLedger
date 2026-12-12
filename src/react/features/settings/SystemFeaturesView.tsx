@@ -1,4 +1,6 @@
 import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
+import { List } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { Alert, Card, Flex, Typography } from "antd";
 import { useEffect, useState } from "react";
@@ -43,12 +45,14 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 export function SystemFeaturesView() {
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const [saveError, setSaveError] = useState("");
   const features = useSystemFeatures();
   const save = useSaveSystemFeatures();
   const [draft, setDraft] = useState<SystemFeatureFlags | null>(null);
   const [baseline, setBaseline] = useState<SystemFeatures | null>(null);
+  const FeatureList = mobile ? List : Flex;
   const dirty = Boolean(draft && baseline && !sameFlags(draft, baseline.enabled));
 
   useEffect(() => {
@@ -162,35 +166,47 @@ export function SystemFeaturesView() {
             }
           />
         ) : null}
-        <Flex gap={12} vertical>
+        <FeatureList {...(mobile ? { className: "mobile-settings-features" } : { gap: 12, vertical: true })}>
           {SYSTEM_FEATURE_KEYS.map((key) => {
             const feature = featureDetails[key];
             const controlId = `system-feature-${key}`;
             const descriptionId = `${controlId}-description`;
+            const label = (
+              <label className="system-feature-label" htmlFor={controlId}>
+                <Typography.Text strong>{feature.name}</Typography.Text>
+                <Typography.Text id={descriptionId} type="secondary">
+                  {feature.description}
+                </Typography.Text>
+              </label>
+            );
+            const control = (
+              <Switch
+                aria-label={feature.name}
+                aria-describedby={descriptionId}
+                checked={currentDraft[key]}
+                disabled={save.isPending}
+                id={controlId}
+                onChange={(checked) =>
+                  setDraft((previous) => ({ ...(previous ?? DEFAULT_SYSTEM_FEATURE_FLAGS), [key]: checked }))
+                }
+              />
+            );
+            if (mobile)
+              return (
+                <List.Item key={key} extra={control}>
+                  {label}
+                </List.Item>
+              );
             return (
               <Card key={key} size="small">
                 <Flex align="center" gap={16} justify="space-between">
-                  <label className="system-feature-label" htmlFor={controlId}>
-                    <Typography.Text strong>{feature.name}</Typography.Text>
-                    <Typography.Text id={descriptionId} type="secondary">
-                      {feature.description}
-                    </Typography.Text>
-                  </label>
-                  <Switch
-                    aria-label={feature.name}
-                    aria-describedby={descriptionId}
-                    checked={currentDraft[key]}
-                    disabled={save.isPending}
-                    id={controlId}
-                    onChange={(checked) =>
-                      setDraft((previous) => ({ ...(previous ?? DEFAULT_SYSTEM_FEATURE_FLAGS), [key]: checked }))
-                    }
-                  />
+                  {label}
+                  {control}
                 </Flex>
               </Card>
             );
           })}
-        </Flex>
+        </FeatureList>
       </div>
     </section>
   );

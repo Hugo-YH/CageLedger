@@ -1,3 +1,4 @@
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { Alert, Space, Table, Typography } from "antd";
 import type { CageSlot } from "../../../api/contracts";
@@ -21,6 +22,7 @@ export function ManualSlotFields({
   duplicates: Set<string>;
   onChange: (key: string, value: string) => void;
 }) {
+  const mobile = useIsMobileLayout();
   const saved = new Set(existingSlots.map(slotKey));
   const slotsByRow = new Map<number, CageSlot[]>();
   for (const slot of slots) {
@@ -61,7 +63,7 @@ export function ManualSlotFields({
                   aria-label={`第 ${slot.row} 行第 ${slot.col} 列笼位编号`}
                   aria-invalid={duplicate}
                   status={duplicate ? "error" : undefined}
-                  size="small"
+                  size={mobile ? undefined : "small"}
                   value={manualCodes[key] ?? ""}
                   onChange={(event) => onChange(key, event.target.value)}
                 />

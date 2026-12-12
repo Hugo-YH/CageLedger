@@ -1,5 +1,7 @@
+import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { Fragment, useState } from "react";
-import { Alert, Button, Card, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 
 import { queryKeys } from "../../api/queryKeys";
@@ -64,6 +66,7 @@ export function LogsView() {
                 />
               )}
               <DataTable
+                mobileSummary={["message", "at"]}
                 refreshing={query.isFetching}
                 className="app-data-table audit-log-table"
                 columns={columns}

@@ -1,7 +1,13 @@
+import { Collapse as MobileCollapse, Button as MobileButton, Tag as MobileTag } from "antd-mobile";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
+import { SettingsField, SettingsForm } from "./SettingsForm";
+import { SettingsPanel } from "./SettingsPanel";
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useEffect, useId, useRef, useState, memo, useCallback, useContext, type ReactNode } from "react";
-import { Alert, Button, Card, Collapse, Form, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Card, Collapse, Space, Tag, Typography } from "antd";
 
 import type { CageRoom, ManagedUser } from "../../../api/contracts";
 import { useSaveUser } from "../../../api/administration";
@@ -10,6 +16,8 @@ import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import {
   UserSaveActionContext,
+  UserDirtyContext,
+  useDirtyAccount,
   UserSaveStatusContext,
   useUserSaveAction,
   type UserSavePayload,
@@ -44,6 +52,12 @@ export function UserSaveProvider({ children }: { children: ReactNode }) {
   const mutation = useRef(save.mutateAsync);
   const inFlight = useRef<Promise<void> | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [dirtyCount, setDirtyCount] = useState(0);
+  const registerDirty = useCallback(() => {
+    setDirtyCount((count) => count + 1);
+    return () => setDirtyCount((count) => count - 1);
+  }, []);
+  useUnsavedChanges(dirtyCount > 0, Boolean(pendingId));
   useEffect(() => {
     mutation.current = save.mutateAsync;
   }, [save.mutateAsync]);
@@ -70,7 +84,9 @@ export function UserSaveProvider({ children }: { children: ReactNode }) {
 
   return (
     <UserSaveActionContext.Provider value={saveUser}>
-      <UserSaveStatusContext.Provider value={pendingId}>{children}</UserSaveStatusContext.Provider>
+      <UserSaveStatusContext.Provider value={pendingId}>
+        <UserDirtyContext.Provider value={registerDirty}>{children}</UserDirtyContext.Provider>
+      </UserSaveStatusContext.Provider>
     </UserSaveActionContext.Provider>
   );
 }
@@ -136,26 +152,20 @@ export const UserList = memo(function UserList({
           </Tag>
         }
       />
-      <Collapse
-        className="settings-user-collapse"
-        classNames={{ header: "settings-user-collapse-header", body: "settings-user-collapse-body" }}
-        items={items.map((item) => ({
-          key: item.id,
-          className: "settings-user-collapse-item",
-          label: <UserListLabel current={item.id === currentUserId} user={item} />,
-          children: (
-            <UserEditor
-              current={item.id === currentUserId}
-              onDelete={onDelete}
-              rooms={rooms}
-              roomsReady={roomsReady}
-              roomsError={roomsError}
-              onRetryRooms={onRetryRooms}
-              user={item}
-            />
-          ),
-        }))}
-      />
+      <div className="mobile-settings-accounts">
+        {items.map((item) => (
+          <UserEditor
+            key={item.id}
+            user={item}
+            current={item.id === currentUserId}
+            rooms={rooms}
+            roomsReady={roomsReady}
+            roomsError={roomsError}
+            onRetryRooms={onRetryRooms}
+            onDelete={onDelete}
+          />
+        ))}
+      </div>
     </Card>
   );
 });
@@ -170,6 +180,57 @@ function UserListLabel({ current, user }: { current: boolean; user: ManagedUser 
       </Tag>
       {current ? <Tag color="processing">当前账号</Tag> : null}
     </Space>
+  );
+}
+
+function AccountPanel({ user, current, children }: { user: ManagedUser; current: boolean; children: ReactNode }) {
+  const mobile = useIsMobileLayout();
+  const [expanded, setExpanded] = useState<string[]>([]);
+  if (mobile)
+    return (
+      <MobileCollapse activeKey={expanded} onChange={setExpanded}>
+        <MobileCollapse.Panel
+          key={user.id}
+          title={
+            <MobileButton
+              fill="none"
+              block
+              className="mobile-settings-account-heading"
+              aria-expanded={expanded.includes(user.id)}
+            >
+              <strong>{user.displayName || user.username}</strong> {user.username}
+              <span>
+                <MobileTag color={user.role === "admin" ? "primary" : "default"} fill="outline">
+                  {user.role === "admin" ? "系统管理员" : `${user.roomIds.length} 个授权饲养间`}
+                </MobileTag>{" "}
+                {current && (
+                  <MobileTag color="primary" fill="outline">
+                    当前账号
+                  </MobileTag>
+                )}
+              </span>
+            </MobileButton>
+          }
+        >
+          <div inert={!expanded.includes(user.id)}>{children}</div>
+        </MobileCollapse.Panel>
+      </MobileCollapse>
+    );
+  return (
+    <Collapse
+      className="settings-user-collapse"
+      classNames={{ header: "settings-user-collapse-header", body: "settings-user-collapse-body" }}
+      activeKey={expanded}
+      onChange={setExpanded}
+      items={[
+        {
+          key: user.id,
+          className: "settings-user-collapse-item",
+          label: <UserListLabel current={current} user={user} />,
+          children,
+        },
+      ]}
+    />
   );
 }
 
@@ -196,6 +257,7 @@ function UserEditor({
   const [errors, setErrors] = useState<UserErrors>({});
   const editor = useRef<HTMLDivElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(userDraft(baseline));
+  useDirtyAccount(dirty);
   const action = useAsyncFormAction("账号保存失败，请重试");
   const saveUser = useUserSaveAction();
   const phoneId = useId();
@@ -253,59 +315,63 @@ function UserEditor({
   };
   if (current)
     return (
+      <AccountPanel current={current} user={user}>
+        <div ref={editor} className="settings-user-editor">
+          {conflictNotice}
+          {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
+          <Typography.Text type="secondary">
+            当前登录账号仅可维护联系电话，登录名、显示姓名与角色由其他管理员账号管理。
+          </Typography.Text>
+          <SettingsForm>
+            <SettingsField htmlFor={phoneId} label="联系电话">
+              <Input
+                id={phoneId}
+                type="tel"
+                autoComplete="tel"
+                disabled={action.pending}
+                value={draft.phone}
+                placeholder="用于预约消息识别的联系电话"
+                onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
+              />
+            </SettingsField>
+          </SettingsForm>
+          <Space className="form-actions">
+            <UserSaveButton pendingId={user.id} disabled={conflict || action.pending} onClick={() => void save()}>
+              保存联系电话
+            </UserSaveButton>
+          </Space>
+        </div>
+      </AccountPanel>
+    );
+  return (
+    <AccountPanel current={current} user={user}>
       <div ref={editor} className="settings-user-editor">
         {conflictNotice}
         {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
-        <Typography.Text type="secondary">
-          当前登录账号仅可维护联系电话，登录名、显示姓名与角色由其他管理员账号管理。
-        </Typography.Text>
-        <Form className="user-fields-react" layout="vertical" requiredMark={false}>
-          <Form.Item htmlFor={phoneId} label="联系电话">
-            <Input
-              id={phoneId}
-              type="tel"
-              autoComplete="tel"
-              disabled={action.pending}
-              value={draft.phone}
-              placeholder="用于预约消息识别的联系电话"
-              onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
-            />
-          </Form.Item>
-        </Form>
+        <UserFields
+          disabled={action.pending}
+          draft={draft}
+          errors={errors}
+          rooms={rooms}
+          roomsReady={roomsReady}
+          roomsError={roomsError}
+          onRetryRooms={onRetryRooms}
+          onChange={setDraft}
+        />
         <Space className="form-actions">
-          <UserSaveButton pendingId={user.id} disabled={conflict || action.pending} onClick={() => void save()}>
-            保存联系电话
+          <Button danger disabled={action.pending} onClick={() => onDelete(user)}>
+            删除账号
+          </Button>
+          <UserSaveButton
+            pendingId={user.id}
+            disabled={conflict || action.pending || (draft.role === "room_admin" && !roomsReady)}
+            onClick={() => void save()}
+          >
+            保存账号
           </UserSaveButton>
         </Space>
       </div>
-    );
-  return (
-    <div ref={editor} className="settings-user-editor">
-      {conflictNotice}
-      {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
-      <UserFields
-        disabled={action.pending}
-        draft={draft}
-        errors={errors}
-        rooms={rooms}
-        roomsReady={roomsReady}
-        roomsError={roomsError}
-        onRetryRooms={onRetryRooms}
-        onChange={setDraft}
-      />
-      <Space className="form-actions">
-        <Button danger disabled={action.pending} onClick={() => onDelete(user)}>
-          删除账号
-        </Button>
-        <UserSaveButton
-          pendingId={user.id}
-          disabled={conflict || action.pending || (draft.role === "room_admin" && !roomsReady)}
-          onClick={() => void save()}
-        >
-          保存账号
-        </UserSaveButton>
-      </Space>
-    </div>
+    </AccountPanel>
   );
 }
 
@@ -321,12 +387,13 @@ export function UserCreateForm({
   onRetryRooms?: () => void;
 }) {
   const [draft, setDraft] = useState<UserDraft>(emptyDraft);
+  useDirtyAccount(JSON.stringify(draft) !== JSON.stringify(emptyDraft));
   const [errors, setErrors] = useState<UserErrors>({});
   const editor = useRef<HTMLDivElement>(null);
   const action = useAsyncFormAction("创建账号失败，请重试");
   const saveUser = useUserSaveAction();
   return (
-    <Card className="settings-side-panel" size="small" title="创建账号">
+    <SettingsPanel className="settings-side-panel" size="small" title="创建账号">
       <div ref={editor}>
         {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
         <UserFields
@@ -364,7 +431,7 @@ export function UserCreateForm({
           创建账号
         </UserSaveButton>
       </div>
-    </Card>
+    </SettingsPanel>
   );
 }
 

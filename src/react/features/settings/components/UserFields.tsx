@@ -1,8 +1,10 @@
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useId, useState } from "react";
-import { Alert, Button, Checkbox, Flex, Form, Transfer, Typography } from "antd";
-import { CheckList } from "antd-mobile";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Checkbox, Flex, Transfer, Typography } from "antd";
+import { CheckList, Checkbox as MobileCheckbox } from "antd-mobile";
+import { SettingsField, SettingsForm } from "./SettingsForm";
 
 import type { CageRoom, UserRole } from "../../../api/contracts";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
@@ -146,11 +148,13 @@ export function UserFields({
   creating?: boolean;
   disabled?: boolean;
 }) {
+  const lockLabel = "允许锁定、解锁结算流程，撤回本人或他人经手的未归档单据、导出月度汇总，并可为已归档流程补录报销单";
   const id = useId();
+  const mobile = useIsMobileLayout();
   const update = <K extends keyof UserDraft>(key: K, value: UserDraft[K]) => onChange({ ...draft, [key]: value });
   return (
-    <Form disabled={disabled} className="user-fields-react" layout="vertical" requiredMark={false}>
-      <Form.Item
+    <SettingsForm disabled={disabled}>
+      <SettingsField
         help={errors.username ? <span id={`${id}-username_help`}>{errors.username}</span> : undefined}
         validateStatus={errors.username ? "error" : undefined}
         htmlFor={`${id}-username`}
@@ -165,8 +169,8 @@ export function UserFields({
           value={draft.username}
           onChange={(event) => update("username", event.target.value)}
         />
-      </Form.Item>
-      <Form.Item
+      </SettingsField>
+      <SettingsField
         help={errors.displayName ? <span id={`${id}-display-name_help`}>{errors.displayName}</span> : undefined}
         validateStatus={errors.displayName ? "error" : undefined}
         htmlFor={`${id}-display-name`}
@@ -180,8 +184,8 @@ export function UserFields({
           value={draft.displayName}
           onChange={(event) => update("displayName", event.target.value)}
         />
-      </Form.Item>
-      <Form.Item htmlFor={`${id}-phone`} label="联系电话">
+      </SettingsField>
+      <SettingsField htmlFor={`${id}-phone`} label="联系电话">
         <Input
           id={`${id}-phone`}
           type="tel"
@@ -190,8 +194,8 @@ export function UserFields({
           placeholder="用于预约消息识别的联系电话"
           onChange={(event) => update("phone", event.target.value)}
         />
-      </Form.Item>
-      <Form.Item
+      </SettingsField>
+      <SettingsField
         help={errors.password ? <span id={`${id}-password_help`}>{errors.password}</span> : undefined}
         validateStatus={errors.password ? "error" : undefined}
         htmlFor={`${id}-password`}
@@ -206,8 +210,8 @@ export function UserFields({
           value={draft.password}
           onChange={(event) => update("password", event.target.value)}
         />
-      </Form.Item>
-      <Form.Item htmlFor={`${id}-role`} label="角色">
+      </SettingsField>
+      <SettingsField htmlFor={`${id}-role`} label="角色">
         <Select
           id={`${id}-role`}
           value={draft.role}
@@ -217,9 +221,9 @@ export function UserFields({
           ]}
           onChange={(value) => update("role", value)}
         />
-      </Form.Item>
+      </SettingsField>
       {draft.role === "room_admin" ? (
-        <Form.Item className="room-access-fieldset" label="饲养间授权">
+        <SettingsField className="room-access-fieldset" label="饲养间授权">
           {!roomsReady ? (
             roomsError ? (
               <Alert
@@ -238,18 +242,28 @@ export function UserFields({
             disabled={!roomsReady || disabled}
             onChange={(values) => update("roomIds", values)}
           />
-        </Form.Item>
+        </SettingsField>
       ) : (
         <p className="muted">系统管理员默认访问全部饲养间。</p>
       )}
-      <Form.Item label="结算流程锁定权限">
-        <Checkbox
-          checked={draft.billingLockAllowed}
-          onChange={(event) => update("billingLockAllowed", event.target.checked)}
-        >
-          允许锁定、解锁结算流程，撤回本人或他人经手的未归档单据、导出月度汇总，并可为已归档流程补录报销单
-        </Checkbox>
-      </Form.Item>
-    </Form>
+      <SettingsField label="结算流程锁定权限">
+        {mobile ? (
+          <MobileCheckbox
+            checked={draft.billingLockAllowed}
+            disabled={disabled}
+            onChange={(checked) => update("billingLockAllowed", checked)}
+          >
+            {lockLabel}
+          </MobileCheckbox>
+        ) : (
+          <Checkbox
+            checked={draft.billingLockAllowed}
+            onChange={(event) => update("billingLockAllowed", event.target.checked)}
+          >
+            {lockLabel}
+          </Checkbox>
+        )}
+      </SettingsField>
+    </SettingsForm>
   );
 }

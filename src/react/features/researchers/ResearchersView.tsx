@@ -1,19 +1,24 @@
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ReloadOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Space, Typography } from "antd";
 import { useState } from "react";
 
 import type { Researcher, ResearcherImportResult } from "../../../contracts/researchers";
 import type { SessionUser } from "../../api/contracts";
 import { useResearchers } from "../../api/researchers";
 import { PageSkeleton, PageState, WorkspaceToolbar } from "../../components/WorkspaceUi";
+import { Card as MobileCard } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { DataTable, ModalPresence } from "../../components/ui";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ResearcherDetailDialog } from "./ResearcherDetailDialog";
 import { ResearcherImportDialog } from "./ResearcherImportDialog";
 
 export function ResearchersView({ user }: { user: SessionUser }) {
+  const mobile = useIsMobileLayout();
+  const Panel = mobile ? MobileCard : Card;
   const canEdit = user.role === "admin";
   const feedback = useOperationFeedback();
   const [search, setSearch] = useState("");
@@ -31,6 +36,10 @@ export function ResearchersView({ user }: { user: SessionUser }) {
       `新增 ${counts.created} 人，更新 ${counts.updated} 人，未变 ${counts.unchanged} 人，错误 ${counts.invalid} 行${result.replayed ? "（已核对同次请求结果）" : ""}`,
     );
     setImportOpen(false);
+  }
+  function chooseDepartment(value?: string) {
+    setDepartment(value);
+    setPage(1);
   }
   function applySearch() {
     setQ(search.trim());
@@ -60,7 +69,7 @@ export function ResearchersView({ user }: { user: SessionUser }) {
         }
       />
       <div className="workspace-body researchers-workspace-body">
-        <Card className="researchers-list-card">
+        <Panel className="researchers-list-card">
           <Space wrap className="researchers-filters">
             <ResponsiveSearch
               allowClear
@@ -81,13 +90,10 @@ export function ResearchersView({ user }: { user: SessionUser }) {
               aria-label="按部门筛选"
               placeholder="全部部门"
               allowClear
-              showSearch
+              showSearch={mobile ? { optionFilterProp: "label" } : true}
               value={department}
               options={list.data?.departments.map((value) => ({ label: value, value })) ?? []}
-              onChange={(value) => {
-                setDepartment(value);
-                setPage(1);
-              }}
+              onChange={chooseDepartment}
             />
             <Typography.Text className="researchers-access-note" type="secondary">
               {canEdit ? "管理员可导入和编辑联系方式" : "当前账号可检索、查看人员资料"}
@@ -111,6 +117,7 @@ export function ResearchersView({ user }: { user: SessionUser }) {
             <PageState title="暂无可用人员资料" />
           ) : (
             <DataTable<Researcher>
+              mobileSummary={["name", "account", "department"]}
               rowKey="id"
               dataSource={list.data.items}
               refreshing={list.isFetching}
@@ -148,7 +155,7 @@ export function ResearchersView({ user }: { user: SessionUser }) {
               locale={{ emptyText: "暂无匹配的实验人员" }}
             />
           )}
-        </Card>
+        </Panel>
       </div>
       <ModalPresence>
         {selectedId ? (

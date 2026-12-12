@@ -1,7 +1,11 @@
+import { Button as MobileButton, Collapse, List, Empty as MobileEmpty, Tag as MobileTag } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Empty, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Empty, Space, Tag, Typography } from "antd";
 
 import { sortRoomsByName } from "../../../domain/rooms";
 import { useInfrastructureStructure, useRackSlots } from "../../api/infrastructure";
@@ -259,6 +263,7 @@ const RoomStructureList = memo(function RoomStructureList({
   onDelete: (target: DeleteTarget) => void;
 }) {
   const canManageRooms = user.role === "admin";
+  const mobile = useIsMobileLayout();
   const { rooms: visibleRooms, racks: cageRacks, roomSummaries, rackSummaries } = data;
   const racksByRoom = useMemo(() => {
     const groups = new Map<string, CageRack[]>();
@@ -277,14 +282,18 @@ const RoomStructureList = memo(function RoomStructureList({
     }
     return summaries;
   }, [rackSummaries]);
+  const summary = `${visibleRooms.length} 间 · ${cageRacks.length} 架 · ${roomSummaries.reduce((total, room) => total + room.slotCount, 0)} 笼位`;
   return (
     <Card
       className="settings-rooms-card"
       extra={
-        <Tag color="processing">
-          {visibleRooms.length} 间 · {cageRacks.length} 架 ·{" "}
-          {roomSummaries.reduce((total, room) => total + room.slotCount, 0)} 笼位
-        </Tag>
+        mobile ? (
+          <MobileTag color="primary" fill="outline">
+            {summary}
+          </MobileTag>
+        ) : (
+          <Tag color="processing">{summary}</Tag>
+        )
       }
     >
       {visibleRooms.length ? (
@@ -319,10 +328,10 @@ const RoomStructureList = memo(function RoomStructureList({
                     ) : null}
                   </Space>
                 </div>
-                <div className="settings-rack-list">
+                <RoomRacks count={roomRacks.length} roomName={room.name}>
                   {roomRacks.length ? (
                     roomRacks.map((rack) => (
-                      <div key={rack.id} className="settings-rack-row">
+                      <RackRow key={rack.id}>
                         <div>
                           <Typography.Text strong>笼架 {rack.index}</Typography.Text>
                           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
@@ -345,12 +354,12 @@ const RoomStructureList = memo(function RoomStructureList({
                             删除
                           </Button>
                         </Space>
-                      </div>
+                      </RackRow>
                     ))
                   ) : (
                     <Typography.Text type="secondary">当前房间尚未创建笼架。</Typography.Text>
                   )}
-                </div>
+                </RoomRacks>
                 <Button block onClick={() => onOpenRack(newRackDraft(room, cageRacks), false)}>
                   在此房间新增笼架
                 </Button>
@@ -358,9 +367,45 @@ const RoomStructureList = memo(function RoomStructureList({
             </Card>
           );
         })
+      ) : mobile ? (
+        <MobileEmpty description="当前没有可管理的饲养间。" />
       ) : (
         <Empty description="当前没有可管理的饲养间。" />
       )}
     </Card>
   );
 });
+
+function RoomRacks({ count, roomName, children }: { count: number; roomName: string; children: React.ReactNode }) {
+  const mobile = useIsMobileLayout();
+  const [expanded, setExpanded] = useState<string[]>([]);
+  if (!mobile || !count) return <div className="settings-rack-list">{children}</div>;
+  return (
+    <Collapse className="mobile-settings-racks" activeKey={expanded} onChange={setExpanded}>
+      <Collapse.Panel
+        key="racks"
+        title={
+          <MobileButton
+            block
+            fill="none"
+            color="primary"
+            aria-label={`${roomName} 的 ${count} 个笼架`}
+            aria-expanded={expanded.length > 0}
+          >
+            {expanded.length ? "收起" : "查看"} {count} 个笼架
+          </MobileButton>
+        }
+      >
+        <div inert={!expanded.length}>
+          <List>{children}</List>
+        </div>
+      </Collapse.Panel>
+    </Collapse>
+  );
+}
+
+function RackRow({ children }: { children: React.ReactNode }) {
+  const mobile = useIsMobileLayout();
+  if (mobile) return <List.Item>{children}</List.Item>;
+  return <div className="settings-rack-row">{children}</div>;
+}

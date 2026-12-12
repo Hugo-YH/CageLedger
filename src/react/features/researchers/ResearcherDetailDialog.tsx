@@ -1,7 +1,10 @@
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Descriptions, Form, Space } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Descriptions, Form, Space } from "antd";
+import { Form as MobileForm, List } from "antd-mobile";
 import { useRef, useState } from "react";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
 import type { Researcher, ResearcherEditable } from "../../../contracts/researchers";
 import { ApiError } from "../../api/client";
@@ -73,6 +76,9 @@ function ResearcherEditor({
   onSaved: (item: Researcher) => void;
   onReload: () => Promise<Researcher>;
 }) {
+  const mobile = useIsMobileLayout();
+  const EditorForm = mobile ? MobileForm : Form;
+  const Field = mobile ? MobileForm.Item : Form.Item;
   const [baseline, setBaseline] = useState(item);
   const [draft, setDraft] = useState(() => researcherEditable(item));
   const [error, setError] = useState("");
@@ -191,17 +197,22 @@ function ResearcherEditor({
           />
         ) : null}
         {canEdit ? (
-          <Form layout="vertical" className="researcher-edit-form" disabled={save.isPending}>
-            <Form.Item label={<FormFieldLabel label="账号" help="账号为通讯录唯一标识，与系统登录账号独立。" />}>
+          <EditorForm
+            layout="vertical"
+            className={mobile ? "mobile-researcher-form" : "researcher-edit-form"}
+            disabled={save.isPending}
+          >
+            <Field label={<FormFieldLabel label="账号" help="账号为通讯录唯一标识，与系统登录账号独立。" />}>
               <ReadOnlyInput
                 aria-label="账号"
                 value={baseline.account}
                 title="账号由人员目录带入，无需编辑；可选中复制"
               />
-            </Form.Item>
+            </Field>
             {RESEARCHER_FIELDS.map(([field, label]) => (
-              <Form.Item key={field} label={label}>
+              <Field key={field} label={label}>
                 <Input
+                  disabled={save.isPending}
                   aria-label={label}
                   inputMode={
                     field === "mobile" || field === "telephone"
@@ -222,46 +233,42 @@ function ResearcherEditor({
                     setDraft((previous: ResearcherEditable) => ({ ...previous, [field]: event.target.value }))
                   }
                 />
-              </Form.Item>
+              </Field>
             ))}
-          </Form>
+          </EditorForm>
         ) : (
           <ResearcherDetails item={baseline} />
         )}
-        {canEdit ? (
-          <Descriptions
-            size="small"
-            column={{ xs: 1, sm: 2 }}
-            items={[
-              { key: "gender", label: "性别", children: baseline.gender || "—" },
-              { key: "englishName", label: "英文名", children: baseline.englishName || "—" },
-              {
-                key: "sourceDisabled",
-                label: "来源禁用标记",
-                children: displayResearcherValue(baseline.sourceDisabled),
-              },
-              { key: "activationStatus", label: "来源激活状态", children: baseline.activationStatus || "—" },
-            ]}
-          />
-        ) : null}
+        {canEdit ? <ResearcherDetails item={baseline} sourceOnly /> : null}
       </Space>
     </Modal>
   );
 }
 
-function ResearcherDetails({ item }: { item: Researcher }) {
-  return (
-    <Descriptions
-      size="small"
-      column={{ xs: 1, sm: 2 }}
-      items={[
+function ResearcherDetails({ item, sourceOnly = false }: { item: Researcher; sourceOnly?: boolean }) {
+  const mobile = useIsMobileLayout();
+  const source = [
+    { key: "gender", label: "性别", children: item.gender || "—" },
+    { key: "englishName", label: "英文名", children: item.englishName || "—" },
+    { key: "sourceDisabled", label: "来源禁用标记", children: displayResearcherValue(item.sourceDisabled) },
+    { key: "activationStatus", label: "来源激活状态", children: item.activationStatus || "—" },
+  ];
+  const items = sourceOnly
+    ? source
+    : [
         { key: "account", label: "账号", children: item.account },
         ...RESEARCHER_FIELDS.map(([field, label]) => ({ key: field, label, children: item[field] || "—" })),
-        { key: "gender", label: "性别", children: item.gender || "—" },
-        { key: "englishName", label: "英文名", children: item.englishName || "—" },
-        { key: "sourceDisabled", label: "来源禁用标记", children: displayResearcherValue(item.sourceDisabled) },
-        { key: "activationStatus", label: "来源激活状态", children: item.activationStatus || "—" },
-      ]}
-    />
-  );
+        ...source,
+      ];
+  if (mobile)
+    return (
+      <List className="mobile-researcher-details">
+        {items.map(({ key, label, children }) => (
+          <List.Item key={key} title={label}>
+            {children}
+          </List.Item>
+        ))}
+      </List>
+    );
+  return <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={items} />;
 }

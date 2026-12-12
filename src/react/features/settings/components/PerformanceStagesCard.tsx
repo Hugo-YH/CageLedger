@@ -1,3 +1,4 @@
+import { MobileScrollRegion } from "../../../components/ui/MobileScrollRegion";
 import { Card, Space, Table, Typography } from "antd";
 
 import type { SystemPerformance } from "../../../api/contracts";
@@ -29,19 +30,20 @@ export function PerformanceStagesCard({ performance }: { performance: SystemPerf
         </Space>
       }
     >
-      <Table
-        size="small"
-        pagination={false}
-        scroll={{ x: 720 }}
-        rowKey="key"
-        dataSource={data}
-        locale={{ emptyText: "暂无处理阶段样本" }}
-        columns={[
-          { title: "阶段", dataIndex: "label" },
-          { title: "累计次数", dataIndex: "operations", render: formatCount, align: "right" },
-          { title: "P95", dataIndex: "p95Ms", render: formatMilliseconds, align: "right" },
-        ]}
-      />
+      <MobileScrollRegion className="mobile-stages-table" label="处理阶段对照" hint="左右滑动查看完整表格">
+        <Table
+          size="small"
+          pagination={false}
+          rowKey="key"
+          dataSource={data}
+          locale={{ emptyText: "暂无处理阶段样本" }}
+          columns={[
+            { title: "阶段", dataIndex: "label" },
+            { title: "累计次数", dataIndex: "operations", render: formatCount, align: "right" },
+            { title: "P95", dataIndex: "p95Ms", render: formatMilliseconds, align: "right" },
+          ]}
+        />
+      </MobileScrollRegion>
       {work && (
         <Typography.Paragraph type="secondary">
           文档处理：运行 {work.active}/{work.capacity}，等待 {work.waiting}，繁忙拒绝累计 {work.rejected} 次。

@@ -1,7 +1,9 @@
+import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Col, Empty, Flex, Row, Statistic, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Col, Empty, Flex, Row, Statistic, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import type { DataQualityColumn, DataQualityFinding, DataQualityParams } from "../../../contracts/dataQuality";
 import { queryKeys } from "../../api/queryKeys";
@@ -11,10 +13,13 @@ import { FilterableColumnTitle } from "../../components/FilterableTableHeader";
 import { formatDateTime, PageSkeleton, PageState, Pager } from "../../components/WorkspaceUi";
 import { ActionButton, CommandBar, DataTable, ModalPresence } from "../../components/ui";
 import { ActionIcon } from "../../components/ui/ActionIcon";
+import { List, Tag as MobileTag } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { DataQualityDetail } from "./components/DataQualityDetail";
 
 export function DataQualityView() {
+  const mobile = useIsMobileLayout();
   const client = useQueryClient();
   const landscapeControl = useMediaQuery("(min-width: 768px) and (max-height: 500px)");
   const scans = useDataQualityScans();
@@ -46,6 +51,11 @@ export function DataQualityView() {
   const retained = useRetainedListData(list, queryKeys.dataQualityIssues(scanId, params), `data-quality:${scanId}`);
   const scan = retained.data?.scan || archives.find((item) => item.id === scanId);
   const total = retained.data?.page.total || 0;
+  const counts = [
+    { title: "留档问题", value: scan?.findingCount || 0 },
+    { title: "待核对", value: scan?.needsReview || 0 },
+    { title: "保留历史", value: scan?.retainedHistory || 0 },
+  ];
   function title(column: DataQualityColumn, label: string) {
     return (
       <FilterableColumnTitle
@@ -72,9 +82,14 @@ export function DataQualityView() {
       key: "reviewStatus",
       title: title("reviewStatus", "留档分类"),
       width: 132,
-      render: (_, item) => (
-        <Tag color={item.reviewStatus === "needs_review" ? "warning" : "default"}>{item.reviewStatusLabel}</Tag>
-      ),
+      render: (_, item) =>
+        mobile ? (
+          <MobileTag color={item.reviewStatus === "needs_review" ? "warning" : "default"} fill="outline">
+            {item.reviewStatusLabel}
+          </MobileTag>
+        ) : (
+          <Tag color={item.reviewStatus === "needs_review" ? "warning" : "default"}>{item.reviewStatusLabel}</Tag>
+        ),
     },
     {
       key: "summary",
@@ -186,19 +201,25 @@ export function DataQualityView() {
                 </Typography.Paragraph>
               ) : null}
             </Card>
-            <Row gutter={[16, 16]}>
-              {[
-                { title: "留档问题", value: scan?.findingCount || 0 },
-                { title: "待核对", value: scan?.needsReview || 0 },
-                { title: "保留历史", value: scan?.retainedHistory || 0 },
-              ].map((item) => (
-                <Col xs={24} sm={8} key={item.title}>
-                  <Card>
-                    <Statistic title={item.title} value={item.value} suffix="项" />
-                  </Card>
-                </Col>
-              ))}
-            </Row>
+            {mobile ? (
+              <List className="mobile-settings-counts">
+                {counts.map(({ title, value }) => (
+                  <List.Item key={title} extra={`${value} 项`}>
+                    {title}
+                  </List.Item>
+                ))}
+              </List>
+            ) : (
+              <Row gutter={[16, 16]}>
+                {counts.map((item) => (
+                  <Col xs={24} sm={8} key={item.title}>
+                    <Card>
+                      <Statistic title={item.title} value={item.value} suffix="项" />
+                    </Card>
+                  </Col>
+                ))}
+              </Row>
+            )}
             <Card>
               {retained.loading ? (
                 <PageSkeleton label="核查问题" variant="table" />
@@ -214,6 +235,7 @@ export function DataQualityView() {
                     />
                   )}
                   <DataTable
+                    mobileSummary={["code", "reviewStatus", "summary"]}
                     aria-label="数据核查问题"
                     className="app-data-table"
                     refreshing={list.isFetching}

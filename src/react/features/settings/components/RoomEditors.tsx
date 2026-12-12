@@ -1,8 +1,13 @@
+import { Form as MobileForm } from "antd-mobile";
+import { ResponsiveSelect } from "../../../components/ui/ResponsiveSelect";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import { ConfigProvider } from "antd";
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { useId, useState } from "react";
 import { useUnsavedChanges } from "../../../hooks/useUnsavedChanges";
 import type { CageRack, CageRoom, CageSlot } from "../../../api/contracts";
-import { Alert, Button, Form, Select as AntSelect } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Form } from "antd";
 import { ModalShell } from "../../../components/WorkspaceUi";
 import {
   checkManualSlotCodes,
@@ -79,7 +84,7 @@ export function RoomEditor({
           关闭
         </Button>
       </div>
-      <Form component="div" className="modal-shell-body form" disabled={busy}>
+      <RoomForm disabled={busy}>
         {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
         <Field label="饲养间名称" value={draft.name} onChange={(value) => update("name", value)} />
         <Field label="区域" value={draft.area || ""} onChange={(value) => update("area", value)} />
@@ -121,7 +126,7 @@ export function RoomEditor({
             onChange={(value) => update("defaultAnimalCount", Math.max(Number(value), 1))}
           />
         </div>
-      </Form>
+      </RoomForm>
       <div className="modal-shell-actions">
         <Button disabled={busy} onClick={close}>
           取消
@@ -213,11 +218,11 @@ export function RackEditor({
           关闭
         </Button>
       </div>
-      <Form component="div" className="modal-shell-body form" disabled={busy}>
+      <RoomForm disabled={busy}>
         {action.error ? <Alert role="alert" showIcon title={action.error} type="error" /> : null}
         <Form component={false} layout="vertical">
           <Form.Item label="所属饲养间">
-            <AntSelect
+            <ResponsiveSelect
               aria-label="所属饲养间"
               showSearch={{ optionFilterProp: "label" }}
               options={rooms.map((room) => ({ label: room.name, value: room.id }))}
@@ -298,7 +303,7 @@ export function RackEditor({
             onChange={(key, value) => setManualCodes((codes) => ({ ...codes, [key]: value }))}
           />
         ) : null}
-      </Form>
+      </RoomForm>
       <div className="modal-shell-actions">
         <Button disabled={busy} onClick={close}>
           取消
@@ -343,17 +348,15 @@ function Field({
   type?: string;
 }) {
   return (
-    <Form component={false} layout="vertical">
-      <Form.Item label={label}>
-        <Input
-          aria-label={label}
-          min={type === "number" ? 1 : undefined}
-          type={type}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </Form.Item>
-    </Form>
+    <RoomField label={label}>
+      <Input
+        aria-label={label}
+        min={type === "number" ? 1 : undefined}
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </RoomField>
   );
 }
 function Select({
@@ -368,15 +371,40 @@ function Select({
   onChange: (value: string) => void;
 }) {
   return (
+    <RoomField label={label}>
+      <ResponsiveSelect
+        aria-label={label}
+        options={options.map(([key, text]) => ({ label: text, value: key }))}
+        value={value}
+        onChange={onChange}
+      />
+    </RoomField>
+  );
+}
+
+function RoomForm({ disabled, children }: { disabled: boolean; children: React.ReactNode }) {
+  const mobile = useIsMobileLayout();
+  if (!mobile)
+    return (
+      <Form component="div" className="modal-shell-body form" disabled={disabled}>
+        {children}
+      </Form>
+    );
+  return (
+    <ConfigProvider componentDisabled={disabled}>
+      <MobileForm className="modal-shell-body mobile-settings-form" disabled={disabled} layout="vertical">
+        {children}
+      </MobileForm>
+    </ConfigProvider>
+  );
+}
+function RoomField({ label, children }: { label: string; children: React.ReactNode }) {
+  const mobile = useIsMobileLayout();
+  return mobile ? (
+    <MobileForm.Item label={label}>{children}</MobileForm.Item>
+  ) : (
     <Form component={false} layout="vertical">
-      <Form.Item label={label}>
-        <AntSelect
-          aria-label={label}
-          options={options.map(([key, text]) => ({ label: text, value: key }))}
-          value={value}
-          onChange={onChange}
-        />
-      </Form.Item>
+      <Form.Item label={label}>{children}</Form.Item>
     </Form>
   );
 }

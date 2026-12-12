@@ -1,5 +1,8 @@
+import { useState } from "react";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ReloadOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Space, Tag, Typography, Upload } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Space, Tag, Typography, Upload } from "antd";
 
 import type { ResearcherImportResult, ResearcherImportRow } from "../../../contracts/researchers";
 import { DataTable, HelpPopover, Modal } from "../../components/ui";
@@ -21,6 +24,8 @@ export function ResearcherImportDialog({
   onClose: () => void;
   onImported: (result: ResearcherImportResult) => void;
 }) {
+  const mobile = useIsMobileLayout();
+  const [page, setPage] = useState(1);
   const flow = useResearcherImportFlow(onImported);
   const confirmLeave = useUnsavedChanges(Boolean(flow.fileName), flow.importing);
   async function close() {
@@ -79,6 +84,7 @@ export function ResearcherImportDialog({
           disabled={flow.importing}
           showUploadList={false}
           beforeUpload={(file) => {
+            setPage(1);
             void flow.chooseFile(file);
             return false;
           }}
@@ -108,9 +114,16 @@ export function ResearcherImportDialog({
               <Alert showIcon type="error" title="存在错误行，请修正源文件后重新选择，当前文件不能导入" />
             ) : null}
             <DataTable<ResearcherImportRow>
+              mobileSummary={["name", "account", "action", "issues"]}
               rowKey={(row) => `${row.sheet}:${row.row}`}
-              dataSource={flow.preview.rows}
-              pagination={{ pageSize: 10, showSizeChanger: false }}
+              dataSource={mobile ? flow.preview.rows.slice((page - 1) * 10, page * 10) : flow.preview.rows}
+              pagination={{
+                current: page,
+                pageSize: 10,
+                total: flow.preview.rows.length,
+                showSizeChanger: false,
+                onChange: setPage,
+              }}
               columns={[
                 { title: "工作表", dataIndex: "sheet", width: 160 },
                 { title: "行号", dataIndex: "row", width: 80 },
@@ -128,35 +141,46 @@ export function ResearcherImportDialog({
                   width: 240,
                   render: (_, row) => [...row.errors, ...row.warnings].join("；") || "—",
                 },
+                ...(mobile
+                  ? [
+                      {
+                        title: "字段变更",
+                        key: "changes",
+                        render: (_: unknown, row: ResearcherImportRow) => <ImportDetails row={row} />,
+                      },
+                    ]
+                  : []),
               ]}
-              expandable={{
-                expandedRowRender: (row) => (
-                  <Space orientation="vertical" className="researcher-row-details">
-                    {row.changes.map((change) => (
-                      <Typography.Text key={change.field}>
-                        {change.label}：{displayResearcherValue(change.before)} → {displayResearcherValue(change.after)}
-                      </Typography.Text>
-                    ))}
-                    {row.warnings.map((warning, index) => (
-                      <Typography.Text key={`warning-${index}`} type="warning">
-                        提示：{warning}
-                      </Typography.Text>
-                    ))}
-                    {row.errors.map((error, index) => (
-                      <Typography.Text key={`error-${index}`} type="danger">
-                        错误：{error}
-                      </Typography.Text>
-                    ))}
-                    {!row.changes.length && !row.warnings.length && !row.errors.length ? (
-                      <Typography.Text type="secondary">无字段变化</Typography.Text>
-                    ) : null}
-                  </Space>
-                ),
-              }}
+              expandable={mobile ? undefined : { expandedRowRender: (row) => <ImportDetails row={row} /> }}
             />
           </>
         ) : null}
       </Space>
     </Modal>
+  );
+}
+
+function ImportDetails({ row }: { row: ResearcherImportRow }) {
+  return (
+    <Space orientation="vertical" className="researcher-row-details">
+      {row.changes.map((change) => (
+        <Typography.Text key={change.field}>
+          {change.label}：{displayResearcherValue(change.before)} → {displayResearcherValue(change.after)}
+        </Typography.Text>
+      ))}
+      {row.warnings.map((warning, index) => (
+        <Typography.Text key={`warning-${index}`} type="warning">
+          提示：{warning}
+        </Typography.Text>
+      ))}
+      {row.errors.map((error, index) => (
+        <Typography.Text key={`error-${index}`} type="danger">
+          错误：{error}
+        </Typography.Text>
+      ))}
+      {!row.changes.length && !row.warnings.length && !row.errors.length ? (
+        <Typography.Text type="secondary">无字段变化</Typography.Text>
+      ) : null}
+    </Space>
   );
 }

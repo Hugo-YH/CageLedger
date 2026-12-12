@@ -1,6 +1,11 @@
+import { ResponsiveSelector as Selector } from "../../components/ui/ResponsiveSelector";
+import { Button as MobileButton, Checkbox, Empty, List, Skeleton } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
+import { SettingsPanel as Card } from "./components/SettingsPanel";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
-import { Alert, Card, Flex, Radio, Space, Typography, theme } from "antd";
+import { Alert, Flex, Radio, Space, Typography, theme } from "antd";
 import { useEffect, useState } from "react";
 
 import type {
@@ -43,6 +48,7 @@ function isNewer(candidate: AssistantSettings, current: AssistantSettings | null
 
 export function AssistantSettingsView() {
   const { token } = theme.useToken();
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const settings = useAssistantSettings();
   const save = useSaveAssistantSettings();
@@ -84,6 +90,11 @@ export function AssistantSettingsView() {
   const eligible = users.data?.users.filter((user) => user.active && (!administratorOnly || user.role === "admin"));
   const eligibleIds = new Set(eligible?.map((user) => user.id));
   const allowedIds = eligible ? values.allowedUserIds.filter((id) => eligibleIds.has(id)) : values.allowedUserIds;
+  const options =
+    eligible?.map((user) => ({
+      value: user.id,
+      label: `${user.displayName || user.username}（${user.username}）`,
+    })) ?? [];
   const invalidSelection = Boolean(values.enabled && selectedMode && eligible && !allowedIds.length);
   const readyToSave = dirty && !invalidSelection && (!values.enabled || !selectedMode || (eligible && !users.isError));
   const refreshing = settings.isFetching || (selectedMode && users.isFetching);
@@ -182,40 +193,64 @@ export function AssistantSettingsView() {
           </Card>
           <Card title="使用权限" size="small">
             <Flex vertical gap={token.marginSM}>
-              <Radio.Group aria-label="使用权限" name="assistant-access" value={values.accessMode}>
-                <Space wrap>
-                  {accessOptions.map(({ value, label }) => (
-                    <Radio
-                      key={value}
-                      value={value}
-                      disabled={save.isPending}
-                      onChange={() => setDraft({ ...values, accessMode: value })}
-                    >
-                      {label}
-                    </Radio>
-                  ))}
-                </Space>
-              </Radio.Group>
+              {mobile ? (
+                <Selector
+                  aria-label="使用权限"
+                  options={accessOptions}
+                  columns={2}
+                  disabled={save.isPending}
+                  value={[values.accessMode]}
+                  onChange={([accessMode]) => {
+                    if (accessMode) setDraft({ ...values, accessMode });
+                  }}
+                />
+              ) : (
+                <Radio.Group aria-label="使用权限" name="assistant-access" value={values.accessMode}>
+                  <Space wrap>
+                    {accessOptions.map(({ value, label }) => (
+                      <Radio
+                        key={value}
+                        value={value}
+                        disabled={save.isPending}
+                        onChange={() => setDraft({ ...values, accessMode: value })}
+                      >
+                        {label}
+                      </Radio>
+                    ))}
+                  </Space>
+                </Radio.Group>
+              )}
               {selectedMode ? (
                 <Flex vertical gap={token.marginXS}>
-                  <label htmlFor="assistant-settings-users">可使用助手的{accountLabel}</label>
-                  <Select<string[]>
-                    id="assistant-settings-users"
-                    aria-label={`可使用助手的${accountLabel}`}
-                    mode="multiple"
-                    allowClear
-                    placeholder={`选择${accountLabel}`}
-                    showSearch={{ optionFilterProp: "label" }}
-                    value={eligible ? allowedIds : []}
-                    options={eligible?.map((user) => ({
-                      value: user.id,
-                      label: `${user.displayName || user.username}（${user.username}）`,
-                    }))}
-                    loading={users.isFetching}
-                    disabled={save.isPending || !eligible || users.isError}
-                    status={invalidSelection ? "error" : undefined}
-                    onChange={(allowedUserIds) => setDraft({ ...values, allowedUserIds })}
-                  />
+                  {mobile ? (
+                    <MobileAssistantAccounts
+                      label={accountLabel}
+                      options={options}
+                      selected={eligible ? allowedIds : []}
+                      disabled={Boolean(save.isPending || !eligible || users.isError)}
+                      loading={users.isFetching && !eligible}
+                      onChange={(allowedUserIds) => setDraft({ ...values, allowedUserIds })}
+                    />
+                  ) : (
+                    <>
+                      {" "}
+                      <label htmlFor="assistant-settings-users">可使用助手的{accountLabel}</label>
+                      <Select<string[]>
+                        id="assistant-settings-users"
+                        aria-label={`可使用助手的${accountLabel}`}
+                        mode="multiple"
+                        allowClear
+                        placeholder={`选择${accountLabel}`}
+                        showSearch={{ optionFilterProp: "label" }}
+                        value={eligible ? allowedIds : []}
+                        options={options}
+                        loading={users.isFetching}
+                        disabled={save.isPending || !eligible || users.isError}
+                        status={invalidSelection ? "error" : undefined}
+                        onChange={(allowedUserIds) => setDraft({ ...values, allowedUserIds })}
+                      />
+                    </>
+                  )}
                   {users.isError ? (
                     <Typography.Text type="danger">{accountLabel}名单加载失败，请刷新后重试。</Typography.Text>
                   ) : null}
@@ -262,5 +297,65 @@ export function AssistantSettingsView() {
         </Flex>
       </div>
     </section>
+  );
+}
+
+function MobileAssistantAccounts({
+  label,
+  options,
+  selected,
+  disabled,
+  loading,
+  onChange,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  disabled: boolean;
+  loading: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const keyword = search.trim().toLowerCase();
+  const shown = options.filter((item) => item.label.toLowerCase().includes(keyword));
+  if (loading)
+    return (
+      <div role="status" aria-label="正在读取账号">
+        <Skeleton.Paragraph lineCount={3} />
+      </div>
+    );
+  return (
+    <div className="mobile-settings-allowlist" role="group" aria-label={`可使用助手的${label}`}>
+      <div>
+        可使用助手的{label} · 已选 {selected.length}
+        <MobileButton fill="none" color="primary" disabled={disabled || !selected.length} onClick={() => onChange([])}>
+          清空
+        </MobileButton>
+      </div>
+      <ResponsiveSearch
+        aria-label="搜索账号"
+        placeholder="搜索姓名或账号"
+        value={search}
+        allowClear
+        onChange={setSearch}
+      />
+      {shown.length ? (
+        <List>
+          {shown.map(({ value, label }) => (
+            <List.Item key={value}>
+              <Checkbox
+                checked={selected.includes(value)}
+                disabled={disabled}
+                onChange={(checked) => onChange(checked ? [...selected, value] : selected.filter((id) => id !== value))}
+              >
+                {label}
+              </Checkbox>
+            </List.Item>
+          ))}
+        </List>
+      ) : (
+        <Empty description="没有匹配的账号" />
+      )}
+    </div>
   );
 }
