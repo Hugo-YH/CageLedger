@@ -1,4 +1,4 @@
-import { Button } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { lazy, Suspense } from "react";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { CommandBar } from "../../components/ui";

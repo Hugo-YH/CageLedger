@@ -1,6 +1,7 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { Alert, Button, Flex, Form, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Form, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useRef, useState } from "react";
 

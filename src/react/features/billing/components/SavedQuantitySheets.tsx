@@ -1,8 +1,11 @@
+import { ResponsivePagination as Pagination } from "../../../components/ui/ResponsivePagination";
+import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
-import { Alert, Button, Checkbox, Flex, Pagination, Space, Tag, Typography, type TableProps } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Space, Tag, Typography, type TableProps } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { memo, useEffect, useMemo, useState } from "react";
 import type { AssistantTarget } from "../../../../contracts/assistant";
@@ -14,8 +17,7 @@ import {
   useDeleteQuantitySheet,
   useQuantitySheetDetail,
 } from "../../../api/quantitySheets";
-import { ActionButton, CommandBar, ModalPresence, RowActions } from "../../../components/ui";
-import { useMediaQuery } from "../../../hooks/useMediaQuery";
+import { ActionButton, CommandBar, ModalPresence } from "../../../components/ui";
 import { useSelectionScope } from "../../../hooks/useSelectionScope";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
 import { openQuantitySheetsPrint } from "../../../print/quantitySheets";
@@ -45,7 +47,6 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   navigationAction?: React.ReactNode;
   target?: AssistantTarget;
 }) {
-  const narrow = useMediaQuery("(width < 768px)");
   const { setPage, setPageSize, setSort, filters, setFilters, params, list, data, blocked, loading } =
     useSavedQuantityList();
   const selection = useQuantitySheetSelection();
@@ -81,7 +82,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
         key: "selection",
         width: 40,
         title: (
-          <Checkbox
+          <SelectionCheckbox
             aria-label="全选当前筛选结果统计表"
             disabled={blocked || selectingAll || !total}
             checked={total > 0 && allFilteredSelected}
@@ -89,18 +90,15 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
           />
         ),
         render: (_, item) => (
-          <Checkbox
+          <SelectionCheckbox
             aria-label={`选择 ${item.iacuc}`}
             checked={selectedIds.has(item.id)}
             disabled={blocked}
-            onChange={(event) => toggle(item.id, event.target.checked)}
+            onChange={(checked) => toggle(item.id, checked)}
           />
         ),
       },
-      ...(narrow
-        ? [iacucColumn, monthColumn, ...remainingColumns]
-        : [monthColumn, iacucColumn, ...remainingColumns]
-      ).map(({ key, label, width }) => ({
+      ...[monthColumn, iacucColumn, ...remainingColumns].map(({ key, label, width }) => ({
         key,
         dataIndex: key,
         width,
@@ -137,11 +135,10 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
         },
       })),
       {
-        key: narrow ? "mobileActions" : "actions",
+        key: "actions",
         title: "操作",
         fixed: "right" as const,
-        width: narrow ? 68 : 240,
-        className: narrow ? "quantity-saved-compact-action" : undefined,
+        width: 240,
         align: "right",
         render: (_, item) => {
           const writeDisabled = blocked || item.lockedForSettlement;
@@ -151,36 +148,6 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
             setDeleteError("");
             setDeleteId(item.id);
           };
-          if (narrow)
-            return (
-              <RowActions
-                ariaLabel={`${item.iacuc}更多操作`}
-                lowFrequencyActions={[
-                  {
-                    key: "preview",
-                    label: "预览",
-                    icon: <ActionIcon name="document" />,
-                    disabled: blocked,
-                    onClick: preview,
-                  },
-                  {
-                    key: "edit",
-                    label: "编辑",
-                    icon: <ActionIcon name="edit" />,
-                    disabled: writeDisabled,
-                    onClick: edit,
-                  },
-                  {
-                    key: "delete",
-                    label: "删除",
-                    icon: <ActionIcon name="remove" />,
-                    danger: true,
-                    disabled: writeDisabled,
-                    onClick: confirmDelete,
-                  },
-                ]}
-              />
-            );
           return (
             <Space aria-label={`${item.iacuc}操作`} className="quantity-saved-row-actions" size={8}>
               <Button color="blue" variant="filled" disabled={blocked} onClick={preview}>
@@ -202,7 +169,6 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
       filters,
       iacucExpiryByCode,
       blocked,
-      narrow,
       onEdit,
       params,
       selectedIds,

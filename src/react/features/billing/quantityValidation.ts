@@ -37,12 +37,22 @@ export function quantityValidationMessages(issues: QuantitySheetValidationIssue[
 
 export function focusQuantityValidationIssue(form: HTMLFormElement, issue: QuantitySheetValidationIssue) {
   const element = form.ownerDocument.getElementById(quantityValidationId(issue));
-  if (!(element instanceof HTMLElement) || !form.contains(element)) return;
+  // Mobile metadata is a sibling Form. Restrict lookup to this editor so a
+  // retiring modal cannot receive focus meant for the active draft.
+  const metadata = form.previousElementSibling;
+  if (
+    !(element instanceof HTMLElement) ||
+    (!form.contains(element) && !(metadata?.matches("form.quantity-mobile-fields") && metadata.contains(element)))
+  )
+    return;
   const control = element.matches("input,button,[tabindex]")
     ? element
     : element.querySelector<HTMLElement>("input,button,[tabindex]");
-  (control ?? element).focus({ preventScroll: true });
-  (element.closest<HTMLElement>(".ant-select,.ant-picker") ?? element).scrollIntoView({
+  const invalid = control?.matches(":disabled")
+    ? metadata?.querySelector<HTMLElement>('[aria-invalid="true"]:is(input,button):enabled')
+    : null;
+  (invalid ?? control ?? element).focus({ preventScroll: true });
+  (invalid ?? element.closest<HTMLElement>(".ant-select,.ant-picker") ?? element).scrollIntoView({
     block: "center",
     inline: "nearest",
     behavior: "instant",

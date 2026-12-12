@@ -6,7 +6,8 @@ import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
-import { Alert, Button, Card, Empty, Form, Input, Select, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Card, Empty, Form, Input, Select, Space, Tag, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 
 import {

@@ -25,8 +25,10 @@ for (const viewport of [
       await expect(pageActions).toHaveCount(1);
       await pageActions.click();
       await expect(page.getByRole("menuitem", { name: "新建", exact: true })).toBeVisible();
-      await pageActions.click();
+      await page.getByRole("menuitem", { name: "取消", exact: true }).click();
       await expect(page.getByRole("menuitem", { name: "新建", exact: true })).toBeHidden();
+      await expect(pageActions).toBeFocused();
+      await expect(pageActions).toHaveAttribute("aria-expanded", "false");
     }
     const scroll = async (top: number) =>
       toolbar.evaluate((element, offset) => {
@@ -188,12 +190,16 @@ test("quantity editor restores sticky layout after zoom and a short visual viewp
       )
       .toBeGreaterThanOrEqual(0);
     await workspace.evaluate((owner) => owner.scrollTo({ top: 700, behavior: "instant" }));
+    // The mobile editor validates the room picker first. With no available
+    // rooms it is disabled, so keyboard focus continues to the IACUC field.
+    const room = page.getByRole("button", { name: "房间号", exact: true });
+    const validationTarget = width < 768 && (await room.isEnabled()) ? room : requiredField;
     await toolbar.getByRole("button", { name: "保存统计表", exact: true }).click();
-    await expect(requiredField).toBeFocused();
+    await expect(validationTarget).toBeFocused();
     await expect
       .poll(
         async () =>
-          (await requiredField.boundingBox())!.y -
+          (await validationTarget.boundingBox())!.y -
           ((await toolbar.boundingBox())!.y + (await toolbar.boundingBox())!.height),
       )
       .toBeGreaterThanOrEqual(0);

@@ -95,16 +95,15 @@ vi.mock("../../../components/ui/Modal", () => ({
       </section>
     ) : null,
 }));
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  value: () => ({
-    matches: false,
+function mockViewport(mobile: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: mobile && query.includes("max-width"),
     addListener() {},
     removeListener() {},
     addEventListener() {},
     removeEventListener() {},
-  }),
-});
+  }));
+}
 class ResizeObserverMock {
   observe() {}
   unobserve() {}
@@ -112,6 +111,7 @@ class ResizeObserverMock {
 }
 Object.defineProperty(globalThis, "ResizeObserver", { writable: true, value: ResizeObserverMock });
 beforeEach(() => {
+  mockViewport(false);
   api.known = true;
   api.fundingError = false;
   api.funding.mockClear();
@@ -120,6 +120,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 function savedScan(kind: BillingWorkflowAttachment["kind"]): BillingWorkflowAttachment {
@@ -168,52 +169,76 @@ function renderWorkflowForm(kind: "registration" | "recording", cancel: () => vo
   );
 }
 
-function expectCloseBlocked(cancel: ReturnType<typeof vi.fn>) {
-  const dialog = screen.getByRole("dialog");
-  for (const name of [/取\s*消/, "关闭弹窗", "点击遮罩"]) {
-    const button = within(dialog).getByRole("button", { name });
+function closeControls(dialog: HTMLElement) {
+  const scope = within(dialog);
+  return {
+    cancel: scope.getByRole("button", { name: /取\s*消/ }),
+    close: scope.getByLabelText("关闭弹窗", { selector: "button" }),
+    mask: scope.getByLabelText("点击遮罩", { selector: "button" }),
+  };
+}
+
+function expectCloseBlocked(cancel: ReturnType<typeof vi.fn>, controls = closeControls(screen.getByRole("dialog"))) {
+  for (const button of Object.values(controls)) {
+    expect(button).toBeVisible();
     expect(button).toBeDisabled();
     fireEvent.click(button);
   }
-  fireEvent.keyDown(within(dialog).getByRole("button", { name: "关闭弹窗" }), { key: "Escape" });
+  fireEvent.keyDown(controls.close, { key: "Escape" });
   expect(cancel).not.toHaveBeenCalled();
 }
 
-it.each(["registration", "recording"] as const)(
-  "blocks every close path during %s saving and restores closing with the draft after a failure",
-  async (kind) => {
+it.each([
+  ["registration", false],
+  ["recording", false],
+  ["registration", true],
+  ["recording", true],
+] as const)(
+  "blocks every close path during %s saving and restores closing with the draft after a failure (mobile=%s)",
+  async (kind, mobile) => {
+    if (mobile) mockViewport(true);
     const write = deferred<unknown>();
     const action = kind === "registration" ? api.advance : api.record;
     action.mockReturnValueOnce(write.promise);
     const cancel = vi.fn();
-    renderWorkflowForm(kind, cancel);
-    fireEvent.change(screen.getByPlaceholderText("报销单号"), { target: { value: "KEEP-DRAFT" } });
+    // Hold this form's controls through validation, the write and the failed response.
+    // Never rediscover a different mounted dialog after the asynchronous boundary.
+    const { container } = renderWorkflowForm(kind, cancel);
+    const dialog = within(container).getByRole("dialog");
+    const fields = within(dialog);
+    const controls = closeControls(dialog);
+    expect(controls.cancel).toHaveClass(mobile ? "adm-button" : "ant-btn");
+    const draft = fields.getByPlaceholderText("报销单号");
+    fireEvent.change(draft, { target: { value: "KEEP-DRAFT" } });
     if (kind === "recording") {
-      fireEvent.change(screen.getByPlaceholderText("金额（元）"), { target: { value: "25.5" } });
-      fireEvent.change(screen.getByRole("combobox"), { target: { value: "FUND-1" } });
+      fireEvent.change(fields.getByPlaceholderText("金额（元）"), { target: { value: "25.5" } });
+      fireEvent.change(fields.getByRole("combobox"), { target: { value: "FUND-1" } });
     }
     if (kind === "registration") {
-      const form = document.querySelector("form");
+      const form = dialog.querySelector("form");
       if (!form) throw new Error("缺少交回登记表单");
       fireEvent.submit(form);
     } else {
-      fireEvent.click(screen.getByRole("button", { name: "保存补录" }));
+      fireEvent.click(fields.getByRole("button", { name: "保存补录" }));
     }
-    expectCloseBlocked(cancel);
+    expectCloseBlocked(cancel, controls);
     await waitFor(() => expect(action).toHaveBeenCalledOnce());
-    expectCloseBlocked(cancel);
+    expectCloseBlocked(cancel, controls);
 
     await act(async () => {
       write.reject(new Error("保存未完成，请重试"));
       await write.promise.catch(() => undefined);
     });
-    await screen.findByText("保存未完成，请重试");
-    expect(screen.getByPlaceholderText("报销单号")).toHaveValue("KEEP-DRAFT");
-    for (const name of [/取\s*消/, "关闭弹窗", "点击遮罩"]) {
-      expect(screen.getByRole("button", { name })).toBeEnabled();
+    expect(await fields.findByText("保存未完成，请重试")).toBeVisible();
+    expect(fields.getByPlaceholderText("报销单号")).toBe(draft);
+    expect(draft).toHaveValue("KEEP-DRAFT");
+    for (const control of Object.values(controls)) {
+      expect(control).toBeVisible();
+      expect(control).toBeEnabled();
     }
-    fireEvent.keyDown(screen.getByRole("button", { name: "关闭弹窗" }), { key: "Escape" });
+    fireEvent.keyDown(controls.close, { key: "Escape" });
     expect(cancel).toHaveBeenCalledOnce();
+    expect(action).toHaveBeenCalledOnce();
     expect(feedback.success).not.toHaveBeenCalled();
   },
 );

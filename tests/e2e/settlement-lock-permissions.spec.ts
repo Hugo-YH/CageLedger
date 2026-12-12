@@ -138,7 +138,9 @@ for (const [layout, viewport] of [
       const menu = page.getByRole("menu", { name: "已保存技术服务明细操作", exact: true });
       await expect(menu.getByRole("menuitem", { name: "单据跟踪", exact: true })).toBeVisible();
       await expect(menu.getByRole("menuitem", { name: "汇总导出", exact: true })).toHaveCount(0);
-      await actions.click();
+      await menu.getByRole("menuitem", { name: "取消", exact: true }).click();
+      await expect(menu).toBeHidden();
+      await expect(actions).toBeFocused();
     } else {
       const toolbar = page.getByRole("group", { name: "已保存技术服务明细操作", exact: true });
       await expect(toolbar.getByRole("button", { name: "汇总导出", exact: true })).toHaveCount(0);

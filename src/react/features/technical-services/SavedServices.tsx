@@ -1,6 +1,7 @@
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert } from "antd";
 import { Modal } from "../../components/ui/Modal";
 
 import type { TechnicalServiceListItem, TechnicalServiceSheet } from "../../../contracts/technicalServices";

@@ -38,6 +38,7 @@ const state = vi.hoisted(() => {
 });
 
 vi.mock("antd", () => ({
+  ConfigProvider: { useConfig: () => ({ componentDisabled: false }) },
   Alert: ({ title }: { title: ReactNode }) => <div role="status">{title}</div>,
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>
@@ -108,12 +109,14 @@ vi.mock("../../../components/ui", () => ({
   DataTable: ({
     columns,
     dataSource,
+    mobileSummary,
   }: {
+    mobileSummary?: readonly string[];
     columns: Array<{ key?: string; render?: (value: unknown, item: QuantitySheet, index: number) => ReactNode }>;
     dataSource: QuantitySheet[];
   }) => {
-    state.tableRender(columns);
-    const actions = columns.find((column) => column.key === "actions" || column.key === "mobileActions");
+    state.tableRender(columns, mobileSummary);
+    const actions = columns.find((column) => column.key === "actions");
     return (
       <div data-testid="quantity-table">
         {dataSource.map((item, index) => (
@@ -127,7 +130,7 @@ vi.mock("../../../components/ui", () => ({
   ModalPresence: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
-it("puts the IACUC before the month and routes mobile edits through the compact action column", () => {
+it("puts the IACUC and PI before the month and keeps editing on the same mobile record", () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   const onEdit = vi.fn();
   try {
@@ -137,10 +140,13 @@ it("puts the IACUC before the month and routes mobile edits through the compact 
       </QueryClientProvider>,
     );
     const columns = state.tableRender.mock.lastCall?.[0] as Array<{ key: string; width?: number }>;
-    expect(columns.slice(0, 3).map((column) => column.key)).toEqual(["selection", "iacuc", "month"]);
-    expect(columns.at(-1)).toMatchObject({ key: "mobileActions", width: 68 });
-    const menu = screen.getByRole("group", { name: "Z2026001更多操作" });
-    fireEvent.click(within(menu).getByRole("button", { name: "编辑" }));
+    expect(columns[0].key).toBe("selection");
+    expect(state.tableRender.mock.lastCall?.[1]).toEqual(["iacuc", "pi", "month", "roomName"]);
+    expect(columns.at(-1)?.key).toBe("actions");
+    const card = within(screen.getByRole("region", { name: "sheet-1" }));
+    expect(card.getByRole("button", { name: "预览" })).toBeEnabled();
+    expect(card.getByRole("button", { name: "删除" })).toBeEnabled();
+    fireEvent.click(card.getByRole("button", { name: "编辑" }));
     expect(onEdit).toHaveBeenCalledExactlyOnceWith("sheet-1");
   } finally {
     cleanup();

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 
 export function WorkflowRowActions({
   primary,

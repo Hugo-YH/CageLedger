@@ -1,5 +1,7 @@
+import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { useContext } from "react";
-import { Button, Checkbox, Popconfirm, type CheckboxProps } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { ResponsiveConfirm as Popconfirm } from "../../../components/ui/ResponsiveConfirm";
 import type { BillingWorkflow } from "../../../api/workflows";
 import { WorkflowLockContext } from "./workflowLockContext";
 
@@ -9,9 +11,9 @@ function useWorkflowLock() {
   return controller;
 }
 
-export function WorkflowLockCheckbox({ disabled, ...props }: CheckboxProps) {
+export function WorkflowLockCheckbox({ disabled, ...props }: React.ComponentProps<typeof SelectionCheckbox>) {
   const { pending } = useWorkflowLock();
-  return <Checkbox {...props} disabled={disabled || pending} />;
+  return <SelectionCheckbox {...props} disabled={disabled || pending} />;
 }
 
 export function WorkflowLockButton({ item }: { item: BillingWorkflow }) {

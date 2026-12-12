@@ -1,4 +1,5 @@
-import { Button, Tooltip } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Tooltip } from "antd";
 import { useContext } from "react";
 import { SettlementPreviewContext } from "./settlementPreviewContext";
 

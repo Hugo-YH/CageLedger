@@ -1,5 +1,8 @@
+import { QuantityMobilePaper } from "./QuantityMobilePaper";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Typography, Upload } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Typography, Upload } from "antd";
 import { useState } from "react";
 
 import type { QuantitySheetValidationIssue } from "../../../../domain/quantitySheets";
@@ -40,22 +43,48 @@ export function QuantityPaperUpload({
   const [error, setError] = useState("");
   const validation = quantityValidationProps(validationIssues, paperTarget);
 
-  function addFiles(selected: File[]) {
-    const next = [...files, ...selected];
-    if (
-      selected.some((file) => !file.size || !paperFileExtensions.some((ext) => file.name.toLowerCase().endsWith(ext)))
-    ) {
+  const mobile = useIsMobileLayout();
+  function validate(next: File[]) {
+    if (next.some((file) => !file.size || !paperFileExtensions.some((ext) => file.name.toLowerCase().endsWith(ext)))) {
       setError("请选择非空的 PDF、JPEG、PNG、HEIC、HEIF 或 WebP 文件。");
-      return;
+      return false;
     }
     if (next.length > 20 || next.reduce((bytes, file) => bytes + file.size, 0) > 30 * 1024 * 1024) {
       setError("最多上传 20 个文件，合计不得超过 30 MiB。");
-      return;
+      return false;
     }
     setError("");
-    onFiles(next);
+    return true;
   }
 
+  const attachment = saved ? (
+    <Flex vertical gap={4}>
+      <Typography.Text style={{ overflowWrap: "anywhere" }}>{saved.fileName}</Typography.Text>
+      <Typography.Text type="secondary">已合并为一份 PDF。</Typography.Text>
+      {files.length ? <Typography.Text type="secondary">保存后将替换现有附件。</Typography.Text> : null}
+      <Flex>
+        <PaperAttachmentDownloadButton
+          download={() => downloadQuantitySheetPaperAttachment(saved.sheetId, savedUpdatedAt)}
+        />
+      </Flex>
+    </Flex>
+  ) : null;
+  if (mobile)
+    return (
+      <QuantityMobilePaper
+        saved={attachment}
+        files={files}
+        disabled={disabled}
+        accept={acceptedPaperFiles}
+        error={error}
+        issues={validationIssues}
+        validate={validate}
+        change={(next) => {
+          setError("");
+          onFiles(next);
+        }}
+      />
+    );
   return (
     <div className="field-cluster quantity-field-cluster">
       <div className="field-cluster-head">
@@ -67,18 +96,7 @@ export function QuantityPaperUpload({
       </div>
       <div className="field-cluster-body">
         <Flex vertical gap={8}>
-          {saved ? (
-            <Flex vertical gap={4}>
-              <Typography.Text style={{ overflowWrap: "anywhere" }}>{saved.fileName}</Typography.Text>
-              <Typography.Text type="secondary">已合并为一份 PDF。</Typography.Text>
-              {files.length ? <Typography.Text type="secondary">保存后将替换现有附件。</Typography.Text> : null}
-              <Flex>
-                <PaperAttachmentDownloadButton
-                  download={() => downloadQuantitySheetPaperAttachment(saved.sheetId, savedUpdatedAt)}
-                />
-              </Flex>
-            </Flex>
-          ) : null}
+          {attachment}
           <Flex
             vertical
             gap={4}
@@ -91,7 +109,10 @@ export function QuantityPaperUpload({
               aria-invalid={validation["aria-invalid"]}
               accept={{ format: acceptedPaperFiles, filter: "native" }}
               beforeUpload={(file, selected) => {
-                if (!disabled && file === selected[0]) addFiles(selected);
+                if (!disabled && file === selected[0]) {
+                  const next = [...files, ...selected];
+                  if (validate(next)) onFiles(next);
+                }
                 return Upload.LIST_IGNORE;
               }}
               disabled={disabled}

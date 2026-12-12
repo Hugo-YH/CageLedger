@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert } from "antd";
 
 import { useColumnFilterOptions } from "../../../api/filterOptions";
 import type { LedgerListParams } from "../../../api/reimbursementLedger";

@@ -429,16 +429,6 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   width: 64px;
 }
 
-[data-feature="billing"] .quantity-saved-table .quantity-saved-compact-action {
-  padding-inline: 4px;
-}
-
-[data-feature="billing"] .quantity-saved-compact-action .ant-btn {
-  min-width: 44px;
-  min-height: 44px;
-  padding-inline: 4px;
-}
-
 .quantity-saved-pagination {
   margin-top: 4px;
 }
@@ -1422,16 +1412,101 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   }
 }
 
-/* Quantity entry table keeps a scrollable width on mobile (migrated from
- * responsive.css). */
+/* Keep a single set of live row handles across rotation. On phones stack
+ * the two paper halves in date order, scrolling only the detailed grid. */
 @media (width < 768px) {
-  .quantity-entry-table {
-    min-width: 760px;
+  .billing-layout,
+  .quantity-billing-layout,
+  .react-quantity-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .billing-layout,
-  .quantity-billing-layout {
-    grid-template-columns: 1fr;
+  .app-modal-root.quantity-edit-modal .modal-shell {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .react-quantity-layout.quantity-edit-submit {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+  }
+
+  .react-quantity-layout .quantity-date-cell [data-ui="mobile-field-trigger"] {
+    padding-inline: 4px;
+    min-height: var(--cl-action-height-mobile);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .react-quantity-layout .quantity-entry-table thead th {
+    text-align: center;
+  }
+
+  .react-quantity-layout .quantity-entry-wrap {
+    min-width: 0;
+    background: var(--surface);
+  }
+
+  .react-quantity-layout .quantity-entry-wrap .table-wrap {
+    max-height: min(65dvh, 600px);
+    overflow: auto;
+    scroll-padding-top: 56px;
+  }
+
+  .react-quantity-layout .quantity-scroll-hint {
+    margin-inline-start: 8px;
+    color: var(--muted);
+    font-size: var(--adm-font-size-5);
+  }
+
+  .react-quantity-layout .quantity-entry-table.animal-details-hidden {
+    min-width: 244px;
+
+    --entry-columns: minmax(174px, 1.8fr) minmax(70px, 1fr);
+  }
+
+  .react-quantity-layout .quantity-entry-table.animal-details-enabled {
+    min-width: 552px;
+
+    --entry-columns: 180px repeat(2, minmax(106px, 1fr)) repeat(2, minmax(80px, 1fr));
+  }
+
+  .react-quantity-layout .quantity-entry-table {
+    display: block;
+  }
+
+  .react-quantity-layout .quantity-entry-table :is(thead, tbody) {
+    display: grid;
+    grid-template-columns: var(--entry-columns);
+  }
+
+  .react-quantity-layout .quantity-entry-table tr {
+    display: contents;
+  }
+
+  .react-quantity-layout .quantity-entry-table thead th:nth-child(n + 6),
+  .react-quantity-layout .quantity-entry-table tbody tr:last-child td:nth-child(-n + 5) {
+    display: none;
+  }
+
+  .react-quantity-layout .quantity-entry-table td:nth-child(n + 6) {
+    order: 1;
+    border-left: 0;
+  }
+
+  .react-quantity-layout
+    .quantity-entry-table:is(.animal-details-enabled, .animal-details-hidden)
+    :is(th, td):nth-child(n) {
+    width: auto;
+    min-width: 0;
+    height: auto;
+  }
+
+  .react-quantity-layout .quantity-entry-table .quantity-change-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .react-quantity-layout .quantity-entry-table [data-ui="mobile-field"] {
+    min-height: var(--cl-action-height-mobile);
+    padding-inline: 6px;
   }
 }
 

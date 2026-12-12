@@ -1,4 +1,5 @@
-import { Button, type ButtonProps } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { type ButtonProps } from "antd";
 import { useRef, useState } from "react";
 
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";

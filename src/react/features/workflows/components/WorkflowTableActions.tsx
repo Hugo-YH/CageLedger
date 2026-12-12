@@ -1,4 +1,5 @@
-import { Button, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Typography } from "antd";
 import type { BillingWorkflow } from "../../../api/workflows";
 import type { WorkflowRevokeTarget } from "./WorkflowRevokeModal";
 import { WorkflowRowActions, WorkflowViewButton } from "./WorkflowRowActions";

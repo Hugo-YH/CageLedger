@@ -1,6 +1,7 @@
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
-import { Alert, Button, Flex, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useRef, useState } from "react";
 

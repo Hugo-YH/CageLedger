@@ -31,6 +31,7 @@ export function ServiceDetails({ sheet }: { sheet: TechnicalServiceSheet }) {
         pagination={false}
         dataSource={sheet.rows}
         resizeKey="technical-service-details"
+        mobileSummary={["date", "quantity", "amount"]}
         columns={[
           { title: "服务日期", dataIndex: "date" },
           { title: `计费数量（${sheet.unit}）`, dataIndex: "quantity" },

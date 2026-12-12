@@ -1,7 +1,10 @@
+import { MobileActionMenu } from "../../../components/ui/MobilePageActions";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { DownOutlined, PlayCircleOutlined } from "@ant-design/icons";
-import { Alert, Button, Dropdown, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Dropdown, Tag, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useMemo, useRef, useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
@@ -56,6 +59,7 @@ export function SettlementPreviewModal({
   onRevert: (note: string) => Promise<void>;
   onStartSettlement: () => void;
 }) {
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const previewMarkup = useMemo(() => (result ? settlementStatementHtml(result, false) : ""), [result]);
   const canInitiate = !hasWorkflow || workflowStatus === "statement_generated";
@@ -63,6 +67,29 @@ export function SettlementPreviewModal({
   const technicalService = selected.feeType === "technical_service";
   const hasPaper = Boolean(result?.documentVersion && result.quantitySheetAttachments?.length);
   const noPaper = hasPaper ? undefined : "这份结算单关联的数量统计表未上传纸质附件";
+  const downloads = [
+    { key: "pdf", label: "饲养费核算汇总表（PDF）", icon: <ActionIcon name="document" /> },
+    {
+      key: "paper",
+      label: "纸质数量统计表附件",
+      icon: <ActionIcon name="download" />,
+      disabled: !hasPaper,
+      title: noPaper,
+    },
+    {
+      key: "zip",
+      label: "打包下载（ZIP）",
+      icon: <ActionIcon name="download" />,
+      disabled: !hasPaper,
+      title: noPaper,
+    },
+  ] satisfies Array<{
+    key: SettlementDownloadKind;
+    label: string;
+    icon: React.ReactElement;
+    disabled?: boolean;
+    title?: string;
+  }>;
   const [downloadOpen, setDownloadOpen] = useState(false);
   const downloadTrigger = useRef<HTMLButtonElement>(null);
   const menuOpen = downloadOpen && !downloadPending && !unavailable;
@@ -116,28 +143,22 @@ export function SettlementPreviewModal({
                 >
                   导出 PDF
                 </Button>
+              ) : mobile ? (
+                <MobileActionMenu
+                  label="下载结算资料"
+                  buttonLabel="下载结算资料"
+                  icon={<ActionIcon name="download" />}
+                  disabled={unavailable || downloadPending}
+                  loading={downloadPending}
+                  context={noPaper}
+                  actions={downloads.map((action) => ({ ...action, onClick: () => onDownload(action.key) }))}
+                />
               ) : (
                 <Dropdown
                   disabled={unavailable || downloadPending}
                   getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-modal-container") ?? document.body}
                   menu={{
-                    items: [
-                      { key: "pdf", label: "饲养费核算汇总表（PDF）", icon: <ActionIcon name="document" /> },
-                      {
-                        key: "paper",
-                        label: "纸质数量统计表附件",
-                        icon: <ActionIcon name="download" />,
-                        disabled: !hasPaper,
-                        title: noPaper,
-                      },
-                      {
-                        key: "zip",
-                        label: "打包下载（ZIP）",
-                        icon: <ActionIcon name="download" />,
-                        disabled: !hasPaper,
-                        title: noPaper,
-                      },
-                    ],
+                    items: downloads,
                     onClick: ({ key }) => {
                       setDownloadOpen(false);
                       downloadTrigger.current?.focus();

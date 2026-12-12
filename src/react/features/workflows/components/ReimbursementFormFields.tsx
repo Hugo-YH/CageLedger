@@ -1,14 +1,6 @@
 import { MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
-import {
-  AutoComplete,
-  Button,
-  Form,
-  Input,
-  InputNumber,
-  type AutoCompleteProps,
-  type InputProps,
-  type InputRef,
-} from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { AutoComplete, Form, Input, InputNumber, type AutoCompleteProps, type InputProps, type InputRef } from "antd";
 import { useRef, type Ref } from "react";
 
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";

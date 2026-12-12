@@ -1,6 +1,7 @@
 import { formatPersonNames } from "../../../../domain/personNames";
 import type { CageRoom, QuantitySheet, QuantitySheetRow } from "../../../api/contracts";
-import { Button, Space } from "antd";
+import { Space } from "antd";
+import { ActionButton } from "../../../components/ui/ActionButton";
 import { Modal } from "../../../components/ui/Modal";
 import { roomBillingProfile } from "../../../../domain/quantitySheets";
 
@@ -27,12 +28,12 @@ export function ConfirmSave({
       className="quantity-save-confirm"
       footer={
         <Space>
-          <Button disabled={pending} onClick={onCancel}>
+          <ActionButton disabled={pending} onClick={onCancel}>
             取消
-          </Button>
-          <Button loading={pending} type="primary" onClick={onConfirm}>
+          </ActionButton>
+          <ActionButton loading={pending} tone="primary" onClick={onConfirm}>
             {pending ? "正在保存…" : "确认保存"}
-          </Button>
+          </ActionButton>
         </Space>
       }
       open

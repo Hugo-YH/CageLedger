@@ -165,3 +165,62 @@ it("collects a mixed PDF and image selection in order for the regular save actio
   await waitFor(() => expect(editor.setPaperFiles).toHaveBeenCalledExactlyOnceWith([first, second]));
   expect(editor.requestSave).not.toHaveBeenCalled();
 });
+
+function mobileViewport() {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 767px"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+}
+
+it("focuses the mobile metadata picker without nesting forms or shadowing the editor draft", () => {
+  mobileViewport();
+  const editor = editorFixture();
+  editor.rooms = [{ id: "r1", name: "8014" }];
+  editor.validationIssues = [{ field: "roomId", message: "请选择房间" }];
+  const { container } = render(form(editor));
+  const room = screen.getByRole("button", { name: "房间号" });
+  expect(screen.getByRole("form", { name: "统计表基本信息" })).toContainElement(room);
+  expect(container.querySelector("form form")).toBeNull();
+  expect(room).toHaveAccessibleDescription("请选择房间");
+  const scrollIntoView = vi.fn();
+  room.scrollIntoView = scrollIntoView;
+  focusQuantityValidationIssue(
+    container.querySelector<HTMLFormElement>("#quantity-sheet-entry-form")!,
+    editor.validationIssues[0],
+  );
+  expect(room).toHaveFocus();
+  expect(scrollIntoView).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByLabelText("IACUC 编号"), { target: { value: "z2026198" } });
+  expect(editor.setField).toHaveBeenCalledWith("iacuc", "Z2026198");
+  expect(editor.requestSave).not.toHaveBeenCalled();
+});
+
+it("stages valid mobile files in order and rejects mixed invalid batches atomically", async () => {
+  mobileViewport();
+  const editor = editorFixture();
+  editor.validationIssues = [{ field: "paperAttachment", message: "请上传纸质数量统计表。" }];
+  const view = render(form(editor));
+  const upload = screen.getByRole("group", { name: "纸质数量统计表（必传）" });
+  const input = within(upload).getByLabelText<HTMLInputElement>("选择照片或 PDF");
+  expect(input.multiple).toBe(true);
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAccessibleDescription("请上传纸质数量统计表。");
+  const first = new File(["pdf"], "首页.pdf", { type: "application/pdf" });
+  const second = new File(["heif"], "续页.HEIF", { type: "image/heif" });
+  const third = new File(["png"], "末页.png", { type: "image/png" });
+  fireEvent.change(input, { target: { files: [first, new File([], "空白.png")] } });
+  expect(await within(upload).findByRole("alert")).toHaveTextContent("请选择非空");
+  expect(editor.setPaperFiles).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { files: [first, second, third] } });
+  await waitFor(() => expect(editor.setPaperFiles).toHaveBeenCalledExactlyOnceWith([first, second, third]));
+  editor.paperFiles = [first, second, third];
+  editor.validationIssues = [];
+  view.rerender(form(editor));
+  expect(within(upload).getByLabelText("选择照片或 PDF")).not.toHaveAttribute("aria-invalid");
+  expect(screen.getByRole("button", { name: "预览 末页.png" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "移除 续页.HEIF" }));
+  expect(editor.setPaperFiles).toHaveBeenLastCalledWith([first, third]);
+  expect(editor.requestSave).not.toHaveBeenCalled();
+});

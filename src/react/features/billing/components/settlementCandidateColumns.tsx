@@ -1,5 +1,6 @@
+import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { Checkbox, Tag, Typography, type TableProps } from "antd";
+import { Tag, Typography, type TableProps } from "antd";
 import { FeeTypeTag } from "../../../components/BillingTags";
 import { workflowTagColor } from "../../../components/billingTagColors";
 
@@ -46,7 +47,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
     {
       key: "selection",
       title: (
-        <Checkbox
+        <SelectionCheckbox
           aria-label="全选当前筛选结果结算项"
           checked={total > 0 && allFilteredSelected}
           disabled={disabled || selectingAll || !total}
@@ -55,11 +56,11 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
       ),
       width: 40,
       render: (_, candidate) => (
-        <Checkbox
+        <SelectionCheckbox
           aria-label={`选择 ${candidate.pi} ${candidate.month} 结算项`}
           checked={selectedCandidates.some((item) => item.id === candidate.id)}
           disabled={disabled || candidate.totalAmount == null}
-          onChange={(event) => onToggle(candidate, event.target.checked)}
+          onChange={(checked) => onToggle(candidate, checked)}
         />
       ),
     },

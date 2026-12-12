@@ -1,5 +1,6 @@
 import { UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Flex, Typography, Upload, type UploadFile } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Typography, Upload, type UploadFile } from "antd";
 import { useState } from "react";
 
 import type { BillingWorkflowAttachment } from "../../../api/workflows";

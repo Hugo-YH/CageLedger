@@ -5,7 +5,9 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
-import { Button, Empty, Popconfirm, Space, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { ResponsiveConfirm as Popconfirm } from "../../../components/ui/ResponsiveConfirm";
+import { Empty, Space, Tag } from "antd";
 import type { TableProps } from "antd";
 
 import type { ReimbursementClaim, SessionUser } from "../../../api/contracts";

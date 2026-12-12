@@ -6,7 +6,8 @@ import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Form, Input, Select, Upload } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Form, Input, Select, Upload } from "antd";
 
 import { uploadFile, usePrincipalIdentities } from "../../../api/administration";
 import { useReimbursementClaim, useSaveReimbursementClaim } from "../../../api/reimbursementLedger";

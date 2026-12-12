@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { DownloadOutlined, FileTextOutlined, PlayCircleOutlined, UndoOutlined } from "@ant-design/icons";
-import { Button, Tooltip } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Tooltip } from "antd";
 
 import { ActionIcon, CommandBar, HelpPopover } from "../../../components/ui";
 import type { SettlementCandidate } from "../../../api/contracts";

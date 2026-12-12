@@ -355,3 +355,53 @@ it("associates a transfer error with its input and clears only the edited row er
   fireEvent.change(removedCount, { target: { value: "2" } });
   expect(screen.getByLabelText("第 1 行转出伦理号")).not.toHaveAttribute("aria-invalid");
 });
+
+it("keeps native integer validation, calculated hints and the live save handle on mobile", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 767px"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const ref = createRef<QuantityRowHandle>();
+  const row = createQuantityRow("2026-10", true);
+  const onEdited = vi.fn();
+  try {
+    render(
+      <table>
+        <tbody>
+          <tr>
+            <QuantityEntryCells
+              mobile
+              ref={ref}
+              row={row}
+              index={0}
+              month="2026-10"
+              animalDetails
+              shortViewport={false}
+              showCalculatedPlaceholders
+              onChanged={vi.fn()}
+              onEdited={onEdited}
+            />
+          </tr>
+        </tbody>
+      </table>,
+    );
+    act(() => ref.current?.setCalculated(8, 3));
+    const cage = screen.getByLabelText<HTMLInputElement>("第 1 行结余笼数");
+    expect(cage).toHaveAttribute("placeholder", "3");
+    expect(cage).toHaveAttribute("inputmode", "numeric");
+    expect(onEdited).not.toHaveBeenCalled();
+    fireEvent.change(cage, { target: { value: "2.5" } });
+    expect(cage.validity.stepMismatch).toBe(true);
+    fireEvent.change(cage, { target: { value: "5" } });
+    expect(cage.validity.valid).toBe(true);
+    expect(ref.current?.getRow().cageCount).toBe(5);
+    expect(onEdited).toHaveBeenCalledTimes(2);
+    act(() =>
+      ref.current?.setValidationIssues?.([{ field: "animalCount", rowId: row.id, message: "请填写动物结余总数" }]),
+    );
+    expect(screen.getByLabelText("第 1 行结余总数")).toHaveAccessibleDescription("请填写动物结余总数");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

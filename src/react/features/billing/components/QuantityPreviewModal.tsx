@@ -1,5 +1,6 @@
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
-import { Alert, Button } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useId, useMemo, useState } from "react";
 import { ApiError } from "../../../api/client";

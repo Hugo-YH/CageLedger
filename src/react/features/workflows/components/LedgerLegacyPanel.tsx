@@ -6,7 +6,8 @@ import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
-import { Alert, Button, Empty, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Empty, Tag } from "antd";
 import type { TableProps } from "antd";
 
 import type { SessionUser } from "../../../api/contracts";

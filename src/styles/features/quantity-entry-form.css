@@ -333,25 +333,163 @@
 
 @media (width < 768px) {
   .react-quantity-layout .quantity-entry-panel {
-    padding: 12px;
+    padding: 0;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
   }
 
   .react-quantity-layout .quantity-sheet-fields {
     gap: 12px;
   }
 
-  .react-quantity-layout .quantity-ant-field {
-    gap: var(--space-1);
+  .react-quantity-layout .quantity-mobile-fields {
+    min-width: 0;
+
+    --prefix-width: 4.5em;
   }
 
-  .react-quantity-layout .quantity-field-group-basic,
-  .react-quantity-layout .quantity-field-group-project {
-    grid-template-columns: minmax(0, 1fr);
+  .react-quantity-layout .quantity-mobile-fields .adm-list-header {
+    font-size: var(--adm-font-size-7);
+    color: var(--text);
+    font-weight: 600;
   }
-}
 
-@media (360px <= width < 768px) {
-  .react-quantity-layout .quantity-field-group-basic {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .react-quantity-layout .quantity-mobile-fields .adm-list-body,
+  .react-quantity-layout .quantity-mobile-options,
+  .react-quantity-layout .quantity-mobile-paper {
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  .react-quantity-layout .quantity-mobile-marker {
+    margin-inline-end: 4px;
+    color: var(--danger-text);
+  }
+
+  .react-quantity-layout .quantity-mobile-fields .quantity-iacuc-validity {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .react-quantity-layout .quantity-mobile-fields .quantity-iacuc-validity .adm-tag {
+    white-space: normal;
+    max-width: 100%;
+  }
+
+  .react-quantity-layout .quantity-mobile-source {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .react-quantity-layout .quantity-mobile-source > .adm-button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .react-quantity-layout .quantity-mobile-matches {
+    max-height: 35dvh;
+    overflow: auto;
+  }
+
+  .react-quantity-layout .quantity-mobile-matches .adm-button {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .react-quantity-layout.quantity-mobile-preview {
+    position: fixed;
+    inset: 0;
+    z-index: var(--adm-popup-z-index);
+    overflow: hidden;
+  }
+
+  .react-quantity-layout.quantity-mobile-preview .adm-mask {
+    --z-index: var(--adm-popup-z-index);
+
+    overscroll-behavior: contain;
+  }
+
+  .react-quantity-layout.quantity-mobile-preview .adm-image-viewer-content {
+    height: 100dvh;
+  }
+
+  .react-quantity-layout.quantity-mobile-preview .quantity-mobile-preview-actions {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: calc(var(--adm-popup-z-index) + 1);
+    padding: 12px;
+  }
+
+  .react-quantity-layout.quantity-mobile-preview .adm-button {
+    min-height: var(--cl-action-height-mobile);
+  }
+
+  .react-quantity-layout .quantity-mobile-file-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    color: var(--primary-text);
+    border: 1px dashed currentcolor;
+    border-radius: var(--radius-md);
+  }
+
+  .react-quantity-layout .quantity-mobile-paper .adm-image-uploader {
+    padding-block: 4px;
+  }
+
+  .react-quantity-layout .quantity-mobile-paper .adm-image-uploader:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .react-quantity-layout .quantity-mobile-file-note,
+  .react-quantity-layout .quantity-mobile-staff {
+    color: var(--muted);
+    font-size: var(--adm-font-size-5);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .react-quantity-layout .quantity-mobile-file-list {
+    margin: 8px 0 0;
+    padding: 0;
+    counter-reset: paper;
+  }
+
+  .react-quantity-layout .quantity-mobile-file-list li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-wrap: anywhere;
+    border-top: 1px solid var(--line);
+    counter-increment: paper;
+  }
+
+  .react-quantity-layout .quantity-mobile-file-list li::before {
+    content: counter(paper) ".";
+    color: var(--muted);
+  }
+
+  .react-quantity-layout .quantity-mobile-file-list li > span {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .react-quantity-layout .quantity-mobile-file-list .adm-button {
+    padding-inline: 8px;
+  }
+
+  .react-quantity-layout .quantity-mobile-file-button,
+  .react-quantity-layout .adm-button {
+    min-height: var(--cl-action-height-mobile);
   }
 }

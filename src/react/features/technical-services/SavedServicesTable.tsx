@@ -1,5 +1,6 @@
 import { memo, type RefObject } from "react";
-import { Button, Space, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Space, Tag } from "antd";
 import { formatPersonNames } from "../../../domain/personNames";
 import type { TechnicalServiceListItem } from "../../../contracts/technicalServices";
 import type { ServiceListParams } from "../../api/technicalServices";
@@ -56,6 +57,7 @@ export const SavedServicesTable = memo(function SavedServicesTable({
   return (
     <DataTable<TechnicalServiceListItem>
       resizeKey="technical-service-saved"
+      mobileSummary={["serviceName", "month", "pi", "amount", "status"]}
       refreshing={fetching}
       rowKey="id"
       loading={pending}

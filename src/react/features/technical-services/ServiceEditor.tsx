@@ -1,9 +1,11 @@
+import { ServiceQuantity } from "./ServiceQuantity";
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../domain/personNames";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Alert, Button, Descriptions, Form, InputNumber, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Descriptions, Form, Typography } from "antd";
 
 import type { IacucIndexItem } from "../../../contracts/administration";
 import type { TechnicalServiceSheet } from "../../../contracts/technicalServices";
@@ -393,6 +395,7 @@ export function ServiceEditor({
             <DataTable
               className="technical-service-date-table"
               resizeKey="technical-service-entry"
+              mobileSummary={["date", "quantity", "amount"]}
               pagination={false}
               rowKey="id"
               dataSource={draft.rows}
@@ -445,16 +448,12 @@ export function ServiceEditor({
                       <span className="technical-service-row-field-label">
                         数量{selected ? `（${selected.unit}）` : ""}
                       </span>
-                      <InputNumber
-                        aria-label={`计费数量 ${index + 1}`}
-                        min={0}
-                        max={1_000_000}
-                        status={rowErrors[index]?.quantity ? "error" : undefined}
-                        aria-invalid={Boolean(rowErrors[index]?.quantity)}
-                        aria-describedby={rowErrors[index]?.quantity ? `service-quantity-${index}-error` : undefined}
-                        step={selected?.unit === "小时" ? 0.5 : 1}
+                      <ServiceQuantity
+                        index={index}
+                        error={rowErrors[index]?.quantity}
+                        hours={selected?.unit === "小时"}
                         value={row.quantity}
-                        onChange={(value) => updateRow(index, { quantity: Number(value ?? 0) })}
+                        onChange={(quantity) => updateRow(index, { quantity })}
                       />
                       {rowErrors[index]?.quantity ? (
                         <Typography.Text id={`service-quantity-${index}-error`} type="danger">
@@ -480,7 +479,7 @@ export function ServiceEditor({
                 },
                 {
                   title: "操作",
-                  key: "action",
+                  key: "actions",
                   className: "technical-service-date-action",
                   width: 160,
                   fixed: "right",

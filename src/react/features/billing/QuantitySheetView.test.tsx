@@ -6,6 +6,8 @@ import type { QuantitySheet } from "../../api/contracts";
 import { QuantitySheetView } from "./QuantitySheetView";
 import type { QuantitySaveReceipt } from "./quantitySheetEditorModel";
 
+vi.mock("../../hooks/useUnsavedChanges", () => ({ useUnsavedChanges: () => vi.fn().mockResolvedValue(true) }));
+
 const api = vi.hoisted(() => ({
   detail: {
     data: undefined as { item: QuantitySheet } | undefined,

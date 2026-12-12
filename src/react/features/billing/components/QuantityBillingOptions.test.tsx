@@ -86,3 +86,34 @@ it("associates custom segment errors with their controls and focuses the region 
   fireEvent.change(within(segment).getByLabelText("区间 1 收费单价"), { target: { value: "8" } });
   expect(update).toHaveBeenLastCalledWith(draft.customBillingSegments[0].id, { unitPrice: 8 });
 });
+
+it("does not silently round a fractional preferred cage discount on mobile", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 767px"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const editor = {
+    draft: { ...createQuantitySheet("2026-10"), preferredFreeCages: 2.5 },
+    optionsExpanded: true,
+    freeCageEnabled: true,
+    supportsFreeCages: true,
+    setOptionsExpanded: vi.fn(),
+    setField: vi.fn(),
+    billingProfile: { price: 4.5 },
+  } as unknown as QuantitySheetEditor;
+  const options = () => (
+    <form>
+      <QuantityBillingOptions editor={editor} />
+    </form>
+  );
+  const view = render(options());
+  const field = screen.getByLabelText("优先减免笼数/天", { selector: "input" });
+  expect(field).toHaveValue("2.5");
+  expect(field).toBeInvalid();
+  editor.draft = { ...editor.draft, preferredFreeCages: 3 };
+  view.rerender(options());
+  expect(field).toBeValid();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(editor.setField).toHaveBeenCalledWith("preferredFreeCages", null);
+});

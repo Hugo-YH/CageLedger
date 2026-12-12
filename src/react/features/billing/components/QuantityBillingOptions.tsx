@@ -1,7 +1,11 @@
+import { useRef } from "react";
+import { Collapse as MobileCollapse, Stepper, Tag as MobileTag } from "antd-mobile";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { ResponsiveSwitch as Switch } from "../../../components/ui/ResponsiveSwitch";
 import type { CustomBillingSegment } from "../../../api/contracts";
-import { Button, Collapse, InputNumber, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Collapse, InputNumber, Space, Tag, Typography } from "antd";
 import { customBillingUsesAllQuantity } from "../../../../domain/quantitySheets";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { ActionButton, DateInput, HelpPopover } from "../../../components/ui";
@@ -32,12 +36,210 @@ export function QuantityBillingOptions({ editor }: { editor: QuantitySheetEditor
     billingProfile,
     validationIssues = [],
   } = editor;
+  const mobile = useIsMobileLayout();
+  const preferredInput = useRef<HTMLInputElement | null>(null);
   const badges = billingOptionsBadges({
     freeCageEnabled,
     fullExemption: draft.fullExemption,
     tierPriorityEnabled,
     customBillingSegmentCount,
   });
+  const content = (
+    <div id="quantity-billing-options-panel" className="quantity-billing-options">
+      <div className="quantity-free-cage-module">
+        <div className="quantity-free-cage-head">
+          <div>
+            <Space size={4}>
+              <strong>优先减免</strong>
+              <HelpPopover label="优先减免说明">开启后，当前伦理号优先参与项目负责人减免额度的分配。</HelpPopover>
+            </Space>
+            <span>
+              {draft.fullExemption
+                ? "全额减免已开启，普通优先减免暂停使用。"
+                : draft.pi
+                  ? supportsFreeCages
+                    ? `项目负责人每日总额度 ${freeCageAllowance} 笼`
+                    : "当前计费口径没有项目负责人减免额度。"
+                  : "选择 IACUC 后显示项目负责人减免额度"}
+            </span>
+          </div>
+          <div
+            className={`quantity-animal-toggle quantity-free-cage-toggle ${freeCageEnabled ? "enabled" : ""} ${supportsFreeCages && !draft.fullExemption ? "" : "locked"}`}
+          >
+            <Switch
+              aria-label="优先减免"
+              checked={freeCageEnabled}
+              disabled={!supportsFreeCages || draft.fullExemption}
+              onChange={setFreeCageEnabled}
+            />
+            <span className="quantity-animal-toggle-label">优先减免</span>
+          </div>
+        </div>
+        {freeCageEnabled ? (
+          <div className="quantity-free-cage-field">
+            <Space size={4}>
+              <label htmlFor="quantity-preferred-free-cages">优先减免笼数/天</label>
+              <HelpPopover label="优先减免笼数说明">
+                指定的笼数优先分配给当前伦理号，剩余额度继续自动分配。不填写笼数时，当前伦理号优先参与剩余额度的分配。
+              </HelpPopover>
+            </Space>
+            {mobile ? (
+              <div aria-label="优先减免笼数/天" role="group">
+                <Stepper
+                  min={0}
+                  step={1}
+                  allowEmpty
+                  ref={(handle) => {
+                    const input = handle?.nativeElement;
+                    preferredInput.current = input ?? null;
+                    if (!input) return;
+                    input.id = "quantity-preferred-free-cages";
+                    input.inputMode = "numeric";
+                    // Preserve the native desktop step constraint. Rounding here
+                    // would silently turn a fractional discount into a valid one.
+                    const invalid = draft.preferredFreeCages != null && !Number.isInteger(draft.preferredFreeCages);
+                    input.setCustomValidity(invalid ? "请输入整数笼数。" : "");
+                  }}
+                  value={draft.preferredFreeCages ?? null}
+                  style={{
+                    "--height": "var(--cl-action-height-mobile)",
+                    "--button-width": "var(--cl-action-height-mobile)",
+                    "--input-font-size": "var(--cl-input-font-size-mobile)",
+                  }}
+                  onChange={(value) => setField("preferredFreeCages", value)}
+                />
+              </div>
+            ) : (
+              <Input
+                type="number"
+                id="quantity-preferred-free-cages"
+                min="0"
+                step="1"
+                value={draft.preferredFreeCages ?? ""}
+                placeholder="请输入笼数"
+                onChange={(event) =>
+                  setField("preferredFreeCages", event.target.value === "" ? null : Number(event.target.value))
+                }
+              />
+            )}
+          </div>
+        ) : null}
+        <div className={`quantity-full-exemption-row ${draft.fullExemption ? "enabled" : ""}`}>
+          <div>
+            <Space size={4}>
+              <strong>全额减免</strong>
+              <HelpPopover label="全额减免说明">
+                当前伦理号在有效期内的每日实际饲养量全部减免，不占用项目负责人的普通减免额度。
+              </HelpPopover>
+            </Space>
+          </div>
+          <div className={`quantity-animal-toggle quantity-free-cage-toggle ${draft.fullExemption ? "enabled" : ""}`}>
+            <Switch aria-label="全额减免" checked={draft.fullExemption} onChange={setFullExemption} />
+            <span className="quantity-animal-toggle-label">全额减免</span>
+          </div>
+        </div>
+        <div className={`quantity-full-exemption-row ${tierPriorityEnabled ? "enabled" : ""}`}>
+          <div>
+            <Space size={4}>
+              <strong>优先梯度</strong>
+              <HelpPopover label="优先梯度说明">
+                开启后，当前伦理号优先承接本项目负责人在本月超出 160 笼/天后的梯度收费。
+              </HelpPopover>
+            </Space>
+            {draft.fullExemption ? (
+              <small>全额减免已开启，优先梯度暂停使用。</small>
+            ) : !supportsTierPriority ? (
+              <small>当前房间计费口径没有梯度收费。</small>
+            ) : null}
+          </div>
+          <div
+            className={`quantity-animal-toggle quantity-free-cage-toggle ${tierPriorityEnabled ? "enabled" : ""} ${supportsTierPriority && !draft.fullExemption ? "" : "locked"}`}
+          >
+            <Switch
+              aria-label="优先梯度"
+              checked={tierPriorityEnabled}
+              disabled={!supportsTierPriority || draft.fullExemption}
+              onChange={setTierPriorityEnabled}
+            />
+            <span className="quantity-animal-toggle-label">优先梯度</span>
+          </div>
+        </div>
+      </div>
+      <div
+        className="quantity-free-cage-module quantity-custom-billing-module"
+        id="quantity-custom-billing-segments"
+        tabIndex={-1}
+        role="group"
+        aria-label="自定义收费区间"
+        aria-describedby={
+          quantityValidationProps(validationIssues, { field: "customBillingSegments" })["aria-describedby"]
+        }
+      >
+        <div className="quantity-free-cage-head">
+          <div>
+            <Space size={4}>
+              <strong>自定义收费区间</strong>
+              <HelpPopover label="自定义收费区间说明">
+                特殊饲养按日期、数量与单价独立计费，不参与减免和梯度累计。
+              </HelpPopover>
+            </Space>
+          </div>
+          <ActionButton
+            icon={<ActionIcon name="create" />}
+            className="compact-action"
+            onClick={addCustomBillingSegment}
+          >
+            新增区间
+          </ActionButton>
+        </div>
+        {customBillingSegmentCount ? (
+          <CustomBillingSegmentsEditor
+            segments={draft.customBillingSegments}
+            unit={unit}
+            onChanged={updateCustomBillingSegment}
+            onRemoved={removeCustomBillingSegment}
+            validationIssues={validationIssues}
+          />
+        ) : (
+          <p className="quantity-custom-billing-empty">
+            标准收费 ¥{billingProfile.price.toFixed(2)} / {unit === "animal_day" ? "只/天" : "笼/天"}
+          </p>
+        )}
+        <QuantityFieldError issues={validationIssues} target={{ field: "customBillingSegments" }} />
+      </div>
+    </div>
+  );
+  if (mobile)
+    return (
+      <MobileCollapse
+        className="quantity-mobile-options"
+        activeKey={optionsExpanded ? ["options"] : []}
+        onChange={(keys) => {
+          if (!keys.includes("options") && preferredInput.current?.reportValidity() === false) return;
+          setOptionsExpanded(keys.includes("options"));
+        }}
+      >
+        <MobileCollapse.Panel
+          key="options"
+          title={
+            <span className="quantity-options-toggle-copy">
+              <strong>计费扩展选项</strong>
+              {badges.length ? (
+                <span className="quantity-options-badges" aria-label="已启用计费扩展选项">
+                  {badges.map((badge) => (
+                    <MobileTag key={badge} color="primary" fill="outline">
+                      {badge}
+                    </MobileTag>
+                  ))}
+                </span>
+              ) : null}
+            </span>
+          }
+        >
+          <div inert={!optionsExpanded}>{content}</div>
+        </MobileCollapse.Panel>
+      </MobileCollapse>
+    );
   return (
     <div className={`quantity-options-panel ${optionsExpanded ? "expanded" : "collapsed"}`}>
       <Collapse
@@ -72,147 +274,7 @@ export function QuantityBillingOptions({ editor }: { editor: QuantitySheetEditor
                 </span>
               </span>
             ),
-            children: (
-              <div id="quantity-billing-options-panel" className="quantity-billing-options">
-                <div className="quantity-free-cage-module">
-                  <div className="quantity-free-cage-head">
-                    <div>
-                      <Space size={4}>
-                        <strong>优先减免</strong>
-                        <HelpPopover label="优先减免说明">
-                          开启后，当前伦理号优先参与项目负责人减免额度的分配。
-                        </HelpPopover>
-                      </Space>
-                      <span>
-                        {draft.fullExemption
-                          ? "全额减免已开启，普通优先减免暂停使用。"
-                          : draft.pi
-                            ? supportsFreeCages
-                              ? `项目负责人每日总额度 ${freeCageAllowance} 笼`
-                              : "当前计费口径没有项目负责人减免额度。"
-                            : "选择 IACUC 后显示项目负责人减免额度"}
-                      </span>
-                    </div>
-                    <div
-                      className={`quantity-animal-toggle quantity-free-cage-toggle ${freeCageEnabled ? "enabled" : ""} ${supportsFreeCages && !draft.fullExemption ? "" : "locked"}`}
-                    >
-                      <Switch
-                        aria-label="优先减免"
-                        checked={freeCageEnabled}
-                        disabled={!supportsFreeCages || draft.fullExemption}
-                        onChange={setFreeCageEnabled}
-                      />
-                      <span className="quantity-animal-toggle-label">优先减免</span>
-                    </div>
-                  </div>
-                  {freeCageEnabled ? (
-                    <div className="quantity-free-cage-field">
-                      <Space size={4}>
-                        <label htmlFor="quantity-preferred-free-cages">优先减免笼数/天</label>
-                        <HelpPopover label="优先减免笼数说明">
-                          指定的笼数优先分配给当前伦理号，剩余额度继续自动分配。不填写笼数时，当前伦理号优先参与剩余额度的分配。
-                        </HelpPopover>
-                      </Space>
-                      <Input
-                        type="number"
-                        id="quantity-preferred-free-cages"
-                        min="0"
-                        step="1"
-                        value={draft.preferredFreeCages ?? ""}
-                        placeholder="请输入笼数"
-                        onChange={(event) =>
-                          setField("preferredFreeCages", event.target.value === "" ? null : Number(event.target.value))
-                        }
-                      />
-                    </div>
-                  ) : null}
-                  <div className={`quantity-full-exemption-row ${draft.fullExemption ? "enabled" : ""}`}>
-                    <div>
-                      <Space size={4}>
-                        <strong>全额减免</strong>
-                        <HelpPopover label="全额减免说明">
-                          当前伦理号在有效期内的每日实际饲养量全部减免，不占用项目负责人的普通减免额度。
-                        </HelpPopover>
-                      </Space>
-                    </div>
-                    <div
-                      className={`quantity-animal-toggle quantity-free-cage-toggle ${draft.fullExemption ? "enabled" : ""}`}
-                    >
-                      <Switch aria-label="全额减免" checked={draft.fullExemption} onChange={setFullExemption} />
-                      <span className="quantity-animal-toggle-label">全额减免</span>
-                    </div>
-                  </div>
-                  <div className={`quantity-full-exemption-row ${tierPriorityEnabled ? "enabled" : ""}`}>
-                    <div>
-                      <Space size={4}>
-                        <strong>优先梯度</strong>
-                        <HelpPopover label="优先梯度说明">
-                          开启后，当前伦理号优先承接本项目负责人在本月超出 160 笼/天后的梯度收费。
-                        </HelpPopover>
-                      </Space>
-                      {draft.fullExemption ? (
-                        <small>全额减免已开启，优先梯度暂停使用。</small>
-                      ) : !supportsTierPriority ? (
-                        <small>当前房间计费口径没有梯度收费。</small>
-                      ) : null}
-                    </div>
-                    <div
-                      className={`quantity-animal-toggle quantity-free-cage-toggle ${tierPriorityEnabled ? "enabled" : ""} ${supportsTierPriority && !draft.fullExemption ? "" : "locked"}`}
-                    >
-                      <Switch
-                        aria-label="优先梯度"
-                        checked={tierPriorityEnabled}
-                        disabled={!supportsTierPriority || draft.fullExemption}
-                        onChange={setTierPriorityEnabled}
-                      />
-                      <span className="quantity-animal-toggle-label">优先梯度</span>
-                    </div>
-                  </div>
-                </div>
-                <div
-                  className="quantity-free-cage-module quantity-custom-billing-module"
-                  id="quantity-custom-billing-segments"
-                  tabIndex={-1}
-                  role="group"
-                  aria-label="自定义收费区间"
-                  aria-describedby={
-                    quantityValidationProps(validationIssues, { field: "customBillingSegments" })["aria-describedby"]
-                  }
-                >
-                  <div className="quantity-free-cage-head">
-                    <div>
-                      <Space size={4}>
-                        <strong>自定义收费区间</strong>
-                        <HelpPopover label="自定义收费区间说明">
-                          特殊饲养按日期、数量与单价独立计费，不参与减免和梯度累计。
-                        </HelpPopover>
-                      </Space>
-                    </div>
-                    <ActionButton
-                      icon={<ActionIcon name="create" />}
-                      className="compact-action"
-                      onClick={addCustomBillingSegment}
-                    >
-                      新增区间
-                    </ActionButton>
-                  </div>
-                  {customBillingSegmentCount ? (
-                    <CustomBillingSegmentsEditor
-                      segments={draft.customBillingSegments}
-                      unit={unit}
-                      onChanged={updateCustomBillingSegment}
-                      onRemoved={removeCustomBillingSegment}
-                      validationIssues={validationIssues}
-                    />
-                  ) : (
-                    <p className="quantity-custom-billing-empty">
-                      标准收费 ¥{billingProfile.price.toFixed(2)} / {unit === "animal_day" ? "只/天" : "笼/天"}
-                    </p>
-                  )}
-                  <QuantityFieldError issues={validationIssues} target={{ field: "customBillingSegments" }} />
-                </div>
-              </div>
-            ),
+            children: content,
           },
         ]}
       />

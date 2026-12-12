@@ -1,7 +1,8 @@
 import { formatPersonNames } from "../../../../domain/personNames";
 import { DownloadOutlined } from "@ant-design/icons";
 import { useMutation } from "@tanstack/react-query";
-import { Button, Descriptions, Flex, Tag, Timeline, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Descriptions, Flex, Tag, Timeline, Typography } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useState } from "react";
 

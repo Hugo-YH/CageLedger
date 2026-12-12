@@ -1,5 +1,6 @@
 import { ActionIcon } from "../../../components/ui/ActionIcon";
-import { Alert, Button, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Typography } from "antd";
 import { useRef, useState } from "react";
 import { Modal } from "../../../components/ui/Modal";
 

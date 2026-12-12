@@ -75,8 +75,9 @@ for (const viewport of [
           await pageActions.click();
           const clearItem = page.getByRole("menuitem", { name: "清空选择", exact: true });
           await expect(clearItem).toHaveAttribute("aria-disabled", "true");
-          await pageActions.click();
+          await page.keyboard.press("Escape");
           await expect(clearItem).toBeHidden();
+          await expect(pageActions).toBeFocused();
         } else {
           const placement = await clear.evaluate((element) => {
             const bar = element.closest('[data-ui="workspace-toolbar"]')!;

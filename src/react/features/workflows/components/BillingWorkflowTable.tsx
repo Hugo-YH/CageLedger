@@ -84,7 +84,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
                 aria-label={`选择 ${item.pi} ${item.month} 结算流程`}
                 checked={selectedLockable.includes(item.id)}
                 disabled={item.workflowStatus !== "statement_sent" && item.workflowStatus !== "statement_archived"}
-                onChange={(event) => onToggleLockable(item, event.target.checked)}
+                onChange={(checked) => onToggleLockable(item, checked)}
               />
             ),
           },
@@ -207,6 +207,7 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
         }}
         pagination={false}
         resizeKey="billing-workflows"
+        mobileSummary={["pi", "totalAmount", "progress", "archive", "month", "feeType"]}
         rowKey="id"
         scroll={{ x: 1064 }}
       />

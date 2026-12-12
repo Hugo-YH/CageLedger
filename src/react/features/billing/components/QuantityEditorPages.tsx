@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, type KeyboardEvent } from "react";
 
 import type { QuantitySheetOpeningBalance, QuantitySheetRow } from "../../../api/contracts";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { QuantityEntryCells } from "./QuantityEntryCells";
 import { QUANTITY_ROWS_PER_PAGE, type QuantityRowHandle } from "./quantityEntry";
@@ -9,6 +10,24 @@ export type { QuantityRowHandle } from "./quantityEntry";
 
 const QUANTITY_LEFT_ROWS = 15;
 const QUANTITY_VISIBLE_ROWS = 16;
+
+// Keyboard order follows the stacked paper halves, including picker and clear buttons.
+// Ignore portals, since their own focus trap handles Tab and Escape.
+function tabThroughDailyRows(event: KeyboardEvent<HTMLTableElement>) {
+  const { target, currentTarget: table } = event;
+  if (event.key !== "Tab" || event.defaultPrevented || !(target instanceof HTMLElement) || !table.contains(target))
+    return;
+  const controls = (half: string) =>
+    table.querySelectorAll<HTMLElement>(`tbody td:nth-child(${half}) :is(input,button):enabled`);
+  const ordered = [...controls("-n+5"), ...controls("n+6")];
+  const index = ordered.indexOf(target);
+  if (index < 0) return;
+  const next = ordered[index + (event.shiftKey ? -1 : 1)];
+  if (!next) return;
+  event.preventDefault();
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+}
 
 export const QuantityEditorPages = memo(function QuantityEditorPages({
   rows,
@@ -21,6 +40,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   showCalculatedPlaceholders,
   rowRefs,
   onChanged,
+  onEdited,
 }: {
   rows: QuantitySheetRow[];
   month: string;
@@ -32,7 +52,9 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   showCalculatedPlaceholders: boolean;
   rowRefs: React.MutableRefObject<Array<QuantityRowHandle | null>>;
   onChanged: () => void;
+  onEdited?: () => void;
 }) {
+  const mobile = useIsMobileLayout();
   const shortViewport = useMediaQuery("(max-height: 500px)");
   const pageCount = Math.max(Math.ceil(rows.length / QUANTITY_ROWS_PER_PAGE), 1);
   return (
@@ -42,6 +64,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
         return (
           <div className="quantity-template-page" key={pageIndex}>
             <div className="quantity-template-page-title">第 {pageIndex + 1} 页</div>
+            {mobile && animalDetails && <span className="quantity-scroll-hint">左右滑动查看完整明细</span>}
             <div
               className="table-wrap"
               data-ui="data-table"
@@ -50,6 +73,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
               aria-label={`数量统计表第 ${pageIndex + 1} 页录入区`}
             >
               <table
+                onKeyDownCapture={mobile ? tabThroughDailyRows : undefined}
                 className={`quantity-entry-table quantity-template-table ${animalDetails ? "animal-details-enabled" : "animal-details-hidden"}`}
               >
                 <thead>
@@ -68,6 +92,8 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                           <QuantityEmptyCells />
                         ) : (
                           <QuantityEntryCells
+                            mobile={mobile}
+                            onEdited={onEdited}
                             key={rows[leftIndex].id}
                             ref={(handle) => {
                               rowRefs.current[leftIndex] = handle;
@@ -86,6 +112,8 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                           />
                         )}
                         <QuantityEntryCells
+                          mobile={mobile}
+                          onEdited={onEdited}
                           key={rows[rightIndex].id}
                           ref={(handle) => {
                             rowRefs.current[rightIndex] = handle;

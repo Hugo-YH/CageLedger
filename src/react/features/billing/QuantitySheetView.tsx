@@ -1,6 +1,9 @@
+import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, Flex, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Flex, Typography } from "antd";
 import { CheckCircleOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
@@ -53,6 +56,34 @@ export function QuantitySheetView({
     persistSheet,
     lastSaved,
   } = editor;
+  const mobile = useIsMobileLayout();
+  // Row state is intentionally local. Record the first edit only, rather than
+  // collecting all daily values on every keystroke.
+  const [original, setOriginal] = useState({ draft, editorRows, editingDialog });
+  const [rowEdited, setRowEdited] = useState(false);
+  if (original.draft.id !== draft.id || original.editingDialog !== editingDialog) {
+    setOriginal({ draft, editorRows, editingDialog });
+    setRowEdited(false);
+  }
+  const markEdited = useCallback(() => setRowEdited(true), []);
+  const changed =
+    rowEdited ||
+    editorRows !== original.editorRows ||
+    Boolean(editor.paperFiles?.length) ||
+    (draft !== original.draft &&
+      (Object.keys(draft) as (keyof typeof draft)[]).some((key) => draft[key] !== original.draft[key]));
+  const [mobileDirty, setMobileDirty] = useState(false);
+  const dirty = (mode === "entry" || editingDialog) && changed && (mobile || mobileDirty);
+  if (mobileDirty !== dirty) setMobileDirty(dirty);
+  const confirmLeave = useUnsavedChanges(dirty, save.isPending);
+  function leave(action: () => void) {
+    if (save.isPending) return;
+    if (!dirty) action();
+    else
+      void confirmLeave().then((approved) => {
+        if (approved) action();
+      });
+  }
   const openEditor = useCallback((id: string) => setEditingId(id), []);
   const dismissEditor = useCallback(() => {
     setEditingId("");
@@ -72,6 +103,18 @@ export function QuantitySheetView({
     setEditingId("");
   }, [editingDetail.isError, editingDetail.isFetching, editingId, editingSheet, loadForEdit]);
 
+  const editSave = (
+    <ActionButton
+      icon={<ActionIcon name="save" />}
+      form="quantity-sheet-entry-form"
+      loading={save.isPending}
+      disabled={!metadataReady}
+      tone="primary"
+      type="submit"
+    >
+      保存统计表
+    </ActionButton>
+  );
   const entryToolbar =
     mode === "entry" ? (
       <CommandBar
@@ -103,7 +146,7 @@ export function QuantitySheetView({
             icon: <ActionIcon name="create" />,
             label: "新建",
             disabled: save.isPending,
-            onClick: startNew,
+            onClick: () => leave(startNew),
           },
         ]}
         primaryAction={
@@ -185,7 +228,7 @@ export function QuantitySheetView({
         />
       ) : null}
       {mode === "entry" ? (
-        <QuantitySheetEditorForm editor={editor} user={user} mode={mode} />
+        <QuantitySheetEditorForm onEdited={markEdited} editor={editor} user={user} mode={mode} />
       ) : (
         <SavedQuantitySheets onEdit={openEditor} navigationAction={navigationAction} target={target} />
       )}
@@ -195,7 +238,7 @@ export function QuantitySheetView({
             ariaLabel="编辑数量统计表"
             className="quantity-edit-modal"
             busy={save.isPending}
-            onClose={dismissEditor}
+            onClose={() => leave(dismissEditor)}
           >
             <div className="modal-shell-head">
               <div>
@@ -210,7 +253,7 @@ export function QuantitySheetView({
                     : `${draft.month} · ${draft.iacuc}`}
                 </p>
               </div>
-              <ActionButton disabled={save.isPending} onClick={dismissEditor}>
+              <ActionButton disabled={save.isPending} onClick={() => leave(dismissEditor)}>
                 关闭
               </ActionButton>
             </div>
@@ -243,27 +286,22 @@ export function QuantitySheetView({
                     />
                   ) : null}
                   <QuantitySheetEditorForm
+                    onEdited={markEdited}
                     editor={editor}
                     user={user}
                     mode={mode}
                     headActions={
-                      <Tooltip content={saveHint(editorRows, animalDetails)}>
-                        <ActionButton
-                          icon={<ActionIcon name="save" />}
-                          form="quantity-sheet-entry-form"
-                          loading={save.isPending}
-                          disabled={!metadataReady}
-                          tone="primary"
-                          type="submit"
-                        >
-                          保存统计表
-                        </ActionButton>
-                      </Tooltip>
+                      mobile ? undefined : <Tooltip content={saveHint(editorRows, animalDetails)}>{editSave}</Tooltip>
                     }
                   />
                 </div>
               )}
             </div>
+            {mobile && editingDialog && !editingId && metadataHasData ? (
+              <div className="react-quantity-layout quantity-edit-submit" role="group" aria-label="编辑数量统计表操作">
+                {editSave}
+              </div>
+            ) : null}
           </ModalShell>
         ) : null}
       </ModalPresence>

@@ -2,7 +2,8 @@ import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput
 import { ResponsiveSwitch as Switch } from "../../../components/ui/ResponsiveSwitch";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { Alert, Button, Flex, Form, Space, Tag } from "antd";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { Alert, Flex, Form, Space, Tag } from "antd";
 import { Modal } from "../../../components/ui/Modal";
 import { useContext, useRef, useState } from "react";
 import { tagColors } from "../../../../theme/visual-system.mjs";
