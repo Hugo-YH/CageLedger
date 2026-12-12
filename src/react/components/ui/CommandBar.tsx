@@ -107,7 +107,7 @@ export function CommandBar({
               ) : null}
               {context}
               {selection ? (
-                <Typography.Text aria-live="polite">
+                <Typography.Text aria-live="polite" className="app-selection-count" data-selected={selection.count > 0}>
                   {`已选 ${selection.count} 项`}
                   {selection.description ? `：${selection.description}` : ""}
                   {selection.pending ? ` · ${selection.pendingText || "正在处理…"}` : ""}

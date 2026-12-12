@@ -55,7 +55,11 @@ function DesktopColumnTitle({
   useEffect(() => {
     if (!open) return;
     const onEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || !(event.target instanceof Node) || !panelRef.current?.contains(event.target))
+      if (
+        event.key !== "Escape" ||
+        !(event.target instanceof Node) ||
+        (!panelRef.current?.contains(event.target) && !rootRef.current?.contains(event.target))
+      )
         return;
       event.preventDefault();
       event.stopPropagation();
@@ -224,6 +228,10 @@ function DesktopColumnTitle({
           align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
           trigger="click"
           onOpenChange={setPopoverOpen}
+          afterOpenChange={(opened) => {
+            if (opened && openRef.current && rootRef.current?.contains(document.activeElement))
+              panelRef.current?.querySelector<HTMLInputElement>("input.ant-input")?.focus({ preventScroll: true });
+          }}
         >
           <Button
             ref={triggerRef}

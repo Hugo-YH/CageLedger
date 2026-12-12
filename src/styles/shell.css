@@ -1339,8 +1339,13 @@ h3 {
 }
 
 .ant-shell-collapsed .ant-brand-copy,
-.ant-shell-collapsed .ant-sidebar-account {
+.ant-shell-collapsed .ant-sidebar-account > .ant-typography {
   display: none;
+}
+
+.ant-shell-collapsed .ant-sidebar-account {
+  padding: 12px 0 0;
+  margin: 0 16px 12px;
 }
 
 .ant-shell-collapsed .ant-sidebar-collapse {
@@ -1405,7 +1410,30 @@ h3 {
 }
 
 .ant-workspace {
-  padding: 24px;
+  padding: 12px 20px 24px;
+}
+
+.desktop-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 12px;
+}
+
+.desktop-navigation .ant-select {
+  width: 220px;
+  flex: 0 0 auto;
+}
+
+@media (768px <= width < 1200px) {
+  .ant-workspace {
+    padding-inline: 12px;
+  }
+
+  .desktop-navigation .ant-select {
+    width: 184px;
+  }
 }
 
 .ant-mobile-tabbar {

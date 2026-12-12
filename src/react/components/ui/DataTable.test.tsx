@@ -48,8 +48,8 @@ describe("DataTable", () => {
     const { container } = render(<DataTable columns={columns} dataSource={rows} rowKey="id" pagination={false} />);
     expect(screen.getByRole("slider", { name: "调整数量列宽" })).toHaveAttribute("aria-valuenow", "120");
     expect(screen.getByRole("slider", { name: "调整操作列宽" })).toHaveAttribute("aria-valuenow", "140");
-    expect(screen.getByRole("columnheader", { name: /数量/ })).toHaveStyle({ textAlign: "left" });
-    expect(screen.getByRole("columnheader", { name: /操作/ })).toHaveStyle({ textAlign: "left" });
+    expect(screen.getByRole("columnheader", { name: /数量/ })).toHaveStyle({ textAlign: "right" });
+    expect(screen.getByRole("columnheader", { name: /操作/ })).toHaveStyle({ textAlign: "right" });
     expect(screen.getByRole("cell", { name: "10" })).toHaveStyle({ textAlign: "right" });
     expect(container.querySelector("table")).toHaveStyle({ width: "400px" });
     expect(container.querySelectorAll("col")[2]).not.toHaveAttribute("style");
@@ -71,6 +71,33 @@ describe("DataTable", () => {
     expect(onChange).toHaveBeenCalledOnce();
     fireEvent.keyDown(screen.getByRole("slider", { name: "调整操作列宽" }), { key: "ArrowLeft" });
     expect(screen.getByRole("slider", { name: "调整操作列宽" })).toHaveAttribute("aria-valuenow", "124");
+  });
+
+  it("respects a declared minimum even for stale widths without locking every action column", () => {
+    persistColumnWidths("protected", { actions: 90 });
+    const { rerender } = render(
+      <DataTable<Row>
+        columns={[{ key: "actions", title: "操作", fixed: "end", width: 232, minWidth: 232 }]}
+        dataSource={rows}
+        rowKey="id"
+        resizeKey="protected"
+      />,
+    );
+    const fixed = screen.getByRole("slider", { name: "调整操作列宽" });
+    expect(fixed).toHaveAttribute("aria-valuemin", "232");
+    fireEvent.keyDown(fixed, { key: "ArrowLeft" });
+    expect(fixed).toHaveAttribute("aria-valuenow", "232");
+    rerender(
+      <DataTable<Row>
+        columns={[{ key: "actions", title: "操作", fixed: "end", width: 148 }]}
+        dataSource={rows}
+        rowKey="id"
+        resizeKey="flexible"
+      />,
+    );
+    const resizable = screen.getByRole("slider", { name: "调整操作列宽" });
+    fireEvent.keyDown(resizable, { key: "ArrowLeft" });
+    expect(resizable).toHaveAttribute("aria-valuenow", "132");
   });
 
   it("keeps checkbox headers centered while text headers stay left aligned", () => {

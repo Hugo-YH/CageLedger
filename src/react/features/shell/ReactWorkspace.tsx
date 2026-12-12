@@ -1,4 +1,6 @@
 import { useSaveWorkspaceScroll } from "../../state/workspaceMemory";
+import { DesktopNavigation } from "./DesktopNavigation";
+import { TableAccount } from "../../components/ui/useListPresentation";
 import { WorkspaceMemoryProvider } from "../../state/WorkspaceMemoryProvider";
 import { useNavigationGuard } from "../../state/ui";
 import {
@@ -141,7 +143,9 @@ function preloadDashboard() {
 export function ReactWorkspace({ user }: { user: SessionUser }) {
   return (
     <WorkspaceMemoryProvider key={user.id}>
-      <WorkspaceFeatures user={user} />
+      <TableAccount.Provider value={user.id}>
+        <WorkspaceFeatures user={user} />
+      </TableAccount.Provider>
     </WorkspaceMemoryProvider>
   );
 }
@@ -372,6 +376,11 @@ function Workspace({ user }: { user: SessionUser }) {
     return !groups[key] || visible(groups[key]);
   });
 
+  function choosePage(key: string) {
+    if (key === "project-home") openProjectHome();
+    else if (isWorkspaceView(key)) navigate(key);
+  }
+
   return (
     <Layout className={`ant-shell ${ui.sidebarCollapsed ? "ant-shell-collapsed" : ""}`} data-ui="app-shell" hasSider>
       <Layout.Sider
@@ -408,13 +417,7 @@ function Workspace({ user }: { user: SessionUser }) {
           mode="inline"
           selectedKeys={[ui.activeView]}
           theme="dark"
-          onClick={({ key }) => {
-            if (key === "project-home") {
-              openProjectHome();
-              return;
-            }
-            if (isWorkspaceView(key)) navigate(key);
-          }}
+          onClick={({ key }) => choosePage(key)}
         />
         <div className="ant-sidebar-account">
           <Typography.Text type="secondary">当前账号</Typography.Text>
@@ -423,24 +426,34 @@ function Workspace({ user }: { user: SessionUser }) {
             {user.role === "admin" ? "管理员 · 全部饲养间" : `房间管理员 · ${user.roomIds.length} 个饲养间`}
           </Typography.Text>
           <div className="ant-sidebar-account-actions">
-            <Button aria-label="刷新页面" block icon={<ReloadOutlined aria-hidden="true" />} onClick={clearLocalCache}>
-              刷新
+            <Button
+              aria-label="刷新页面"
+              title="刷新页面"
+              block
+              icon={<ReloadOutlined aria-hidden="true" />}
+              onClick={clearLocalCache}
+            >
+              {ui.sidebarCollapsed ? null : "刷新"}
             </Button>
             <Button
               aria-label="退出登录"
+              title="退出登录"
               block
               danger
               icon={<LogoutOutlined aria-hidden="true" />}
               loading={logout.isPending}
               onClick={() => void signOut()}
             >
-              退出
+              {ui.sidebarCollapsed ? null : "退出"}
             </Button>
           </div>
         </div>
       </Layout.Sider>
       <Layout className="ant-workspace-layout">
         <Layout.Content className="workspace ant-workspace" data-ui="workspace">
+          {!isMobileLayout && (
+            <DesktopNavigation items={items} current={ui.activeView} visible={visible} onNavigate={choosePage} />
+          )}
           <ActiveWorkspaceView
             view={ui.activeView}
             user={user}

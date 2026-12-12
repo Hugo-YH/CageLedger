@@ -108,7 +108,23 @@ export function createTheme(mode, { mobile = false, motion = true } = {}) {
         colorWarning: dark ? palette.gold8 : palette.gold9,
         colorError: dark ? palette.red8 : palette.red7,
       },
-      Menu: { darkItemSelectedBg: primaryControl, darkItemSelectedColor: palette.colorTextLightSolid },
+      ...(!mobile && {
+        Table: {
+          cellPaddingBlockMD: 8,
+          cellPaddingInlineMD: 12,
+          cellPaddingBlockSM: 6,
+          cellPaddingInlineSM: 8,
+          rowHoverBg: palette.colorPrimaryBg,
+          headerBorderRadius: 8,
+        },
+        Breadcrumb: { itemColor: palette.colorTextSecondary, lastItemColor: palette.colorText },
+      }),
+      Menu: {
+        itemHeight: 40,
+        itemBorderRadius: 6,
+        darkItemSelectedBg: primaryControl,
+        darkItemSelectedColor: palette.colorTextLightSolid,
+      },
       Tag: {
         ...(dark ? { purple7: palette.purple8 } : {}),
         colorSuccess: palette.green8,

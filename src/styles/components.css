@@ -345,10 +345,6 @@
   align-items: center;
 }
 
-.quantity-saved-list table {
-  min-width: 920px;
-}
-
 .table-wrap.quantity-saved-list table:not(.quantity-template-table) th:not(.ant-table-cell-fix) {
   position: relative;
   z-index: auto;
@@ -510,6 +506,54 @@
   .quantity-entry-status-pill:not(:disabled):hover,
   .nav-item:hover {
     transform: none;
+  }
+}
+
+@media (width >= 768px) {
+  .app-selection-count.ant-typography {
+    padding: 2px 8px;
+    border-radius: var(--cl-radius-card);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+
+  .app-selection-count[data-selected="true"].ant-typography {
+    background: var(--primary-soft);
+    color: var(--primary-text);
+  }
+
+  .app-data-table tr:focus-within > td.ant-table-cell {
+    background: var(--cl-color-primary-bg);
+  }
+
+  .app-data-table .table-cell-text[role="button"]:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+}
+
+@media (width >= 768px) and (prefers-reduced-motion: no-preference) {
+  .desktop-navigation .ant-breadcrumb,
+  .app-list-view-controls .ant-tag {
+    animation: workspaceContextIn var(--motion-base) var(--ease-out);
+  }
+
+  .app-selection-count.ant-typography {
+    transition:
+      color var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+}
+
+@keyframes workspaceContextIn {
+  from {
+    opacity: 0.5;
+    transform: translateY(-3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -1044,6 +1088,10 @@
   transition: opacity var(--motion-fast) var(--ease-out);
 }
 
+.app-data-table th:last-child .react-resizable-handle {
+  right: 0;
+}
+
 .app-data-table .react-resizable-handle::after {
   position: absolute;
   top: 50%;
@@ -1296,6 +1344,19 @@
   .field-cluster-head {
     display: grid;
     gap: 4px;
+  }
+}
+
+.app-list-view-controls [data-ui="list-refresh"][data-active="false"],
+.app-list-view-controls [data-ui="list-refresh"][data-active="true"] + .ant-typography {
+  display: none;
+}
+
+@media (width >= 768px) {
+  .app-data-table .ant-table-sticky-holder {
+    top: var(--cl-workspace-toolbar-offset, 0) !important;
+    z-index: var(--z-raised);
+    background: var(--surface);
   }
 }
 

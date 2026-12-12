@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useTableIdentity, type ListPresentation } from "./useListPresentation";
+import { isValidElement, useMemo } from "react";
 import type { KeyboardEvent, SyntheticEvent, ThHTMLAttributes } from "react";
 import { Table, type TableProps } from "antd";
 import { Resizable, type ResizeCallbackData } from "react-resizable";
@@ -15,10 +16,18 @@ const FLEX_SPACER_KEY = "__app_table_flex_spacer__";
 type ResizableHeaderCellProps = ThHTMLAttributes<HTMLTableCellElement> & {
   width?: number;
   resizeLabel?: string;
+  resizeMinimum?: number;
   onResize?: (event: SyntheticEvent, data: ResizeCallbackData) => void;
 };
 
-function ResizableHeaderCell({ width, resizeLabel, onResize, children, ...restProps }: ResizableHeaderCellProps) {
+function ResizableHeaderCell({
+  width,
+  resizeLabel,
+  resizeMinimum = MIN_COLUMN_WIDTH,
+  onResize,
+  children,
+  ...restProps
+}: ResizableHeaderCellProps) {
   if (!width || !onResize) {
     return <th {...restProps}>{children}</th>;
   }
@@ -34,7 +43,7 @@ function ResizableHeaderCell({ width, resizeLabel, onResize, children, ...restPr
     event.preventDefault();
     event.stopPropagation();
     const step = event.key === "ArrowRight" ? 16 : -16;
-    const nextWidth = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, currentWidth + step));
+    const nextWidth = Math.max(resizeMinimum, Math.min(MAX_COLUMN_WIDTH, currentWidth + step));
     onResize?.(event, { node: event.currentTarget, size: { width: nextWidth, height: 0 }, handle: "e" });
   }
 
@@ -43,7 +52,7 @@ function ResizableHeaderCell({ width, resizeLabel, onResize, children, ...restPr
       className="app-table-resizable"
       height={0}
       maxConstraints={[MAX_COLUMN_WIDTH, 0]}
-      minConstraints={[MIN_COLUMN_WIDTH, 0]}
+      minConstraints={[resizeMinimum, 0]}
       onResize={onResize}
       width={width}
       draggableOpts={{ enableUserSelectHack: false }}
@@ -52,7 +61,7 @@ function ResizableHeaderCell({ width, resizeLabel, onResize, children, ...restPr
           aria-label={resizeLabel || "调整列宽"}
           aria-orientation="horizontal"
           aria-valuemax={MAX_COLUMN_WIDTH}
-          aria-valuemin={MIN_COLUMN_WIDTH}
+          aria-valuemin={resizeMinimum}
           aria-valuenow={width}
           className="react-resizable-handle"
           role="slider"
@@ -88,6 +97,7 @@ function estimateColumnWidth(column: { title?: unknown; dataIndex?: unknown }): 
 type TableColumn<RecordType> = NonNullable<TableProps<RecordType>["columns"]>[number];
 type DataTableProps<RecordType> = TableProps<RecordType> & {
   resizeKey?: string;
+  presentation?: ListPresentation;
   refreshing?: boolean;
   mobileRefresh?: () => Promise<void>;
   mobileSummary?: readonly string[];
@@ -100,16 +110,26 @@ function isRightFixedColumn<RecordType>(column: TableColumn<RecordType>): boolea
 export function DataTable<RecordType extends object>({
   mobileSummary,
   mobileRefresh,
+  presentation,
   ...props
 }: DataTableProps<RecordType>) {
   const mobile = useIsMobileLayout();
+  const identity = useTableIdentity(props.resizeKey);
   if (mobile && mobileSummary)
     return <MobileRecordList<RecordType> {...props} mobileSummary={mobileSummary} mobileRefresh={mobileRefresh} />;
-  return <ResizableDataTable key={props.resizeKey} {...props} />;
+  return (
+    <ResizableDataTable
+      key={identity}
+      {...props}
+      resizeKey={identity}
+      presentation={mobile ? undefined : presentation}
+    />
+  );
 }
 
 function ResizableDataTable<RecordType extends object>({
   className,
+  presentation,
   resizeKey,
   scroll,
   components,
@@ -119,6 +139,9 @@ function ResizableDataTable<RecordType extends object>({
 }: DataTableProps<RecordType>) {
   const tableClassName = ["app-data-table", className].filter(Boolean).join(" ");
   const { widths: overrides, resize } = useColumnWidths(resizeKey);
+  const hidden = presentation?.hidden;
+  const sortKey = presentation?.sort?.key;
+  const sortDirection = presentation?.sort?.dir;
   const { mergedColumns, totalWidth, hasFluidWidth } = useMemo(() => {
     let totalWidth = 0;
     let hasFluidWidth = false;
@@ -141,7 +164,16 @@ function ResizableDataTable<RecordType extends object>({
         hasFluidWidth = true;
         return column;
       }
-      const width = overrides[colKey] ?? explicitWidth ?? estimateColumnWidth(column);
+      // Only a column with a known control group needs a custom minimum.
+      // Its initial width remains independent of the keyboard/drag limit.
+      const resizeMinimum = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, pixelWidth(column.minWidth) ?? 0));
+      const width = Math.max(resizeMinimum, overrides[colKey] ?? explicitWidth ?? estimateColumnWidth(column));
+      const label =
+        typeof column.title === "string"
+          ? column.title
+          : isValidElement<{ label?: string }>(column.title)
+            ? column.title.props.label
+            : undefined;
       totalWidth += width;
       const existingHeaderCell = column.onHeaderCell;
       return {
@@ -152,14 +184,13 @@ function ResizableDataTable<RecordType extends object>({
           const existingProps = existingHeaderCell?.(cellColumn) ?? {};
           return {
             ...existingProps,
-            style: { ...existingProps.style, textAlign: colKey === "selection" ? "center" : "left" },
+            style: { ...existingProps.style, textAlign: semanticAlign ?? "left" },
+            ...(sortKey === colKey
+              ? { "aria-sort": sortDirection === "asc" ? ("ascending" as const) : ("descending" as const) }
+              : {}),
             width,
-            resizeLabel:
-              colKey === "selection"
-                ? "调整选择列宽"
-                : typeof column.title === "string"
-                  ? `调整${column.title}列宽`
-                  : "调整列宽",
+            resizeMinimum,
+            resizeLabel: colKey === "selection" ? "调整选择列宽" : label ? `调整${label}列宽` : "调整列宽",
             onResize: (_event: SyntheticEvent, data?: ResizeCallbackData) => {
               if (!data) return;
               resize(colKey, data.size.width);
@@ -168,7 +199,9 @@ function ResizableDataTable<RecordType extends object>({
         },
       };
     }
-    const resolvedColumns = props.columns?.map((column, index) => resolve(column, String(index)));
+    const resolvedColumns = props.columns?.flatMap((column, index) =>
+      hidden?.includes(columnKey(column, String(index))) ? [] : [resolve(column, String(index))],
+    );
     const rightFixedIndex = resolvedColumns?.findIndex(isRightFixedColumn) ?? -1;
     const flexSpacer: TableColumn<RecordType> = {
       key: FLEX_SPACER_KEY,
@@ -183,7 +216,7 @@ function ResizableDataTable<RecordType extends object>({
         ? [...resolvedColumns.slice(0, rightFixedIndex), flexSpacer, ...resolvedColumns.slice(rightFixedIndex)]
         : resolvedColumns;
     return { mergedColumns, totalWidth: Math.ceil(totalWidth), hasFluidWidth };
-  }, [overrides, props.columns, resize]);
+  }, [overrides, props.columns, resize, hidden, sortKey, sortDirection]);
 
   const mergedComponents = useMemo(
     () => ({ ...components, header: { cell: ResizableHeaderCell, ...components?.header } }),

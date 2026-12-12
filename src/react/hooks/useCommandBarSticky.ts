@@ -14,7 +14,7 @@ function scrollOwner(element: HTMLElement): HTMLElement {
     if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
     parent = parent.parentElement;
   }
-  return document.scrollingElement as HTMLElement;
+  return (document.scrollingElement ?? document.documentElement) as HTMLElement;
 }
 
 /** Resize-driven only: scrolling itself is handled by CSS, without React updates. */

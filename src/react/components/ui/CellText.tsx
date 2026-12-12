@@ -9,17 +9,19 @@ export function CellText({
   text,
   fullText = text,
   copyable = false,
+  copyLabel = "复制编号",
 }: {
   text: string;
   fullText?: string;
   copyable?: boolean;
+  copyLabel?: string;
 }) {
   const mobile = useIsMobileLayout();
   const [open, setOpen] = useState(false);
   const content: ReactNode = (
     <Typography.Paragraph
       style={{ maxWidth: "min(320px, calc(100vw - 64px))", overflowWrap: "anywhere", marginBottom: 0 }}
-      copyable={copyable ? { text: fullText, tooltips: ["复制编号", "已复制"] } : false}
+      copyable={copyable ? { text: fullText, tooltips: [copyLabel, "已复制"] } : false}
     >
       {fullText}
     </Typography.Paragraph>

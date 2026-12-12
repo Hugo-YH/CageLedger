@@ -1,10 +1,13 @@
+import { ListRefreshStatus } from "./ListRefreshStatus";
+import { ColumnSettings } from "./ColumnSettings";
+import type { ListDensity, ListPresentation } from "./useListPresentation";
 import { ActionIcon } from "./ActionIcon";
 import { Button, Flex, Segmented, Tag, Typography } from "antd";
 import { CloseOutlined } from "@ant-design/icons";
 import { Button as MobileButton } from "antd-mobile";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 
-export type ListDensity = "middle" | "small";
+export type { ListDensity };
 
 const filterLabels: Record<string, string> = {
   month: "月份",
@@ -26,6 +29,11 @@ export function ListViewControls({
   density,
   onDensity,
   disabled = false,
+  presentation,
+  scope,
+  refreshing,
+  clearLabel = "清除全部筛选",
+  emptyHint = "全部结果 · 点击表头漏斗筛选",
 }: {
   filters: Record<string, string[]>;
   labels?: Record<string, string>;
@@ -34,6 +42,11 @@ export function ListViewControls({
   density: ListDensity;
   onDensity: (value: ListDensity) => void;
   disabled?: boolean;
+  presentation?: ListPresentation;
+  scope?: React.ReactNode;
+  refreshing?: boolean;
+  clearLabel?: string;
+  emptyHint?: string;
 }) {
   const applied = Object.entries(filters).filter(([, values]) => values.length);
   const mobile = useIsMobileLayout();
@@ -43,7 +56,7 @@ export function ListViewControls({
     onFiltersChange(next);
   }
   function caption(key: string, values: string[]) {
-    return `${labels[key] || key}：${values.map((value) => valueLabels?.[key]?.[value] ?? value).join("、")}`;
+    return `${labels[key] || filterLabels[key] || key}：${values.map((value) => valueLabels?.[key]?.[value] ?? value).join("、")}`;
   }
   if (mobile) {
     return (
@@ -51,7 +64,7 @@ export function ListViewControls({
         <div className="mobile-command-list-tools">
           {applied.length ? (
             <MobileButton fill="none" color="primary" disabled={disabled} onClick={() => onFiltersChange({})}>
-              <ActionIcon name="clear" /> 清除全部筛选
+              <ActionIcon name="clear" /> {clearLabel}
             </MobileButton>
           ) : (
             <span>全部结果</span>
@@ -93,7 +106,8 @@ export function ListViewControls({
   return (
     <Flex align="center" justify="space-between" gap={12} wrap className="app-list-view-controls">
       <Flex align="center" gap={8} wrap aria-label="已应用筛选" data-applied-filters={Boolean(applied.length)}>
-        <Typography.Text type="secondary">{applied.length ? "当前筛选" : "全部结果 · 点击列标题筛选"}</Typography.Text>
+        {refreshing !== undefined && <ListRefreshStatus active={refreshing} />}
+        <Typography.Text type="secondary">{applied.length ? "当前筛选" : emptyHint}</Typography.Text>
         {applied.map(([key, values]) => (
           <Tag
             style={{ maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", marginInlineEnd: 0 }}
@@ -112,19 +126,23 @@ export function ListViewControls({
             disabled={disabled}
             onClick={() => onFiltersChange({})}
           >
-            清除全部筛选
+            {clearLabel}
           </Button>
         ) : null}
       </Flex>
-      <Segmented
-        aria-label="表格密度"
-        options={[
-          { label: "标准", value: "middle" },
-          { label: "紧凑", value: "small" },
-        ]}
-        value={density}
-        onChange={(value) => onDensity(value as ListDensity)}
-      />
+      <Flex align="center" gap={8} wrap>
+        {scope}
+        <Segmented
+          aria-label="表格密度"
+          options={[
+            { label: "标准", value: "middle" },
+            { label: "紧凑", value: "small" },
+          ]}
+          value={density}
+          onChange={(value) => onDensity(value as ListDensity)}
+        />
+        {presentation && <ColumnSettings view={presentation} />}
+      </Flex>
     </Flex>
   );
 }
