@@ -1,6 +1,11 @@
-# CageLedger: use the official Codex model defaults.
-# Invocation-level overrides may take precedence. See docs/contracts/agent-instructions.md.
+# Keep project, /review and delegated work on the same model.
+# Leave reasoning effort and context limits to the client.
+model = "gpt-6.3-astra"
+review_model = "gpt-6.3-astra"
 
 [agents]
 enabled = true
+default_subagent_model = "gpt-6.3-astra"
 max_concurrent_threads_per_session = 1
+# V1 enforces this limit. For V2 see AGENTS.md.
+max_depth = 1

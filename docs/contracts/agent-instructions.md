@@ -6,7 +6,7 @@
 
 - `AGENTS.md` 是全仓入口，保留必须随任务加载的业务语义、数据与发布边界、已授权常规动作和任务索引。细节引用 [契约索引](README.md) 与 [文档入口](../README.md)。OpenAI 的实践也将根说明用作简明索引，详细知识按需读取。[Harness engineering](https://openai.com/index/harness-engineering/)
 - `docs/contracts/` 维护分领域规则，验证矩阵统一在 [测试策略](testing-strategy.md)。[CONTRIBUTING](../../CONTRIBUTING.md) 提供开发入口，[文档系统契约](documentation-system.md) 说明公开文档、生成内容和历史资料的维护边界。
-- `.codex/config.toml` 保留代理开关与并发上限，模型选择沿用 Codex 默认。分工、委派与升级规则见 [`AGENTS.md`](../../AGENTS.md)。
+- [`.codex/config.toml`](../../.codex/config.toml) 维护项目模型、代理开关与并发上限。分工、委派与升级规则见 [`AGENTS.md`](../../AGENTS.md)。
 
 ## AGENTS.md 的发现与验证
 
@@ -20,9 +20,19 @@ Codex 在启动时建立指令链。全局从 `CODEX_HOME` 读取，默认 `~/.c
 
 用一句清楚的描述说明技能何时适用。一项技能处理一个可重复的工作；较长的参考材料按主题拆分。已有代码和类型足以解答时，可直接使用。Ant API 不确定时使用 `antd`，实际页面一致性、样式归属或焦点审查用 `antd-ui-audit`，巡检目录草稿、发布及参考图用 `inspection-catalog-editor`。设计、选库和动效技能按具体需求触发。跨模块规划可在会话实际提供 `spec-driven-develop` 时按需使用。原 `.codex-run/skills/` 下的标准化入口仅供历史追溯。[OpenAI 技能与提示实践](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra)
 
+## 模型配置与验证
+
+项目默认使用 GPT-6.3 Astra。升级时一起核对 `model`（主代理）、`agents.default_subagent_model`（子代理）和 `review_model`（`/review`）。推理强度和上下文窗口沿用客户端设置。业务系统内的 AI 助手独立配置。
+
+在受信任的项目目录启动新会话，使用 `codex --strict-config app-server --print-startup-config` 检查配置格式，再通过 App Server 的 `config/read` 指定仓库目录并开启 `includeLayers`，核对三个生效值与项目层来源。未受信任时项目层可能被跳过，显式启动参数或角色配置也可能覆盖默认值。格式通过不能证明账号可调用该模型，排查时分别核对客户端可用模型和实际调用记录。[Codex 配置定义](https://learn.chatgpt.com/docs/config-schema.json)
+
 ## 委派与 Goals
 
-Codex 可在用户请求或适用项目指令要求时使用子代理。独立的调查和实现适合分工，共用文件或有前后依赖的步骤需要协调。CageLedger 沿用根说明的委派范围，默认由主代理判断是否委派边界清楚的实现任务，最多一名执行子代理，子代理不继续委派。未指定模型和推理强度时，子代理继承主代理。客户端的显式启动设置和自定义配置可能覆盖默认值，排查时核对实际启动参数。可结合真实任务观察完成质量、总耗时、返工和用量，只有证据完整时才报告节省比例。[OpenAI 子代理指南](https://learn.chatgpt.com/zh-Hans/docs/agent-configuration/subagents)
+同一会话最多并行一名子代理。V1 通过 `agents.max_depth = 1` 限制委派深度，V2 忽略该字段，仍按根说明禁止子代理继续委派。[OpenAI 子代理指南](https://learn.chatgpt.com/zh-Hans/docs/agent-configuration/subagents)
+
+- 只读调查可与主代理的独立工作并行。返回入口、文件位置、复现条件和未确认的假设。
+- 实现任务划定可写文件，主代理避免同时修改这些文件。涉及共享契约或同一受管验证环境时，由主代理协调执行顺序。
+- 主代理复核实际差异、复用仍有效的检查证据、补齐跨模块验证并完成交付。扩大并发前用真实任务比较完成质量、总耗时、返工和用量。
 
 Goals 将可持续推进的结果保存在当前会话。对性能优化、复现不稳定测试或需要多轮证据的审查，用户可设定目标、验收证据、允许范围和阻塞时应交付的结果。局部编辑和一次性问题用普通请求。延续目标沿用已有数据与发布授权，完成前核对实际 diff、测试、日志或产物。例如整理代理说明时，用可读的入口、有效链接、受影响文档检查和实际 diff 作为证据，并保留分支、数据和发布边界。[OpenAI Codex Goals 指南](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex#how-to-write-a-goal)
 
