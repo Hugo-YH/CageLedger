@@ -1,38 +1,37 @@
 import { UploadOutlined } from "@ant-design/icons";
-import { Button, Form, Upload } from "antd";
-import type { UploadFile } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Form, Upload } from "antd";
 
-export function ScreenshotPicker({
-  canAdd,
-  canRemove,
-  files,
-  formItem = true,
-  onError,
-  onFiles,
-}: {
-  canAdd: boolean;
-  canRemove: boolean;
-  files: UploadFile[];
-  formItem?: boolean;
-  onError: (message: string) => void;
-  onFiles: (files: UploadFile[]) => void;
-}) {
-  const upload = (
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { MobileScreenshots } from "./MobileScreenshots";
+import {
+  type ScreenshotProps,
+  screenshotTypes,
+  screenshotLimit,
+  validScreenshot,
+  screenshotMessage,
+} from "./feedbackScreenshots";
+
+export function ScreenshotPicker({ canAdd, canRemove, files, formItem = true, onError, onFiles }: ScreenshotProps) {
+  const mobile = useIsMobileLayout();
+  const upload = mobile ? (
+    <MobileScreenshots canAdd={canAdd} canRemove={canRemove} files={files} onFiles={onFiles} onError={onError} />
+  ) : (
     <Upload
-      accept="image/png,image/jpeg,image/webp"
+      accept={screenshotTypes.join(",")}
       beforeUpload={(file) => {
         if (!canAdd) return Upload.LIST_IGNORE;
-        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
-          onError("截图仅支持 PNG、JPEG、WebP，单张不得超过 10 MiB。");
+        if (!validScreenshot(file)) {
+          onError(screenshotMessage);
           return Upload.LIST_IGNORE;
         }
         return false;
       }}
       fileList={files}
-      maxCount={5}
+      maxCount={screenshotLimit}
       multiple
       showUploadList={{ showRemoveIcon: canRemove }}
-      onChange={({ fileList }) => onFiles(fileList.slice(0, 5))}
+      onChange={({ fileList }) => onFiles(fileList.slice(0, screenshotLimit))}
     >
       <Button aria-label="选择截图" disabled={!canAdd} icon={<UploadOutlined aria-hidden="true" />}>
         选择截图

@@ -1,7 +1,10 @@
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
-import { Alert, Button, Checkbox, Form, Space, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Checkbox as MobileCheckbox } from "antd-mobile";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { Alert, Checkbox, Form, Space, Typography } from "antd";
 import type { UploadFile } from "antd";
 import { useRef, useState } from "react";
 
@@ -23,6 +26,36 @@ import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { validateAndFocus } from "../../utils/validateAndFocus";
 
 type Draft = { title: string; kind: FeedbackKind; module: string; description: string };
+
+function FeedbackOption({
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+  children: string;
+}) {
+  const mobile = useIsMobileLayout();
+  if (mobile)
+    return (
+      <MobileCheckbox checked={checked} disabled={disabled} onChange={onChange} className="feedback-mobile-checkbox">
+        {children}
+      </MobileCheckbox>
+    );
+  return (
+    <Checkbox checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)}>
+      {children}
+    </Checkbox>
+  );
+}
+
+function TitleCount() {
+  const title = Form.useWatch("title") as string | undefined;
+  return <span>{title?.length ?? 0} / 200</span>;
+}
 
 export function FeedbackCreateDrawer({
   build,
@@ -49,6 +82,7 @@ export function FeedbackCreateDrawer({
   onDismissed?: () => void;
   onCreated: (id: string) => void;
 }) {
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const [form] = Form.useForm<Draft>();
   const create = useCreateFeedback({ refresh: false });
@@ -229,11 +263,16 @@ export function FeedbackCreateDrawer({
           )
         }
       >
-        <Form.Item name="title" label="标题" rules={[{ required: true, message: "请填写标题" }]}>
-          <Input showCount maxLength={200} />
+        <Form.Item
+          name="title"
+          label="标题"
+          extra={mobile ? <TitleCount /> : undefined}
+          rules={[{ required: true, message: "请填写标题" }]}
+        >
+          <Input showCount={mobile ? undefined : true} maxLength={200} />
         </Form.Item>
         <Form.Item name="kind" label="类型" rules={[{ required: true }]}>
-          <Select options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))} />
+          <Select aria-label="类型" options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))} />
         </Form.Item>
         <Form.Item name="module" label="涉及模块" rules={[{ required: true, message: "请填写涉及模块" }]}>
           <Input maxLength={100} placeholder="例如：笼位管理" />
@@ -249,12 +288,13 @@ export function FeedbackCreateDrawer({
         {initialAssistantContext ? (
           <>
             <Form.Item>
-              <Checkbox
+              <FeedbackOption
+                disabled={Boolean(createdId) || pending || submissionLocked}
                 checked={includeAssistantContext}
-                onChange={(event) => setIncludeAssistantContext(event.target.checked)}
+                onChange={setIncludeAssistantContext}
               >
                 附带助手上下文
-              </Checkbox>
+              </FeedbackOption>
             </Form.Item>
             {includeAssistantContext ? (
               <Form.Item label="助手上下文" extra="可删减或修改这段内容。提交后仅你和管理员可在站内查看。">
@@ -271,7 +311,7 @@ export function FeedbackCreateDrawer({
           </>
         ) : null}
         <ScreenshotPicker
-          canAdd={!createdId && !pending}
+          canAdd={!createdId && !pending && !submissionLocked}
           canRemove={!pending}
           files={files}
           onError={setUploadError}
@@ -297,13 +337,13 @@ export function FeedbackCreateDrawer({
       />
       <section className="feedback-diagnostics" aria-label="反馈诊断选项">
         <Space wrap>
-          <Checkbox
+          <FeedbackOption
             checked={includeDiagnostics}
             disabled={pending || submissionLocked}
-            onChange={(event) => setIncludeDiagnostics(event.target.checked)}
+            onChange={setIncludeDiagnostics}
           >
             提交反馈时附带诊断信息
-          </Checkbox>
+          </FeedbackOption>
           <Button
             aria-expanded={previewDiagnostics}
             aria-controls="feedback-diagnostics-preview"

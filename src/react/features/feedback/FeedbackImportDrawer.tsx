@@ -1,7 +1,11 @@
+import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { Skeleton as MobileSkeleton } from "antd-mobile";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { Alert, Button, Skeleton, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Skeleton, Space, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { useRef, useState } from "react";
 
@@ -14,6 +18,7 @@ import { Drawer } from "../../components/ui/Drawer";
 import { KIND_LABEL as KIND, STATUS_LABEL as STATUS } from "./feedbackPresentation";
 
 export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const [state, setState] = useState<"all" | "open" | "closed">("all");
   const [page, setPage] = useState(1);
@@ -30,7 +35,32 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
   const repository = preview.data?.repository;
   const selectionValid = !numbers.length || selectionRepository === repository;
   const candidates = preview.data?.items || [];
+  const selected = selectionValid ? numbers : [];
+  function disabled(item: FeedbackImportCandidate) {
+    return (
+      pending || Boolean(request) || !item.importable || (selected.length >= 10 && !selected.includes(item.number))
+    );
+  }
+  function choose(keys: number[]) {
+    setSelectionRepository(repository || "");
+    setNumbers(keys.slice(0, 10));
+  }
+  const selectionColumn: TableColumnsType<FeedbackImportCandidate>[number] = {
+    key: "selection",
+    title: "最多选择 10 条工单",
+    render: (_, item) => (
+      <SelectionCheckbox
+        aria-label={`选择工单 #${item.number}`}
+        disabled={disabled(item)}
+        checked={selected.includes(item.number)}
+        onChange={(checked) =>
+          choose(checked ? [...selected, item.number] : selected.filter((value) => value !== item.number))
+        }
+      />
+    ),
+  };
   const columns: TableColumnsType<FeedbackImportCandidate> = [
+    ...(mobile ? [selectionColumn] : []),
     { title: "工单", dataIndex: "number", width: 90, render: (number: number) => `#${number}` },
     { title: "标题", dataIndex: "title", width: 280 },
     {
@@ -234,32 +264,34 @@ export function FeedbackImportDrawer({ onClose }: { onClose: () => void }) {
           </section>
         ) : null}
         {preview.isPending ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
+          mobile ? (
+            <MobileSkeleton.Paragraph animated lineCount={6} />
+          ) : (
+            <Skeleton active paragraph={{ rows: 6 }} />
+          )
         ) : preview.data ? (
           <DataTable
+            mobileSummary={["title", "number", "module", "status"]}
             columns={columns}
             dataSource={candidates}
             rowKey="number"
             pagination={false}
             refreshing={preview.isFetching}
             locale={{ emptyText: "此范围没有工单" }}
-            rowSelection={{
-              hideSelectAll: true,
-              preserveSelectedRowKeys: true,
-              selectedRowKeys: selectionValid ? numbers : [],
-              onChange: (keys) => {
-                setSelectionRepository(repository || "");
-                setNumbers(keys.map(Number).slice(0, 10));
-              },
-              getCheckboxProps: (item) => ({
-                disabled:
-                  pending ||
-                  Boolean(request) ||
-                  !item.importable ||
-                  (numbers.length >= 10 && !numbers.includes(item.number)),
-                "aria-label": `选择工单 #${item.number}`,
-              }),
-            }}
+            rowSelection={
+              mobile
+                ? undefined
+                : {
+                    hideSelectAll: true,
+                    preserveSelectedRowKeys: true,
+                    selectedRowKeys: selected,
+                    onChange: (keys) => choose(keys.map(Number)),
+                    getCheckboxProps: (item) => ({
+                      disabled: disabled(item),
+                      "aria-label": `选择工单 #${item.number}`,
+                    }),
+                  }
+            }
           />
         ) : null}
         <Space wrap>

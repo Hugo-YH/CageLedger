@@ -118,6 +118,17 @@
   flex: 1 1 auto;
 }
 
+/* The portaled dialog needs its own viewport box because both the viewer
+ * mask and the close controls use fixed positioning. */
+.feedback-image-preview {
+  position: fixed;
+  inset: 0;
+  z-index: var(--adm-popup-z-index);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
 .feedback-submit-error {
   margin-top: var(--space-4);
 }

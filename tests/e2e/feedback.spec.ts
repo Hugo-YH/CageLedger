@@ -361,7 +361,14 @@ for (const viewport of [
       await importButton.click();
     }
     const drawer = page.getByRole("dialog", { name: "导入 Gitea 历史工单", exact: true });
-    await expect(drawer.getByRole("checkbox", { name: "选择工单 #1", exact: true })).toBeVisible();
+    const checkbox = drawer.getByRole("checkbox", { name: "选择工单 #1", exact: true });
+    await expect(checkbox).toBeVisible();
+    if (viewport.width < 768) {
+      await checkbox.check();
+      await expect(drawer.getByRole("button", { name: "导入所选（1）", exact: true })).toBeEnabled();
+      await checkbox.uncheck();
+      await expect(drawer.getByRole("button", { name: "导入所选（0）", exact: true })).toBeDisabled();
+    }
     const styles = await drawer.evaluate((node) => {
       const close = node.querySelector<HTMLButtonElement>('button[aria-label="关闭导入窗口"]')!;
       const rect = close.getBoundingClientRect();
@@ -571,4 +578,36 @@ test("confirmed deletion removes the cached detail and refreshes the list", asyn
   await expect(page.getByRole("button", { name: `查看反馈 #${item.number}：${title}`, exact: true })).toHaveCount(0);
   await expect(page.getByText("暂无反馈记录", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("feedback-deleted-list.png") });
+});
+
+test("mobile feedback previews and removes screenshots without writing an attachment", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page);
+  await openFeedback(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/feedback"))
+      writes.push(request.url());
+  });
+  await page.getByRole("button", { name: "提交反馈", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "提交反馈", exact: true });
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 20, height: 20 } });
+  await drawer.getByLabel("选择截图", { exact: true }).setInputFiles([
+    { name: "截图1.png", mimeType: "image/png", buffer },
+    { name: "截图2.png", mimeType: "image/png", buffer },
+  ]);
+  const preview = drawer.getByRole("button", { name: "预览 截图1.png" });
+  await preview.click();
+  const panel = page.getByRole("dialog", { name: "截图预览 截图1.png" });
+  await expect(panel).toBeVisible();
+  await expect
+    .poll(() => panel.locator("img").evaluate((node: HTMLImageElement) => node.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(preview).toBeFocused();
+  await drawer.getByRole("button", { name: "移除 截图1.png" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(drawer.getByRole("button", { name: "预览 截图2.png" })).toBeVisible();
+  expect(writes).toEqual([]);
 });

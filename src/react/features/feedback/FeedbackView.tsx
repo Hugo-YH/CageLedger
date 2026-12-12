@@ -1,6 +1,7 @@
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Space, Tag, Tooltip, Typography, type GetRef } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Card, Space, Tag, Tooltip, Typography, type GetRef } from "antd";
 import type { TableColumnsType } from "antd";
 import { useMemo, useRef, useState } from "react";
 
@@ -13,6 +14,7 @@ import type {
 } from "../../../contracts/feedback";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
+import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import { useFeedbackIntegration, useFeedbackList } from "../../api/feedback";
 import type { FeedbackFilters, FeedbackListColumn } from "../../api/feedback";
 import { useSystemInfo } from "../../api/administration";
@@ -30,10 +32,16 @@ export { FeedbackCreateDrawer } from "./FeedbackCreateDrawer";
 export { FeedbackDetailDrawer } from "./FeedbackDetailDrawer";
 
 export function FeedbackView({ user, page }: { user: SessionUser; page: string }) {
-  const [columnFilters, setColumnFilters] = useState<FeedbackFilters["columnFilters"]>({});
-  const [sort, setSort] = useState<{ key: FeedbackListColumn; dir: "asc" | "desc" }>({ key: "number", dir: "desc" });
-  const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [columnFilters, setColumnFilters] = useWorkspaceMemory<FeedbackFilters["columnFilters"]>(
+    "feedback:filters",
+    {},
+  );
+  const [sort, setSort] = useWorkspaceMemory<{ key: FeedbackListColumn; dir: "asc" | "desc" }>("feedback:sort", {
+    key: "number",
+    dir: "desc",
+  });
+  const [pageNumber, setPageNumber] = useWorkspaceMemory("feedback:page", 1);
+  const [pageSize, setPageSize] = useWorkspaceMemory("feedback:pageSize", 20);
   const [drawer, setDrawer] = useState<"create" | "detail" | null>(null);
   const systemInfo = useSystemInfo(drawer === "create");
   const [importOpen, setImportOpen] = useState(false);
@@ -53,6 +61,13 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
   const activeFilters = Object.values(columnFilters).filter((values) => values?.length).length;
   const list = useFeedbackList(filters);
   const retained = useRetainedListData(list, queryKeys.feedbackSummary(filters), "feedback");
+  useWorkspaceListScroll(
+    "feedback",
+    pageNumber,
+    setPageNumber,
+    retained.blocked || list.isFetching ? undefined : list.data,
+    queryKeys.feedbackRoot,
+  );
   const integration = useFeedbackIntegration(user.role === "admin");
   const total = retained.data?.total || 0;
   const shownSize = retained.data?.limit || pageSize;
@@ -254,7 +269,9 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
                 locale={{ emptyText: "暂无反馈记录" }}
                 pagination={false}
                 refreshing={list.isFetching}
+                mobileRefresh={refreshFeedback}
                 resizeKey="feedback-list"
+                mobileSummary={["content", "status", "number", "module", "createdAt"]}
                 rowKey="id"
                 onRow={(item) => ({ onDoubleClick: () => openDetail(item.id) })}
               />

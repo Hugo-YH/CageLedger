@@ -1,11 +1,14 @@
 import { ResponsiveInput as Input } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { LinkOutlined, SendOutlined } from "@ant-design/icons";
-import { Alert, Button, Collapse, Space, Tag, Typography } from "antd";
+import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Alert, Collapse, Space, Tag, Typography } from "antd";
 import type { UploadFile } from "antd";
 import { useEffect, useRef, useState } from "react";
 
-import type { FeedbackItem } from "../../../contracts/feedback";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { MobileAttachments } from "./MobileScreenshots";
+import type { FeedbackAttachment, FeedbackItem } from "../../../contracts/feedback";
 import {
   uploadFeedbackAttachment,
   useAddFeedbackComment,
@@ -376,8 +379,10 @@ function AdminActions({
   );
 }
 
-function Attachments({ attachments }: { attachments: Array<{ id: string; name: string; url: string; size: number }> }) {
+function Attachments({ attachments }: { attachments: FeedbackAttachment[] }) {
+  const mobile = useIsMobileLayout();
   if (!attachments.length) return null;
+  if (mobile) return <MobileAttachments attachments={attachments} />;
   return (
     <div className="feedback-attachments">
       <Typography.Text strong>附件</Typography.Text>
