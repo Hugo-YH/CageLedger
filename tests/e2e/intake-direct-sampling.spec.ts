@@ -70,9 +70,9 @@ test("direct sampling is recognized, saved without cards, confirmed and included
     expect(saved.placementTasks).toEqual([]);
     await openNavigationEntry(page, "笼卡管理", "待接收批次");
     const row = page.locator("tr", { hasText: batchNo });
-    await expect(row).not.toContainText("待接收");
+    await expect(row.getByRole("cell", { name: "待接收", exact: true })).toBeVisible();
     await expect(row).not.toContainText("直接取材");
-    await expect(row).toContainText("无需笼卡");
+    await expect(row).not.toContainText("无需笼卡");
     await row.getByRole("checkbox", { name: `选择 ${batchNo}` }).check();
     await expect(page.getByRole("button", { name: "打印笼卡", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "标记已打印", exact: true })).toBeDisabled();

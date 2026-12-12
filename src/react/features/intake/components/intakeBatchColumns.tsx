@@ -4,9 +4,10 @@ import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveBut
 import { CellText } from "../../../components/ui/CellText";
 import { ProjectPeopleCopyButton } from "../../../components/ProjectPeopleCopyButton";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { isDirectSampling, normalizeIntakeBatchNo, normalizeIntakeOrderIdentifiers } from "../../../../domain/intake";
+import { normalizeIntakeBatchNo, normalizeIntakeOrderIdentifiers } from "../../../../domain/intake";
 import type { IntakeBatchListItem, IntakeListParams } from "../../../api/contracts";
 import { IntakeColumnTitle } from "./IntakeColumnTitle";
+import { IntakeStatusTag } from "./IntakeStatusTag";
 
 export const intakeBatchFields = [
   { key: "intakeDate", label: "日期", width: 92, wide: 100 },
@@ -18,7 +19,7 @@ export const intakeBatchFields = [
   { key: "strainStandard", label: "品系", width: 46, wide: 66 },
   { key: "quantity", label: "数量", width: 64, wide: 70 },
   { key: "supplier", label: "购买单位", width: 90, wide: 100 },
-  { key: "cardCount", label: "笼卡", width: 66, wide: 74 },
+  { key: "status", label: "状态", width: 66, wide: 74 },
 ] as const;
 
 type ColumnOptions = {
@@ -79,11 +80,11 @@ export function intakeBatchColumns({
     },
     ...intakeBatchFields.map(({ key, label, width, wide: expanded }) => ({
       key,
-      dataIndex: key === "cardCount" ? "finalCardCount" : key,
+      dataIndex: key,
       width: wide ? expanded : width,
       minWidth: Math.min(width, 56 + label.length * 14),
-      fixed: key === "cardCount" ? ("end" as const) : undefined,
-      align: key === "quantity" || key === "cardCount" ? ("right" as const) : undefined,
+      fixed: key === "status" ? ("end" as const) : undefined,
+      align: key === "quantity" ? ("right" as const) : undefined,
       title:
         key === "strainStandard" ? (
           label
@@ -98,7 +99,7 @@ export function intakeBatchColumns({
           />
         ),
       render: (_: unknown, item: IntakeBatchListItem) => {
-        if (key === "cardCount") return isDirectSampling(item) ? "无需笼卡" : item.finalCardCount;
+        if (key === "status") return <IntakeStatusTag status={item.status} />;
         if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={actionBlocked} />;
         const value =
           key === "strainStandard"

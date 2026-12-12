@@ -188,6 +188,7 @@ test("landscape phone opens submenus after a desktop navigation collapse", async
 });
 
 test("marking a saved batch as printed keeps its server version", async ({ page }) => {
+  await page.setViewportSize({ width: 1163, height: 797 });
   const batchId = `batch-e2e-print-${Date.now()}`;
   const batchNo = `E2E-PRINT-${Date.now()}`;
   await page.goto("/app");
@@ -233,13 +234,30 @@ test("marking a saved batch as printed keeps its server version", async ({ page 
   await expect(page.getByRole("region", { name: "待接收批次列表" })).toBeVisible();
 
   const row = page.locator("tr", { hasText: batchNo }).first();
+  await expect(row.getByRole("cell", { name: "未打印", exact: true })).toBeVisible();
   await row.getByRole("checkbox", { name: `选择 ${batchNo}` }).check();
   const receive = page.getByRole("button", { name: "标记已接收", exact: true });
   await expect(receive).toBeDisabled();
   await expect(page.getByRole("button", { name: "撤回打印", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "标记已打印", exact: true }).click();
   await expect(receive).toBeEnabled();
+  await expect(row.getByRole("cell", { name: "已打印", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "撤回打印", exact: true })).toBeEnabled();
+
+  await page.getByRole("button", { name: "筛选状态", exact: true }).click();
+  const filter = page.getByRole("group", { name: "筛选状态选项" });
+  await filter.getByRole("checkbox", { name: /已打印/ }).click();
+  await filter.getByRole("button", { name: "完成" }).click();
+  await expect(page.getByText("状态：已打印", { exact: true })).toBeVisible();
+  const sorted = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return url.pathname === "/api/intake-batches" && url.searchParams.get("sortKey") === "status";
+  });
+  await page.getByRole("button", { name: "状态，点击切换排序" }).click();
+  const list = await sorted;
+  expect(list.ok()).toBe(true);
+  expect(JSON.parse(new URL(list.url()).searchParams.get("columnFilters") || "{}")).toEqual({ status: ["printed"] });
+  await expect(row).toBeVisible();
 
   const response = await page.request.get(`/api/intake-batches/${batchId}`);
   const payload = await response.json();

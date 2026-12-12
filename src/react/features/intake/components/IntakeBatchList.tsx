@@ -6,11 +6,11 @@ import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveBut
 import { Alert, Card, Flex, Space, Tag, Typography } from "antd";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { IntakeBatchListItem, IntakeListParams } from "../../../api/contracts";
+import type { IntakeBatchListItem, IntakeBatchStatus, IntakeListParams } from "../../../api/contracts";
 import { CommandBar, DataTable } from "../../../components/ui";
 import type { ResponsiveAction } from "../../../components/ui/CommandBar";
 import { EmptyState } from "../../../components/ui/EmptyState";
-import { isDirectSampling, canConfirmIntakeReceipt } from "../../../../domain/intake";
+import { canConfirmIntakeReceipt, intakeStatusLabel, isDirectSampling } from "../../../../domain/intake";
 import { IntakeSummaryExport } from "./IntakeSummaryExport";
 import { IntakeStatistics } from "./IntakeStatistics";
 import { intakeBatchSummary } from "../intakeBatchSummary";
@@ -366,6 +366,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
 });
 
 function intakeFilterValue(key: string, value: string) {
+  if (key === "status" && value) return intakeStatusLabel(value as IntakeBatchStatus) ?? value;
   const label = value || (key === "intakeDate" ? "待定" : "空白");
   return label.length > 20 ? `${label.slice(0, 20)}…` : label;
 }

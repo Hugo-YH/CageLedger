@@ -111,7 +111,7 @@ it("keeps exactly the ten pending-batch fields between selection and actions", (
     "strainStandard",
     "quantity",
     "supplier",
-    "cardCount",
+    "status",
     "actions",
   ]);
 });
@@ -150,9 +150,11 @@ describe("IntakeBatchList render isolation", () => {
   it("updates rows, selection and blocked controls when their inputs change", () => {
     const { rerender } = render(<IntakeBatchList {...props} {...callbacks()} />);
     const initial = { ...counts };
-    const changedItems = [{ ...items[0], batchNo: "更新批次" }, ...items.slice(1)];
+    expect(screen.getByText("未打印")).toBeInTheDocument();
+    const changedItems = [{ ...items[0], batchNo: "更新批次", status: "printed" as const }, ...items.slice(1)];
     rerender(<IntakeBatchList {...props} {...callbacks()} items={changedItems} selectedItems={[changedItems[0]]} />);
     expect(counts.tables - initial.tables).toBe(1);
+    expect(screen.getByText("已打印")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "选择 更新批次" })).toBeChecked();
     rerender(
       <IntakeBatchList {...props} {...callbacks()} items={changedItems} selectedItems={[changedItems[0]]} blocked />,
@@ -172,7 +174,7 @@ describe("IntakeBatchList render isolation", () => {
         {...props}
         {...callbacks()}
         items={page}
-        filters={{ intakeDate: [""] }}
+        filters={{ intakeDate: [""], status: ["pending_print"] }}
         selectedItems={[items[0], items[5]]}
         onToggleAll={onToggleAll}
         onTogglePage={onTogglePage}
@@ -184,6 +186,7 @@ describe("IntakeBatchList render isolation", () => {
     expect(onTogglePage).toHaveBeenCalledExactlyOnceWith(page, true);
     expect(onToggleAll).not.toHaveBeenCalled();
     expect(screen.getByText("日期：待定")).toBeInTheDocument();
+    expect(screen.getByText("状态：未打印")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清空筛选" }));
     expect(onFiltersChange).toHaveBeenCalledExactlyOnceWith({});
   });

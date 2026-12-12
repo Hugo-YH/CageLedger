@@ -252,7 +252,7 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
         "品系",
         "数量",
         "购买单位",
-        "笼卡",
+        "状态",
       ],
       "reception-list": ["采购单号", "批次编号", "实验负责人", "品系", "数量", "购买单位", "合格证状态"],
     };
