@@ -177,19 +177,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       render: (_: unknown, item: BillingWorkflow) => formatMoney(item.totalAmount ?? 0),
     },
     {
-      key: "archive",
-      title: columnTitle("archive", "归档"),
-      width: 66,
-      render: (_: unknown, item: BillingWorkflow) => {
-        const archived = item.workflowStatus === "statement_locked";
-        return (
-          <Tag color={archived ? tagColors.workflow.statement_locked : tagColors.status.default}>
-            {workflowArchiveLabels[archived ? "archived" : "unarchived"]}
-          </Tag>
-        );
-      },
-    },
-    {
       key: "signedStatementReturned",
       title: columnTitle("signedStatementReturned", "结算单"),
       width: 80,
@@ -223,9 +210,24 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       render: (_: unknown, item: BillingWorkflow) => item.manager || "-",
     },
     {
+      key: "archive",
+      title: columnTitle("archive", "状态"),
+      fixed: "end" as const,
+      width: 66,
+      minWidth: 66,
+      render: (_: unknown, item: BillingWorkflow) => {
+        const archived = item.workflowStatus === "statement_locked";
+        return (
+          <Tag color={archived ? tagColors.workflow.statement_locked : tagColors.status.default}>
+            {workflowArchiveLabels[archived ? "archived" : "unarchived"]}
+          </Tag>
+        );
+      },
+    },
+    {
       key: "actions",
       title: "操作",
-      fixed: "right" as const,
+      fixed: "end" as const,
       width: user.billingLockAllowed ? 220 : 152,
       minWidth: user.billingLockAllowed ? 220 : 152,
       render: (_: unknown, item: BillingWorkflow) => (
@@ -272,9 +274,9 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           "feeType",
           "month",
           "totalAmount",
-          "archive",
           "signedStatementReturned",
           "reimbursementFormReturned",
+          "archive",
         ]}
         rowKey="id"
       />

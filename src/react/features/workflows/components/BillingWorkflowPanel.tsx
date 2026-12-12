@@ -46,7 +46,7 @@ const workflowFilterLabels = {
   pi: "负责人",
   iacuc: "IACUC",
   manager: "登记人员",
-  archive: "归档",
+  archive: "状态",
   signedStatementReturned: "结算单",
   reimbursementFormReturned: "报销单",
 };

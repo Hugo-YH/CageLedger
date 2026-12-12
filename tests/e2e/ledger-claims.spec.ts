@@ -41,24 +41,19 @@ test("单据跟踪展示以结算流程为主线的面板", async ({ page }) => 
   await expect(help).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("columnheader", { name: /结算月份/ })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /IACUC/ })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: /登记人员/ })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /办理进度/ })).toHaveCount(0);
-  const amountHeader = page.getByRole("columnheader", { name: /结算金额/ });
-  expect(await amountHeader.evaluate((header) => header.nextElementSibling?.textContent)).toContain("归档");
   const table = page.locator(".reimbursement-table");
+  const headers = table.getByRole("columnheader");
+  expect((await headers.allInnerTexts()).slice(-3)).toEqual(["登记人员", "状态", "操作"]);
   const selectionSlider = table.getByRole("slider", { name: "调整选择列宽" });
-  const widthsBefore = await table
-    .locator(".ant-table-thead > tr > th:not(.app-table-flex-spacer)")
-    .evaluateAll((headers) => headers.map((header) => Math.round(header.getBoundingClientRect().width)));
+  const widths = () =>
+    headers.evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().width)));
+  const widthsBefore = await widths();
   await selectionSlider.press("ArrowRight");
-  const widthsAfter = await table
-    .locator(".ant-table-thead > tr > th:not(.app-table-flex-spacer)")
-    .evaluateAll((headers) => headers.map((header) => Math.round(header.getBoundingClientRect().width)));
-  expect(widthsAfter[0]).toBe(widthsBefore[0] + 16);
-  expect(widthsAfter.slice(1)).toEqual(widthsBefore.slice(1));
+  await expect.poll(widths).toEqual([widthsBefore[0] + 16, ...widthsBefore.slice(1)]);
   const trackingGeometry = await table.evaluate((element) => {
     const content = element.querySelector<HTMLElement>(".ant-table-header, .ant-table-content");
-    const actionsHeader = element.querySelector<HTMLElement>("th.ant-table-cell-fix-end");
+    const actionsHeader = element.querySelector<HTMLElement>("th.ant-table-cell-fix-end:last-child");
     return {
       contentRight: Math.round(content?.getBoundingClientRect().right ?? 0),
       headerRight: Math.round(actionsHeader?.getBoundingClientRect().right ?? 0),
@@ -69,6 +64,12 @@ test("单据跟踪展示以结算流程为主线的面板", async ({ page }) => 
   expect(trackingGeometry.headerRight).toBe(trackingGeometry.contentRight);
   expect(trackingGeometry.wrapperRight).toBe(trackingGeometry.contentRight);
   expect(trackingGeometry.pageOverflows).toBe(false);
+  await table.locator(".ant-table-body, .ant-table-content").evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  await table.getByRole("button", { name: "筛选登记人员", exact: true }).click({ trial: true });
+  await table.getByRole("button", { name: "状态，点击切换排序", exact: true }).click();
+  await expect(table.getByRole("columnheader", { name: /状态/ })).toHaveAttribute("aria-sort", "ascending");
 });
 
 test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", async ({ page }) => {
@@ -122,23 +123,23 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(page.getByRole("article").filter({ hasText: "E2E 台账负责人 1" })).toBeVisible();
   await expect(page.getByRole("button", { name: "筛选办理进度" })).toHaveCount(0);
-  const filterArchive = page.getByRole("button", { name: "筛选归档", exact: true });
+  const filterArchive = page.getByRole("button", { name: "筛选状态", exact: true });
   await expect(filterArchive).toHaveCSS("height", "44px");
   expect((await filterArchive.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
   await filterArchive.click();
-  const drawer = page.getByRole("dialog", { name: "筛选归档", exact: true });
-  await expect(drawer.getByRole("button", { name: "归档，点击切换排序" })).toBeVisible();
+  const drawer = page.getByRole("dialog", { name: "筛选状态", exact: true });
+  await expect(drawer.getByRole("button", { name: "状态，点击切换排序" })).toBeVisible();
   await drawer.locator(".adm-check-list").getByText("未归档", { exact: true }).click();
   await drawer.getByRole("button", { name: "应用（1）" }).click();
   await expect(drawer).toBeHidden();
   await page.setViewportSize({ width: 1349, height: 797 });
-  await expect(page.getByLabel("已应用筛选")).toContainText("归档：未归档");
+  await expect(page.getByLabel("已应用筛选")).toContainText("状态：未归档");
   await expect(row).toBeVisible();
   await expect(page.getByRole("row", { name: /E2E 台账负责人 2/ })).toBeVisible();
   await filterArchive.click();
-  const filterPanel = page.getByRole("group", { name: "筛选归档选项", exact: true });
+  const filterPanel = page.getByRole("group", { name: "筛选状态选项", exact: true });
   await filterPanel.getByRole("button", { name: "清空", exact: true }).click();
   await filterPanel.getByRole("button", { name: "完成", exact: true }).click();
 
@@ -598,7 +599,7 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
   }
 
-  async function filterWorkflow(column: "归档" | "结算单" | "报销单", value?: string) {
+  async function filterWorkflow(column: "状态" | "结算单" | "报销单", value?: string) {
     const button = page.getByRole("button", { name: `筛选${column}`, exact: true });
     const panel = page.getByRole("group", { name: `筛选${column}选项`, exact: true });
     await button.click();
@@ -674,12 +675,12 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
 
-  await filterWorkflow("归档", "未归档");
+  await filterWorkflow("状态", "未归档");
   await expect(archivedRow).toHaveCount(0);
   await expect(sentRow).toHaveCount(0);
   await expect(lockedRow).toContainText("结算单 已交回");
   await filterWorkflow("结算单");
   await expect(sentRow.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
   await expect(archivedRow).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "筛选归档", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "筛选状态", exact: true })).toHaveAttribute("aria-pressed", "true");
 });

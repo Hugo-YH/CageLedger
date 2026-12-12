@@ -240,7 +240,7 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
         "状态",
       ],
       "billing-settlement": ["IACUC", "金额", "结算状态", "登记人员"],
-      "workflow-center": ["费用类型", "结算月份", "结算金额", "归档", "结算单", "报销单"],
+      "workflow-center": ["费用类型", "结算月份", "结算金额", "结算单", "报销单", "状态"],
       "technical-service-saved": ["金额（元）", "状态"],
       "intake-batches": [
         "日期",
@@ -259,11 +259,13 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
     if (geometry.desktopNavigation && size.width >= 1280 && essential[view]) {
       const action = geometry.columns.find((column) => column.name === "操作");
       expect.soft(action, file + " actions").toBeDefined();
+      const status = view === "workflow-center" ? geometry.columns.find((column) => column.name === "状态") : undefined;
       for (const label of essential[view]) {
         const column = geometry.columns.find((item) => item.name.trim() === label);
         expect.soft(column, file + " " + label).toBeDefined();
-        if (column && action)
-          expect.soft(column.x + column.width, file + " " + label).toBeLessThanOrEqual(action.x + 1);
+        const boundary = status && column !== status ? status : action;
+        if (column && boundary)
+          expect.soft(column.x + column.width, file + " " + label).toBeLessThanOrEqual(boundary.x + 1);
       }
     }
     expect.soft(serverErrors, file + " unexpected HTTP 5xx").toEqual([]);
