@@ -309,6 +309,30 @@
   padding-block: var(--space-1);
 }
 
+[data-feature="cages"] .cage-room-directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(208px, 100%), 1fr));
+  gap: var(--space-2);
+}
+
+[data-feature="cages"] .cage-room-directory button {
+  justify-content: flex-start;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  block-size: auto;
+  padding-block: var(--space-1);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="cages"] .cage-room-stats {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-md);
+  font-weight: 400;
+}
+
 [data-feature="cages"] .cage-room-filters,
 [data-feature="cages"] .cage-room-filter-field {
   display: flex;

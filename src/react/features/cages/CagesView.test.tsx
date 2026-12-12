@@ -286,6 +286,24 @@ describe("cage workspace selection scope", () => {
     expect(operationFeedback.message.info).toHaveBeenCalledOnce();
   });
 
+  it("opens a room from its directory and lets arrows move focus without selecting or editing a slot", () => {
+    render(<CagesView />);
+    fireEvent.click(screen.getByRole("button", { name: "房间一" }));
+    expect(screen.getByRole("combobox", { name: "房间" })).toHaveValue("room-1");
+    chooseRack("笼架一");
+    const first = screen.getByRole("button", { name: /^房间一-01-A1，/ });
+    const next = screen.getByRole("button", { name: /^房间一-01-B1，/ });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(next).toHaveFocus();
+    fireEvent.keyDown(next, { key: "ArrowRight" });
+    expect(next).toHaveFocus();
+    fireEvent.keyDown(next, { key: "ArrowLeft" });
+    expect(first).toHaveFocus();
+    expect(screen.getByText("已选 0 项")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("clears the selected slot across racks and keeps the placement task within its room", () => {
     renderRoom();
     expect(screen.queryByRole("region", { name: "笼架一 笼位详情" })).not.toBeInTheDocument();

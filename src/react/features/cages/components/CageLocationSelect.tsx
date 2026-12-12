@@ -23,6 +23,7 @@ export function CageLocationSelect(props: LocationProps) {
       <ResponsiveSelect
         {...props}
         classNames={popupClasses}
+        showSearch={props.id === "cages-room-select" ? { optionFilterProp: "label" } : undefined}
         placement={props.id === "cages-room-select" ? "bottomRight" : undefined}
       />
     );

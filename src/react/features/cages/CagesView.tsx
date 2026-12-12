@@ -8,7 +8,8 @@ import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton
 import { Alert, Card, Empty, Flex, Tooltip, Typography, theme } from "antd";
 
 import { useRooms, useRoomWorkspace } from "../../api/infrastructure";
-import type { CageRoom } from "../../api/contracts";
+import { RoomDirectory } from "./components/RoomDirectory";
+import { facilityLabels, roomFacility } from "./roomFacility";
 import type { AssistantRoom, AssistantTarget } from "../../../contracts/assistant";
 import { cageCode, currentOccupancyIndex } from "../../../domain/cages";
 import { localToday } from "../../../domain/iacucValidity";
@@ -33,13 +34,6 @@ import { useSelectionScope } from "../../hooks/useSelectionScope";
 
 const zoomLevels = [1, 2, 3];
 const detailZoomLevel = zoomLevels.length - 1;
-const facilityLabels: Record<string, string> = { zhujiang: "珠江新城设施", bioisland: "生物岛设施" };
-
-function roomFacility(room: CageRoom) {
-  const facility = room.facility?.trim() || "zhujiang";
-  return facility === "island" ? "bioisland" : facility;
-}
-
 type MapDestination = { rackId: string; focus: boolean } | { center: [number, number]; pointer?: [number, number] };
 type MapTransition = { destination?: MapDestination; previousBounds?: DOMRect };
 
@@ -155,6 +149,11 @@ export function CagesView({
     () => new Map((data?.slots || []).filter((slot) => racksById.has(slot.rackId)).map((slot) => [slot.id, slot])),
     [data?.slots, racksById],
   );
+  const freeSlots = useMemo(() => {
+    let free = 0;
+    for (const slot of roomSlots.values()) if (slot.status === "empty") free++;
+    return free;
+  }, [roomSlots]);
   const normalSlotMode = !batchMode && !selectedTaskId && !batchEditorOpen && !tasksOpen;
   const move = normalSlotMode && moveIntent?.source.roomId === selectedRoomId ? moveIntent : null;
   const allowMove = normalSlotMode && Boolean(data) && !roomQuery.isError && !roomQuery.isFetching;
@@ -698,11 +697,14 @@ export function CagesView({
                   </div>
                 </div>
                 {data && !mobile ? (
-                  <Flex align="center" gap={4}>
+                  <Flex className="cage-room-stats" align="center" gap={8} wrap>
                     <Typography.Text type="secondary">{racks.length} 个笼架</Typography.Text>
+                    <Typography.Text type="secondary">{roomSlots.size} 个笼位</Typography.Text>
+                    <Typography.Text strong>{freeSlots} 个空位</Typography.Text>
                     {racks.length ? (
                       <HelpPopover label="房间图操作说明">
-                        {zoomLevel === detailZoomLevel ? "点击笼位操作。" : "点击笼架查看详情。"}
+                        <div>{zoomLevel === detailZoomLevel ? "点击笼位操作。" : "点击笼架查看详情。"}</div>
+                        <div>放大到 300% 后，在同一笼架内用方向键移动焦点，按 Enter 选择笼位，按 Esc 返回全图。</div>
                       </HelpPopover>
                     ) : null}
                   </Flex>
@@ -719,6 +721,8 @@ export function CagesView({
             {!selectedRoomId ? (
               mobile ? (
                 <MobileEmpty description="请选择饲养间查看笼架" />
+              ) : visibleRooms.length ? (
+                <RoomDirectory rooms={visibleRooms} onChoose={changeRoom} />
               ) : (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请选择饲养间查看笼架" />
               )

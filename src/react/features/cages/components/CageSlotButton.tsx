@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from "react";
+import { memo, type CSSProperties, type KeyboardEvent } from "react";
 import {
   cageCode,
   cageDisplayStatus,
@@ -7,6 +7,31 @@ import {
   slotPosition,
 } from "../../../../domain/cages";
 import type { CageRack, CageSlot, Occupancy } from "../../../api/contracts";
+
+/** Use the displayed grid, which may be rotated. Moving focus never changes a batch or reservation. */
+function moveSlotFocus(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const from = event.currentTarget;
+  if (!from.parentElement) return;
+  const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+  if (!horizontal && event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  const axis = horizontal ? "gridColumn" : "gridRow";
+  const cross = horizontal ? "gridRow" : "gridColumn";
+  const direction = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+  let nearest: HTMLButtonElement | undefined;
+  let distance = Infinity;
+  for (const button of from.parentElement.children) {
+    if (!(button instanceof HTMLButtonElement) || button.style[cross] !== from.style[cross]) continue;
+    const delta = direction * (Number(button.style[axis]) - Number(from.style[axis]));
+    if (delta > 0 && delta < distance) {
+      nearest = button;
+      distance = delta;
+    }
+  }
+  if (!nearest) return;
+  event.preventDefault();
+  nearest.focus();
+}
 
 export const CageSlotButton = memo(function CageSlotButton({
   slot,
@@ -65,6 +90,7 @@ export const CageSlotButton = memo(function CageSlotButton({
       data-cage-move-target={moveTarget || undefined}
       draggable={movable && occupancy?.status === "active" && Boolean(occupancy.updatedAt)}
       style={{ gridColumn, gridRow, "--cage-project-fill": projectFill } as CSSProperties}
+      onKeyDown={gridRow ? moveSlotFocus : undefined}
       onClick={() => onSelect(slot)}
     >
       <CageSlotContent
