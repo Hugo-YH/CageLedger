@@ -94,6 +94,21 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await rows.first().evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
     const scroll = await measureScroll(list);
     expect(scroll.distance).toBeGreaterThan(1000);
+    // A fixed action cell must give the same hover feedback as the record.
+    const hovered = rows.nth(3);
+    await hovered.getByRole("cell").nth(2).hover();
+    await expect
+      .poll(() =>
+        hovered.evaluate((row) => {
+          const cells = row.querySelectorAll("td");
+          const background = getComputedStyle(cells[2]).backgroundColor;
+          return (
+            background === getComputedStyle(cells[cells.length - 1]).backgroundColor &&
+            background !== getComputedStyle(row.nextElementSibling!.querySelectorAll("td")[2]).backgroundColor
+          );
+        }),
+      )
+      .toBe(true);
     const dimensions = await list.evaluate((el) => ({
       viewport: innerWidth,
       documentWidth: document.documentElement.scrollWidth,

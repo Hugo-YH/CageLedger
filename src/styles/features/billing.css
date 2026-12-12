@@ -363,6 +363,16 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  @media (hover: hover) and (pointer: fine) {
+    [data-feature="billing"] .quantity-saved-table tbody > tr:hover > td {
+      background: var(--table-row-hover);
+    }
+  }
+
+  [data-feature="billing"] .quantity-saved-table tbody > tr > td {
+    transition: none;
+  }
 }
 
 [data-feature="billing"] .quantity-saved-row-actions .ant-btn {

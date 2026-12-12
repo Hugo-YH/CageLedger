@@ -23,6 +23,9 @@ export const SavedQuantitySheetTable = memo(function SavedQuantitySheetTable({
       presentation={presentation}
       size={presentation?.density}
       refreshing={presentation ? undefined : refreshing}
+      // This list has no merged cells. A native row hover avoids updating
+      // every cell through Table's hover context as long pages scroll.
+      rowHoverable={!presentation}
       sticky={Boolean(presentation && pageSize > 10)}
       className="quantity-saved-table"
       columns={columns}
