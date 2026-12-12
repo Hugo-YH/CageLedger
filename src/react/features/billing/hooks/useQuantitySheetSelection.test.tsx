@@ -24,6 +24,15 @@ describe("saved quantity sheet selection", () => {
     vi.resetAllMocks();
   });
 
+  it("rejects a replacement visible row even when the result count did not change", async () => {
+    vi.mocked(listAllQuantitySheetIds).mockResolvedValueOnce(items);
+    const { result } = renderHook(() => useQuantitySheetSelection());
+    await act(async () => result.current.toggleAll(params, true, 2, ["a", "replaced"]));
+    expect(result.current.allFilteredSelected).toBe(false);
+    expect(result.current.selected).toEqual([]);
+    expect(result.current.error).toContain("范围已变化");
+  });
+
   it("cancels an old select-all read without accepting its result after clearing the scope", async () => {
     const deferred = delayedList();
     const { result } = renderHook(useQuantitySheetSelection);
@@ -41,6 +50,35 @@ describe("saved quantity sheet selection", () => {
     expect(result.current.selected).toEqual([]);
     expect(result.current.selectingAll).toBe(false);
     expect(result.current.allFilteredSelected).toBe(false);
+  });
+
+  it("keeps the other pages and never duplicates ids when toggling a page", () => {
+    const { result } = renderHook(() => useQuantitySheetSelection());
+    act(() => result.current.toggle("other", true));
+    act(() => result.current.togglePage(["first", "second"], true));
+    act(() => result.current.togglePage(["first", "second"], true));
+    expect(result.current.selected).toEqual(["other", "first", "second"]);
+    act(() => result.current.togglePage(["first", "second"], false));
+    expect(result.current.selected).toEqual(["other"]);
+    expect(result.current.allFilteredSelected).toBe(false);
+  });
+
+  it("clears fully selected pages without fetching and refreshes a changed result set on explicit select", async () => {
+    const { result } = renderHook(useQuantitySheetSelection);
+    act(() => result.current.togglePage(["b", "a"], true));
+    await act(async () => result.current.toggleAll(params, false));
+    expect(result.current.selected).toEqual([]);
+    expect(listAllQuantitySheetIds).not.toHaveBeenCalled();
+    vi.mocked(listAllQuantitySheetIds)
+      .mockResolvedValueOnce(items)
+      .mockResolvedValueOnce([...items, "c"]);
+    await act(async () => result.current.toggleAll(params, true));
+    await act(async () => result.current.toggleAll(params, true));
+    expect(result.current.selected).toEqual(["b", "a", "c"]);
+    vi.mocked(listAllQuantitySheetIds).mockResolvedValueOnce(["b", "a", "a"]);
+    await act(async () => result.current.toggleAll(params, true, 3));
+    expect(result.current.selected).toEqual([]);
+    expect(result.current.error).toContain("范围已变化");
   });
 
   it("preserves a new manual selection when a cancelled select-all response arrives", async () => {

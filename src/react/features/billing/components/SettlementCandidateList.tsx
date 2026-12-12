@@ -5,10 +5,12 @@ import { useListPageBounds } from "../../../hooks/useListPageBounds";
 import { queryKeys } from "../../../api/queryKeys";
 import { BatchFailureDetails } from "../../../components/BatchFailureDetails";
 import { useWorkspaceMemory, useWorkspaceScroll } from "../../../state/workspaceMemory";
-import { ListViewControls, type ListDensity } from "../../../components/ui/ListViewControls";
+import { useListPresentation } from "../../../components/ui/useListPresentation";
+import { PageSelection } from "../../../components/ui/PageSelection";
+import { ListViewControls } from "../../../components/ui/ListViewControls";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { Alert, Empty, Space, Typography } from "antd";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { settlementCandidateScope } from "../../../../domain/settlementCandidateScope";
 import type { SessionUser, SettlementCandidate, SettlementCandidateListParams } from "../../../api/contracts";
@@ -26,6 +28,7 @@ import { SettlementCandidateTable } from "./SettlementCandidateTable";
 import { SettlementPreviewProvider } from "./SettlementPreviewProvider";
 import { canWithdrawCandidate } from "./settlementPreviewContext";
 
+const optionalColumns = { iacuc: "IACUC", manager: "登记人员" };
 export function SettlementCandidateList({
   source,
   user,
@@ -42,13 +45,14 @@ export function SettlementCandidateList({
     dir: "asc" | "desc";
   }>("settlement:sort", { key: "month", dir: "desc" });
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string[]>>("settlement:filters", {});
-  const [density, setDensity] = useWorkspaceMemory<ListDensity>("settlement:density", "middle");
+  const presentation = useListPresentation("settlement", optionalColumns, filters, sort);
+  const { density, setDensity } = presentation;
   const scopeRef = useRef(JSON.stringify(filters));
   useEffect(() => {
     scopeRef.current = JSON.stringify(filters);
   }, [filters]);
   const selection = useSettlementSelection();
-  const { selectedCandidates, allFilteredSelected, selectingAll } = selection;
+  const { selectedCandidates, selectingAll, selectedScope, clear } = selection;
   const attachmentCandidates = useMemo(
     () => selectedCandidates.filter((candidate) => candidate.feeType === "feeding"),
     [selectedCandidates],
@@ -101,14 +105,74 @@ export function SettlementCandidateList({
     [pageSize, page, sort, filters],
   );
   const list = useSettlementCandidates(params, source === "quantity_sheet");
-  const { data, blocked, loading } = useRetainedListData(
-    list,
-    queryKeys.settlementCandidates({ ...params }),
-    `settlement:${source}`,
-  );
+  const {
+    data,
+    blocked: retainedBlocked,
+    loading,
+  } = useRetainedListData(list, queryKeys.settlementCandidates({ ...params }), `settlement:${source}`);
+  const blocked = retainedBlocked || list.isFetching;
   useWorkspaceScroll("billing-settlement", !list.isPending && !list.isError);
-  const items = data?.items || [];
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const eligible = items.filter((item) => item.totalAmount != null);
+  const selectedIds = useMemo(() => new Set(selectedCandidates.map((item) => item.id)), [selectedCandidates]);
+  const selectedOnPage = eligible.filter((item) => selectedIds.has(item.id)).length;
   const total = data?.page.total || 0;
+  const allFilteredSelected =
+    selectingAll ||
+    (total > 0 &&
+      selectedIds.size > 0 &&
+      selectedOnPage === eligible.length &&
+      (selection.allFilteredSelected ||
+        selectedIds.size === total ||
+        (items.length === total && selectedIds.size === eligible.length)));
+  const { removeCompleted } = selection;
+  useLayoutEffect(() => {
+    if (blocked || !data || !selectedCandidates.length || selectingAll || batchAction) return;
+    if (
+      selectedScope &&
+      (selectedScope.size !== data.page.total ||
+        data.items.some(
+          (item) => !selectedScope.has(item.id) || selectedIds.has(item.id) !== (item.totalAmount != null),
+        ))
+    ) {
+      clear();
+      setBatchConfirmOpen(false);
+      setBatchWithdrawOpen(false);
+      setNotice("筛选范围或可结算项已变化，已取消全选。请核对后重新选择。");
+      return;
+    }
+    const latest = new Map(data.items.map((item) => [item.id, item]));
+    const changed = selectedCandidates.filter((item) => {
+      const row = latest.get(item.id);
+      if (!row) return data.page.offset === 0 && data.items.length === data.page.total;
+      return (
+        row.totalAmount !== item.totalAmount ||
+        row.workflowId !== item.workflowId ||
+        row.workflowStatus !== item.workflowStatus ||
+        row.hasWorkflow !== item.hasWorkflow ||
+        row.canWithdraw !== item.canWithdraw ||
+        row.pi !== item.pi ||
+        row.month !== item.month ||
+        row.feeType !== item.feeType
+      );
+    });
+    if (changed.length) {
+      removeCompleted(new Set(changed.map((item) => item.id)));
+      setBatchConfirmOpen(false);
+      setBatchWithdrawOpen(false);
+      setNotice(`${changed.length} 项结算内容或状态已变化，已取消这些勾选。请核对后重新选择。`);
+    }
+  }, [
+    batchAction,
+    blocked,
+    data,
+    clear,
+    selectedScope,
+    selectedIds,
+    removeCompleted,
+    selectedCandidates,
+    selectingAll,
+  ]);
   const pages = Math.max(Math.ceil(total / (data?.page.limit || pageSize)), 1);
 
   useListPageBounds(
@@ -135,8 +199,14 @@ export function SettlementCandidateList({
   );
   const { toggleAll } = selection;
   const onToggleAll = useCallback(() => {
-    if (!blocked) void toggleAll(params);
-  }, [blocked, toggleAll, params]);
+    if (!blocked)
+      void toggleAll(
+        params,
+        !allFilteredSelected,
+        total,
+        items.map(({ id }) => id),
+      );
+  }, [blocked, toggleAll, params, allFilteredSelected, total, items]);
   const canWithdraw = (candidate: SettlementCandidate) => canWithdrawCandidate(candidate, user);
 
   async function exportCandidates(candidates: SettlementCandidate[]) {
@@ -291,6 +361,19 @@ export function SettlementCandidateList({
         navigationAction={navigationAction}
         filters={
           <ListViewControls
+            presentation={presentation}
+            refreshing={Boolean(data) && list.isFetching}
+            labels={{ feeType: "费用类型" }}
+            valueLabels={{ feeType: { feeding: "饲养费", technical_service: "技术服务费" } }}
+            scope={
+              <PageSelection
+                total={eligible.length}
+                selected={selectedOnPage}
+                all={allFilteredSelected && !selectingAll}
+                disabled={blocked || batch.isPending || selectingAll}
+                onChange={(checked) => selection.togglePage(eligible, checked)}
+              />
+            }
             filters={filters}
             onFiltersChange={(next) => {
               setFilters(next);
@@ -321,6 +404,7 @@ export function SettlementCandidateList({
       />
       {data ? (
         <SettlementCandidateTable
+          presentation={presentation}
           items={items}
           refreshing={list.isFetching}
           density={density}

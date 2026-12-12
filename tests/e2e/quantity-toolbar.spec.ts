@@ -190,10 +190,10 @@ test("quantity editor restores sticky layout after zoom and a short visual viewp
       )
       .toBeGreaterThanOrEqual(0);
     await workspace.evaluate((owner) => owner.scrollTo({ top: 700, behavior: "instant" }));
-    // The mobile editor validates the room picker first. With no available
-    // rooms it is disabled, so keyboard focus continues to the IACUC field.
-    const room = page.getByRole("button", { name: "房间号", exact: true });
-    const validationTarget = width < 768 && (await room.isEnabled()) ? room : requiredField;
+    // Both layouts validate the room first. Without any rooms the mobile
+    // picker is disabled, so keyboard focus continues to the IACUC field.
+    const room = page.getByRole(width < 768 ? "button" : "combobox", { name: "房间号", exact: true });
+    const validationTarget = (await room.isEnabled()) ? room : requiredField;
     await toolbar.getByRole("button", { name: "保存统计表", exact: true }).click();
     await expect(validationTarget).toBeFocused();
     await expect

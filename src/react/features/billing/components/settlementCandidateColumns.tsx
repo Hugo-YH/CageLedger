@@ -1,3 +1,5 @@
+import { CellText } from "../../../components/ui/CellText";
+import { formatMoney } from "../../../components/money";
 import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { formatPersonNames } from "../../../../domain/personNames";
 import { Tag, Typography, type TableProps } from "antd";
@@ -43,6 +45,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
     onSort,
     onFilter,
   } = options;
+  const selectedIds = new Set(selectedCandidates.map((candidate) => candidate.id));
   return [
     {
       key: "selection",
@@ -50,6 +53,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
         <SelectionCheckbox
           aria-label="全选当前筛选结果结算项"
           checked={total > 0 && allFilteredSelected}
+          indeterminate={!allFilteredSelected && selectedIds.size > 0}
           disabled={disabled || selectingAll || !total}
           onChange={onToggleAll}
         />
@@ -58,7 +62,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
       render: (_, candidate) => (
         <SelectionCheckbox
           aria-label={`选择 ${candidate.pi} ${candidate.month} 结算项`}
-          checked={selectedCandidates.some((item) => item.id === candidate.id)}
+          checked={selectedIds.has(candidate.id)}
           disabled={disabled || candidate.totalAmount == null}
           onChange={(checked) => onToggle(candidate, checked)}
         />
@@ -66,13 +70,13 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
     },
     ...(
       [
-        { key: "month", label: "结算月份", width: 110 },
+        { key: "month", label: "结算月份", width: 120 },
         { key: "feeType", label: "费用类型", width: 110 },
         { key: "pi", label: "项目负责人姓名", width: 150 },
-        { key: "iacuc", label: "IACUC", width: 140 },
-        { key: "manager", label: "登记人员", width: 110 },
         { key: "workflow", label: "结算状态", width: 110 },
         { key: "amount", label: "金额", width: 130 },
+        { key: "iacuc", label: "IACUC", width: 140 },
+        { key: "manager", label: "登记人员", width: 110 },
       ] as const
     ).map(({ key, label, width }) => ({
       key,
@@ -90,7 +94,14 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
         />
       ),
       render: (_: unknown, candidate: SettlementCandidate) => {
-        if (key === "pi") return formatPersonNames(candidate.pi);
+        if (key === "pi")
+          return (
+            <CellText
+              text={formatPersonNames(candidate.pi)}
+              copyLabel="复制负责人"
+              copyable={candidate.pi.length > 8}
+            />
+          );
         if (key === "feeType") return <FeeTypeTag feeType={candidate.feeType} />;
         if (key === "iacuc") {
           const text = candidate.iacucs.join("、") || candidate.error || "待检查";
@@ -104,7 +115,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
             </Typography.Paragraph>
           );
         }
-        if (key === "manager") return candidate.manager || "-";
+        if (key === "manager") return <CellText text={candidate.manager || "-"} />;
         if (key === "workflow") {
           if (!candidate.hasWorkflow) return <Tag>未发起</Tag>;
           const meta = candidateWorkflowStatusMeta[candidate.workflowStatus || ""];
@@ -112,7 +123,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
             <Tag color={workflowTagColor(candidate.workflowStatus || "statement_sent")}>{meta?.label || "已发起"}</Tag>
           );
         }
-        if (key === "amount") return candidate.totalAmount == null ? "-" : `¥${candidate.totalAmount.toFixed(2)}`;
+        if (key === "amount") return candidate.totalAmount == null ? "-" : formatMoney(candidate.totalAmount);
         return candidate[key];
       },
     })),
@@ -121,6 +132,7 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
       title: "操作",
       fixed: "right" as const,
       width: 144,
+      minWidth: 132,
       render: (_, candidate) => <SettlementCandidateActions candidate={candidate} disabled={disabled} />,
     },
   ];

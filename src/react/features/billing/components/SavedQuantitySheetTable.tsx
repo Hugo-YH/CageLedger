@@ -1,3 +1,4 @@
+import type { ListPresentation } from "../../../components/ui/useListPresentation";
 import { type TableProps } from "antd";
 import { memo } from "react";
 import type { QuantitySheetListItem } from "../../../api/contracts";
@@ -5,17 +6,24 @@ import { DataTable } from "../../../components/ui";
 import { EmptyState } from "../../../components/ui/EmptyState";
 
 export const SavedQuantitySheetTable = memo(function SavedQuantitySheetTable({
+  pageSize,
+  presentation,
   columns,
   items,
   refreshing,
 }: {
+  pageSize: number;
+  presentation?: ListPresentation;
   columns: TableProps<QuantitySheetListItem>["columns"];
   items: QuantitySheetListItem[];
   refreshing: boolean;
 }) {
   return (
     <DataTable
-      refreshing={refreshing}
+      presentation={presentation}
+      size={presentation?.density}
+      refreshing={presentation ? undefined : refreshing}
+      sticky={Boolean(presentation && pageSize > 10)}
       className="quantity-saved-table"
       columns={columns}
       dataSource={items}

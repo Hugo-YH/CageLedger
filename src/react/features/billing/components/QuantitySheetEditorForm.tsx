@@ -1,15 +1,15 @@
 import { InfoCircleFilled, LockOutlined } from "@ant-design/icons";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { formatPersonNames } from "../../../../domain/personNames";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { Alert, DatePicker, Input, Popover, Select, Space, Tag, Typography, type InputRef } from "antd";
 import dayjs from "dayjs";
 import type { QuantitySheetOpeningBalance, SessionUser } from "../../../api/contracts";
 import { createQuantityRow } from "../../../../domain/quantitySheets";
-import { ActionButton, CommandBar, HelpPopover, ReadOnlyInput } from "../../../components/ui";
-import { ActionIcon } from "../../../components/ui/ActionIcon";
+import { HelpPopover, ReadOnlyInput } from "../../../components/ui";
+import { QuantityDetailsToolbar } from "./QuantityEditorNavigation";
 import { QuantityMobileFields } from "./QuantityMobileFields";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
@@ -26,13 +26,11 @@ export function QuantitySheetEditorForm({
   editor,
   user,
   mode,
-  headActions,
   onEdited,
 }: {
   editor: QuantitySheetEditor;
   user: SessionUser;
   mode: "entry" | "saved";
-  headActions?: ReactNode;
   onEdited?: () => void;
 }) {
   const {
@@ -66,8 +64,15 @@ export function QuantitySheetEditorForm({
   const form = useRef<HTMLFormElement>(null);
   const [appliedOpening, setAppliedOpening] = useState<QuantitySheetOpeningBalance>();
   const shortViewport = useMediaQuery("(max-height: 500px)");
-  const visibleNotice = iacucLookup.error || notice;
-  const visibleNoticeKind = iacucLookup.error ? "error" : noticeKind;
+  const confirming = Boolean(editor.confirmSave);
+  const wasConfirming = useRef(confirming);
+  useLayoutEffect(() => {
+    // Save failures return from the confirmation dialog without a field to focus.
+    if (!mobile && wasConfirming.current && !confirming && notice && noticeKind === "error") {
+      form.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+    wasConfirming.current = confirming;
+  }, [confirming, mobile, notice, noticeKind]);
   const sourceMatch =
     iacucMatch?.iacuc.trim().toUpperCase() === draft.iacuc.trim().toUpperCase() ? iacucMatch : undefined;
   function changeIacuc(raw: string) {
@@ -77,17 +82,8 @@ export function QuantitySheetEditorForm({
   }
   const header = (
     <>
-      {headActions ? (
-        <CommandBar title="数量明细" titleSize="section" ariaLabel="编辑数量统计表操作" actions={headActions} />
-      ) : null}
-      {visibleNotice ? (
-        <Alert
-          role={visibleNoticeKind === "error" ? "alert" : "status"}
-          showIcon
-          type={visibleNoticeKind}
-          title={visibleNotice}
-        />
-      ) : null}
+      {notice && <Alert role={noticeKind === "error" ? "alert" : "status"} showIcon type={noticeKind} title={notice} />}
+      {iacucLookup.error && <Alert role="alert" showIcon type="error" title={iacucLookup.error} />}
     </>
   );
   return (
@@ -104,7 +100,7 @@ export function QuantitySheetEditorForm({
       <form
         ref={form}
         id="quantity-sheet-entry-form"
-        className="panel large quantity-editor-panel quantity-entry-panel"
+        className={`${mobile || mode === "entry" ? "panel large " : ""}quantity-editor-panel quantity-entry-panel`}
         onSubmit={requestSave}
         onInvalidCapture={(event) => validateEditor(event.currentTarget, false)}
       >
@@ -112,9 +108,11 @@ export function QuantitySheetEditorForm({
         <div className="quantity-sheet-fields">
           {!mobile && (
             <>
-              <div className="field-cluster quantity-field-cluster">
+              <div className="quantity-field-cluster">
                 <div className="field-cluster-head">
-                  <h3>基础信息</h3>
+                  <h3 data-quantity-section="basic" tabIndex={-1}>
+                    基础信息
+                  </h3>
                   <HelpPopover label="基础信息说明">月份和房间决定计费口径</HelpPopover>
                 </div>
                 <div className="field-cluster-body quantity-field-group quantity-field-group-basic">
@@ -126,6 +124,7 @@ export function QuantitySheetEditorForm({
                     <DatePicker
                       {...quantityValidationProps(validationIssues, { field: "month" })}
                       aria-label="月份"
+                      aria-required
                       id="quantity-sheet-month"
                       picker="month"
                       format="YYYY-MM"
@@ -152,6 +151,7 @@ export function QuantitySheetEditorForm({
                     <Select
                       {...quantityValidationProps(validationIssues, { field: "roomId" })}
                       aria-label="房间号"
+                      aria-required
                       className="quantity-room-select"
                       id="quantity-sheet-room"
                       options={[
@@ -169,10 +169,28 @@ export function QuantitySheetEditorForm({
                     placeholder={draft.roomId ? "该房间未配置管理员" : "请先选择房间"}
                   />
                 </div>
+                <div className="quantity-room-context" aria-live="polite">
+                  <strong>房间计费</strong>
+                  {selectedRoom && editor.billingProfile ? (
+                    <>
+                      <span>
+                        {editor.billingProfile.facilityLabel} · {editor.billingProfile.item} ·{" "}
+                        {editor.billingProfile.customerLabel}
+                      </span>
+                      <Tag color="blue">
+                        {editor.unit === "animal_day" ? "按只/天计费，动物数量必填" : "按笼/天计费"}
+                      </Tag>
+                    </>
+                  ) : (
+                    <span>{draft.roomId ? "未找到房间配置" : "选择房间后显示计费项目和单位"}</span>
+                  )}
+                </div>
               </div>
-              <div className="field-cluster quantity-field-cluster">
+              <div className="quantity-field-cluster">
                 <div className="field-cluster-head">
-                  <h3>项目与伦理</h3>
+                  <h3 data-quantity-section="project" tabIndex={-1}>
+                    项目与伦理
+                  </h3>
                 </div>
                 <div className="field-cluster-body quantity-field-group quantity-field-group-project">
                   <label className="field-required quantity-ant-field quantity-ant-field-required quantity-iacuc-field">
@@ -180,6 +198,7 @@ export function QuantitySheetEditorForm({
                     <Input
                       {...quantityValidationProps(validationIssues, { field: "iacuc" })}
                       aria-label="IACUC 编号"
+                      placeholder="输入编号匹配项目信息"
                       list="quantity-iacuc-options"
                       value={draft.iacuc}
                       required
@@ -277,25 +296,23 @@ export function QuantitySheetEditorForm({
           />
           <QuantityBillingOptions editor={editor} />
         </div>
-        <div className="quantity-page-toolbar compact">
-          <ActionButton
-            icon={<ActionIcon name="create" />}
-            className="info-button"
-            onClick={() =>
-              setEditorRows((rows) => [
-                ...rows,
-                ...Array.from({ length: QUANTITY_ROWS_PER_PAGE }, () => createQuantityRow(draft.month)),
-              ])
-            }
-          >
-            新增统计表页
-          </ActionButton>
-        </div>
-        {openingBalance && openingBalance === appliedOpening ? (
-          <Typography.Text type="secondary" role="status">
-            已带入上月结余（登记至 {openingBalance.date}）
-          </Typography.Text>
-        ) : null}
+        <QuantityDetailsToolbar
+          mobile={mobile}
+          rowCount={editorRows.length}
+          openingNotice={
+            openingBalance && openingBalance === appliedOpening ? (
+              <Typography.Text type="secondary" role="status">
+                已带入上月结余（登记至 {openingBalance.date}）
+              </Typography.Text>
+            ) : null
+          }
+          onAdd={() =>
+            setEditorRows((rows) => [
+              ...rows,
+              ...Array.from({ length: QUANTITY_ROWS_PER_PAGE }, () => createQuantityRow(draft.month)),
+            ])
+          }
+        />
         <QuantityEditorPages
           rows={editorRows}
           month={draft.month}

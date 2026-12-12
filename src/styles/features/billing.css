@@ -1,3 +1,8 @@
+[data-feature="billing"] .billing-legacy-title {
+  margin: 0;
+  font: inherit;
+}
+
 .ghost.danger-text {
   background: var(--danger-soft);
   border-color: color-mix(in srgb, var(--danger) 12%, transparent);
@@ -258,59 +263,6 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   }
 }
 
-.billing-unavailable-panel {
-  position: relative;
-  min-height: 430px;
-  overflow: hidden;
-}
-
-.billing-unavailable-panel > :not(.billing-unavailable-overlay) {
-  filter: blur(2px) saturate(0.7);
-  opacity: 0.42;
-  pointer-events: none;
-  user-select: none;
-}
-
-.billing-unavailable-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-raised);
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  padding: 28px;
-  background: color-mix(in srgb, var(--surface-soft) 62%, transparent);
-  backdrop-filter: blur(10px);
-  text-align: center;
-}
-
-.billing-unavailable-overlay strong {
-  color: var(--text);
-  font-size: clamp(20px, 2vw, 28px);
-}
-
-.billing-unavailable-overlay p {
-  max-width: 520px;
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.7;
-}
-
-.billing-unavailable-mark {
-  display: inline-grid;
-  place-items: center;
-  min-width: 56px;
-  min-height: 30px;
-  border: 1px solid var(--warning-line);
-  border-radius: 8px;
-  background: var(--warning-soft);
-  color: var(--button-warning);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-}
-
 .dense-table tbody tr {
   transition:
     background var(--motion-fast) var(--ease-standard),
@@ -370,11 +322,6 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   white-space: nowrap;
 }
 
-.quantity-saved-table {
-  min-width: 1120px;
-  table-layout: fixed;
-}
-
 /* Ant Table fixed columns are anchored to .ant-table-content. Keep the legacy
  * table frame as a visual container only, otherwise its scrollbar bypasses the
  * right fixed action column. */
@@ -393,36 +340,29 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   white-space: nowrap;
 }
 
-.quantity-saved-table .quantity-col-select {
-  width: 46px;
-}
+@media (width >= 768px) {
+  .react-quantity-layout .quantity-saved-toolbar {
+    margin-block-end: 0;
+  }
 
-.quantity-saved-table .quantity-col-month {
-  width: 96px;
-}
+  [data-feature="billing"] .quantity-saved-panel {
+    padding: 4px 16px 16px;
+  }
 
-.quantity-saved-table .quantity-col-iacuc {
-  width: 130px;
-}
+  .quantity-saved-table .quantity-iacuc-cell {
+    max-width: 100%;
+  }
 
-.quantity-saved-table .quantity-col-room {
-  width: 190px;
-}
+  [data-feature="billing"] .quantity-iacuc-cell .ant-space-item {
+    min-width: 0;
+    max-width: 100%;
+  }
 
-.quantity-saved-table .quantity-col-manager {
-  width: 125px;
-}
-
-.quantity-saved-table .quantity-col-pi {
-  width: 135px;
-}
-
-.quantity-saved-table .quantity-col-updated {
-  width: 165px;
-}
-
-.quantity-saved-table .quantity-col-actions {
-  width: 240px;
+  .quantity-saved-list .quantity-saved-table td .table-cell-text {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 [data-feature="billing"] .quantity-saved-row-actions .ant-btn {

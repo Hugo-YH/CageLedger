@@ -1,3 +1,8 @@
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import { CellText } from "../../../components/ui/CellText";
+import { PageSelection } from "../../../components/ui/PageSelection";
+import { ListViewControls } from "../../../components/ui/ListViewControls";
+import { useListPresentation } from "../../../components/ui/useListPresentation";
 import { ResponsivePagination as Pagination } from "../../../components/ui/ResponsivePagination";
 import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
@@ -7,7 +12,7 @@ import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { Alert, Flex, Space, Tag, Typography, type TableProps } from "antd";
 import { Modal } from "../../../components/ui/Modal";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { AssistantTarget } from "../../../../contracts/assistant";
 import { iacucExpiryStatus } from "../../../../domain/iacucValidity";
 import type { QuantitySheetListItem } from "../../../api/contracts";
@@ -29,15 +34,16 @@ import { QuantityColumnTitle } from "./QuantityColumnTitle";
 import { QuantityPreviewModal } from "./QuantityPreviewModal";
 
 const EMPTY_SHEETS: QuantitySheetListItem[] = [];
-const monthColumn = { key: "month", label: "月份", width: 110 } as const;
-const iacucColumn = { key: "iacuc", label: "IACUC", width: 250 } as const;
+const monthColumn = { key: "month", label: "月份", width: 104 } as const;
+const iacucColumn = { key: "iacuc", label: "IACUC", width: 112 } as const;
 const remainingColumns = [
-  { key: "roomName", label: "房间", width: 140 },
-  { key: "manager", label: "登记人员", width: 130 },
-  { key: "pi", label: "负责人", width: 140 },
-  { key: "updatedAt", label: "更新时间", width: 190 },
+  { key: "roomName", label: "房间", width: 156 },
+  { key: "pi", label: "负责人", width: 120 },
+  { key: "manager", label: "登记人员", width: 108 },
+  { key: "updatedAt", label: "更新时间", width: 160 },
 ] as const;
 
+const optionalColumns = { roomName: "房间", manager: "登记人员", updatedAt: "更新时间" };
 export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   onEdit,
   navigationAction,
@@ -47,10 +53,12 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   navigationAction?: React.ReactNode;
   target?: AssistantTarget;
 }) {
-  const { setPage, setPageSize, setSort, filters, setFilters, params, list, data, blocked, loading } =
+  const { setPage, setPageSize, sort, setSort, filters, setFilters, params, list, data, blocked, loading } =
     useSavedQuantityList();
+  const mobile = useIsMobileLayout();
+  const presentation = useListPresentation("quantity-saved", optionalColumns, filters, sort);
   const selection = useQuantitySheetSelection();
-  const { selected, selectingAll, allFilteredSelected, clear, toggle, toggleAll } = selection;
+  const { selected, selectingAll, clear, toggle, toggleAll } = selection;
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   useSelectionScope(JSON.stringify(filters), clear, selected.length > 0 || selectingAll);
   const [viewId, setViewId] = useState("");
@@ -69,8 +77,21 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
   const detail = useQuantitySheetDetail(viewId);
   const remove = useDeleteQuantitySheet();
   const items = data?.items || EMPTY_SHEETS;
+  const pageSelected = items.filter(({ id }) => selectedIds.has(id)).length;
+  useLayoutEffect(() => {
+    if (blocked || selectingAll || !data || !selected.length) return;
+    const complete = data.page.offset === 0 && data.page.total === data.items.length;
+    const lostScope =
+      selection.allFilteredSelected && (data.page.total !== selected.length || pageSelected !== data.items.length);
+    if (lostScope || (complete && pageSelected !== selected.length)) {
+      clear();
+      feedback.info("统计表范围已变化", "已清空选择，请核对后重新选择。");
+    }
+  }, [blocked, selectingAll, data, selected.length, clear, feedback, pageSelected, selection.allFilteredSelected]);
   const deleteLocked = items.some((item) => item.id === deleteId && item.lockedForSettlement);
   const total = data?.page.total || 0;
+  const allFilteredSelected =
+    selectingAll || (total > 0 && total === selectedIds.size && pageSelected === items.length);
   const iacucExpiryByCode = useMemo(
     () =>
       new Map((iacucExpiry.data?.items || []).map((item) => [item.iacuc.trim().toUpperCase(), item.projectEndDate])),
@@ -86,7 +107,15 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
             aria-label="全选当前筛选结果统计表"
             disabled={blocked || selectingAll || !total}
             checked={total > 0 && allFilteredSelected}
-            onChange={() => void toggleAll(params)}
+            indeterminate={!allFilteredSelected && selectedIds.size > 0}
+            onChange={(checked) =>
+              void toggleAll(
+                params,
+                checked,
+                total,
+                items.map(({ id }) => id),
+              )
+            }
           />
         ),
         render: (_, item) => (
@@ -125,20 +154,25 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
             const projectEndDate = iacucExpiryByCode.get(item.iacuc.trim().toUpperCase());
             return (
               <Space size={4} wrap className="quantity-iacuc-cell">
-                <span title={text}>{text}</span>
+                {mobile ? <span title={text}>{text}</span> : <CellText text={text} copyable />}
                 {projectEndDate ? <IacucExpiryTag endDate={projectEndDate} /> : null}
                 {item.lockedForSettlement ? <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag> : null}
               </Space>
             );
           }
-          return <span title={text}>{text}</span>;
+          return mobile ? (
+            <span title={text}>{text}</span>
+          ) : (
+            <CellText text={text} copyable={key !== "month" && text !== "-"} copyLabel="复制完整内容" />
+          );
         },
       })),
       {
         key: "actions",
         title: "操作",
         fixed: "right" as const,
-        width: 240,
+        width: 232,
+        minWidth: 232,
         align: "right",
         render: (_, item) => {
           const writeDisabled = blocked || item.lockedForSettlement;
@@ -166,6 +200,8 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
     ],
     [
       allFilteredSelected,
+      items,
+      mobile,
       filters,
       iacucExpiryByCode,
       blocked,
@@ -293,6 +329,35 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
         {selection.error ? <Alert role="alert" showIcon title={selection.error} type="error" /> : null}
         {data ? (
           <>
+            {!mobile && (
+              <ListViewControls
+                refreshing={list.isFetching}
+                filters={filters}
+                labels={optionalColumns}
+                disabled={blocked || selectingAll}
+                onFiltersChange={(next) => {
+                  setFilters(next);
+                  setPage(1);
+                }}
+                density={presentation.density}
+                onDensity={presentation.setDensity}
+                presentation={presentation}
+                scope={
+                  <PageSelection
+                    total={items.length}
+                    selected={pageSelected}
+                    all={allFilteredSelected && !selectingAll}
+                    disabled={blocked || selectingAll}
+                    onChange={(checked) =>
+                      selection.togglePage(
+                        items.map(({ id }) => id),
+                        checked,
+                      )
+                    }
+                  />
+                }
+              />
+            )}
             <div
               className="table-wrap quantity-saved-list"
               data-ui="data-table"
@@ -301,10 +366,21 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
               aria-busy={list.isFetching}
               aria-label="已保存数量统计表"
             >
-              <SavedQuantitySheetTable columns={columns} items={items} refreshing={list.isFetching} />
+              <SavedQuantitySheetTable
+                pageSize={data.page.limit}
+                presentation={mobile ? undefined : presentation}
+                columns={columns}
+                items={items}
+                refreshing={list.isFetching}
+              />
             </div>
             <Flex align="center" className="quantity-saved-pagination" justify="space-between" wrap>
-              <Typography.Text type="secondary">共 {total} 条</Typography.Text>
+              <Typography.Text type="secondary">
+                {!mobile && items.length > 0
+                  ? `第 ${data.page.offset + 1}–${data.page.offset + items.length} 条，`
+                  : ""}
+                共 {total} 条
+              </Typography.Text>
               <div className="quantity-saved-pagination-scroll">
                 <Pagination
                   current={Math.floor(data.page.offset / data.page.limit) + 1}

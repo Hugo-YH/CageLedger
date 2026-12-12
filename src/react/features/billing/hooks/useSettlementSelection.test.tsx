@@ -31,6 +31,40 @@ describe("settlement selection", () => {
     vi.resetAllMocks();
   });
 
+  it("rejects a replacement visible row even when the result count did not change", async () => {
+    vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce(items);
+    const { result } = renderHook(() => useSettlementSelection());
+    await act(async () => result.current.toggleAll(params, true, 2, ["a", "replaced"]));
+    expect(result.current.allFilteredSelected).toBe(false);
+    expect(result.current.selectedCandidates).toEqual([]);
+    expect(result.current.error).toContain("范围已变化");
+  });
+
+  it("changes only eligible rows on the current page and keeps zero amount candidates", () => {
+    const { result } = renderHook(useSettlementSelection);
+    const page = [
+      { ...items[1], totalAmount: 0 },
+      { ...items[1], id: "invalid", totalAmount: null },
+    ];
+    act(() => result.current.toggle(items[0], true));
+    act(() => result.current.togglePage(page, true));
+    act(() => result.current.togglePage(page, true));
+    expect(result.current.selectedCandidates.map((item) => item.id)).toEqual(["a", "b"]);
+    act(() => result.current.togglePage(page, false));
+    expect(result.current.selectedCandidates).toEqual([items[0]]);
+  });
+
+  it("does not claim full selection for duplicate, incomplete or unavailable results", async () => {
+    const { result } = renderHook(useSettlementSelection);
+    for (const rows of [[items[0], items[0]], [items[0]], items.map((item) => ({ ...item, totalAmount: null }))]) {
+      vi.mocked(listAllSettlementCandidates).mockResolvedValueOnce(rows);
+      await act(async () => result.current.toggleAll(params, true, 2));
+      expect(result.current.allFilteredSelected).toBe(false);
+      expect(result.current.selectedCandidates).toEqual([]);
+      expect(result.current.error).not.toBe("");
+    }
+  });
+
   it("keeps the user's manual selection when an old select-all response arrives", async () => {
     const deferred = delayedList();
     const { result } = renderHook(useSettlementSelection);

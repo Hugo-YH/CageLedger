@@ -29,9 +29,14 @@ export function useQuantitySheetSelection() {
   }, [cancelPending]);
 
   const toggleAll = useCallback(
-    async (params: QuantitySheetListParams) => {
+    async (
+      params: QuantitySheetListParams,
+      checked = !allFilteredSelected,
+      expectedTotal?: number,
+      visibleIds: string[] = [],
+    ) => {
       if (controller.current) return;
-      if (allFilteredSelected) {
+      if (!checked) {
         clear();
         return;
       }
@@ -43,7 +48,20 @@ export function useQuantitySheetSelection() {
       setError("");
       try {
         const ids = await listAllQuantitySheetIds(params, current.signal);
-        if (isCurrent()) setSelected(ids);
+        if (!isCurrent()) return;
+        const distinct = new Set(ids);
+        if (
+          distinct.size !== ids.length ||
+          visibleIds.some((id) => !distinct.has(id)) ||
+          (expectedTotal !== undefined && expectedTotal !== ids.length)
+        ) {
+          setSelected([]);
+          setAllFilteredSelected(false);
+          setError("统计表范围已变化，请刷新列表后重新选择");
+          return;
+        }
+        setSelected(ids);
+        setAllFilteredSelected(ids.length > 0);
       } catch (cause) {
         if (isCurrent()) {
           setAllFilteredSelected(false);
@@ -59,17 +77,17 @@ export function useQuantitySheetSelection() {
     [allFilteredSelected, clear, request],
   );
 
-  const toggle = useCallback(
-    (id: string, checked: boolean) => {
+  const togglePage = useCallback(
+    (ids: string[], checked: boolean) => {
       cancelPending();
       setAllFilteredSelected(false);
       setError("");
-      setSelected((current) =>
-        checked ? [...new Set([...current, id])] : current.filter((selectedId) => selectedId !== id),
-      );
+      const page = new Set(ids);
+      setSelected((current) => (checked ? [...new Set([...current, ...ids])] : current.filter((id) => !page.has(id))));
     },
     [cancelPending],
   );
 
-  return { selected, allFilteredSelected, selectingAll, error, toggleAll, toggle, clear };
+  const toggle = useCallback((id: string, checked: boolean) => togglePage([id], checked), [togglePage]);
+  return { togglePage, selected, allFilteredSelected, selectingAll, error, toggleAll, toggle, clear };
 }

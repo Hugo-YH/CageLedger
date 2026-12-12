@@ -1,7 +1,7 @@
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
+import { Result } from "antd";
 import { lazy, Suspense } from "react";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { CommandBar } from "../../components/ui";
 import { PageSkeleton } from "../../components/PageSkeleton";
 
 import type { SessionUser } from "../../api/contracts";
@@ -51,23 +51,28 @@ export function BillingView({
         <QuantitySheetView user={user} mode="saved" navigationAction={navigationAction} target={target} />
       ) : null}
       {mode === "cage-map" ? (
-        <section className="panel billing-unavailable-panel" aria-label="动态笼位图核算">
-          <CommandBar
-            title="动态笼位图核算"
-            description="系统按当前笼位占用时间线生成每日费用。"
-            actions={navigationAction}
+        <section className="panel" aria-label="动态笼位图核算">
+          <Result
+            status="info"
+            title={
+              <h1 className="billing-legacy-title">
+                <span role="status">动态笼位图核算暂未启用</span>
+              </h1>
+            }
+            subTitle="当前请根据已保存的数量统计表核对饲养费，在结算列表预览或发起结算。"
+            extra={[
+              visible("billing-quantity-saved") && (
+                <Button key="saved" type="primary" onClick={() => navigate("billing-quantity-saved")}>
+                  查看已保存数量统计表
+                </Button>
+              ),
+              visible("billing-settlement") && (
+                <Button key="settlement" onClick={() => navigate("billing-settlement")}>
+                  前往结算列表
+                </Button>
+              ),
+            ]}
           />
-          <div className="empty-state">
-            <h3>选择项目负责人生成结算预览</h3>
-            <p>进入“结算管理”，选择动态笼位图来源后生成结算预览。</p>
-          </div>
-          <div className="billing-unavailable-overlay" role="status" aria-live="polite">
-            <span className="billing-unavailable-mark" aria-hidden="true">
-              调试
-            </span>
-            <strong>功能调试中，暂未启用</strong>
-            <p>动态笼位图核算完成校验后开放。当前请使用录入数量统计表和结算管理。</p>
-          </div>
         </section>
       ) : null}
       {mode === "settlement" ? (

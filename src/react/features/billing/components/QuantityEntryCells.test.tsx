@@ -66,6 +66,7 @@ it("retains a saved first-row date when the month changes", () => {
   const ref = createRef<QuantityRowHandle>();
   const row = { ...createQuantityRow("2026-10", true), cageCount: 4 };
   const changed = vi.fn();
+  const edited = vi.fn();
   const editor = (month: string) => (
     <table>
       <tbody>
@@ -79,12 +80,17 @@ it("retains a saved first-row date when the month changes", () => {
             shortViewport={false}
             showCalculatedPlaceholders={false}
             onChanged={changed}
+            onEdited={edited}
           />
         </tr>
       </tbody>
     </table>
   );
   const { rerender } = render(editor("2026-10"));
+  const date = screen.getByLabelText("第 1 行日期");
+  fireEvent.focus(date);
+  fireEvent.blur(date);
+  expect(edited).not.toHaveBeenCalled();
   rerender(editor("2026-09"));
   expect(screen.getByLabelText("第 1 行日期")).toHaveValue("2026-10-01");
   expect(ref.current?.getRow()).toEqual(row);

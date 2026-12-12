@@ -42,7 +42,12 @@ test("late IACUC blur results cannot overwrite a new code or a new draft", async
   await code.fill("Z2026013");
   await code.press("Tab");
   await expect.poll(() => requests.has("Z2026013")).toBe(true);
-  await page.getByRole("button", { name: "新建", exact: true }).click();
+  const startNew = page.getByRole("button", { name: "新建", exact: true });
+  await startNew.click();
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(code).toHaveValue("Z2026013");
+  await startNew.click();
+  await page.getByRole("button", { name: "放弃修改并离开", exact: true }).click();
   await requests.get("Z2026013")?.fulfill({ json: { items: [{ iacuc: "Z2026013", project: "已丢弃项目" }] } });
   await expect(code).toHaveValue("");
   await expect(project).toHaveValue("");

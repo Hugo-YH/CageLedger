@@ -62,7 +62,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
       {Array.from({ length: pageCount }, (_, pageIndex) => {
         const pageStart = pageIndex * QUANTITY_ROWS_PER_PAGE;
         return (
-          <div className="quantity-template-page" key={pageIndex}>
+          <div className="quantity-template-page" data-quantity-section={`page-${pageIndex + 1}`} key={pageIndex}>
             <div className="quantity-template-page-title">第 {pageIndex + 1} 页</div>
             {mobile && animalDetails && <span className="quantity-scroll-hint">左右滑动查看完整明细</span>}
             <div

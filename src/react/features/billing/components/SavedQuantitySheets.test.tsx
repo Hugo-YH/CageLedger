@@ -37,6 +37,7 @@ const state = vi.hoisted(() => {
   };
 });
 
+vi.mock("../../../components/ui/ListViewControls", () => ({ ListViewControls: () => null }));
 vi.mock("antd", () => ({
   ConfigProvider: { useConfig: () => ({ componentDisabled: false }) },
   Alert: ({ title }: { title: ReactNode }) => <div role="status">{title}</div>,

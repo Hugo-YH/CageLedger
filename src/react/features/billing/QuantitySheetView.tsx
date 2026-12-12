@@ -3,8 +3,8 @@ import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Alert, Flex, Typography } from "antd";
-import { CheckCircleOutlined } from "@ant-design/icons";
+import { Alert, Flex, Tooltip as AntTooltip, Typography } from "antd";
+import { CloseOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
 import { useQuantitySheetDetail } from "../../api/quantitySheets";
@@ -12,10 +12,11 @@ import { Tooltip } from "../../components/Tooltip";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ActionButton, CommandBar, ModalPresence } from "../../components/ui";
 import { AsyncActionButton, ModalShell, PageSkeleton, PageState } from "../../components/WorkspaceUi";
+import { QuantitySectionMenu } from "./components/QuantityEditorNavigation";
 import { ConfirmSave } from "./components/QuantitySheetModals";
 import { SavedQuantitySheets } from "./components/SavedQuantitySheets";
 import { QuantitySheetEditorForm } from "./components/QuantitySheetEditorForm";
-import { useQuantitySheetEditor } from "./hooks/useQuantitySheetEditor";
+import { useQuantitySheetEditor, type QuantitySheetEditor } from "./hooks/useQuantitySheetEditor";
 import { saveHint } from "./quantitySheetEditorModel";
 
 export function QuantitySheetView({
@@ -59,22 +60,47 @@ export function QuantitySheetView({
   const mobile = useIsMobileLayout();
   // Row state is intentionally local. Record the first edit only, rather than
   // collecting all daily values on every keystroke.
-  const [original, setOriginal] = useState({ draft, editorRows, editingDialog });
+  const [original, setOriginal] = useState({
+    draft,
+    rowCount: editorRows.length,
+    editingDialog,
+    sourceApplied: false,
+  });
   const [rowEdited, setRowEdited] = useState(false);
+  const match = editor.iacucMatch;
   if (original.draft.id !== draft.id || original.editingDialog !== editingDialog) {
-    setOriginal({ draft, editorRows, editingDialog });
+    setOriginal({ draft, rowCount: editorRows.length, editingDialog, sourceApplied: false });
     setRowEdited(false);
+  } else if (
+    editingDialog &&
+    !original.sourceApplied &&
+    match &&
+    match.iacuc === draft.iacuc &&
+    match.iacuc.trim().toUpperCase() === original.draft.iacuc &&
+    (!match.project || draft.project === match.project) &&
+    (!match.funding || draft.funding === match.funding)
+  ) {
+    // Editing protects the saved names. Only the initial project and funding
+    // lookup can refresh the baseline, never a concurrent manual edit.
+    setOriginal({
+      ...original,
+      sourceApplied: true,
+      draft: {
+        ...original.draft,
+        iacuc: match.iacuc,
+        project: match.project || original.draft.project,
+        funding: match.funding || original.draft.funding,
+      },
+    });
   }
   const markEdited = useCallback(() => setRowEdited(true), []);
   const changed =
     rowEdited ||
-    editorRows !== original.editorRows ||
+    editorRows.length !== original.rowCount ||
     Boolean(editor.paperFiles?.length) ||
     (draft !== original.draft &&
       (Object.keys(draft) as (keyof typeof draft)[]).some((key) => draft[key] !== original.draft[key]));
-  const [mobileDirty, setMobileDirty] = useState(false);
-  const dirty = (mode === "entry" || editingDialog) && changed && (mobile || mobileDirty);
-  if (mobileDirty !== dirty) setMobileDirty(dirty);
+  const dirty = (mode === "entry" || editingDialog) && changed;
   const confirmLeave = useUnsavedChanges(dirty, save.isPending);
   function leave(action: () => void) {
     if (save.isPending) return;
@@ -103,6 +129,10 @@ export function QuantitySheetView({
     setEditingId("");
   }, [editingDetail.isError, editingDetail.isFetching, editingId, editingSheet, loadForEdit]);
 
+  const editingFormVisible = editingDialog && !editingId && metadataHasData;
+  const sectionMenu = !mobile && (
+    <QuantitySectionMenu rowCount={editorRows.length} disabled={!metadataHasData || save.isPending} />
+  );
   const editSave = (
     <ActionButton
       icon={<ActionIcon name="save" />}
@@ -139,7 +169,12 @@ export function QuantitySheetView({
             </div>
           </Tooltip>
         }
-        actions={navigationAction}
+        actions={
+          <>
+            {navigationAction}
+            {sectionMenu}
+          </>
+        }
         responsiveActions={[
           {
             key: "new-quantity-sheet",
@@ -150,7 +185,7 @@ export function QuantitySheetView({
           },
         ]}
         primaryAction={
-          <Tooltip content={saveHint(editorRows, animalDetails)}>
+          <QuantitySaveTooltip editor={editor}>
             <AsyncActionButton
               icon={<ActionIcon name="save" />}
               className="primary quantity-entry-save-button"
@@ -162,7 +197,7 @@ export function QuantitySheetView({
             >
               保存统计表
             </AsyncActionButton>
-          </Tooltip>
+          </QuantitySaveTooltip>
         }
       />
     ) : null;
@@ -174,11 +209,10 @@ export function QuantitySheetView({
         <Alert
           aria-label="上次成功保存的数量统计表"
           role="status"
-          type="info"
+          type="success"
           showIcon
-          icon={<CheckCircleOutlined />}
           title={
-            <Flex align="center" gap={12} wrap>
+            <Flex align="center" gap={16} wrap>
               <strong>上次成功保存</strong>
               <Typography.Text strong>{lastSaved.iacuc}</Typography.Text>
               <Typography.Text>{lastSaved.month}</Typography.Text>
@@ -243,7 +277,7 @@ export function QuantitySheetView({
             <div className="modal-shell-head">
               <div>
                 <h2>编辑数量统计表</h2>
-                <p>
+                <p style={{ overflowWrap: "anywhere" }}>
                   {editingId
                     ? editingDetail.isError
                       ? "读取失败，可重试或关闭。"
@@ -253,9 +287,22 @@ export function QuantitySheetView({
                     : `${draft.month} · ${draft.iacuc}`}
                 </p>
               </div>
-              <ActionButton disabled={save.isPending} onClick={() => leave(dismissEditor)}>
-                关闭
-              </ActionButton>
+              <Flex role="group" aria-label={mobile ? undefined : "编辑数量统计表操作"} align="center" gap={8} wrap>
+                <ActionButton
+                  aria-label="关闭"
+                  icon={mobile ? undefined : <CloseOutlined aria-hidden />}
+                  disabled={save.isPending}
+                  onClick={() => leave(dismissEditor)}
+                >
+                  关闭
+                </ActionButton>
+                {!mobile && editingFormVisible ? (
+                  <>
+                    {sectionMenu}
+                    <QuantitySaveTooltip editor={editor}>{editSave}</QuantitySaveTooltip>
+                  </>
+                ) : null}
+              </Flex>
             </div>
             <div className="modal-shell-body">
               {editingId ? (
@@ -285,19 +332,11 @@ export function QuantitySheetView({
                       action={<Button onClick={retryMetadata}>重试</Button>}
                     />
                   ) : null}
-                  <QuantitySheetEditorForm
-                    onEdited={markEdited}
-                    editor={editor}
-                    user={user}
-                    mode={mode}
-                    headActions={
-                      mobile ? undefined : <Tooltip content={saveHint(editorRows, animalDetails)}>{editSave}</Tooltip>
-                    }
-                  />
+                  <QuantitySheetEditorForm onEdited={markEdited} editor={editor} user={user} mode={mode} />
                 </div>
               )}
             </div>
-            {mobile && editingDialog && !editingId && metadataHasData ? (
+            {mobile && editingFormVisible ? (
               <div className="react-quantity-layout quantity-edit-submit" role="group" aria-label="编辑数量统计表操作">
                 {editSave}
               </div>
@@ -312,6 +351,7 @@ export function QuantitySheetView({
             sheet={confirmSave.sheet}
             room={selectedRoom}
             paperFileCount={confirmSave.paperFiles.length}
+            hasSavedPaper={Boolean(editor.savedPaperAttachment)}
             onCancel={() => setConfirmSave(null)}
             onConfirm={() => void persistSheet()}
             pending={save.isPending}
@@ -319,5 +359,36 @@ export function QuantitySheetView({
         ) : null}
       </ModalPresence>
     </section>
+  );
+}
+
+function QuantitySaveTooltip({ editor, children }: { editor: QuantitySheetEditor; children: ReactNode }) {
+  const [hint, setHint] = useState("保存前核对统计表");
+  const [open, setOpen] = useState(false);
+  function showHint(visible: boolean) {
+    setOpen(visible);
+    if (!visible || !editor.metadataReady) return;
+    // Read the local drafts on demand. The initial editor rows omit later keystrokes.
+    const rows = editor.editorRows.map((row, index) => editor.rowRefs.current[index]?.getRow() ?? row);
+    setHint(saveHint(rows, editor.animalDetails));
+  }
+  return (
+    <AntTooltip
+      title={editor.metadataReady ? hint : "房间或负责人配置尚未就绪"}
+      destroyOnHidden
+      trigger="hover"
+      open={open}
+      onOpenChange={showHint}
+    >
+      {/* The confirmation modal moves focus during commit. Avoid the trigger's synchronous blur flush. */}
+      <span
+        className="tooltip-anchor"
+        onFocus={() => showHint(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(false)}
+      >
+        {children}
+      </span>
+    </AntTooltip>
   );
 }

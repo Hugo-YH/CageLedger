@@ -1,14 +1,16 @@
 import { formatPersonNames } from "../../../../domain/personNames";
-import type { CageRoom, QuantitySheet, QuantitySheetRow } from "../../../api/contracts";
-import { Space } from "antd";
+import type { CageRoom, QuantitySheet } from "../../../api/contracts";
+import { Alert, Flex, Space, Typography } from "antd";
 import { ActionButton } from "../../../components/ui/ActionButton";
 import { Modal } from "../../../components/ui/Modal";
 import { roomBillingProfile } from "../../../../domain/quantitySheets";
+import { hasRowContent } from "../quantitySheetEditorModel";
 
 export function ConfirmSave({
   sheet,
   room,
   paperFileCount = 0,
+  hasSavedPaper = false,
   pending,
   onCancel,
   onConfirm,
@@ -16,6 +18,7 @@ export function ConfirmSave({
   sheet: QuantitySheet;
   room?: CageRoom;
   paperFileCount?: number;
+  hasSavedPaper?: boolean;
   pending: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -45,16 +48,15 @@ export function ConfirmSave({
         if (!pending) onCancel();
       }}
     >
-      <div className="quantity-save-confirm-kicker">保存前核对</div>
-      <div className="quantity-save-confirm-content">
+      <div style={{ overflowWrap: "anywhere" }}>
         <div className="quantity-confirm-profile">
-          <div>
+          <Flex vertical gap={4}>
             <strong>{room?.name || "未选择房间"}</strong>
-            <span>
+            <Typography.Text type="secondary">
               {profile.facilityLabel} · {profile.item} · {profile.customerLabel}
-            </span>
-          </div>
-          <strong>
+            </Typography.Text>
+          </Flex>
+          <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
             ¥{profile.price.toFixed(2)} / {profile.unit === "animal_day" ? "只/天" : "笼/天"}
           </strong>
         </div>
@@ -89,18 +91,15 @@ export function ConfirmSave({
             <dt>梯度策略</dt>
             <dd>{sheet.tierCagePriority !== null ? "当前伦理优先承接" : "自动分配"}</dd>
           </div>
-          {paperFileCount ? (
-            <div>
-              <dt>纸质附件</dt>
-              <dd>{paperFileCount} 个文件，将合并为一份 PDF</dd>
-            </div>
-          ) : null}
         </dl>
+        {paperFileCount > 0 && hasSavedPaper ? (
+          <Alert type="warning" showIcon title={`保存后将用这 ${paperFileCount} 个文件合并的 PDF 替换原纸质附件。`} />
+        ) : hasSavedPaper || paperFileCount > 0 ? (
+          <Typography.Text type="secondary">
+            {hasSavedPaper ? "保留现有纸质附件。" : `纸质附件共 ${paperFileCount} 个文件，将按顺序合并为一份 PDF。`}
+          </Typography.Text>
+        ) : null}
       </div>
     </Modal>
   );
-}
-
-function hasRowContent(row: QuantitySheetRow) {
-  return Boolean(row.date || row.addedCount || row.removedCount || row.animalCount != null || row.cageCount != null);
 }

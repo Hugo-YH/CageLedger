@@ -2,6 +2,8 @@ import { memo } from "react";
 import type { SettlementCandidate } from "../../../api/contracts";
 import { DataTable } from "../../../components/ui";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import type { ListPresentation } from "../../../components/ui/useListPresentation";
 import type { ListDensity } from "../../../components/ui/ListViewControls";
 import { buildSettlementColumns, type SettlementColumnsOptions } from "./settlementCandidateColumns";
 
@@ -9,8 +11,15 @@ export const SettlementCandidateTable = memo(function SettlementCandidateTable({
   items,
   refreshing,
   density,
+  presentation,
   ...columnsOptions
-}: SettlementColumnsOptions & { items: SettlementCandidate[]; refreshing: boolean; density: ListDensity }) {
+}: SettlementColumnsOptions & {
+  items: SettlementCandidate[];
+  refreshing: boolean;
+  presentation?: ListPresentation;
+  density: ListDensity;
+}) {
+  const mobile = useIsMobileLayout();
   const columns = buildSettlementColumns(columnsOptions);
   return (
     <div
@@ -21,8 +30,10 @@ export const SettlementCandidateTable = memo(function SettlementCandidateTable({
       aria-label="结算管理列表"
     >
       <DataTable
-        refreshing={refreshing}
+        refreshing={mobile || !presentation ? refreshing : undefined}
         size={density}
+        presentation={presentation}
+        sticky={!mobile && (columnsOptions.params.limit ?? 10) > 10}
         columns={columns}
         dataSource={items}
         locale={{

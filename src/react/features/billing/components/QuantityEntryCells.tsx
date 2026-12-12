@@ -248,9 +248,9 @@ export const QuantityEntryCells = memo(
                 data-quantity-row={index}
                 data-quantity-field="date"
                 onBlur={(event) => {
-                  if (automaticDate !== undefined) return;
+                  if (!dateEdited) return;
                   const normalized = normalizeEditorDate(event.currentTarget.value, month);
-                  if (normalized) setDate(normalized, normalized);
+                  if (normalized && normalized !== event.currentTarget.value) setDate(normalized, normalized);
                 }}
               />
               <Popover
