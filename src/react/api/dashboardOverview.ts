@@ -23,7 +23,7 @@ export type RoomOverview = {
   lastDay: number;
   days: number;
   trendUnit: "day" | "month";
-  trend: Array<{ day: number; cages: number }>;
+  trend: Array<{ day: number; cages: number; label?: string }>;
 };
 
 export type PiOverview = {

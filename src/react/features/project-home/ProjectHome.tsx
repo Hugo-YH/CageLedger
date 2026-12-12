@@ -4,12 +4,10 @@ import {
   AuditOutlined,
   BookOutlined,
   CalculatorOutlined,
-  CheckCircleFilled,
   CodeOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
   FileTextOutlined,
-  GithubOutlined,
   RightOutlined,
   TagsOutlined,
 } from "@ant-design/icons";
@@ -26,32 +24,32 @@ const capabilityItems: Array<{ icon: ReactNode; title: string; detail: string }>
   {
     icon: <TagsOutlined />,
     title: "笼卡接收",
-    detail: "录入预约信息、生成笼卡、接收批次，并通过二维码查询当前状态。",
+    detail: "按预约创建接收批次和笼卡，扫码查询当前状态。",
   },
   {
     icon: <AppstoreOutlined />,
     title: "笼位管理",
-    detail: "按设施、房间和笼架管理笼位占用、预留、入驻与历史记录。",
+    detail: "按设施、房间和笼架定位笼位，办理预留、入驻并查看历史记录。",
   },
   {
     icon: <AuditOutlined />,
     title: "动物管理",
-    detail: "围绕饲养间开展动物巡检、异常处置、复查与记录归档。",
+    detail: "按饲养间巡检动物，记录异常、处置过程和复查结果。",
   },
   {
     icon: <CalculatorOutlined />,
     title: "饲养费结算",
-    detail: "支持数量统计、项目负责人合表、月度汇总与服务端 PDF 导出。",
+    detail: "依据数量统计表按项目负责人逐月结算，导出 PDF 单据。",
   },
   {
     icon: <DatabaseOutlined />,
     title: "单据跟踪",
-    detail: "登记与补录报销信息，区分单据阶段和锁定归档状态，保留完整审计记录。",
+    detail: "登记或补录报销信息，分别跟踪单据进度和锁定归档状态。",
   },
   {
     icon: <DeploymentUnitOutlined />,
     title: "私有化部署",
-    detail: "提供 Docker、群晖 NAS 部署与按需离线镜像，数据保留在本地运行环境。",
+    detail: "可在 Docker 或群晖 NAS 上部署，按需使用离线镜像。",
   },
 ];
 
@@ -89,10 +87,16 @@ export function ProjectHome() {
           <span>{PROJECT_METADATA.name}</span>
         </a>
         <nav aria-label="项目门户导航" className="project-home-nav">
-          <Anchor affix={false} direction="horizontal" items={anchorItems} />
+          <Anchor affix={false} showInkInFixed direction="horizontal" items={anchorItems} targetOffset={64} />
         </nav>
         <Space className="project-home-header-actions" size={8} wrap>
-          <Button href={PROJECT_METADATA.repositoryUrl} icon={<GithubOutlined aria-hidden="true" />} target="_blank">
+          <Button
+            href={PROJECT_METADATA.repositoryUrl}
+            icon={<ActionIcon name="repository" />}
+            target="_blank"
+            rel="noreferrer"
+            type="text"
+          >
             Gitea
           </Button>
           <Button icon={<ActionIcon name="enter" />} href="/app">
@@ -104,38 +108,40 @@ export function ProjectHome() {
       <main>
         <section className="project-hero project-section" id="overview">
           <div className="project-hero-copy">
-            <Tag color="blue">实验动物中心运营平台</Tag>
-            <Typography.Title level={1}>{PROJECT_METADATA.productName}</Typography.Title>
-            <Typography.Paragraph>{PROJECT_METADATA.summary}</Typography.Paragraph>
-            <Space className="project-hero-actions" size={12} wrap>
+            <Tag color="blue">
+              {PROJECT_METADATA.name} v{PROJECT_METADATA.version}
+            </Tag>
+            <Typography.Title level={1} className="project-title">
+              {PROJECT_METADATA.productName}
+            </Typography.Title>
+            <Typography.Paragraph className="project-summary">{PROJECT_METADATA.summary}</Typography.Paragraph>
+            <Space size={12} wrap>
               <Button icon={<ActionIcon name="enter" />} href="/app" size="large" type="primary">
-                进入系统 <RightOutlined />
+                进入系统
               </Button>
               <Button icon={<ActionIcon name="document" />} href={PROJECT_METADATA.docsUrl} size="large">
                 查看文档
               </Button>
             </Space>
           </div>
-          <Card className="project-hero-panel" variant="borderless">
+          <Card className="project-hero-panel">
             <ProductScene />
           </Card>
         </section>
 
         <section className="project-section" id="capabilities">
-          <SectionHeading
-            eyebrow="核心能力"
-            title="围绕实验动物中心日常工作的统一系统"
-            detail="业务数据保留在受控运行环境中，工作流、账务和审计记录使用同一套业务链路。"
-          />
+          <SectionHeading eyebrow="核心能力" title="围绕实验动物中心日常工作的统一系统" />
           <Row className="project-capability-grid" gutter={[16, 16]}>
             {capabilityItems.map((item) => (
               <Col key={item.title} lg={8} md={12} sm={24} xs={24}>
-                <Card className="project-capability-card" size="small">
-                  <span className="project-capability-icon" aria-hidden="true">
-                    {item.icon}
-                  </span>
-                  <Typography.Title level={4}>{item.title}</Typography.Title>
-                  <Typography.Paragraph>{item.detail}</Typography.Paragraph>
+                <Card className="project-capability-card" classNames={{ body: "project-card-body" }}>
+                  <div className="project-card-heading">
+                    <span className="project-capability-icon" aria-hidden>
+                      {item.icon}
+                    </span>
+                    <Typography.Title level={4}>{item.title}</Typography.Title>
+                  </div>
+                  <Typography.Paragraph className="project-card-detail">{item.detail}</Typography.Paragraph>
                 </Card>
               </Col>
             ))}
@@ -145,29 +151,44 @@ export function ProjectHome() {
         <section className="project-section project-workflow-section" id="workflow">
           <SectionHeading
             eyebrow="工作流程"
-            title="一条完整、可追溯的运营闭环"
-            detail="各环节保留原始业务信息、状态变化与审计记录，支持日常管理和月度财务协作。"
+            title="从笼卡接收到单据归档"
+            detail="通过 IACUC 伦理号关联笼卡、数量统计表和结算明细。"
           />
           <Card className="project-workflow-card">
-            <Steps current={-1} items={workflowItems} responsive />
+            <Steps
+              current={-1}
+              items={workflowItems}
+              titlePlacement="vertical"
+              responsive
+              classNames={{ itemTitle: "project-step-title" }}
+            />
           </Card>
         </section>
 
         <section className="project-section" id="resources">
-          <SectionHeading
-            eyebrow="项目资源"
-            title="文档、版本与部署资源"
-            detail="项目文档随系统同域提供；Gitea Release 提供版本与拉取指引，Packages 分发镜像，离线镜像按需提供。"
-          />
+          <SectionHeading eyebrow="项目资源" title="文档、版本与部署资源" />
           <Row className="project-resource-grid" gutter={[16, 16]}>
             {PROJECT_RESOURCE_LINKS.map((item, index) => (
               <Col key={item.title} md={8} sm={24} xs={24}>
-                <Card className="project-resource-card" hoverable>
-                  {index === 0 ? <BookOutlined /> : index === 1 ? <FileTextOutlined /> : <CodeOutlined />}
-                  <Typography.Title level={4}>{item.title}</Typography.Title>
-                  <Typography.Paragraph>{item.description}</Typography.Paragraph>
-                  <Button href={item.href} target="_blank" type="link">
-                    打开资源 <RightOutlined />
+                <Card className="project-resource-card" classNames={{ body: "project-card-body" }}>
+                  <div className="project-card-heading">
+                    <span className="project-capability-icon" aria-hidden>
+                      {index === 0 ? <BookOutlined /> : index === 1 ? <FileTextOutlined /> : <CodeOutlined />}
+                    </span>
+                    <Typography.Title level={4}>{item.title}</Typography.Title>
+                  </div>
+                  <Typography.Paragraph className="project-card-detail">{item.description}</Typography.Paragraph>
+                  <Button
+                    className="project-resource-action"
+                    href={item.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    type="link"
+                    aria-label={`打开资源 · ${item.title}`}
+                    icon={<RightOutlined aria-hidden />}
+                    iconPlacement="end"
+                  >
+                    打开资源
                   </Button>
                 </Card>
               </Col>
@@ -177,8 +198,8 @@ export function ProjectHome() {
       </main>
 
       <footer className="project-home-footer">
-        <Divider />
-        <div>
+        <Divider className="project-footer-rule" />
+        <div className="project-footer-info">
           <span>
             {PROJECT_METADATA.name} v{PROJECT_METADATA.version}
           </span>
@@ -198,12 +219,12 @@ export function ProjectHome() {
   );
 }
 
-function SectionHeading({ eyebrow, title, detail }: { eyebrow: string; title: string; detail: string }) {
+function SectionHeading({ eyebrow, title, detail }: { eyebrow: string; title: string; detail?: string }) {
   return (
     <div className="project-section-heading">
       <span>{eyebrow}</span>
       <Typography.Title level={2}>{title}</Typography.Title>
-      <Typography.Paragraph>{detail}</Typography.Paragraph>
+      {detail && <Typography.Paragraph>{detail}</Typography.Paragraph>}
     </div>
   );
 }
@@ -293,75 +314,39 @@ function MobileProjectHome() {
   );
 }
 
+const cageStates = { active: "在用", reserved: "预留", empty: "空位" };
+const sampleRack = [
+  ["A1", "active"],
+  ["A2", "active"],
+  ["A3", "reserved"],
+  ["A4", "empty"],
+  ["B1", "empty"],
+  ["B2", "active"],
+  ["B3", "active"],
+  ["B4", "active"],
+  ["C1", "active"],
+  ["C2", "empty"],
+  ["C3", "reserved"],
+  ["C4", "empty"],
+] as const;
+
 function ProductScene({ mobile = false }: { mobile?: boolean }) {
   const Label = mobile ? MobileTag : Tag;
   return (
-    <div aria-label="CageLedger 运营闭环示意" className="project-demo" role="img">
+    <div className="project-demo" role="img" aria-label="笼架示意图，标明每个笼位的编号和在用、预留或空位状态">
       <div className="project-demo-head">
-        <div>
-          <span className="project-eyebrow">运营闭环示意</span>
-          <strong>接收、饲养到单据跟踪</strong>
-        </div>
-        {mobile ? (
-          <MobileTag color="success" fill="outline">
-            本地受控
-          </MobileTag>
-        ) : (
-          <Tag color="success" icon={<CheckCircleFilled />} variant="filled">
-            本地受控
-          </Tag>
-        )}
+        <strong>
+          <AppstoreOutlined aria-hidden /> 笼位状态
+        </strong>
+        <Label>示例笼架</Label>
       </div>
-
-      <div className="project-demo-content">
-        <div className="project-demo-cages" aria-label="笼位状态示意">
-          <span className="project-demo-cage is-active">A1</span>
-          <span className="project-demo-cage">A2</span>
-          <span className="project-demo-cage is-reserved">A3</span>
-          <span className="project-demo-cage">B1</span>
-          <span className="project-demo-cage is-active">B2</span>
-          <span className="project-demo-cage">B3</span>
-          <span className="project-demo-cage is-empty">C1</span>
-          <span className="project-demo-cage">C2</span>
-          <span className="project-demo-cage is-reserved">C3</span>
-        </div>
-
-        <div className="project-demo-flow" aria-label="业务流转示意">
-          <div className="project-demo-flow-line" aria-hidden="true">
-            <span />
+      <div className="project-demo-cages">
+        {sampleRack.map(([code, status]) => (
+          <div key={code} className={`project-demo-cage is-${status}`}>
+            <strong>{code}</strong>
+            <small>{cageStates[status]}</small>
           </div>
-          <div className="project-demo-flow-item">
-            <span>01</span>
-            <div>
-              <strong>笼卡接收</strong>
-              <small>IACUC 关联</small>
-            </div>
-          </div>
-          <div className="project-demo-flow-item">
-            <span>02</span>
-            <div>
-              <strong>数量统计</strong>
-              <small>日常台账</small>
-            </div>
-          </div>
-          <div className="project-demo-flow-item">
-            <span>03</span>
-            <div>
-              <strong>单据跟踪</strong>
-              <small>阶段与归档状态</small>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="project-demo-ledger">
-        <span>统一业务键</span>
-        <div>
-          <Label>IACUC</Label>
-          <Label>数量统计</Label>
-          <Label>结算单</Label>
-          <Label>报销登记</Label>
-        </div>
+        ))}
       </div>
     </div>
   );

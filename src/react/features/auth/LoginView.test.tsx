@@ -10,6 +10,7 @@ vi.mock("../../hooks/useIsMobileLayout", () => ({ useIsMobileLayout: () => layou
 
 beforeEach(() => {
   layout.mobile = true;
+  login.isPending = false;
   login.mutateAsync.mockReset();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
@@ -54,4 +55,36 @@ it("keeps login validation in the mobile form and focuses the first missing fiel
   expect(await screen.findByText("请输入用户名")).toBeVisible();
   await waitFor(() => expect(screen.getByLabelText("用户名")).toHaveFocus());
   expect(login.mutateAsync).not.toHaveBeenCalled();
+});
+
+it("rejects a blank desktop username, focuses the field and keeps the password intact", async () => {
+  layout.mobile = false;
+  render(<LoginView />);
+  const username = screen.getByLabelText("用户名");
+  const password = screen.getByLabelText("密码");
+  expect(username).toHaveFocus();
+  fireEvent.change(username, { target: { value: "   " } });
+  fireEvent.change(password, { target: { value: "  with spaces " } });
+  password.focus();
+  fireEvent.click(screen.getByRole("button", { name: "登录" }));
+  await waitFor(() => expect(screen.getByText("请输入用户名")).toBeVisible());
+  await waitFor(() => expect(username).toHaveFocus());
+  expect(password).toHaveValue("  with spaces ");
+  expect(login.mutateAsync).not.toHaveBeenCalled();
+});
+
+it("identifies a pending desktop login and keeps the credentials visible for recovery", () => {
+  layout.mobile = false;
+  const view = render(<LoginView />);
+  fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "demo" } });
+  login.isPending = true;
+  view.rerender(<LoginView />);
+  const submit = screen.getByRole("button", { name: "登录" });
+  expect(submit).toHaveAttribute("aria-busy", "true");
+  expect(submit).toHaveTextContent("正在登录");
+  expect(screen.getByLabelText("用户名")).toHaveAttribute("readonly");
+  expect(screen.getByLabelText("用户名")).toHaveValue("demo");
+  expect(screen.getByLabelText("密码")).toHaveAttribute("type", "password");
+  expect(screen.getByRole("link", { name: "项目主页" })).toHaveAttribute("href", "/");
+  expect(screen.getByRole("link", { name: "使用文档" })).toHaveAttribute("href", "/docs/");
 });

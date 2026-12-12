@@ -5,6 +5,8 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { DashboardOverviewResponse } from "../../api/dashboardOverview";
+import { SystemFeatureVisibilityContext } from "../../state/systemFeatureVisibility";
+import { DEFAULT_FEATURE_VISIBILITY } from "../../state/workspaceViews";
 import { DashboardView } from "./DashboardView";
 
 const state = vi.hoisted(() => ({
@@ -116,6 +118,7 @@ function content(fontSize = 12) {
 }
 
 beforeEach(() => {
+  navigate.mockClear();
   state.query = {
     data: overview(),
     isPending: false,
@@ -281,4 +284,52 @@ it("loads mobile chart tabs on demand and keeps shortcuts available", async () =
   expect(await screen.findByRole("img", { name: "品系图" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /查看待接收批次/ }));
   expect(navigate).toHaveBeenCalledWith("intake-batches");
+});
+
+it("separates all recorded batches from the pending queue and gates shortcuts by feature", async () => {
+  const view = render(content());
+  const batches = screen.getByRole("button", { name: /查看待接收批次，统计期内共记录 1 批/ });
+  expect(batches).toHaveTextContent("按接收日期统计");
+  fireEvent.click(batches);
+  expect(navigate).toHaveBeenCalledWith("intake-batches");
+  expect(screen.getByRole("button", { name: "查看动物实验项目，暂无统计" })).toHaveTextContent("按 IACUC 去重");
+  view.rerender(
+    <SystemFeatureVisibilityContext.Provider
+      value={{ ...DEFAULT_FEATURE_VISIBILITY, intake: false, billing: false, settlement: false }}
+    >
+      {content()}
+    </SystemFeatureVisibilityContext.Provider>,
+  );
+  expect(screen.queryByRole("button", { name: /查看待接收批次|查看动物实验项目|查看饲养费金额/ })).toBeNull();
+  expect(screen.getByText("接收批次")).toBeVisible();
+  expect(screen.getByText("动物实验项目")).toBeVisible();
+  expect(screen.getByText("饲养费金额")).toBeVisible();
+  await waitFor(() => expect(latest("area", "cages")).toBeDefined());
+});
+
+it("uses chronological year-month labels for historical cage days and supports legacy points", async () => {
+  const value = overview();
+  const room = { ...value.rooms[0], trendUnit: "month" as const };
+  state.query.data = {
+    ...value,
+    month: "all",
+    rooms: [
+      { ...room, trend: [{ day: 1, label: "2026-01", cages: 10 }] },
+      { ...room, roomName: "房间B", trend: [{ day: 1, label: "2025-01", cages: 5 }] },
+    ],
+  };
+  const view = render(content());
+  await waitFor(() => expect(state.mounts).toHaveBeenCalledTimes(3));
+  expect(latest("area", "cages").data).toEqual([
+    { day: "2025-01", cages: 5, roomName: "房间B" },
+    { day: "2026-01", cages: 10, roomName: "房间A" },
+  ]);
+  expect(latest("area", "cages").scale).toMatchObject({ color: { domain: ["房间A", "房间B"] } });
+  expect(screen.getByText(/每月笼日/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("选择饲养间"), { target: { value: "房间B" } });
+  expect(latest("area", "cages").data).toEqual([{ day: "2025-01", cages: 5 }]);
+  state.query.data = { ...state.query.data, rooms: [{ ...room, trend: [{ day: 3, cages: 7 }] }] };
+  view.rerender(content());
+  expect(screen.getByLabelText("选择饲养间")).toHaveValue("__all__");
+  expect(latest("area", "cages").data).toEqual([{ day: "3月", cages: 7, roomName: "房间A" }]);
 });
