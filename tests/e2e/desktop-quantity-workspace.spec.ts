@@ -96,7 +96,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     await save.focus();
     const hint = page.getByRole("tooltip").filter({ hasText: /页 · \d+ 行/ });
     await expect(hint).toBeVisible();
-    await save.click();
+    await save.press("Enter");
     const confirm = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     await expect(confirm).toBeVisible();
     await expect(hint).toBeHidden();

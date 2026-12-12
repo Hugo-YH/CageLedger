@@ -381,12 +381,7 @@ function QuantitySaveTooltip({ editor, children }: { editor: QuantitySheetEditor
       onOpenChange={showHint}
     >
       {/* The confirmation modal moves focus during commit. Avoid the trigger's synchronous blur flush. */}
-      <span
-        className="tooltip-anchor"
-        onFocus={() => showHint(true)}
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen(false)}
-      >
+      <span className="tooltip-anchor" onFocus={() => showHint(true)} onBlur={() => setOpen(false)}>
         {children}
       </span>
     </AntTooltip>

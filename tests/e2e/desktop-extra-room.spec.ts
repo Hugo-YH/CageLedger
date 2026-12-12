@@ -60,7 +60,7 @@ async function filterSupplier(page: Page, supplier: string) {
 if (process.env.UI_DESKTOP_CAPTURE === "1") {
   test.describe("desktop ordinary room operator", () => {
     test.use({ viewport: { width: 1440, height: 900 } });
-    test.beforeEach(async ({ page }) => {
+    test.beforeEach(({ page }) => {
       test.setTimeout(120_000);
       page.setDefaultTimeout(15_000);
     });
