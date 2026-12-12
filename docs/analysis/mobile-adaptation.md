@@ -1,5 +1,7 @@
 # CageLedger 移动端业务页 antd-mobile 适配准备
 
+> 本文保留早期适配准备的历史记录。当前断点、组件选择和业务边界见[移动工作台维护约定](../contracts/mobile-workspace.md)及[路由覆盖表](2026-12-12-mobile-coverage.md)。
+
 状态：`LOCAL_ONLY`。分支 `codex/ant-design-ui-refactor`（v1.0.0-beta5 之后），对应 ant-design 收敛计划 Phase 4。
 
 ## 现状基线

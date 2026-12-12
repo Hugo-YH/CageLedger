@@ -2,7 +2,7 @@
 
 ## 组件来源
 
-- 通用业务组件优先使用 `antd`。移动导航和适合触屏的表单控件使用 `antd-mobile`。AI 助手界面使用 `@ant-design/x`。
+- 桌面端优先使用 `antd`，移动端以 `antd-mobile` 为主组件库。新功能先查官方组件，再查项目封装。例外及实测要求见[移动工作台维护约定](mobile-workspace.md)。AI 助手界面使用 `@ant-design/x`。
 - `src/react/components/ui/` 是页面使用的统一适配层。
 - 页面标题和常用操作统一通过 `CommandBar` 的 `title`、`description`、`context`、`actions` 与 `primaryAction` 呈现。`description` 显示为标题后的问号帮助，`WorkspaceToolbar` 完整转发这些配置。区域工具栏使用 `titleSize="section"`，同一区域共用一个标题。
 - 页面级工具栏放在正文卡片外，与工作区内容边界对齐。页面边距由工作区统一提供。格式、大小限制、默认值和常规操作规则放入最近的标题或字段标签后的问号帮助，分别使用 `HelpPopover` 和 `FormFieldLabel`。必填标记、校验错误、当前状态、操作范围和提交前需知的后果直接显示。
@@ -33,7 +33,7 @@
 - 数量表可修订预填值按当前 IACUC 来源区分待匹配、来源未提供、自动带入与人工修改；恢复来源由用户显式触发。校验复用领域规则，在对应字段关联错误并聚焦首错，行草稿及行错误保持局部状态。
 - 交回登记和补录报销单在校验、保存或附件上传期间同步保护取消、关闭、Esc 与遮罩关闭；辅助资料读取失败提供原位重试并保留草稿。已完成合格证识别可显式载入已有结果，替换人工明细需确认，来源版本变化时保留草稿并重新核对。
 - 图标按钮提供 `aria-label` 和 Tooltip；表单错误与字段使用 `aria-describedby` 关联。
-- 首屏远程数据、路由懒加载和详情弹窗加载统一使用 `PageSkeleton` 与 Ant `Skeleton`。骨架屏提供 `role="status"`、`aria-busy="true"` 和明确加载名称；错误态继续使用 `PageState`，空态继续使用 `Empty`。
+- 首屏远程数据、路由懒加载和详情弹窗加载统一使用 `PageSkeleton` 与对应平台的 `Skeleton`。骨架屏提供 `role="status"`、`aria-busy="true"` 和明确加载名称；错误态继续使用 `PageState`，空态继续使用 `Empty`。
 
 ## 按钮与操作菜单图标
 
