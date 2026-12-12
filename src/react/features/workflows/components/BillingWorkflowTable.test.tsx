@@ -174,7 +174,7 @@ describe("workflow table interaction isolation", () => {
     });
   });
 
-  it("separates the locked phase, archive and independent return states, including missing flags", () => {
+  it("shows archive and independent return states without a progress column, including missing flags", () => {
     const registered: BillingWorkflow = {
       ...items[0],
       workflowStatus: "statement_locked",
@@ -199,7 +199,9 @@ describe("workflow table interaction isolation", () => {
       </WorkflowLockContext.Provider>,
     );
     const row = screen.getByRole("region", { name: "one" });
-    for (const label of ["已登记", "已归档", "结算单 已交回", "报销单 未交回"]) expect(row).toHaveTextContent(label);
+    expect(screen.queryByText("办理进度")).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent("已登记");
+    for (const label of ["已归档", "结算单 已交回", "报销单 未交回"]) expect(row).toHaveTextContent(label);
     const history = screen.getByRole("region", { name: "two" });
     expect(history).toHaveTextContent("未登记");
     expect(history).toHaveTextContent("无需报销");

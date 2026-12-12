@@ -283,7 +283,7 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   await page.getByRole("menuitem", { name: /单据跟踪/ }).click();
   await expect(page.getByRole("heading", { name: "单据跟踪", exact: true })).toBeVisible();
   const workflowRow = page.getByRole("row", { name: /E2E 批量负责人/ });
-  await expect(workflowRow).toContainText("已发起");
+  await expect(workflowRow.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
   await expect(workflowRow).not.toContainText("已生成");
 });
 

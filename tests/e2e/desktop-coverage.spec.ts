@@ -213,7 +213,6 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
         "项目负责人",
         "IACUC",
         "结算金额",
-        "办理进度",
         "归档",
         "结算单",
         "报销单",
@@ -312,7 +311,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
               ? ["日期", "房间", "采购单号", "项目负责人", "实验负责人", "品系", "数量", "购买单位", "状态"]
               : view === "billing-settlement"
                 ? ["结算月份", "费用类型", "金额", "结算状态"]
-                : ["费用类型", "结算月份", "结算金额", "办理进度", "归档", "结算单", "报销单"],
+                : ["费用类型", "结算月份", "结算金额", "归档", "结算单", "报销单"],
         );
         await snap(view, label);
         await page.setViewportSize(viewport);

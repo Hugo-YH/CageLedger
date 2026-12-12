@@ -194,7 +194,7 @@ async function workflow(page: Page) {
   if (!target) throw new Error("演示结算流程未生成");
   await openWorkflowCenter(page);
   const row = records(page).filter({ hasText: target.pi });
-  await expect(row.getByText("已发起", { exact: true })).toBeVisible();
+  await expect(button(row, "登记")).toBeEnabled();
   return { row, id: target.id };
 }
 

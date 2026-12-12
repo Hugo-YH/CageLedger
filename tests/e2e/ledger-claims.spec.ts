@@ -42,9 +42,9 @@ test("单据跟踪展示以结算流程为主线的面板", async ({ page }) => 
   await expect(page.getByRole("columnheader", { name: /结算月份/ })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /IACUC/ })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /登记人员/ })).toBeVisible();
-  const progressHeader = page.getByRole("columnheader", { name: /办理进度/ });
-  await expect(progressHeader).toBeVisible();
-  expect(await progressHeader.evaluate((header) => header.nextElementSibling?.textContent)).toContain("归档");
+  await expect(page.getByRole("columnheader", { name: /办理进度/ })).toHaveCount(0);
+  const amountHeader = page.getByRole("columnheader", { name: /结算金额/ });
+  expect(await amountHeader.evaluate((header) => header.nextElementSibling?.textContent)).toContain("归档");
   const table = page.locator(".reimbursement-table");
   const selectionSlider = table.getByRole("slider", { name: "调整选择列宽" });
   const widthsBefore = await table
@@ -57,7 +57,7 @@ test("单据跟踪展示以结算流程为主线的面板", async ({ page }) => 
   expect(widthsAfter[0]).toBe(widthsBefore[0] + 16);
   expect(widthsAfter.slice(1)).toEqual(widthsBefore.slice(1));
   const trackingGeometry = await table.evaluate((element) => {
-    const content = element.querySelector<HTMLElement>(".ant-table-content");
+    const content = element.querySelector<HTMLElement>(".ant-table-header, .ant-table-content");
     const actionsHeader = element.querySelector<HTMLElement>("th.ant-table-cell-fix-end");
     return {
       contentRight: Math.round(content?.getBoundingClientRect().right ?? 0),
@@ -115,40 +115,34 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
   await expect(page.getByRole("heading", { name: "单据跟踪", exact: true })).toBeVisible();
 
   const row = page.getByRole("row", { name: /E2E 台账负责人 1/ });
-  await expect(row).toContainText("已发起");
-  await expect(row).toContainText("E2E-LEDGER-001");
+  await expect(row.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
+  await expect(row.getByRole("cell", { name: "E2E-LEDGER-001", exact: true })).toBeVisible();
   await expect(row).toContainText("系统管理员");
 
   await page.setViewportSize({ width: 760, height: 900 });
-  const sortProgress = page.getByRole("button", { name: "办理进度，点击切换排序", exact: true });
-  const filterProgress = page.getByRole("button", { name: "筛选办理进度", exact: true });
+  await expect(page.getByRole("article").filter({ hasText: "E2E 台账负责人 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "筛选办理进度" })).toHaveCount(0);
   const filterArchive = page.getByRole("button", { name: "筛选归档", exact: true });
-  await expect(sortProgress).toHaveCSS("height", "44px");
-  for (const filter of [filterProgress, filterArchive]) {
-    await expect(filter).toHaveCSS("height", "44px");
-    await expect(filter).toHaveCSS("width", "44px");
-  }
+  await expect(filterArchive).toHaveCSS("height", "44px");
+  expect((await filterArchive.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
-  await page.locator(".reimbursement-table .ant-table-content").evaluate((table) => {
-    table.scrollLeft = table.scrollWidth;
-  });
-  await filterProgress.click();
-  const filterPanel = page.getByRole("group", { name: "筛选办理进度选项", exact: true });
-  await expect(filterPanel).toBeVisible();
-  await filterPanel
-    .locator("label")
-    .filter({ hasText: /已发起/ })
-    .click();
-  await filterPanel.getByRole("button", { name: "完成", exact: true }).click();
-  await expect(page.getByRole("row", { name: /E2E 台账负责人 1/ })).toBeVisible();
+  await filterArchive.click();
+  const drawer = page.getByRole("dialog", { name: "筛选归档", exact: true });
+  await expect(drawer.getByRole("button", { name: "归档，点击切换排序" })).toBeVisible();
+  await drawer.locator(".adm-check-list").getByText("未归档", { exact: true }).click();
+  await drawer.getByRole("button", { name: "应用（1）" }).click();
+  await expect(drawer).toBeHidden();
+  await page.setViewportSize({ width: 1349, height: 797 });
+  await expect(page.getByLabel("已应用筛选")).toContainText("归档：未归档");
+  await expect(row).toBeVisible();
   await expect(page.getByRole("row", { name: /E2E 台账负责人 2/ })).toBeVisible();
-  await filterProgress.click();
+  await filterArchive.click();
+  const filterPanel = page.getByRole("group", { name: "筛选归档选项", exact: true });
   await filterPanel.getByRole("button", { name: "清空", exact: true }).click();
   await filterPanel.getByRole("button", { name: "完成", exact: true }).click();
 
-  const firstWorkflowRow = page.getByRole("row", { name: /E2E 台账负责人 1/ });
-  await firstWorkflowRow.getByRole("button", { name: "撤回", exact: true }).click();
+  await row.getByRole("button", { name: "撤回", exact: true }).click();
   const revokeModal = page.getByRole("dialog").filter({ hasText: "撤回结算流程" });
   await revokeModal.getByLabel("撤回原因").fill("测试撤回已发起流程");
   // Ant's prepare phase can look stable before the actual entry transform starts.
@@ -156,7 +150,8 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
   await revokeModal.getByRole("button", { name: "确认撤回" }).click();
   // 退回已生成后该流程不再出现在单据跟踪（已生成阶段由结算管理处理）
   await expect(page.getByRole("row", { name: /E2E 台账负责人 1/ })).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.getByRole("row", { name: /E2E 台账负责人 2/ })).toContainText("已发起");
+  const remaining = page.getByRole("row", { name: /E2E 台账负责人 2/ });
+  await expect(remaining.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
 });
 
 test("已登记流程可补录报销单并更新状态标签", async ({ page }) => {
@@ -200,7 +195,7 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   await page.getByRole("menuitem", { name: /单据跟踪/ }).click();
   await expect(page.getByRole("heading", { name: "单据跟踪", exact: true })).toBeVisible();
   const row = page.getByRole("row", { name: new RegExp(pi) });
-  await expect(row).toContainText("已发起");
+  await expect(row).toContainText("未归档");
   await row.getByRole("button", { name: "登记" }).click();
   const modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
@@ -308,10 +303,11 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await page.getByRole("menuitem", { name: /单据跟踪/ }).click();
   await expect(page.getByRole("heading", { name: "单据跟踪", exact: true })).toBeVisible();
   const row = page.getByRole("row", { name: new RegExp(pi) });
-  await expect(row).toContainText("已发起");
+  await expect(row).toContainText("未归档");
 
   // 第一次交回登记：只交回结算单
-  await row.getByRole("button", { name: "登记" }).click();
+  const register = row.getByRole("button", { name: "登记", exact: true });
+  await register.click();
   let modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
   const scanHelp = modal.getByRole("button", { name: "饲养费结算单扫描件上传说明", exact: true });
@@ -342,7 +338,7 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await dismissSuccessNotice();
   await modal.getByRole("button", { name: /取\s*消/ }).click();
   await expect(modal).toHaveCount(0);
-  await row.getByRole("button", { name: "登记" }).click();
+  await register.click();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
   const reimbursementToggle = modal.getByRole("switch", { name: "报销单", exact: true });
@@ -363,13 +359,13 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(revokeModal.getByRole("button", { name: "确认撤回" })).toBeDisabled();
   await revokeModal.getByLabel("撤回原因").fill("发现登记信息有误");
   await revokeModal.getByRole("button", { name: "确认撤回" }).click();
-  await expect(row).toContainText("已发起", { timeout: 10_000 });
+  await expect(register).toBeEnabled({ timeout: 10_000 });
   await expect(revokeModal).toHaveCount(0);
   // The notice overlays row actions; hovering it also pauses automatic dismissal.
   await dismissSuccessNotice();
 
   // 第二次交回登记：撤回后回填上次结算单交回状态，本次补交回报销单
-  await row.getByRole("button", { name: "登记" }).click();
+  await register.click();
   modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await expect(modal.getByRole("switch", { name: "饲养费结算单" })).toBeChecked();
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
@@ -510,7 +506,7 @@ test("结算金额为 0 的交回登记不显示报销单开关", async ({ page 
   await expect(page.getByRole("heading", { name: "单据跟踪", exact: true })).toBeVisible();
 
   const zeroRow = page.getByRole("row", { name: /E2E 零元结算负责人/ });
-  await expect(zeroRow).toContainText("已发起");
+  await expect(zeroRow).toContainText("无需报销");
   await zeroRow.getByRole("button", { name: "登记" }).click();
   const zeroModal = page.getByRole("dialog").filter({ hasText: "E2E 零元结算负责人" });
   await expect(zeroModal.locator(".ant-modal-title")).toContainText("交回登记");
@@ -533,7 +529,7 @@ test("结算金额为 0 的交回登记不显示报销单开关", async ({ page 
   await zeroDetail.locator(".ant-modal-close").click();
 
   const paidRow = page.getByRole("row", { name: /E2E 正数结算负责人/ });
-  await expect(paidRow).toContainText("已发起");
+  await expect(paidRow).toContainText("未登记");
   await paidRow.getByRole("button", { name: "登记" }).click();
   const paidModal = page.getByRole("dialog").filter({ hasText: "E2E 正数结算负责人" });
   await expect(paidModal.locator(".ant-modal-title")).toContainText("交回登记");
@@ -541,7 +537,7 @@ test("结算金额为 0 的交回登记不显示报销单开关", async ({ page 
   await paidModal.getByRole("button", { name: "取消" }).click();
 });
 
-test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选办理进度和归档", async ({ page }) => {
+test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选单据交回和归档", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app");
@@ -592,7 +588,7 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
   // 两条流程先保存交回登记（只交回结算单）
   for (const pi of registeredPis) {
     const row = page.getByRole("row", { name: new RegExp(pi) });
-    await expect(row).toContainText("已发起");
+    await expect(row).toContainText("未归档");
     await row.getByRole("button", { name: "登记" }).click();
     const modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
     await modal.getByRole("switch", { name: "饲养费结算单" }).click();
@@ -602,12 +598,9 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
   }
 
-  async function filterWorkflow(column: "办理进度" | "归档" | "结算单" | "报销单", value?: string) {
+  async function filterWorkflow(column: "归档" | "结算单" | "报销单", value?: string) {
     const button = page.getByRole("button", { name: `筛选${column}`, exact: true });
     const panel = page.getByRole("group", { name: `筛选${column}选项`, exact: true });
-    await page.locator(".reimbursement-table .ant-table-content").evaluate((table) => {
-      table.scrollLeft = table.scrollWidth;
-    });
     await button.click();
     if (value) await panel.getByRole("checkbox", { name: new RegExp(`^${value}`) }).check();
     else await panel.getByRole("button", { name: "清空", exact: true }).click();
@@ -616,15 +609,12 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
   }
 
   const sentRow = page.getByRole("row", { name: new RegExp(sentPi) });
-  await expect(sentRow.getByRole("cell", { name: "已发起", exact: true })).toBeVisible();
+  await expect(sentRow.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
   await filterWorkflow("结算单", "已交回");
   await expect(sentRow).toHaveCount(0);
   await filterWorkflow("报销单", "未交回");
   await expect(page.getByRole("row").filter({ hasText: "E2E 归档负责人" })).toHaveCount(2);
-  await filterWorkflow("结算单");
   await filterWorkflow("报销单");
-  await expect(sentRow).toHaveCount(1);
-  await filterWorkflow("办理进度", "已登记");
   await expect(sentRow).toHaveCount(0);
 
   // 全选批量锁定
@@ -654,11 +644,8 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
   await lockedRow.getByRole("button", { name: "解锁" }).click();
   await page.locator(".ant-popconfirm").getByRole("button", { name: "解锁", exact: true }).click();
   await expect(lockedRow.getByRole("cell", { name: "未归档", exact: true })).toBeVisible({ timeout: 10_000 });
-  const progressIndex = await page
-    .getByRole("columnheader", { name: /办理进度/ })
-    .evaluate((header: HTMLTableCellElement) => header.cellIndex);
-  const registeredProgress = lockedRow.locator("td").nth(progressIndex);
-  await expect(registeredProgress).toHaveText("已登记");
+  await expect(lockedRow.getByRole("button", { name: "查看", exact: true })).toBeEnabled();
+  await expect(lockedRow.getByRole("button", { name: "登记", exact: true })).toHaveCount(0);
   for (const [title, value] of [
     ["结算单", "已交回"],
     ["报销单", "未交回"],
@@ -691,8 +678,8 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
   await expect(archivedRow).toHaveCount(0);
   await expect(sentRow).toHaveCount(0);
   await expect(lockedRow).toContainText("结算单 已交回");
-  await filterWorkflow("办理进度");
-  await expect(sentRow.getByRole("cell", { name: "已发起", exact: true })).toBeVisible();
+  await filterWorkflow("结算单");
+  await expect(sentRow.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
   await expect(archivedRow).toHaveCount(0);
   await expect(page.getByRole("button", { name: "筛选归档", exact: true })).toHaveAttribute("aria-pressed", "true");
 });

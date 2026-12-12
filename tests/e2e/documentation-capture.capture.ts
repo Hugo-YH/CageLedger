@@ -144,7 +144,8 @@ test("capture current UI with isolated fictional documentation data", async ({ p
   await expect(page.getByRole("row").filter({ hasText: "示例课题组甲" })).toBeVisible();
   await capture("settlements.png", "结算管理 → 结算列表");
   await openWorkflowCenter(page);
-  await expect(page.getByRole("row").filter({ hasText: "示例课题组甲" })).toContainText("已发起");
+  const workflow = page.getByRole("row").filter({ hasText: "示例课题组甲" });
+  await expect(workflow.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
   await capture("workflow.png", "结算管理 → 单据跟踪");
   await openNavigationEntry(page, "检疫管理", "检疫批次");
   await page.getByRole("button", { name: "新建检疫批次", exact: true }).click();

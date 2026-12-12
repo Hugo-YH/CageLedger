@@ -1,12 +1,3 @@
-export const workflowProgressLabels: Record<string, string> = {
-  in_feeding: "饲养中",
-  statement_generated: "已生成",
-  statement_sent: "已发起",
-  statement_archived: "已登记",
-  statement_signed_returned: "已交回登记（历史）",
-  submitted_to_finance: "已提交财务（历史）",
-};
-
 export const documentReturnLabels = {
   returned: "已交回",
   pending: "未交回",
@@ -14,7 +5,7 @@ export const documentReturnLabels = {
   not_required: "无需报销",
 };
 
-/** Use the authoritative phase for both the locked row and its unlock confirmation. */
+/** Prefer the server's unlock target over legacy lock and return fields. */
 export function workflowUnlockStatus(workflow: {
   unlockStatus?: "statement_sent" | "statement_archived";
   lockedFromStatus?: string;

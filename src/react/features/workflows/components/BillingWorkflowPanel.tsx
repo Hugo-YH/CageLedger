@@ -16,7 +16,7 @@ import { ResponsiveConfirm as Popconfirm } from "../../../components/ui/Responsi
 import { Alert, Tag } from "antd";
 import { LockOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { documentReturnLabels, workflowArchiveLabels, workflowProgressLabels } from "../../../../domain/workflowStatus";
+import { documentReturnLabels, workflowArchiveLabels } from "../../../../domain/workflowStatus";
 
 import type { SessionUser } from "../../../api/contracts";
 import type { BillingWorkflow } from "../../../api/workflows";
@@ -46,7 +46,6 @@ const workflowFilterLabels = {
   pi: "负责人",
   iacuc: "IACUC",
   manager: "登记人员",
-  progress: "办理进度",
   archive: "归档",
   signedStatementReturned: "结算单",
   reimbursementFormReturned: "报销单",
@@ -303,7 +302,6 @@ export function BillingWorkflowPanel({ user }: { user: SessionUser }) {
             labels={workflowFilterLabels}
             valueLabels={{
               sourceType: { feeding: "饲养费", pi_merged_technical_service: "技术服务费" },
-              progress: workflowProgressLabels,
               archive: workflowArchiveLabels,
               signedStatementReturned: documentReturnLabels,
               reimbursementFormReturned: documentReturnLabels,

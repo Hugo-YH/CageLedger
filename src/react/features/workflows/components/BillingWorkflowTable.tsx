@@ -5,8 +5,6 @@ import {
   statementReturnState,
   reimbursementReturnState,
   workflowArchiveLabels,
-  workflowUnlockStatus,
-  workflowProgressLabels,
 } from "../../../../domain/workflowStatus";
 import { memo } from "react";
 import { Button, Dropdown, Empty, Tag, Typography } from "antd";
@@ -20,7 +18,6 @@ import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import type { ListPresentation } from "../../../components/ui/useListPresentation";
 import type { ListDensity } from "../../../components/ui/ListViewControls";
 import { FeeTypeTag, ReimbursementReturnTag } from "../../../components/BillingTags";
-import { workflowTagColor } from "../../../components/billingTagColors";
 import { tagColors } from "../../../../theme/visual-system.mjs";
 import { WorkflowColumnTitle } from "./WorkflowColumnTitle";
 import { WorkflowTableActions } from "./WorkflowTableActions";
@@ -180,15 +177,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
       render: (_: unknown, item: BillingWorkflow) => formatMoney(item.totalAmount ?? 0),
     },
     {
-      key: "progress",
-      title: columnTitle("progress", "办理进度"),
-      width: 94,
-      render: (_: unknown, item: BillingWorkflow) => {
-        const progress = item.workflowStatus === "statement_locked" ? workflowUnlockStatus(item) : item.workflowStatus;
-        return <Tag color={workflowTagColor(progress)}>{workflowProgressLabels[progress] || progress}</Tag>;
-      },
-    },
-    {
       key: "archive",
       title: columnTitle("archive", "归档"),
       width: 66,
@@ -284,7 +272,6 @@ export const BillingWorkflowTable = memo(function BillingWorkflowTable({
           "feeType",
           "month",
           "totalAmount",
-          "progress",
           "archive",
           "signedStatementReturned",
           "reimbursementFormReturned",

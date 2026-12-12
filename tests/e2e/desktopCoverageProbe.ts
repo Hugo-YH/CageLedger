@@ -240,7 +240,7 @@ export function desktopCoverageProbe(page: Page, info: TestInfo, role: string) {
         "状态",
       ],
       "billing-settlement": ["IACUC", "金额", "结算状态", "登记人员"],
-      "workflow-center": ["办理进度", "归档", "结算金额", ...(size.width >= 1440 ? ["结算单", "报销单"] : [])],
+      "workflow-center": ["费用类型", "结算月份", "结算金额", "归档", "结算单", "报销单"],
       "technical-service-saved": ["金额（元）", "状态"],
       "intake-batches": [
         "日期",

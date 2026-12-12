@@ -238,7 +238,7 @@ if (process.env.UI_MOBILE_CAPTURE === "1") {
     await button(page, "登录").click();
     await expect(account).toHaveCount(0);
     await openWorkflowCenter(page);
-    await expect(row.getByText("已发起", { exact: true })).toBeVisible();
+    await expect(button(row, "登记")).toBeEnabled();
     await expect(button(row, "锁定")).toHaveCount(0);
     await expect(row.locator("input[type=checkbox]")).toHaveCount(0);
     const exportResult = await page.request.post("/api/billing-monthly-summary/export", { data: { month: "2026-11" } });
