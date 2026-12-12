@@ -49,6 +49,8 @@ it.each([false, true])("keeps purchase and order inputs separate in the entry fo
     />,
   );
   expect(screen.getByRole("textbox", { name: "采购单号" })).toHaveValue("C2026110229486");
+  fireEvent.click(screen.getByRole("button", { name: "补填IACUC 编号" }));
+  expect(screen.getByRole("textbox", { name: "IACUC 编号" })).toHaveFocus();
   const order = screen.getByRole("textbox", { name: "订单编号" });
   expect(order).toHaveValue("DC202611022948607");
   fireEvent.change(order, { target: { value: "DC202611022948601" } });

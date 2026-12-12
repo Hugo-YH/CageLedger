@@ -1,4 +1,5 @@
-import { Form, type FormItemProps } from "antd";
+import { useId } from "react";
+import { Form, Typography, type FormItemProps } from "antd";
 import { List } from "antd-mobile";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { HelpPopover } from "../../../components/ui/HelpPopover";
@@ -34,11 +35,17 @@ export function IntakeFormItem(props: FormItemProps & { children: React.ReactNod
 }
 
 export function IntakeSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const titleId = useId();
   return useIsMobileLayout() ? (
     <List className="intake-touch-section" header={title}>
       {children}
     </List>
   ) : (
-    children
+    <section className="intake-form-section" aria-labelledby={titleId}>
+      <Typography.Title id={titleId} level={5}>
+        {title}
+      </Typography.Title>
+      {children}
+    </section>
   );
 }

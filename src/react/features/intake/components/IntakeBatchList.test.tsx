@@ -47,9 +47,11 @@ const filters: Record<string, string[]> = {};
 const callbacks = () => ({
   onClearSelection: () => {},
   onToggleAll: () => {},
+  onTogglePage: () => {},
   onToggleItem: () => {},
   onSort: () => {},
   onFilter: () => {},
+  onFiltersChange: () => {},
   onPrint: () => {},
   onMarkPrinted: () => {},
   onReceive: () => {},
@@ -120,6 +122,32 @@ describe("IntakeBatchList render isolation", () => {
     expect(screen.getByRole("checkbox", { name: "选择 更新批次" })).toBeDisabled();
     expect(screen.getAllByRole("button", { name: /编\s*辑/ })[0]).toBeDisabled();
     expect(screen.getByRole("region", { name: "待接收批次列表" })).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("keeps current-page selection separate from selecting all filtered rows", () => {
+    const onTogglePage = vi.fn();
+    const onToggleAll = vi.fn();
+    const onFiltersChange = vi.fn();
+    const page = items.slice(0, 2);
+    render(
+      <IntakeBatchList
+        {...props}
+        {...callbacks()}
+        items={page}
+        filters={{ intakePurpose: ["direct_sampling"] }}
+        selectedItems={[items[0], items[5]]}
+        onToggleAll={onToggleAll}
+        onTogglePage={onTogglePage}
+        onFiltersChange={onFiltersChange}
+      />,
+    );
+    expect(screen.getByText("本页已选 1/2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "选择本页" }));
+    expect(onTogglePage).toHaveBeenCalledExactlyOnceWith(page, true);
+    expect(onToggleAll).not.toHaveBeenCalled();
+    expect(screen.getByText("接收用途：直接取材")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "清空筛选" }));
+    expect(onFiltersChange).toHaveBeenCalledExactlyOnceWith({});
   });
 
   it("shows and blocks print preparation until the owned job finishes", () => {

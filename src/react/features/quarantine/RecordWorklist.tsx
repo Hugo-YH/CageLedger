@@ -1,21 +1,25 @@
-import { QuarantineTable as Table, QuarantineDateRange } from "./QuarantineLayout";
+import { QuarantineList, QuarantineDateRange } from "./QuarantineLayout";
+import { CellText } from "../../components/ui/CellText";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { useWorkspaceMemory, useWorkspaceListScroll } from "../../state/workspaceMemory";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
-import { Empty as MobileEmpty } from "antd-mobile";
 import { useState } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Alert, Card, Empty, Space, Tag, Typography } from "antd";
+import { Alert, Space, Tag, Typography } from "antd";
 import type { QuarantineRecordRow, QuarantineWorklist } from "../../../contracts/quarantine";
 import { queryKeys } from "../../api/queryKeys";
 import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { useQuarantineQuery } from "../../api/quarantine";
-import { CommandBar, HelpPopover, ListRefreshStatus } from "../../components/ui";
+import { CommandBar } from "../../components/ui";
 import { methodLabels, quarantineTestStateColor } from "./shared";
 import { tagColors } from "../../../theme/visual-system.mjs";
+
+const optionalRecordColumns = { samples: "样本 / 项目", suppliers: "供应商", updatedAt: "最近更新" };
+const optionalReportColumns = { ...optionalRecordColumns, issuer: "出具人", updatedAt: "出具时间" };
 
 export function RecordWorklist({
   title = "检测记录",
@@ -58,13 +62,49 @@ export function RecordWorklist({
     retained.blocked || query.isFetching ? undefined : query.data?.page,
     queryKeys.quarantine,
   );
-  const Blank = mobile ? MobileEmpty : Empty;
   const set = (key: keyof typeof filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
     setPage(1);
   };
+  const setDates = (dateFrom: string, dateTo: string) => {
+    setFilters((current) => ({ ...current, dateFrom, dateTo }));
+    setPage(1);
+  };
+  const methodLabel = Object.entries(methodLabels).find(([key]) => key === filters.method)?.[1];
+  const applied = {
+    search: {
+      label: "搜索",
+      value: filters.search,
+      clear: () => {
+        setSearch("");
+        set("search", "");
+      },
+    },
+    state: {
+      label: "状态",
+      value: filters.state && (filters.state === "draft" ? "草稿" : "已出具"),
+      clear: () => set("state", ""),
+    },
+    method: {
+      label: "检测方法",
+      value: filters.method === method ? "" : methodLabel,
+      clear: () => set("method", method ?? ""),
+    },
+    testDate: {
+      label: "检测日期",
+      value: filters.dateFrom || filters.dateTo ? `${filters.dateFrom || "不限"} 至 ${filters.dateTo || "不限"}` : "",
+      clear: () => setDates("", ""),
+    },
+  };
+  const filtered = Object.values(applied).some((filter) => filter.value);
   const records = retained.data && (
-    <Table<QuarantineRecordRow>
+    <QuarantineList<QuarantineRecordRow>
+      label={reports ? "已出具检疫报告" : `${title}记录`}
+      listKey={listKey}
+      optionalColumns={reports ? optionalReportColumns : optionalRecordColumns}
+      applied={applied}
+      hint={reports ? "已出具报告 · 按报告编号和版本查看" : "全部记录 · 按检测日期筛选"}
+      refreshing={query.isFetching}
       mobileSummary={
         reports
           ? ["report", "batchName", "method", "testDate", "state"]
@@ -75,7 +115,20 @@ export function RecordWorklist({
       dataSource={retained.data?.items ?? []}
       scroll={{ x: 1080 }}
       locale={{
-        emptyText: <Blank description={reports ? "暂无符合条件的已出具报告" : "暂无符合条件的检测记录"} />,
+        emptyText: (
+          <EmptyState
+            title={reports ? "暂无符合条件的已出具报告" : "暂无符合条件的检测记录"}
+            detail={
+              mobile
+                ? null
+                : filtered
+                  ? "可移除筛选条件，或更改搜索关键词。"
+                  : reports
+                    ? "检测报告出具后，可在这里查看各个版本。"
+                    : "新建检测记录后，选择所属检疫批次并填写样本及检测结果。"
+            }
+          />
+        ),
       }}
       pagination={{
         current: retained.data ? Math.floor(retained.data.page.offset / retained.data.page.limit) + 1 : page,
@@ -91,23 +144,49 @@ export function RecordWorklist({
               {
                 title: "报告编号 / 版本",
                 key: "report",
-                width: 240,
+                width: 208,
+                minWidth: 136,
                 render: (_: unknown, row: QuarantineRecordRow) => (
                   <Space orientation="vertical" size={0}>
-                    <Typography.Text strong>{row.number}</Typography.Text>
+                    <Typography.Text strong>
+                      {mobile ? (
+                        row.number
+                      ) : (
+                        <CellText text={row.number || "—"} copyable={Boolean(row.number)} copyLabel="复制报告编号" />
+                      )}
+                    </Typography.Text>
                     <Typography.Text type="secondary">第 {row.version} 版</Typography.Text>
                   </Space>
                 ),
               },
             ]
           : []),
-        { title: "检疫批次", dataIndex: "batchName", width: 180 },
-        { title: "检测方法", key: "method", render: (_, row) => methodLabels[row.method], width: 150 },
-        { title: "检测日期", dataIndex: "testDate", width: 120, render: (value: string) => value || "待填写" },
+        {
+          title: "检疫批次",
+          dataIndex: "batchName",
+          width: 152,
+          minWidth: 112,
+          render: (name: string) =>
+            mobile ? name : <CellText text={name || "—"} copyable={Boolean(name)} copyLabel="复制检疫批次" />,
+        },
+        {
+          title: "检测方法",
+          key: "method",
+          render: (_, row) => methodLabels[row.method],
+          width: !method || method === "elisa" ? 168 : 112,
+        },
+        {
+          title: "检测日期",
+          dataIndex: "testDate",
+          width: 120,
+          minWidth: 112,
+          render: (value: string) => value || "待填写",
+        },
         {
           title: "状态",
           key: "state",
-          width: 110,
+          width: 96,
+          minWidth: 80,
           render: (_, row) => (
             <Space orientation="vertical" size={0}>
               <Tag color={quarantineTestStateColor(row.state)}>{row.state === "issued" ? "已出具" : "草稿"}</Tag>
@@ -116,7 +195,14 @@ export function RecordWorklist({
             </Space>
           ),
         },
-        { title: "样本 / 项目", width: 110, render: (_, row) => `${row.sampleCount} / ${row.projectCount}` },
+        {
+          title: "样本 / 项目",
+          key: "samples",
+          align: "right",
+          width: 112,
+          minWidth: 96,
+          render: (_, row) => `${row.sampleCount} / ${row.projectCount}`,
+        },
         ...(reports
           ? [
               {
@@ -130,29 +216,42 @@ export function RecordWorklist({
               {
                 title: "结果提示",
                 key: "result",
-                width: 110,
+                width: 136,
+                minWidth: 128,
                 render: (_: unknown, row: QuarantineRecordRow) =>
-                  row.abnormalCount ? <Tag color={tagColors.status.warning}>{row.abnormalCount} 项阳性/可疑</Tag> : "—",
+                  row.abnormalCount ? (
+                    <Tag className="quarantine-result-hint" color={tagColors.status.warning}>
+                      {row.abnormalCount} 项阳性/可疑
+                    </Tag>
+                  ) : (
+                    "—"
+                  ),
               },
             ]),
         {
           title: "供应商",
-          width: 200,
-          render: (_, row) => <Typography.Text>{row.suppliers.join("、") || "—"}</Typography.Text>,
+          key: "suppliers",
+          width: 144,
+          render: (_, row) =>
+            mobile ? row.suppliers.join("、") || "—" : <CellText text={row.suppliers.join("、") || "—"} />,
         },
         {
           title: reports ? "出具时间" : "最近更新",
           dataIndex: "updatedAt",
-          width: 170,
+          width: 168,
           render: (value: string) => value?.replace("T", " ").slice(0, 19),
         },
         {
           title: "操作",
           key: "actions",
           fixed: "right",
-          width: 120,
+          width: reports ? 104 : 128,
+          minWidth: reports ? 104 : 128,
           render: (_, row) => (
             <Button
+              size="small"
+              color="primary"
+              variant="filled"
               disabled={retained.blocked}
               onClick={() => {
                 if (reports) onOpen(row.batchId, row.testId, row.id);
@@ -170,17 +269,22 @@ export function RecordWorklist({
     <>
       <CommandBar
         title={title}
+        description={description}
         ariaLabel={reports ? "报告台账操作" : "检测记录列表操作"}
         context={
-          <>
-            {description ? <HelpPopover label={`${title}说明`}>{description}</HelpPopover> : null}
-            <Space wrap>
-              <Typography.Text strong>
-                <Typography.Text type="secondary">{retained.data?.page.total ?? "—"} 条</Typography.Text>
-              </Typography.Text>
-              <ListRefreshStatus active={query.isFetching && !query.isPending} />
+          retained.data && (
+            <Space wrap aria-live="polite">
+              <Tag>
+                {retained.retained ? "上次结果" : filtered ? "当前筛选" : "共"} {retained.data.page.total} 条
+              </Tag>
+              {!reports && !mobile && (
+                <>
+                  <Tag color={quarantineTestStateColor("draft")}>草稿 {retained.data.summary.draft}</Tag>
+                  <Tag color={tagColors.status.success}>已出具 {retained.data.summary.issued}</Tag>
+                </>
+              )}
             </Space>
-          </>
+          )
         }
         filters={
           <div className="quarantine-filter-grid">
@@ -188,7 +292,7 @@ export function RecordWorklist({
               aria-label="搜索检测记录"
               value={search}
               onChange={setSearch}
-              className="quarantine-filter-wide"
+              className="quarantine-filter-wide quarantine-search"
               placeholder={reports ? "报告号、批次、供应商或课题组" : "批次、供应商或课题组"}
               allowClear
               onSearch={(value) => set("search", value)}
@@ -208,6 +312,7 @@ export function RecordWorklist({
             {(!method || method === "elisa") && (
               <Select
                 aria-label="检测方法筛选"
+                className="quarantine-method-select"
                 value={filters.method}
                 options={[
                   { value: method ?? "", label: method === "elisa" ? "全部ELISA" : "全部检测方法" },
@@ -218,15 +323,7 @@ export function RecordWorklist({
                 onChange={(value) => set("method", value)}
               />
             )}
-            <QuarantineDateRange
-              label="检测日期"
-              from={filters.dateFrom}
-              to={filters.dateTo}
-              onChange={(dateFrom, dateTo) => {
-                setFilters((current) => ({ ...current, dateFrom, dateTo }));
-                setPage(1);
-              }}
-            />
+            <QuarantineDateRange label="检测日期" from={filters.dateFrom} to={filters.dateTo} onChange={setDates} />
           </div>
         }
         primaryAction={
@@ -246,7 +343,7 @@ export function RecordWorklist({
           },
         ]}
       />
-      {!reports && (
+      {mobile && !reports && (
         <Space wrap>
           <Tag>当前筛选 {retained.data?.summary.total ?? "—"} 条</Tag>
           <Tag color={quarantineTestStateColor("draft")}>草稿 {retained.data?.summary.draft ?? "—"}</Tag>
@@ -255,6 +352,7 @@ export function RecordWorklist({
       )}
       {query.error && (
         <Alert
+          showIcon
           type="error"
           title={retained.data ? `${query.error.message}，暂显示上次结果` : query.error.message}
           action={
@@ -264,15 +362,7 @@ export function RecordWorklist({
           }
         />
       )}
-      {retained.loading ? (
-        <PageSkeleton embedded label="检测记录" variant="table" />
-      ) : retained.data ? (
-        mobile ? (
-          records
-        ) : (
-          <Card size="small">{records}</Card>
-        )
-      ) : null}
+      {retained.loading ? <PageSkeleton embedded label="检测记录" variant="table" /> : records}
     </>
   );
 }

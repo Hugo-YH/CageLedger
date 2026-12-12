@@ -41,7 +41,7 @@ export function IntakeEditorDialog({
               关闭
             </ActionButton>
           </div>
-          <div className="modal-shell-body">
+          <div className="modal-shell-body" data-feature="intake">
             {roomFeedback}
             {mergeFeedback}
             {editor.editRead.target ? (

@@ -1,9 +1,12 @@
-import { QuarantineTable as Table, QuarantineDateRange } from "./QuarantineLayout";
+import { QuarantineList, QuarantineDateRange } from "./QuarantineLayout";
+import { CellText } from "../../components/ui/CellText";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
-import { CommandBar, ListRefreshStatus } from "../../components/ui";
+import { CommandBar } from "../../components/ui";
 import { useState } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { ResponsivePagination as Pagination } from "../../components/ui/ResponsivePagination";
@@ -21,11 +24,27 @@ import {
 } from "../../api/quarantine";
 import { methodLabels } from "./shared";
 
+const optionalColumns = {
+  intakeCount: "到货批次数",
+  batchCount: "检疫次数",
+  poolCount: "混样数",
+  portionCount: "原始份数",
+  normal: "无异常",
+};
+const resultOptions = [
+  { value: "confirmed", label: "确认异常" },
+  { value: "pending", label: "异常混样待确认" },
+  { value: "resolved", label: "异常混样已复检" },
+  { value: "normal", label: "抽检无异常" },
+  { value: "incomplete", label: "未完成" },
+];
+
 function historyKey(row: SupplierHistorySummary) {
   return `${row.supplier}-${row.method}-${row.retest}`;
 }
 
 export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, testId: string) => void }) {
+  const mobile = useIsMobileLayout();
   const [filters, setFilters] = useWorkspaceMemory<Record<string, string>>("supplier-history:filters", {
     dateType: "arrival",
   });
@@ -45,6 +64,11 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
     setPage(1);
     setExpanded({});
   };
+  const setDates = (dateFrom: string, dateTo: string) => {
+    setFilters((current) => ({ ...current, dateFrom, dateTo }));
+    setPage(1);
+    setExpanded({});
+  };
   useWorkspaceListScroll(
     "supplier-history",
     page,
@@ -57,10 +81,18 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
       <CommandBar
         title="供应商历史"
         ariaLabel="供应商历史查询"
+        context={
+          retained.data && (
+            <Tag>
+              {retained.retained ? "上次结果" : ""}共 {retained.data.page.total} 组
+            </Tag>
+          )
+        }
         filters={
-          <div className="quarantine-filter-grid">
+          <div className="quarantine-filter-grid quarantine-history-filters">
             <ResponsiveSearch
               aria-label="查询供应商"
+              className="quarantine-search"
               value={supplier}
               onChange={setSupplier}
               placeholder="供应商"
@@ -80,14 +112,11 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
               label="供应商历史日期"
               from={filters.dateFrom}
               to={filters.dateTo}
-              onChange={(dateFrom, dateTo) => {
-                setFilters((current) => ({ ...current, dateFrom, dateTo }));
-                setPage(1);
-                setExpanded({});
-              }}
+              onChange={setDates}
             />
             <ResponsiveSearch
               aria-label="历史动物种类"
+              className="quarantine-search"
               value={species}
               onChange={setSpecies}
               placeholder="动物种类"
@@ -96,6 +125,7 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
             />
             <Select
               aria-label="历史检测方法"
+              className="quarantine-method-select"
               placeholder="全部方法"
               allowClear
               value={filters.method || undefined}
@@ -104,27 +134,25 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
             />
             <Select
               aria-label="历史检测结果"
+              className="quarantine-method-select"
               placeholder="全部结果"
               allowClear
               value={filters.result || undefined}
-              options={[
-                { value: "confirmed", label: "确认异常" },
-                { value: "pending", label: "异常混样待确认" },
-                { value: "resolved", label: "异常混样已复检" },
-                { value: "normal", label: "抽检无异常" },
-                { value: "incomplete", label: "未完成" },
-              ]}
+              options={resultOptions}
               onChange={(v) => set("result", v ?? "")}
             />
           </div>
         }
       />
       <Alert
+        showIcon
+        role="note"
         type="info"
         title="各方法分别统计混样数和原始份数，不合计为动物数量。跨供应商混样计入各涉及供应商，明细标注共享混样；初检和复检分别展示。"
       />
       {query.error && (
         <Alert
+          showIcon
           type="error"
           title={retained.data ? `${query.error.message}，暂显示上次结果` : query.error.message}
           action={
@@ -134,11 +162,52 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
           }
         />
       )}
-      <ListRefreshStatus active={query.isFetching && !query.isPending} />
       {retained.loading ? (
         <PageSkeleton embedded label="供应商历史" variant="table" />
       ) : retained.data ? (
-        <Table
+        <QuarantineList<SupplierHistorySummary>
+          listKey="supplier-history"
+          label="供应商历史分组"
+          optionalColumns={optionalColumns}
+          hint="按供应商、检测方法及初复检分组，展开可查看明细"
+          refreshing={query.isFetching}
+          applied={{
+            supplier: {
+              label: "供应商",
+              value: filters.supplier,
+              clear: () => {
+                setSupplier("");
+                set("supplier", "");
+              },
+            },
+            species: {
+              label: "动物种类",
+              value: filters.species,
+              clear: () => {
+                setSpecies("");
+                set("species", "");
+              },
+            },
+            method: {
+              label: "检测方法",
+              value: Object.entries(methodLabels).find(([key]) => key === filters.method)?.[1],
+              clear: () => set("method", ""),
+            },
+            result: {
+              label: "检测结果",
+              value: resultOptions.find((option) => option.value === filters.result)?.label,
+              clear: () => set("result", ""),
+            },
+            dates: {
+              label: filters.dateType === "test" ? "检测日期" : "到货日期",
+              value:
+                filters.dateFrom || filters.dateTo
+                  ? `${filters.dateFrom || "不限"} 至 ${filters.dateTo || "不限"}`
+                  : "",
+              clear: () => setDates("", ""),
+            },
+          }}
+          locale={{ emptyText: <EmptyState title="暂无匹配的供应商历史" detail="可调整日期范围或检测条件。" /> }}
           rowKey={historyKey}
           aria-busy={query.isFetching}
           dataSource={retained.data?.items ?? []}
@@ -154,20 +223,29 @@ export function SupplierHistoryView({ onOpen }: { onOpen: (batchId: string, test
             showSizeChanger: false,
           }}
           columns={[
-            { title: "供应商", dataIndex: "supplier" },
-            { title: "方法", render: (_, r) => methodLabels[r.method] },
-            { title: "阶段", render: (_, r) => (r.retest ? "复检" : "初检") },
-            { title: "到货批次数", dataIndex: "intakeCount" },
-            { title: "检疫次数", dataIndex: "batchCount" },
-            { title: "混样数", dataIndex: "poolCount" },
-            { title: "原始份数", dataIndex: "portionCount" },
-            { title: "确认异常", dataIndex: "confirmed" },
-            { title: "待确认", dataIndex: "pending" },
-            { title: "异常混样已复检", dataIndex: "resolved" },
-            { title: "无异常", dataIndex: "normal" },
-            { title: "未完成", dataIndex: "incomplete" },
+            {
+              title: "供应商",
+              dataIndex: "supplier",
+              width: 168,
+              fixed: mobile ? undefined : "left",
+              minWidth: 120,
+              render: (value: string) => (mobile ? value : <CellText text={value || "—"} />),
+            },
+            { title: "方法", key: "method", width: 168, render: (_, r) => methodLabels[r.method] },
+            { title: "阶段", key: "stage", width: 80, render: (_, r) => (r.retest ? "复检" : "初检") },
+            { title: "到货批次数", dataIndex: "intakeCount", width: 104, align: "right" },
+            { title: "检疫次数", dataIndex: "batchCount", width: 96, align: "right" },
+            { title: "混样数", dataIndex: "poolCount", width: 80, align: "right" },
+            { title: "原始份数", dataIndex: "portionCount", width: 96, align: "right" },
+            { title: "确认异常", dataIndex: "confirmed", width: 96, align: "right" },
+            { title: "待确认", dataIndex: "pending", width: 80, align: "right" },
+            { title: "异常混样已复检", dataIndex: "resolved", width: 136, align: "right" },
+            { title: "无异常", dataIndex: "normal", width: 80, align: "right" },
+            { title: "未完成", dataIndex: "incomplete", width: 80, align: "right" },
           ]}
           expandable={{
+            fixed: !mobile,
+            columnWidth: 48,
             expandedRowKeys: Object.keys(expanded),
             onExpandedRowsChange: (keys) =>
               setExpanded((current) =>

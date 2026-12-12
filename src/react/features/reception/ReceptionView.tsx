@@ -3,6 +3,7 @@ import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Alert, Card, Collapse, Flex, Space, Tag, Typography, type TableProps } from "antd";
+import type { ColumnType } from "antd/es/table";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import type {
@@ -14,6 +15,8 @@ import type {
   ReceptionSortKey,
 } from "../../../contracts/reception";
 import { CellText } from "../../components/ui/CellText";
+import { ListViewControls } from "../../components/ui/ListViewControls";
+import { useListPresentation } from "../../components/ui/useListPresentation";
 import { ProjectPeopleCopyButton, ProjectPeopleCopyProvider } from "../../components/ProjectPeopleCopyButton";
 import { formatPersonNames } from "../../../domain/personNames";
 import { abbreviateSupplier, normalizeIntakeOrderIdentifiers } from "../../../domain/intake";
@@ -42,17 +45,27 @@ import { ReceptionCertificateSourceModal } from "./ReceptionCertificateSourceMod
 const selectionLimit = 200;
 const emptyFilterValues: string[] = [];
 const columnDefinitions: Array<{ key: ReceptionSortKey; label: string; width: number }> = [
-  { key: "receiptDate", label: "接收日期", width: 150 },
-  { key: "purchaseOrderNo", label: "采购单号", width: 160 },
-  { key: "batchNo", label: "批次编号", width: 160 },
-  { key: "iacuc", label: "IACUC编号", width: 160 },
-  { key: "pi", label: "项目负责人", width: 120 },
-  { key: "owner", label: "实验负责人", width: 120 },
-  { key: "quantity", label: "预约数量", width: 110 },
-  { key: "roomName", label: "房间", width: 100 },
-  { key: "supplier", label: "购买单位", width: 160 },
+  { key: "receiptDate", label: "接收日期", width: 128 },
+  { key: "batchNo", label: "批次编号", width: 168 },
+  { key: "quantity", label: "预约数量", width: 104 },
+  { key: "iacuc", label: "IACUC编号", width: 128 },
+  { key: "pi", label: "项目负责人", width: 132 },
+  { key: "owner", label: "实验负责人", width: 132 },
   { key: "projectMatched", label: "项目匹配", width: 120 },
+  { key: "roomName", label: "房间", width: 96 },
+  { key: "supplier", label: "购买单位", width: 144 },
+  { key: "purchaseOrderNo", label: "采购单号", width: 168 },
 ];
+const labels = Object.fromEntries(columnDefinitions.map(({ key, label }) => [key, label]));
+const optionalColumns = {
+  pi: labels.pi,
+  owner: labels.owner,
+  roomName: labels.roomName,
+  supplier: labels.supplier,
+  purchaseOrderNo: labels.purchaseOrderNo,
+  strain: "品系",
+};
+const projectLabels: Record<string, string> = { true: "已匹配", false: "未匹配" };
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -67,6 +80,10 @@ export function ReceptionView() {
   const [sortKey, setSortKey] = useWorkspaceMemory<ReceptionSortKey>("reception-list:sortKey", "receiptDate");
   const [sortDir, setSortDir] = useWorkspaceMemory<"asc" | "desc">("reception-list:sortDir", "desc");
   const [columnFilters, setColumnFilters] = useWorkspaceMemory<Record<string, string[]>>("reception-list:filters", {});
+  const presentation = useListPresentation("reception-list", optionalColumns, columnFilters, {
+    key: sortKey,
+    dir: sortDir,
+  });
   const [selected, setSelected] = useState<ReceptionRecord[]>([]);
   const [selectionVersion, setSelectionVersion] = useState("");
   const [exportRequest, setExportRequest] = useState<ReceptionExportRequest | null>(null);
@@ -99,7 +116,7 @@ export function ReceptionView() {
   const selectionBlocked = retained.blocked || (selected.length > 0 && selectionVersion !== applicationVersion);
   const selectedIds = new Set(selected.map((item) => item.id));
   const allPageSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id));
-  const pageSelected = items.some((item) => selectedIds.has(item.id));
+  const pageSelected = items.filter((item) => selectedIds.has(item.id)).length;
 
   function updateSelection(next: ReceptionRecord[]) {
     if (selectionBlocked) return;
@@ -112,7 +129,6 @@ export function ReceptionView() {
   }
 
   function applyFilter(key: ReceptionFilterColumn, values: string[]) {
-    clearSelection();
     setColumnFilters((current) => {
       const next = { ...current };
       if (values.length) next[key] = values;
@@ -142,16 +158,45 @@ export function ReceptionView() {
     }
   }
 
+  const registrationStatus: ColumnType<ReceptionRecord> = {
+    key: "registrationStatus",
+    title: "合格证状态",
+    width: 148,
+    minWidth: 120,
+    render: (_, item) => (
+      <Space orientation="vertical" size={0}>
+        <Tag
+          color={
+            item.registrationStatus === "confirmed" ? "green" : item.registrationStatus === "stale" ? "gold" : undefined
+          }
+        >
+          {item.registrationStatus === "confirmed"
+            ? "已确认登记"
+            : item.registrationStatus === "stale"
+              ? "待重新核对"
+              : "未确认登记"}
+        </Tag>
+        <Space wrap size={8}>
+          <Typography.Text type="secondary">{item.certificateCount ?? 0} 份原件</Typography.Text>
+          {(item.registrationStatus === "confirmed" || item.registrationStatus === "stale") &&
+          item.registeredQuantity != null ? (
+            <Typography.Text>登记 {item.registeredQuantity} 只</Typography.Text>
+          ) : null}
+        </Space>
+      </Space>
+    ),
+  };
   const columns: TableProps<ReceptionRecord>["columns"] = [
     {
       key: "selection",
       fixed: "left",
       width: 48,
+      minWidth: 48,
       title: (
         <SelectionCheckbox
           aria-label="全选当前页"
           checked={allPageSelected}
-          indeterminate={pageSelected && !allPageSelected}
+          indeterminate={pageSelected > 0 && !allPageSelected}
           disabled={selectionBlocked || !items.length}
           onChange={() =>
             updateSelection(
@@ -173,95 +218,77 @@ export function ReceptionView() {
         />
       ),
     },
-    ...columnDefinitions.map(({ key, label, width }) => ({
-      key,
-      width,
-      align: key === "quantity" ? ("right" as const) : undefined,
-      title: (
-        <ReceptionColumnTitle
-          column={key}
-          label={label}
-          params={params}
-          onFilter={(values) => {
-            if (key !== "quantity") applyFilter(key, values);
-          }}
-          onSort={() => {
-            setSortKey(key);
-            setSortDir(sortKey === key && sortDir === "asc" ? "desc" : "asc");
-            setOffset(0);
-          }}
-        />
-      ),
-      render: (_: unknown, item: ReceptionRecord) => {
-        if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={retained.blocked} />;
-        if (key === "projectMatched")
-          return <Tag color={item.projectMatched ? "green" : "gold"}>{item.projectMatched ? "已匹配" : "未匹配"}</Tag>;
-        if (key === "receiptDate")
-          return item.receiptDateSource === "original" ? (
-            <Space orientation="vertical" size={0}>
-              <span>{item.receiptDates.join("、") || "—"}</span>
-              <Tag color="gold">原记录，待确认</Tag>
-            </Space>
-          ) : (
-            item.receiptDates.join("、") || "—"
-          );
-        const value =
-          key === "purchaseOrderNo" || key === "orderNo" ? normalizeIntakeOrderIdentifiers(item)[key] : item[key];
-        const text =
-          key === "supplier"
-            ? abbreviateSupplier(String(value || ""))
-            : key === "pi"
-              ? formatPersonNames(String(value || ""))
-              : value;
-        const displayText = String(
-          text === "" || text == null ? (key === "purchaseOrderNo" || key === "orderNo" ? "-" : "—") : text,
-        );
-        return (
-          <CellText
-            text={displayText}
-            fullText={key === "supplier" && value ? String(value) : displayText}
-            copyable={Boolean(value) && ["purchaseOrderNo", "orderNo", "batchNo", "iacuc"].includes(key)}
+    ...columnDefinitions.flatMap(({ key, label, width }) => [
+      ...(key === "quantity" ? [registrationStatus] : []),
+      {
+        key,
+        width,
+        minWidth: key === "quantity" ? 96 : Math.min(width, 56 + label.length * 14),
+        align: key === "quantity" ? ("right" as const) : undefined,
+        title: (
+          <ReceptionColumnTitle
+            column={key}
+            label={label}
+            params={params}
+            onFilter={(values) => {
+              if (key !== "quantity") applyFilter(key, values);
+            }}
+            onSort={() => {
+              setSortKey(key);
+              setSortDir(sortKey === key && sortDir === "asc" ? "desc" : "asc");
+              setOffset(0);
+            }}
           />
-        );
+        ),
+        render: (_: unknown, item: ReceptionRecord) => {
+          if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={retained.blocked} />;
+          if (key === "projectMatched")
+            return (
+              <Tag color={item.projectMatched ? "green" : "gold"}>{item.projectMatched ? "已匹配" : "未匹配"}</Tag>
+            );
+          if (key === "receiptDate")
+            return item.receiptDateSource === "original" ? (
+              <Space orientation="vertical" size={0}>
+                <span>{item.receiptDates.join("、") || "—"}</span>
+                <Tag color="gold">原记录，待确认</Tag>
+              </Space>
+            ) : (
+              item.receiptDates.join("、") || "—"
+            );
+          const value =
+            key === "purchaseOrderNo" || key === "orderNo" ? normalizeIntakeOrderIdentifiers(item)[key] : item[key];
+          const text =
+            key === "supplier"
+              ? abbreviateSupplier(String(value || ""))
+              : key === "pi"
+                ? formatPersonNames(String(value || ""))
+                : value;
+          const displayText = String(
+            text === "" || text == null ? (key === "purchaseOrderNo" || key === "orderNo" ? "-" : "—") : text,
+          );
+          return (
+            <CellText
+              text={displayText}
+              fullText={key === "supplier" && value ? String(value) : displayText}
+              copyable={Boolean(value) && ["purchaseOrderNo", "orderNo", "batchNo", "iacuc"].includes(key)}
+            />
+          );
+        },
       },
-    })),
-    { key: "strain", title: "品系", dataIndex: "strain", width: 160, render: (value: string) => value || "—" },
+    ]),
     {
-      key: "registrationStatus",
-      title: "合格证状态",
-      width: 210,
-      render: (_, item) => (
-        <Space orientation="vertical" size={0}>
-          <Space size={4} wrap>
-            <Tag
-              color={
-                item.registrationStatus === "confirmed"
-                  ? "green"
-                  : item.registrationStatus === "stale"
-                    ? "gold"
-                    : undefined
-              }
-            >
-              {item.registrationStatus === "confirmed"
-                ? "已确认登记"
-                : item.registrationStatus === "stale"
-                  ? "待重新核对"
-                  : "未确认登记"}
-            </Tag>
-            {(item.registrationStatus === "confirmed" || item.registrationStatus === "stale") &&
-            item.registeredQuantity != null ? (
-              <Typography.Text>登记 {item.registeredQuantity} 只</Typography.Text>
-            ) : null}
-          </Space>
-          <Typography.Text type="secondary">{item.certificateCount ?? 0} 份原件</Typography.Text>
-        </Space>
-      ),
+      key: "strain",
+      title: "品系",
+      dataIndex: "strain",
+      width: 160,
+      render: (value: string) => (isMobile ? value || "—" : <CellText text={value || "—"} />),
     },
     {
       key: "actions",
       title: "操作",
       fixed: "right",
       width: 120,
+      minWidth: 112,
       render: (_, item) => {
         const confirmed = item.registrationStatus === "confirmed";
         const needsReview = item.registrationStatus === "stale";
@@ -311,11 +338,14 @@ export function ReceptionView() {
       <CommandBar
         ariaLabel="接收列表操作"
         title="接收列表"
+        sticky="selection"
         description={`仅展示已接收批次${isMobile ? `，每次最多选择 ${selectionLimit} 个` : ""}。项目和负责人按 IACUC 匹配动物实验申请汇总表；导出预填内容需要人工核对。`}
         context={
-          <Typography.Text type="secondary">
-            共 {page.total} 个批次{!isMobile ? ` · 每次最多选择 ${selectionLimit} 个` : ""}
-          </Typography.Text>
+          data ? (
+            <Tag>
+              {retained.retained ? "上次结果" : ""}共 {page.total} 个批次
+            </Tag>
+          ) : null
         }
         selection={{ count: selected.length, onClear: clearSelection, pending: revertStatus.isPending }}
         responsiveActions={[
@@ -340,11 +370,10 @@ export function ReceptionView() {
           },
         ]}
         actions={
-          Object.keys(columnFilters).length ? (
+          isMobile && Object.keys(columnFilters).length ? (
             <Button
               icon={<ActionIcon name="clear" />}
               onClick={() => {
-                clearSelection();
                 setColumnFilters({});
                 setOffset(0);
               }}
@@ -403,24 +432,53 @@ export function ReceptionView() {
               />
             )
           ) : (
-            <Card className="reception-list-card">
+            <Card className="reception-list-card" classNames={{ body: "reception-list-body" }}>
               <Flex gap={16} vertical>
                 <div
                   aria-label="接收批次列表"
                   aria-busy={query.isFetching}
-                  className="ant-table-region"
+                  className="reception-table-region"
                   role="region"
                   tabIndex={0}
                 >
+                  {!isMobile && (
+                    <ListViewControls
+                      filters={columnFilters}
+                      labels={labels}
+                      clearLabel="清空筛选"
+                      valueLabels={Object.fromEntries(
+                        Object.keys(columnFilters).map((key) => [
+                          key,
+                          key === "projectMatched" ? projectLabels : { "": "未填写" },
+                        ]),
+                      )}
+                      density={presentation.density}
+                      onDensity={presentation.setDensity}
+                      presentation={presentation}
+                      refreshing={query.isFetching}
+                      onFiltersChange={(next) => {
+                        setColumnFilters(next);
+                        setOffset(0);
+                      }}
+                      scope={
+                        <Typography.Text type="secondary" role="status">
+                          本页已选 {pageSelected}/{items.length} · 每次最多选择 {selectionLimit} 个
+                        </Typography.Text>
+                      }
+                    />
+                  )}
                   <ProjectPeopleCopyProvider>
                     <DataTable<ReceptionRecord>
+                      size={presentation.density}
+                      presentation={presentation}
+                      rowClassName={(item) => (selectedIds.has(item.id) ? "reception-selected-row" : "")}
                       columns={columns}
                       dataSource={items}
                       rowKey="id"
                       resizeKey="reception-list"
                       mobileSummary={["batchNo", "registrationStatus", "receiptDate", "pi", "quantity"]}
                       pagination={false}
-                      refreshing={query.isFetching}
+                      refreshing={isMobile ? query.isFetching : undefined}
                       locale={{
                         emptyText: (
                           <EmptyState
@@ -434,7 +492,8 @@ export function ReceptionView() {
                 </div>
                 <Flex align="center" className="reception-list-pagination" gap={12} justify="space-between" wrap>
                   <Typography.Text className="reception-page-summary" type="secondary">
-                    共 {page.total} 个批次，已选择 {selected.length} 个
+                    {items.length ? `第 ${page.offset + 1}–${page.offset + items.length} 条，` : ""}共 {page.total}{" "}
+                    个批次
                   </Typography.Text>
                   <Pagination
                     current={Math.floor(page.offset / page.limit) + 1}
@@ -528,7 +587,9 @@ function ReceptionColumnTitle({
       options={(options.data?.items ?? []).map((option) =>
         column === "purchaseOrderNo"
           ? { ...option, label: normalizeIntakeOrderIdentifiers({ purchaseOrderNo: option.label }).purchaseOrderNo }
-          : option,
+          : column === "projectMatched"
+            ? { ...option, label: projectLabels[option.value] ?? option.label }
+            : option,
       )}
       dateHierarchy={column === "receiptDate" ? "day" : undefined}
       filterable={filterable}

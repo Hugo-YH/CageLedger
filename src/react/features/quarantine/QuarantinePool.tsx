@@ -1,9 +1,10 @@
-import { QuarantineTable as Table } from "./QuarantineLayout";
+import { QuarantineList } from "./QuarantineLayout";
+import { CellText } from "../../components/ui/CellText";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { formatPersonNames } from "../../../domain/personNames";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { PageSkeleton } from "../../components/PageSkeleton";
-import { CommandBar, HelpPopover, ListRefreshStatus } from "../../components/ui";
+import { CommandBar, HelpPopover } from "../../components/ui";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useSelectionScope } from "../../hooks/useSelectionScope";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
@@ -21,6 +22,8 @@ import { useRetainedListData } from "../../hooks/useRetainedListData";
 import { useWorkspaceListScroll, useWorkspaceMemory } from "../../state/workspaceMemory";
 import { quarantineSourcesPath, useQuarantineSources } from "../../api/quarantine";
 import { intakeSource, quarantineReceiptDate, quarantineStatusColor } from "./shared";
+
+const optionalColumns = { supplier: "供应商", strain: "品系", species: "种类", pi: "课题组" };
 
 export function QuarantinePool({
   onCreate,
@@ -101,7 +104,11 @@ export function QuarantinePool({
               <HelpPopover label="检疫批次说明">登记覆盖来源、跟踪检测进展并确认整批检疫完成。</HelpPopover>
             )}
             <Space size={4}>
-              {!isMobile && <span>待检疫动物</span>}
+              {!isMobile && retained.data && (
+                <Tag>
+                  {retained.retained ? "上次结果" : ""}共 {retained.data.page.total} 条
+                </Tag>
+              )}
               <HelpPopover label="待检疫动物说明">
                 日期按最早实际接收记录筛选，无实收日期的旧记录会注明。勾选覆盖动物建立检疫批次，再登记实际抽样；确认完成后，未直接采样的覆盖动物也统一标记已检疫。
               </HelpPopover>
@@ -113,7 +120,7 @@ export function QuarantinePool({
           <div className="quarantine-filter-grid">
             <Select
               aria-label="检疫池范围"
-              className="quarantine-filter-wide"
+              className="quarantine-filter-wide quarantine-pool-range"
               value={state}
               options={[
                 { value: "pending", label: "待检疫" },
@@ -155,7 +162,8 @@ export function QuarantinePool({
               <>
                 <DatePicker
                   aria-label="检疫池接收起始日期"
-
+                  placeholder="接收起始日期"
+                  maxDate={to ? dayjs(to) : undefined}
                   value={from ? dayjs(from) : null}
                   onChange={(v) => {
                     setFrom(v?.format("YYYY-MM-DD") ?? "");
@@ -164,7 +172,8 @@ export function QuarantinePool({
                 />
                 <DatePicker
                   aria-label="检疫池接收结束日期"
-
+                  placeholder="接收结束日期"
+                  minDate={from ? dayjs(from) : undefined}
                   value={to ? dayjs(to) : null}
                   onChange={(v) => {
                     setTo(v?.format("YYYY-MM-DD") ?? "");
@@ -206,6 +215,7 @@ export function QuarantinePool({
       />
       {query.error && (
         <Alert
+          showIcon
           type="error"
           title={retained.data ? `${query.error.message}，暂显示上次结果` : query.error.message}
           action={
@@ -215,11 +225,41 @@ export function QuarantinePool({
           }
         />
       )}
-      <ListRefreshStatus active={query.isFetching && !query.isPending} />
       {retained.loading ? (
         <PageSkeleton embedded label="待检疫列表" variant="table" />
       ) : retained.data ? (
-        <Table<QuarantineIntakeSource>
+        <QuarantineList<QuarantineIntakeSource>
+          listKey="quarantine-pool"
+          label="待检疫动物列表"
+          optionalColumns={optionalColumns}
+          refreshing={query.isFetching}
+          hint="勾选待检疫的到货批次，可跨页选择"
+          scope={
+            !retained.blocked && (
+              <span role="status">
+                本页已选 {count}/{eligible.length} 条可选记录
+              </span>
+            )
+          }
+          applied={{
+            state: {
+              label: "范围",
+              value: state === "all" ? "全部已接收动物" : "",
+              clear: () => {
+                setState("pending");
+                setPage(1);
+              },
+            },
+            receiptDate: {
+              label: "接收日期",
+              value: from || to ? `${from || "不限"} 至 ${to || "不限"}` : "",
+              clear: () => {
+                setFrom("");
+                setTo("");
+                setPage(1);
+              },
+            },
+          }}
           mobileSummary={["batchNo", "state", "receiptDate", "quantity", "pi", "batches"]}
           rowKey="id"
           size="small"
@@ -234,9 +274,12 @@ export function QuarantinePool({
               ? undefined
               : {
                   selectedRowKeys: selected.map((s) => s.id),
+                  columnWidth: 48,
+                  fixed: true,
                   preserveSelectedRowKeys: true,
                   onChange: (_, rows) => setSelected(rows),
-                  getCheckboxProps: (s) => ({ disabled: isDisabled(s) }),
+                  getTitleCheckboxProps: () => ({ "aria-label": "全选当前页待检疫动物" }),
+                  getCheckboxProps: (s) => ({ disabled: isDisabled(s), "aria-label": `选择${s.batchNo || s.id}` }),
                 }
           }
           pagination={{
@@ -251,27 +294,68 @@ export function QuarantinePool({
             {
               title: "接收日期",
               key: "receiptDate",
+              width: 144,
+              minWidth: 112,
               render: (_, item) => quarantineReceiptDate(item.receiptDate ?? item.intakeDate, item.receiptDateSource),
             },
-            { title: "到货批次", dataIndex: "batchNo" },
-            { title: "供应商", dataIndex: "supplier" },
-            { title: "品系", render: (_, s) => s.strainStandard || s.strainRaw || "—" },
-            { title: "种类", render: (_, s) => speciesLabel(s.species) || "—" },
-            { title: "数量", dataIndex: "quantity" },
-            { title: "课题组", dataIndex: "pi", render: (value: string) => formatPersonNames(value) },
+            {
+              title: "到货批次",
+              dataIndex: "batchNo",
+              width: 168,
+              render: (value: string) =>
+                isMobile ? value : <CellText text={value || "—"} copyable={Boolean(value)} />,
+            },
             {
               title: "检疫状态",
               key: "state",
+              width: 104,
+              minWidth: 96,
               render: (_, s) => <Tag color={quarantineStatusColor(s.quarantineStatus)}>{s.quarantineStatus}</Tag>,
+            },
+            {
+              title: "数量",
+              dataIndex: "quantity",
+              width: 72,
+              align: "right",
+              render: (value: number | null) => value ?? "—",
+            },
+            { title: "种类", key: "species", width: 80, render: (_, s) => speciesLabel(s.species) || "—" },
+            {
+              title: "品系",
+              key: "strain",
+              width: 104,
+              render: (_, s) =>
+                isMobile ? s.strainStandard || s.strainRaw : <CellText text={s.strainStandard || s.strainRaw || "—"} />,
+            },
+            {
+              title: "课题组",
+              dataIndex: "pi",
+              width: 128,
+              render: (value: string) =>
+                isMobile ? formatPersonNames(value) : <CellText text={formatPersonNames(value) || "—"} />,
+            },
+            {
+              title: "供应商",
+              dataIndex: "supplier",
+              width: 144,
+              render: (value: string) => (isMobile ? value : <CellText text={value || "—"} />),
             },
             {
               title: "关联检疫批次",
               key: "batches",
+              width: 152,
+              minWidth: 128,
               render: (_, s) =>
                 s.quarantineBatches?.length ? (
                   <Space wrap>
                     {s.quarantineBatches?.map((b) => (
-                      <Button key={b.id} disabled={retained.blocked} onClick={() => onOpen(b.id)}>
+                      <Button
+                        key={b.id}
+                        size="small"
+                        className="quarantine-batch-link"
+                        disabled={retained.blocked}
+                        onClick={() => onOpen(b.id)}
+                      >
                         {b.name}
                       </Button>
                     ))}

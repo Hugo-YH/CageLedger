@@ -1,4 +1,7 @@
-import { QuarantineTable as Table, QuarantineTabs as Tabs } from "./QuarantineLayout";
+import { QuarantineList, QuarantineTable as Table, QuarantineTabs as Tabs } from "./QuarantineLayout";
+import { CellText } from "../../components/ui/CellText";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { ResponsiveSearch } from "../../components/ui/ResponsiveSearch";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
@@ -36,9 +39,11 @@ import { BatchEditor } from "./BatchEditor";
 import { TestEditor } from "./TestEditor";
 import { TestDetail } from "./TestDetail";
 import { SupplierHistoryView } from "./SupplierHistory";
-import { emptyTest, methodLabels } from "./shared";
+import { emptyTest, methodLabels, quarantineStatusColor } from "./shared";
 import { PageSkeleton } from "../../components/PageSkeleton";
-import { CommandBar, HelpPopover, ListRefreshStatus, ModalPresence, RowActions } from "../../components/ui";
+import { CommandBar, ListRefreshStatus, ModalPresence, RowActions } from "../../components/ui";
+
+const optionalBatchColumns = { sources: "覆盖来源", methods: "检测类型", conclusion: "最终结论" };
 
 function isAccessDenied(error: unknown) {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
@@ -78,6 +83,7 @@ export function QuarantineView({
   mode: "quarantine-batches" | "quarantine-parasite" | "quarantine-elisa" | "quarantine-pcr" | "quarantine-reports";
 }) {
   const confirm = useResponsiveConfirm();
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const isBatchManagement = mode === "quarantine-batches";
   const isReports = mode === "quarantine-reports";
@@ -142,6 +148,7 @@ export function QuarantineView({
     <>
       {batches.error && (
         <Alert
+          showIcon
           type="error"
           title={batchPage ? `${batches.error.message}，暂显示上次结果` : batches.error.message}
           action={
@@ -151,7 +158,7 @@ export function QuarantineView({
           }
         />
       )}
-      <ListRefreshStatus active={Boolean(batchPage && batches.isFetching)} />
+      {batchPicker && <ListRefreshStatus active={Boolean(batchPage && batches.isFetching)} />}
       {retainedBatches.loading && <PageSkeleton embedded label="检疫批次" variant="table" />}
     </>
   );
@@ -329,7 +336,14 @@ export function QuarantineView({
           {!editor && !batchId && isBatchManagement && (
             <CommandBar
               title={title}
-              context={<HelpPopover label="检疫批次说明">登记覆盖来源、跟踪检测进展并确认整批检疫完成。</HelpPopover>}
+              description="登记覆盖来源、跟踪检测进展并确认整批检疫完成。"
+              context={
+                batchPage && (
+                  <Tag>
+                    {retainedBatches.retained ? "上次结果" : ""}共 {batchPage.page.total} 个批次
+                  </Tag>
+                )
+              }
               ariaLabel={`${title}列表操作`}
               filters={
                 <div className="quarantine-filter-grid quarantine-batch-filter-grid">
@@ -348,6 +362,7 @@ export function QuarantineView({
                   />
                   <ResponsiveSearch
                     aria-label="搜索检疫批次"
+                    className="quarantine-search"
                     value={draftSearch}
                     onChange={setDraftSearch}
                     placeholder="按检疫批次编号搜索"
@@ -374,7 +389,43 @@ export function QuarantineView({
           )}
           {listVisible && isBatchManagement && batchListFeedback}
           {listVisible && isBatchManagement && batchPage ? (
-            <Table
+            <QuarantineList<QuarantineBatch>
+              listKey="quarantine-batch-list"
+              label="检疫批次列表"
+              refreshing={batches.isFetching}
+              optionalColumns={optionalBatchColumns}
+              applied={{
+                state: {
+                  label: "批次状态",
+                  value: batchState && (batchState === "completed" ? "已检疫" : "检疫中"),
+                  clear: () => {
+                    setBatchState("");
+                    setPage(1);
+                  },
+                },
+                name: {
+                  label: "批次编号",
+                  value: search,
+                  clear: () => {
+                    setDraftSearch("");
+                    setSearch("");
+                    setPage(1);
+                  },
+                },
+              }}
+              hint="全部批次 · 检测进度按已出具记录统计"
+              locale={{
+                emptyText: (
+                  <EmptyState
+                    title="暂无匹配的检疫批次"
+                    detail={
+                      search || batchState
+                        ? "可更改批次编号或状态筛选。"
+                        : "在待检疫列表勾选到货批次，或直接新建检疫批次。"
+                    }
+                  />
+                ),
+              }}
               mobileSummary={["name", "state", "sources", "progress"]}
               rowKey="id"
               size="small"
@@ -383,29 +434,60 @@ export function QuarantineView({
               scroll={{ x: 1000 }}
               pagination={batchPagination}
               columns={[
-                { title: "检疫批次", dataIndex: "name" },
-                { title: "覆盖来源", key: "sources", render: (_, b) => b.sources.length },
-                { title: "检疫状态", key: "state", render: (_, b) => (b.completedAt ? "已检疫" : "检疫中") },
+                {
+                  title: "检疫批次",
+                  dataIndex: "name",
+                  width: 152,
+                  minWidth: 112,
+                  render: (name: string) =>
+                    mobile ? name : <CellText text={name} copyable copyLabel="复制检疫批次" />,
+                },
+                { title: "覆盖来源", key: "sources", width: 96, align: "right", render: (_, b) => b.sources.length },
+                {
+                  title: "检疫状态",
+                  key: "state",
+                  width: 104,
+                  minWidth: 88,
+                  render: (_, b) => {
+                    const state = b.completedAt ? "已检疫" : "检疫中";
+                    return <Tag color={quarantineStatusColor(state)}>{state}</Tag>;
+                  },
+                },
                 {
                   title: "检测进度",
                   key: "progress",
+                  width: 152,
+                  minWidth: 128,
                   render: (_, b) => `${b.issuedCount ?? 0} / ${b.recordCount ?? 0} 条已出具`,
                 },
                 {
                   title: "检测类型",
-                  render: (_, b) => (
-                    <Space wrap>
-                      {b.methods?.map((method) => (
-                        <Tag key={method}>{methodLabels[method]}</Tag>
-                      ))}
-                    </Space>
-                  ),
+                  key: "methods",
+                  width: 184,
+                  minWidth: 168,
+                  render: (_, b) =>
+                    b.methods?.length ? (
+                      <Space wrap>
+                        {b.methods?.map((method) => (
+                          <Tag key={method}>{methodLabels[method]}</Tag>
+                        ))}
+                      </Space>
+                    ) : (
+                      "—"
+                    ),
                 },
-                { title: "最终结论", dataIndex: "conclusion" },
+                {
+                  title: "最终结论",
+                  dataIndex: "conclusion",
+                  width: 168,
+                  render: (value: string) => (mobile ? value : <CellText text={value || "—"} />),
+                },
                 {
                   title: "操作",
                   key: "actions",
-                  width: isBatchManagement ? 210 : 130,
+                  width: 184,
+                  minWidth: 184,
+                  fixed: "right",
                   render: (_, b) => (
                     <RowActions
                       ariaLabel={`${b.name}更多操作`}
@@ -424,12 +506,19 @@ export function QuarantineView({
                           : undefined
                       }
                     >
-                      <Button disabled={retainedBatches.blocked} onClick={() => openBatch(b.id)}>
+                      <Button
+                        size="small"
+                        color="primary"
+                        variant="filled"
+                        disabled={retainedBatches.blocked}
+                        onClick={() => openBatch(b.id)}
+                      >
                         {isBatchManagement ? "查看" : isReports ? "查看报告" : "查看检测记录"}
                       </Button>
                       {isBatchManagement && (
                         <>
                           <Button
+                            size="small"
                             disabled={retainedBatches.blocked || Boolean(b.completedAt)}
                             onClick={() => setBatchEditor(b)}
                           >

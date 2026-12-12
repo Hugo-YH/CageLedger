@@ -90,8 +90,10 @@ it("searches batch numbers across bracket styles and applies the original comple
         params={params}
         filters={{}}
         onFilter={onFilter}
+        onFiltersChange={vi.fn()}
         onClearSelection={vi.fn()}
         onToggleAll={vi.fn()}
+        onTogglePage={vi.fn()}
         onToggleItem={vi.fn()}
         onSort={vi.fn()}
         onPrint={vi.fn()}

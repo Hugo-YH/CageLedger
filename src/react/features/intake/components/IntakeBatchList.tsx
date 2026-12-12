@@ -1,14 +1,11 @@
 import { ResponsivePagination as Pagination } from "../../../components/ui/ResponsivePagination";
-import { SelectionCheckbox } from "../../../components/ui/SelectionCheckbox";
-import { formatPersonNames } from "../../../../domain/personNames";
 import { BarChartOutlined } from "@ant-design/icons";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
-import { Alert, Card, Flex, Space, Tag, Typography, type TableProps } from "antd";
+import { Alert, Card, Flex, Space, Tag, Typography } from "antd";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { IntakeBatchListItem, IntakeBatchStatus, IntakeListParams } from "../../../api/contracts";
-import { IntakeColumnTitle } from "./IntakeColumnTitle";
 import { CommandBar, DataTable } from "../../../components/ui";
 import type { ResponsiveAction } from "../../../components/ui/CommandBar";
 import { EmptyState } from "../../../components/ui/EmptyState";
@@ -17,15 +14,26 @@ import {
   intakePurposeLabel,
   isDirectSampling,
   canConfirmIntakeReceipt,
-  normalizeIntakeBatchNo,
-  normalizeIntakeOrderIdentifiers,
 } from "../../../../domain/intake";
 import { IntakeSummaryExport } from "./IntakeSummaryExport";
 import { IntakeStatistics } from "./IntakeStatistics";
 import { intakeBatchSummary } from "../intakeBatchSummary";
-import { CellText } from "../../../components/ui/CellText";
-import { IntakeStatusTag } from "./IntakeStatusTag";
-import { ProjectPeopleCopyButton, ProjectPeopleCopyProvider } from "../../../components/ProjectPeopleCopyButton";
+import { ListViewControls } from "../../../components/ui/ListViewControls";
+import { PageSelection } from "../../../components/ui/PageSelection";
+import { useListPresentation } from "../../../components/ui/useListPresentation";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import { intakeBatchColumns } from "./intakeBatchColumns";
+import { ProjectPeopleCopyProvider } from "../../../components/ProjectPeopleCopyButton";
+
+const optionalColumns = {
+  purchaseOrderNo: "采购单号",
+  supplier: "购买单位",
+  pi: "项目负责人",
+  owner: "实验负责人",
+  strainStandard: "品系",
+  roomName: "房间",
+  cardCount: "笼卡张数",
+};
 
 type IntakeBatchListProps = {
   total: number;
@@ -47,8 +55,9 @@ type IntakeBatchListProps = {
   params: IntakeListParams;
   filters: Record<string, string[]>;
   onClearSelection: () => void;
-  onClearFilters?: () => void;
+  onFiltersChange: (filters: Record<string, string[]>) => void;
   onToggleAll: () => void;
+  onTogglePage: (items: IntakeBatchListItem[], checked: boolean) => void;
   onToggleItem: (item: IntakeBatchListItem, checked: boolean) => void;
   onSort: (key: string) => void;
   onFilter: (key: string, values: string[]) => void;
@@ -72,8 +81,9 @@ export function IntakeBatchList(props: IntakeBatchListProps) {
   const events = useMemo(
     () => ({
       onClearSelection: () => latest.current.onClearSelection(),
-      onClearFilters: () => latest.current.onClearFilters?.(),
+      onFiltersChange: (filters: Record<string, string[]>) => latest.current.onFiltersChange(filters),
       onToggleAll: () => latest.current.onToggleAll(),
+      onTogglePage: (items: IntakeBatchListItem[], checked: boolean) => latest.current.onTogglePage(items, checked),
       onToggleItem: (item: IntakeBatchListItem, checked: boolean) => latest.current.onToggleItem(item, checked),
       onSort: (key: string) => latest.current.onSort(key),
       onFilter: (key: string, values: string[]) => latest.current.onFilter(key, values),
@@ -111,8 +121,9 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   params,
   filters,
   onClearSelection,
-  onClearFilters,
+  onFiltersChange,
   onToggleAll,
+  onTogglePage,
   onToggleItem,
   onSort,
   onFilter,
@@ -125,9 +136,17 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   onPage,
   onPageSize,
 }: IntakeBatchListProps) {
+  const mobile = useIsMobileLayout();
+  const presentation = useListPresentation("intake-batch", optionalColumns, filters, {
+    key: params.sortKey,
+    dir: params.sortDir,
+  });
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [statisticsSnapshot, setStatisticsSnapshot] = useState<IntakeBatchListItem[] | null>(null);
   const selectedIds = useMemo(() => new Set(selectedItems.map((item) => item.id)), [selectedItems]);
+  const pageSelected = items.filter((item) => selectedIds.has(item.id)).length;
+  const receivable = selectedItems.filter(canConfirmIntakeReceipt).length;
+  const prioritizeReceipt = !mobile && receivable > 0 && Boolean(printDisabledReason);
   const revertingItems = selectedItems.filter((item) => item.status === "printed" && !isDirectSampling(item));
   const actionPending = preparingPrint || markingPrinted || markingReceived || revertingPrint;
   const actionBlocked = blocked || actionPending;
@@ -151,7 +170,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
       label: "标记已打印",
       icon: <ActionIcon name="print" />,
       disabled:
-        actionBlocked ||
+        selectionBlocked ||
         !selectedItems.some(
           (item) => !isDirectSampling(item) && (item.status === "pending_print" || item.status === "draft"),
         ),
@@ -167,113 +186,21 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
       onClick: () => onRevertPrint(revertingItems),
     },
   ].filter((action) => action !== false);
-  const columns: TableProps<IntakeBatchListItem>["columns"] = [
-    {
-      key: "selection",
-      width: 44,
-      fixed: "left",
-      title: (
-        <SelectionCheckbox
-          aria-label="全选筛选结果"
-          checked={total > 0 && allFilteredSelected}
-          disabled={blocked || selectingAll || !total}
-          onChange={onToggleAll}
-        />
-      ),
-      render: (_, item) => (
-        <SelectionCheckbox
-          aria-label={`选择 ${item.batchNo}`}
-          checked={selectedIds.has(item.id)}
-          disabled={blocked}
-          onChange={(checked) => onToggleItem(item, checked)}
-        />
-      ),
-    },
-    ...(
-      [
-        { key: "intakeDate", label: "接收日期", width: 108 },
-        { key: "status", label: "状态", width: 82 },
-        { key: "intakePurpose", label: "接收用途", width: 100 },
-        { key: "purchaseOrderNo", label: "采购单号", width: 168 },
-        { key: "batchNo", label: "批次号", width: 260 },
-        { key: "supplier", label: "购买单位", width: 128 },
-        { key: "pi", label: "项目负责人", width: 110 },
-        { key: "owner", label: "实验负责人", width: 110 },
-        { key: "strainStandard", label: "品系", width: 160 },
-        { key: "quantity", label: "数量", width: 64 },
-        { key: "roomName", label: "房间", width: 64 },
-        { key: "cardCount", label: "笼卡", width: 94 },
-      ] as const
-    ).map(({ key, label, width }) => ({
-      key,
-      dataIndex: key === "cardCount" ? "finalCardCount" : key,
-      width,
-      align: key === "quantity" || key === "cardCount" ? ("right" as const) : undefined,
-      title:
-        key === "strainStandard" ? (
-          label
-        ) : (
-          <IntakeColumnTitle
-            column={key}
-            label={label}
-            params={params}
-            values={filters[key] || []}
-            onFilter={(values) => onFilter(key, values)}
-            onSort={() => onSort(key)}
-          />
-        ),
-      render: (_: unknown, item: IntakeBatchListItem) => {
-        if (key === "status") return <IntakeStatusTag status={item.status} />;
-        if (key === "intakePurpose")
-          return (
-            <Tag color={isDirectSampling(item) ? "blue" : undefined}>{intakePurposeLabel(item.intakePurpose)}</Tag>
-          );
-        if (key === "cardCount") return isDirectSampling(item) ? "无需笼卡" : item.finalCardCount;
-        const value =
-          key === "strainStandard"
-            ? item.strainStandard || item.strainRaw
-            : key === "purchaseOrderNo"
-              ? normalizeIntakeOrderIdentifiers(item).purchaseOrderNo
-              : item[key];
-        const text =
-          value == null || value === ""
-            ? key === "intakeDate"
-              ? "待定"
-              : "-"
-            : key === "batchNo"
-              ? normalizeIntakeBatchNo(value)
-              : key === "pi" || key === "owner"
-                ? formatPersonNames(String(value))
-                : String(value);
-        if (key === "owner") {
-          return <ProjectPeopleCopyButton item={item} disabled={blocked} />;
-        }
-        return (
-          <CellText
-            text={text}
-            copyable={text !== "-" && ["batchNo", "purchaseOrderNo", "orderNo", "iacuc"].includes(key)}
-          />
-        );
-      },
-    })),
-    {
-      key: "actions",
-      title: "操作",
-      width: 148,
-      align: "right",
-      fixed: "right",
-      render: (_, item) => (
-        <Space className="table-actions" size={4}>
-          <Button disabled={blocked} onClick={() => onEdit(item)}>
-            编辑
-          </Button>
-          <Button danger disabled={blocked} onClick={() => onDelete(item)}>
-            删除
-          </Button>
-        </Space>
-      ),
-    },
-  ];
+  const columns = intakeBatchColumns({
+    selectedIds,
+    total,
+    allFilteredSelected,
+    selectionBlocked,
+    actionBlocked,
+    filters,
+    params,
+    onToggleAll,
+    onToggleItem,
+    onSort,
+    onFilter,
+    onEdit,
+    onDelete,
+  });
 
   return (
     <ProjectPeopleCopyProvider>
@@ -281,23 +208,32 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
         ariaLabel="待接收批次批量操作"
         title="待接收批次列表"
         sticky="selection"
-        context={<Typography.Text type="secondary">共 {total} 条</Typography.Text>}
+        context={
+          <>
+            <Tag>
+              {blocked ? "上次结果" : ""}共 {total} 条
+            </Tag>
+            {!mobile && selectedItems.length > 0 && (
+              <Typography.Text type="secondary" role="status">
+                可接收 {receivable} 个批次
+              </Typography.Text>
+            )}
+          </>
+        }
         filters={
-          Object.values(filters).some((values) => values.length) ? (
+          mobile && Object.values(filters).some((values) => values.length) ? (
             <Space size={[4, 4]} wrap aria-label="当前筛选条件">
               {Object.entries(filters)
                 .filter(([, values]) => values.length)
                 .map(([key, values]) => (
                   <Tag key={key} closable onClose={() => onFilter(key, [])}>
-                    {intakeFilterLabel(key)}：
+                    {intakeFilterLabels[key] || key}：
                     {values.length > 1 ? `${values.length} 项` : intakeFilterValue(key, values[0])}
                   </Tag>
                 ))}
-              {onClearFilters ? (
-                <Button type="link" size="small" onClick={onClearFilters}>
-                  清空筛选
-                </Button>
-              ) : null}
+              <Button type="link" size="small" onClick={() => onFiltersChange({})}>
+                清空筛选
+              </Button>
             </Space>
           ) : undefined
         }
@@ -312,7 +248,8 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
           selectedItems.length ? (
             <Button
               icon={<ActionIcon name="reserve" />}
-              disabled={actionBlocked || !selectedItems.some(canConfirmIntakeReceipt)}
+              type={prioritizeReceipt ? "primary" : "default"}
+              disabled={selectionBlocked || !receivable}
               loading={markingReceived}
               onClick={() => onReceive(selectedItems)}
             >
@@ -327,7 +264,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
               aria-describedby={printDisabledReason ? "intake-print-disabled-reason" : undefined}
               disabled={selectionBlocked || Boolean(printDisabledReason)}
               loading={preparingPrint || markingPrinted}
-              type="primary"
+              type={prioritizeReceipt ? "default" : "primary"}
               onClick={() => onPrint(selectedItems)}
             >
               {preparingPrint ? "正在准备笼卡…" : "打印笼卡"}
@@ -337,7 +274,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
       />
       <IntakeSummaryExport open={summaryOpen} onClose={() => setSummaryOpen(false)} />
       <IntakeStatistics snapshot={statisticsSnapshot} onClose={() => setStatisticsSnapshot(null)} />
-      <Card className="intake-batch-list-card">
+      <Card className="intake-batch-list-card" classNames={{ body: "intake-list-body" }}>
         {bulkNotice ? (
           <Alert
             className="intake-bulk-feedback"
@@ -352,9 +289,45 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             {printDisabledReason}
           </Typography.Text>
         ) : null}
-        <div aria-busy={refreshing} aria-label="待接收批次列表" className="ant-table-region" role="region" tabIndex={0}>
+        <div
+          aria-busy={refreshing}
+          aria-label="待接收批次列表"
+          className="intake-table-region"
+          role="region"
+          tabIndex={0}
+        >
+          {!mobile && (
+            <ListViewControls
+              presentation={presentation}
+              density={presentation.density}
+              onDensity={presentation.setDensity}
+              refreshing={refreshing}
+              filters={filters}
+              labels={intakeFilterLabels}
+              valueLabels={Object.fromEntries(
+                Object.entries(filters).map(([key, values]) => [
+                  key,
+                  Object.fromEntries(values.map((value) => [value, intakeFilterValue(key, value)])),
+                ]),
+              )}
+              onFiltersChange={onFiltersChange}
+              clearLabel="清空筛选"
+              scope={
+                <PageSelection
+                  total={items.length}
+                  selected={pageSelected}
+                  all={allFilteredSelected && !selectingAll}
+                  disabled={selectionBlocked}
+                  onChange={(checked) => onTogglePage(items, checked)}
+                />
+              }
+            />
+          )}
           <DataTable
-            refreshing={refreshing}
+            presentation={presentation}
+            size={presentation.density}
+            refreshing={mobile ? refreshing : undefined}
+            rowClassName={(item) => (selectedIds.has(item.id) ? "intake-selected-row" : "")}
             className="intake-batch-table"
             columns={columns}
             dataSource={items}
@@ -367,11 +340,13 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             resizeKey="intake-batch"
             mobileSummary={["batchNo", "status", "pi", "roomName", "quantity", "intakeDate"]}
             rowKey="id"
-            scroll={{ x: 998 }}
           />
         </div>
         <Flex align="center" className="intake-list-pagination" justify="space-between" wrap>
-          <Typography.Text type="secondary">共 {total} 条</Typography.Text>
+          <Typography.Text type="secondary">
+            {items.length > 0 ? `第 ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + items.length} 条，` : ""}共{" "}
+            {total} 条
+          </Typography.Text>
           <div className="intake-pagination-scroll">
             <Pagination
               current={page}
@@ -394,28 +369,19 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   );
 });
 
-function intakeFilterLabel(key: string) {
-  const labels: Record<string, string> = {
-    status: "状态",
-    intakePurpose: "接收用途",
-    batchNo: "批次编号",
-    purchaseOrderNo: "采购单号",
-    orderNo: "订单编号",
-    supplier: "供应商",
-    roomName: "房间",
-    pi: "项目负责人",
-    owner: "实验负责人",
-    iacuc: "IACUC",
-    intakeDate: "接收日期",
-    quantity: "数量",
-    cardCount: "笼卡张数",
-    strainStandard: "品系",
-    printedAt: "打印时间",
-    receivedAt: "接收时间",
-    createdAt: "创建时间",
-  };
-  return labels[key] || key;
-}
+const intakeFilterLabels: Record<string, string> = {
+  ...optionalColumns,
+  status: "状态",
+  intakePurpose: "接收用途",
+  batchNo: "批次编号",
+  orderNo: "订单编号",
+  iacuc: "IACUC",
+  intakeDate: "接收日期",
+  quantity: "数量",
+  printedAt: "打印时间",
+  receivedAt: "接收时间",
+  createdAt: "创建时间",
+};
 
 function intakeFilterValue(key: string, value: string) {
   const label =
@@ -423,6 +389,6 @@ function intakeFilterValue(key: string, value: string) {
       ? intakeStatusLabel(value as IntakeBatchStatus)
       : key === "intakePurpose"
         ? intakePurposeLabel(value)
-        : value || "空白";
+        : value || (key === "intakeDate" ? "待定" : "空白");
   return label.length > 20 ? `${label.slice(0, 20)}…` : label;
 }

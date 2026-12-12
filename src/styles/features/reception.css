@@ -1,6 +1,20 @@
 .reception-workspace .reception-stack,
-.reception-workspace .reception-list-card {
+.reception-workspace .reception-list-card,
+.reception-workspace .reception-table-region {
   min-width: 0;
+}
+
+.reception-workspace .reception-list-body {
+  padding: 8px 16px 16px;
+}
+
+.reception-workspace .reception-table-region:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.reception-workspace .reception-selected-row > td {
+  background-color: var(--selection-soft);
 }
 
 .reception-workspace .reception-certificate-original,
@@ -82,7 +96,7 @@
 }
 
 @media (width < 768px) {
-  .reception-workspace .reception-list-card > .ant-card-body {
+  .reception-workspace .reception-list-body {
     padding: 8px 0 12px;
   }
 

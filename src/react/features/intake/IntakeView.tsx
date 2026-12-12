@@ -33,7 +33,10 @@ export function IntakeView({
   mode: "entry" | "batches";
 }) {
   const page = useIntakeBatchPage(mode);
-  const selection = useIntakeSelection();
+  const selection = useIntakeSelection(
+    page.params,
+    mode === "batches" && !page.blocked && page.query.isSuccess ? page.query.data : undefined,
+  );
   const roomQuery = useRooms(mode === "entry" || Boolean(page.data));
   const roomNames = useMemo(
     () => roomQuery.data?.items.map((room) => room.name).filter(Boolean) || [],
@@ -45,7 +48,7 @@ export function IntakeView({
   );
   const roomsAvailable = Boolean(roomQuery.data);
   const roomsReady = roomsAvailable && !roomQuery.isError;
-  const editor = useIntakeEditor({ user, mode, roomNames, roomsReady, updateSelection: selection.update });
+  const editor = useIntakeEditor({ user, mode, roomNames, roomsReady, updateSelection: selection.deselectEdited });
   const actions = useIntakeBatchActions(selection, () => page.query.refetch());
   const saves = useIntakeSaveFlow({
     mode,
@@ -78,9 +81,15 @@ export function IntakeView({
     },
     onEdit: editor.editReviewed,
     onSaved: (item, intent, popup) => {
-      selection.update([item]);
-      if (intent?.print) return completeSave(intent, item, popup || null);
-      editor.completeSavedDraft(intent || saves.capture(editor.draft, editor.editing), item, "原预约已补充");
+      if (intent?.print) {
+        selection.update([item]);
+        return completeSave(intent, item, popup || null);
+      }
+      const savedIntent = intent || saves.capture(editor.draft, editor.editing);
+      // Merging a new draft also updates an existing batch, without going
+      // through completeSavedDraft's existing-record selection callback.
+      if (!savedIntent.exists) selection.deselectEdited([item]);
+      editor.completeSavedDraft(savedIntent, item, "原预约已补充");
       editor.setDialogOpen(false);
     },
   });
@@ -248,13 +257,14 @@ export function IntakeView({
               markingReceived={actions.markingReceived}
               revertingPrint={actions.revertingPrint}
               printDisabledReason={roomsReady ? selectedPrintPlan.disabledReason : "房间信息尚未就绪，请等待或重试。"}
-              page={page.page}
-              pageSize={page.pageSize}
+              page={Math.floor(page.data.page.offset / page.data.page.limit) + 1}
+              pageSize={page.data.page.limit}
               params={page.params}
               filters={page.filters}
               onClearSelection={selection.clear}
-              onClearFilters={page.clearFilters}
-              onToggleAll={() => void selection.toggleAll(page.params)}
+              onFiltersChange={page.onFiltersChange}
+              onToggleAll={() => void selection.toggleAll(page.params, () => void page.query.refetch())}
+              onTogglePage={selection.togglePage}
               onToggleItem={selection.toggle}
               onSort={page.onSort}
               onFilter={page.onFilter}
