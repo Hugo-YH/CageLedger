@@ -161,9 +161,13 @@
   height: var(--reimbursement-label-height);
 }
 
+.workflow-reimbursement-row:has([data-ui="mobile-field-trigger"]) {
+  --control-height: var(--cl-action-height-mobile);
+}
+
 .workflow-reimbursement-fields
   .workflow-reimbursement-row
-  :is(.ant-select, .workflow-reimbursement-number .ant-input, .ant-input-number) {
+  :is(.ant-select, [data-ui="mobile-field-trigger"], .workflow-reimbursement-number .ant-input, .ant-input-number) {
   height: var(--control-height);
 }
 

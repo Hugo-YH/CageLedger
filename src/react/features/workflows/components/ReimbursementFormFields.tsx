@@ -1,10 +1,13 @@
 import { MinusCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
-import { AutoComplete, Form, Input, InputNumber, type AutoCompleteProps, type InputProps, type InputRef } from "antd";
+import { AutoComplete, Form, Input, InputNumber, type InputProps, type InputRef } from "antd";
 import { useRef, type Ref } from "react";
 
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
 import { FormFieldLabel } from "../../../components/ui";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
+import { MobileFundingBookField } from "./MobileFundingBookField";
+import { isWorkflowPhone } from "./workflowScan";
 
 function ReimbursementNumberInput({ value, onScroll, ...props }: InputProps & { ref?: Ref<InputRef> }) {
   const highlights = useRef<HTMLSpanElement>(null);
@@ -39,9 +42,11 @@ export function ReimbursementFormFields({
   options,
   loading,
 }: {
-  options: AutoCompleteProps["options"];
+  options: { label: string; value: string }[];
   loading: boolean;
 }) {
+  const narrow = useIsMobileLayout();
+  const mobile = narrow || isWorkflowPhone();
   return (
     <div className="workflow-reimbursement-fields">
       <Form.List name="reimbursementForms">
@@ -50,13 +55,17 @@ export function ReimbursementFormFields({
             {fields.map(({ key, name, ...restField }) => (
               <div className="workflow-reimbursement-row" key={key}>
                 <Form.Item {...restField} name={[name, "fundingBookNo"]} label="经费本编号">
-                  <AutoComplete
-                    allowClear
-                    options={options}
-                    notFoundContent={loading ? "正在读取最新版实验申请汇总表…" : undefined}
-                    popupMatchSelectWidth={false}
-                    placeholder="选择或输入经费本编号"
-                  />
+                  {mobile ? (
+                    <MobileFundingBookField options={options} loading={loading} />
+                  ) : (
+                    <AutoComplete
+                      allowClear
+                      options={options}
+                      notFoundContent={loading ? "正在读取最新版实验申请汇总表…" : undefined}
+                      popupMatchSelectWidth={false}
+                      placeholder="选择或输入经费本编号"
+                    />
+                  )}
                 </Form.Item>
                 <Form.Item
                   {...restField}

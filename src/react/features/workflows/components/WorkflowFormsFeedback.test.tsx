@@ -229,7 +229,12 @@ it.each([
     fireEvent.change(draft, { target: { value: "KEEP-DRAFT" } });
     if (kind === "recording") {
       fireEvent.change(fields.getByPlaceholderText("金额（元）"), { target: { value: "25.5" } });
-      fireEvent.change(fields.getByRole("combobox"), { target: { value: "FUND-1" } });
+      if (mobile) {
+        fireEvent.click(fields.getByRole("button", { name: "经费本编号" }));
+        fireEvent.click(await screen.findByText("FUND-1"));
+      } else {
+        fireEvent.change(fields.getByRole("combobox"), { target: { value: "FUND-1" } });
+      }
     }
     if (kind === "registration") {
       const form = dialog.querySelector("form");
@@ -289,6 +294,35 @@ it.each(["registration", "recording"] as const)(
     expect(feedback.success).toHaveBeenCalledOnce();
     expect(api.advance).not.toHaveBeenCalled();
     expect(api.record).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["registration", "recording"] as const)(
+  "allows manual funding numbers without candidates in mobile %s",
+  async (kind) => {
+    mockViewport(true);
+    api.fundingError = true;
+    renderWorkflowForm(kind, vi.fn());
+    const trigger = screen.getByRole("button", { name: "经费本编号" });
+    const original = trigger.textContent;
+    fireEvent.click(trigger);
+    const search = await screen.findByLabelText("搜索或输入经费本编号");
+    expect(search).not.toHaveFocus();
+    fireEvent.change(search, { target: { value: "WRONG" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(trigger.textContent).toBe(original);
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    const input = await screen.findByLabelText("搜索或输入经费本编号");
+    const useInput = screen.getByRole("button", { name: "填入编号" });
+    expect(useInput).toBeDisabled();
+    fireEvent.change(input, { target: { value: "  MANUAL-FUND  " } });
+    fireEvent.click(useInput);
+    expect(trigger).toHaveTextContent("MANUAL-FUND");
+    fireEvent.click(screen.getByRole("button", { name: "清除经费本编号" }));
+    expect(trigger).toHaveTextContent("选择或输入经费本编号");
+    expect(api.record).not.toHaveBeenCalled();
+    expect(api.advance).not.toHaveBeenCalled();
   },
 );
 

@@ -24,7 +24,9 @@ async function expectAlignedFields(modal: Locator) {
     .poll(() =>
       row.evaluate((node) => {
         const fields = Array.from(
-          node.querySelectorAll(".ant-select, .workflow-reimbursement-number .ant-input, .ant-input-number"),
+          node.querySelectorAll(
+            '.ant-select, [data-ui="mobile-field-trigger"], .workflow-reimbursement-number .ant-input, .ant-input-number',
+          ),
         );
         const boxes = fields.map((field) => field.getBoundingClientRect());
         const stacked = node.getBoundingClientRect().width <= 480;

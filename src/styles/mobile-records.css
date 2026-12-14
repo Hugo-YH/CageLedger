@@ -243,6 +243,21 @@
   overscroll-behavior: contain;
 }
 
+/* SearchBar uses size 7 for the native input. Avoid zooming the sheet on iOS. */
+.mobile-options-editable [data-ui="mobile-search"] {
+  --adm-font-size-7: var(--cl-input-font-size-mobile);
+}
+
+.mobile-options-editable [data-ui="mobile-search"]:focus-within {
+  border-radius: var(--radius-control);
+  box-shadow: var(--focus-ring);
+}
+
+.mobile-options-editable [data-ui="mobile-search"] input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .mobile-options .adm-list-item-content {
   min-height: 48px;
   overflow-wrap: anywhere;
