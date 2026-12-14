@@ -251,8 +251,9 @@ describe("quantity editor draft lifecycle", () => {
     expect(handles[0].getRow).not.toHaveBeenCalled();
     flushFrame();
     handles.forEach((handle) => expect(handle.getRow).toHaveBeenCalledOnce());
-    expect(handles[0].setCalculated).toHaveBeenLastCalledWith(4, 2);
-    expect(handles[1].setCalculated).toHaveBeenLastCalledWith(6, 2);
+    // The saved sheet records cage movements. No animal count is inferred.
+    expect(handles[0].setCalculated).toHaveBeenLastCalledWith(0, 2);
+    expect(handles[1].setCalculated).toHaveBeenLastCalledWith(0, 4);
 
     // Saving reads the local row handles synchronously, not a deferred calculated snapshot.
     live[0] = { ...live[0], cageCount: 9 };
@@ -296,7 +297,7 @@ describe("quantity editor draft lifecycle", () => {
     act(() => pending.forEach((callback) => callback(0)));
     expect(removed.getRow).not.toHaveBeenCalled();
     expect(current.getRow).toHaveBeenCalledOnce();
-    expect(current.setCalculated).toHaveBeenCalledExactlyOnceWith(5, 5);
+    expect(current.setCalculated).toHaveBeenCalledExactlyOnceWith(5, 0);
     expect(result.current.draft.month).toBe("2026-10");
   });
 

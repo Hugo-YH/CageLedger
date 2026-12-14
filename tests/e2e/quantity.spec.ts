@@ -5,6 +5,7 @@ import {
   expect,
   openQuantityEntry,
   openSavedQuantitySheets,
+  quantityPaperPhoto,
   selectQuantityPaperAttachment,
   test,
 } from "./fixtures";
@@ -94,6 +95,9 @@ test("a new quantity sheet brings in an editable count from the previous month",
   let currentId: string | undefined;
   try {
     await openQuantityEntry(page);
+    await expect(page.getByRole("button", { name: "月份", exact: true })).toHaveText("2026-12");
+    // Use the desktop year switch, then verify the same opening on the mobile form.
+    await page.setViewportSize({ width: 1180, height: 900 });
     const month = page.getByRole("textbox", { name: "月份", exact: true });
     await expect(month).toHaveValue("2026-12");
     await month.click();
@@ -115,9 +119,15 @@ test("a new quantity sheet brings in an editable count from the previous month",
     const draftCheck = await page.request.get(`/api/quantity-sheets?${currentList}`);
     expect((await draftCheck.json()).page.total).toBe(0);
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("button", { name: "第 1 行日期", exact: true })).toHaveText("2026-12-01");
+    await expect(cages).toHaveValue("8");
     await cages.fill("9");
     await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("期初测试负责人");
-    await selectQuantityPaperAttachment(page);
+    await page
+      .getByRole("group", { name: "纸质数量统计表（必传）" })
+      .locator('input[type="file"]')
+      .setInputFiles(quantityPaperPhoto("首页.png"));
     await page.getByRole("button", { name: "保存统计表", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     const [response] = await Promise.all([
@@ -149,21 +159,26 @@ test("a new quantity sheet keeps its cell values when changing month and saves t
   await ensureTestInfrastructure(page);
   await openQuantityEntry(page);
 
-  const firstDate = page.getByRole("textbox", { name: "第 1 行日期", exact: true });
+  const firstDate = page.getByRole("button", { name: "第 1 行日期", exact: true });
   const cageCount = page.getByLabel("第 1 行结余笼数", { exact: true });
-  await expect(firstDate).toHaveValue("2026-11-01");
+  await expect(firstDate).toHaveText("2026-11-01");
   await cageCount.fill("6");
-  await page.locator("#quantity-sheet-month").click();
-  await page.locator('.ant-picker-dropdown:visible [title="2026-10"]').click();
-  await expect(firstDate).toHaveValue("2026-10-01");
+  await page.getByRole("button", { name: "月份", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "月份", exact: true });
+  await picker.getByRole("button", { name: "选择上一项：10 月", exact: true }).press("Enter");
+  await expect(picker.getByRole("button", { name: "当前选择的是：10 月", exact: true })).toBeAttached();
+  await picker.getByRole("button", { name: "确定", exact: true }).press("Enter");
+  await expect(firstDate).toHaveText("2026-10-01");
   await expect(cageCount).toHaveValue("6");
-
-  await page.getByRole("combobox", { name: "房间号", exact: true }).click();
-  await page.locator(".ant-select-dropdown:visible").getByText("8014", { exact: true }).click();
+  await page.getByRole("button", { name: "房间号", exact: true }).click();
+  await page.getByRole("dialog", { name: "房间号", exact: true }).getByText("确定", { exact: true }).click();
   const iacuc = "E2E-NEW-MONTH-SAVE";
-  await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
+  await page.getByLabel("IACUC 编号", { exact: true }).fill(iacuc);
   await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E 月份切换负责人");
-  await selectQuantityPaperAttachment(page);
+  await page
+    .getByRole("group", { name: "纸质数量统计表（必传）" })
+    .locator('input[type="file"]')
+    .setInputFiles(quantityPaperPhoto("首页.png"));
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
   const [response] = await Promise.all([

@@ -164,6 +164,7 @@ export function useSaveQuantitySheet() {
       return requestMultipart<QuantitySheetWriteResponse>(url, form, { method });
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["husbandry"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.quantitySheetsRoot });
       void queryClient.invalidateQueries({ queryKey: ["filter-options", "quantity-sheets"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.settlementCandidatesRoot });
@@ -181,6 +182,7 @@ export function useDeleteQuantitySheet() {
         method: "DELETE",
       }),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["husbandry"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.quantitySheetsRoot });
       void queryClient.invalidateQueries({ queryKey: ["filter-options", "quantity-sheets"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.settlementCandidatesRoot });

@@ -594,6 +594,7 @@ function renderActiveView(
   if (view === "technical-service-settlement") return <BillingView mode="settlement" user={user} navigate={navigate} />;
   if (view === "billing-cage-map") return <BillingView mode="cage-map" user={user} navigate={navigate} />;
   if (view === "billing-quantity-entry") return <BillingView mode="quantity-entry" user={user} navigate={navigate} />;
+  if (view === "billing-husbandry") return <BillingView mode="husbandry" user={user} navigate={navigate} />;
   if (view === "billing-quantity-saved")
     return <BillingView mode="quantity-saved" user={user} navigate={navigate} target={assistantTarget} />;
   if (view === "billing-settlement") return <BillingView mode="settlement" user={user} navigate={navigate} />;

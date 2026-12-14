@@ -1,3 +1,4 @@
+import { useBalanceReview } from "../../../api/husbandry";
 import { formatPersonNames } from "../../../../domain/personNames";
 import type { CageRoom, QuantitySheet } from "../../../api/contracts";
 import { Alert, Flex, Space, Typography } from "antd";
@@ -21,8 +22,10 @@ export function ConfirmSave({
   hasSavedPaper?: boolean;
   pending: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (token?: string) => void;
 }) {
+  const review = useBalanceReview(sheet);
+  const result = review.data;
   const filled = sheet.rows.filter(hasRowContent).length;
   const profile = roomBillingProfile(room);
   return (
@@ -34,7 +37,17 @@ export function ConfirmSave({
           <ActionButton disabled={pending} onClick={onCancel}>
             取消
           </ActionButton>
-          <ActionButton loading={pending} tone="primary" onClick={onConfirm}>
+          {result?.canConfirm && (
+            <ActionButton disabled={pending} onClick={() => onConfirm()}>
+              保存待核
+            </ActionButton>
+          )}
+          <ActionButton
+            loading={pending}
+            disabled={review.isFetching || review.isError}
+            tone="primary"
+            onClick={() => onConfirm(result?.canConfirm ? result.token : undefined)}
+          >
             {pending ? "正在保存…" : "确认保存"}
           </ActionButton>
         </Space>
@@ -92,6 +105,49 @@ export function ConfirmSave({
             <dd>{sheet.tierCagePriority !== null ? "当前伦理优先承接" : "自动分配"}</dd>
           </div>
         </dl>
+        {review.isError ? (
+          <Alert
+            type="error"
+            title={review.error.message}
+            action={<ActionButton onClick={() => void review.refetch()}>重试</ActionButton>}
+          />
+        ) : result ? (
+          <Alert
+            type={result.issues.length ? "warning" : "info"}
+            title={
+              result.monthEnd
+                ? result.canConfirm
+                  ? "确认保存时一并确认月末结余"
+                  : "月末结余待核，仍可保存"
+                : "截至今日，月末再确认"
+            }
+            description={
+              <Flex vertical gap={4}>
+                <strong>
+                  {sheet.iacuc} · 结余 {result.animals ?? "—"} 只 · {result.cages ?? "—"} 笼
+                </strong>
+                {result.purchased != null && (
+                  <span>
+                    期初 {result.opening ?? "—"} · 购 {result.purchased} · 分 {result.split} · 转入 {result.transferIn}{" "}
+                    · 转出 {result.transferOut} · 取材 {result.sampled} · 死 {result.deaths} · 理论{" "}
+                    {result.theoretical ?? "—"} 只
+                  </span>
+                )}
+                {sheet.rows
+                  .filter((r) => r.purchase)
+                  .map((r) => (
+                    <span key={r.id}>
+                      {r.purchase?.batchNo} · {r.purchase?.verified ? "实收" : "预约"} {r.purchase?.quantity} 只 ·{" "}
+                      {r.date} 购入 {r.addedCount} 只
+                    </span>
+                  ))}
+                {result.issues.length > 0 && <span>{result.issues.join("、")}</span>}
+              </Flex>
+            }
+          />
+        ) : (
+          <span role="status">正在核对结余…</span>
+        )}
         {paperFileCount > 0 && hasSavedPaper ? (
           <Alert type="warning" showIcon title={`保存后将用这 ${paperFileCount} 个文件合并的 PDF 替换原纸质附件。`} />
         ) : hasSavedPaper || paperFileCount > 0 ? (

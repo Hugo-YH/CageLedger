@@ -32,6 +32,15 @@ FINANCE_DATASETS: dict[str, Dataset] = {
             "roomId": ("room_id", "饲养间 ID"),
             "roomName": ("room_name", "表内饲养间名称"),
             "manager": ("manager", "登记人", "people"),
+            "closeStatus": (
+                "json_extract(payload, '$.husbandry.status')",
+                "月末结余状态 confirmed 已确认、pending 待核、current 月中",
+            ),
+            "confirmedAnimals": (
+                "CASE WHEN json_extract(payload, '$.husbandry.status')='confirmed' AND json_extract(payload, '$.husbandry.at')=updated_at THEN json_extract(payload, '$.husbandry.animals') END",
+                "月末已确认只数",
+                "integer",
+            ),
             "hasPaperAttachment": (
                 "EXISTS (SELECT 1 FROM quantity_sheet_paper_attachments a WHERE a.sheet_id = quantity_sheets.id)",
                 "是否有纸质数量统计表附件",
@@ -52,6 +61,9 @@ FINANCE_DATASETS: dict[str, Dataset] = {
             "sheetId": ("s.id", "数量统计表 ID"),
             "position": ("d.key + 1", "明细序号", "integer"),
             "date": ("json_extract(d.value, '$.date')", "记录日期", "date"),
+            "purchaseBatchNo": ("json_extract(d.value, '$.purchase.batchNo')", "购入关联接收批次号"),
+            "addedType": ("json_extract(d.value, '$.addedType')", "增加类型"),
+            "removedType": ("json_extract(d.value, '$.removedType')", "减少类型"),
             "addedCount": ("json_extract(d.value, '$.addedCount')", "新增数量", "integer"),
             "removedCount": ("json_extract(d.value, '$.removedCount')", "减少数量", "integer"),
             "animalCount": ("json_extract(d.value, '$.animalCount')", "记录动物结余", "integer"),

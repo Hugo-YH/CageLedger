@@ -1,0 +1,160 @@
+"""Operate on saved movements in their recorded unit. Missing balances stay unknown."""
+
+import calendar
+from collections import defaultdict
+
+from server_app.domains.billing.profiles import BILLING_RULES
+from server_app.domains.intake.animal_species import animal_label, canonical_species
+from server_app.domains.reception.dates import valid_date
+from server_app.shared.quantity_balances import movement_field, row_count
+
+from .arrivals import digest, norm
+
+INCOMING = {"购入": "purchased", "分笼": "split", "转入": "transferIn"}
+OUTGOING = {"转出": "transferOut", "取材": "sampled", "死亡": "deaths"}
+
+
+def last_date(month):
+    if not valid_date(month + "-01"):
+        raise ValueError("请提供有效月份")
+    year, m = map(int, month.split("-"))
+    return f"{month}-{calendar.monthrange(year, m)[1]}"
+
+
+def _species(room):
+    configured = canonical_species(room.get("defaultSpecies"))
+    item = BILLING_RULES.get(room.get("defaultBillingItem"), {}).get("species")
+    if configured and item and configured != item:
+        return ""
+    return animal_label(configured or item) or ""
+
+
+def _balance(old, raw, delta, issues):
+    next_value = old + delta if old is not None else None
+    if next_value is not None and next_value < 0:
+        issues.add("增减后出现负数")
+        next_value = None
+    if raw not in ("", None):
+        current = row_count(raw)
+        if current is None:
+            issues.add("结余无效")
+        return current
+    return next_value
+
+
+def ledger(sheet, room, as_of):
+    month = sheet["month"]
+    end = last_date(month)
+    field = movement_field(sheet)
+    detailed = field == "animalCount"
+    totals = {key: (0 if detailed else None) for key in (*INCOMING.values(), *OUTGOING.values())}
+    issues = set()
+    by_date = defaultdict(list)
+    for r in sheet.get("rows", []):
+        day = valid_date(r.get("date"))
+        if not day or day[:7] != month:
+            issues.add("明细日期异常")
+        elif day <= as_of:
+            by_date[day].append(r)
+    # Old clients store zero as the form default. A recorded row, including 0, is explicit.
+    opening = animals = (row_count(sheet.get("initialAnimalCount")) or None) if detailed else None
+    cages = row_count(sheet.get("initialCageCount")) or None
+    days = []
+    delta = 0
+    activity = False
+    for n in range(1, int(end[-2:]) + 1):
+        day = f"{month}-{n:02d}"
+        if day > as_of:
+            break
+        added = removed = 0
+        for r in by_date[day]:
+            incoming, outgoing = 0, 0
+            for side, mapping in (("added", INCOMING), ("removed", OUTGOING)):
+                raw = r.get(side + "Count")
+                if raw in ("", None):
+                    continue
+                count = row_count(raw)
+                if count is None:
+                    issues.add("增减数量无效")
+                    continue
+                if not count:
+                    continue
+                if side == "added":
+                    incoming = count
+                else:
+                    outgoing = count
+                if detailed:
+                    category = mapping.get(r.get(side + "Type"))
+                    if category:
+                        totals[category] += count
+                    else:
+                        issues.add("增减类型待核")
+            added += incoming
+            removed += outgoing
+            change = incoming - outgoing
+            activity |= bool(incoming or outgoing)
+            if detailed:
+                delta += change
+                animals = _balance(animals, r.get("animalCount"), change, issues)
+                if n == 1 and not activity and opening is None:
+                    opening = animals
+            cages = _balance(cages, r.get("cageCount"), 0 if detailed else change, issues)
+            if r.get("purchase") and not r["purchase"].get("verified"):
+                issues.add("购入来源为预约量，实收待核")
+        days.append(
+            {
+                "date": day,
+                "animals": animals,
+                "cages": cages,
+                "added": added if detailed else None,
+                "removed": removed if detailed else None,
+            }
+        )
+    theoretical = opening + delta if opening is not None else None
+    if not detailed:
+        issues.add("仅登记笼数")
+    elif opening is None:
+        issues.add("缺期初只数")
+    elif theoretical != animals:
+        issues.add("理论与登记结余不一致")
+    if animals is None:
+        issues.add("缺结余只数")
+    if cages is None:
+        issues.add("缺结余笼数")
+    if any(d["cages"] is None for d in days):
+        issues.add("部分日期缺笼数")
+    facility = room.get("facility", "")
+    if not facility:
+        issues.add("房间或设施待核")
+    species = _species(room)
+    if not species:
+        issues.add("动物种类待核")
+    close = sheet.get("husbandry", {})
+    return {
+        "id": sheet.get("id", ""),
+        "month": month,
+        "roomId": sheet.get("roomId", ""),
+        "roomName": room.get("name") or sheet.get("roomName", ""),
+        "facility": facility,
+        "species": species,
+        "iacuc": norm(sheet.get("iacuc", "")),
+        "pi": sheet.get("pi", ""),
+        **totals,
+        "animals": animals,
+        "cages": cages,
+        "opening": opening,
+        "theoretical": theoretical,
+        "confirmed": close.get("status") == "confirmed" and close.get("at") == sheet.get("updatedAt"),
+        "issues": sorted(issues),
+        "days": days,
+    }
+
+
+def review(sheet, room, as_of):
+    result = ledger(sheet, room, as_of)
+    del result["days"]
+    end = last_date(sheet["month"])
+    result["monthEnd"] = end <= as_of
+    result["canConfirm"] = end <= as_of and result["animals"] is not None and "增减后出现负数" not in result["issues"]
+    result["token"] = digest([result, sheet["rows"]])
+    return result

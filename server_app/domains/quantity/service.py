@@ -313,6 +313,8 @@ def sync_quantity_sheet_transfer_rows(conn, source_sheet, actor, now, deps, *, p
         )
     deps["require_editable_sheets"](conn, affected_sheet_by_id.keys() - created_ids)
     for target_sheet in affected_sheet_by_id.values():
+        if info := target_sheet.get("husbandry"):
+            target_sheet["husbandry"] = {"status": "pending", "ignoredPurchases": info.get("ignoredPurchases", [])}
         write = deps["insert_quantity_sheet"] if target_sheet["id"] in created_ids else deps["update_quantity_sheet"]
         write(conn, target_sheet, deps["quantity_sheet_db_values"](target_sheet))
     return events, list(affected_sheet_by_id.values())

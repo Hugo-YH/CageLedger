@@ -16,6 +16,8 @@ from server_app.domains.billing import (
     validate_custom_billing_segments,
 )
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
+from server_app.domains.husbandry import links as husbandry_links
+from server_app.domains.husbandry.repository import replace_links
 from server_app.domains.iacuc import normalize_iacuc_number
 from server_app.domains.quantity.facade import (
     get_quantity_sheet,
@@ -157,6 +159,7 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
     validate_quantity_sheet_animal_requirements(conn, sheet, room=room)
     validate_quantity_sheet_free_cage_settings(conn, sheet, context=context)
     validate_quantity_sheet_tier_priority(conn, sheet, context=context)
+    husbandry_links.prepare(conn, sheet, payload, room, actor, now, previous_sheet)
     db_values = quantity_sheet_db_values(sheet)
     if exists:
         update_quantity_sheet_repository(conn, sheet, db_values)
@@ -169,12 +172,14 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
         message = f"{actor['displayName']} 创建 {sheet['iacuc']} {sheet['month']} 数量统计表"
         status = HTTPStatus.CREATED
 
+    if sheet.get("husbandry") or (previous_sheet or {}).get("husbandry"):
+        replace_links(conn, sheet)
     transfer_events, affected_sheets = sync_quantity_sheet_transfer_rows(
         conn, sheet, actor, now, previous_sheet=previous_sheet
     )
     changed_sheets = [sheet, *affected_sheets]
     validate_custom_billing_segments(changed_sheets, read_rooms_for_quantity_sheets(conn, changed_sheets))
-    event = audit_event(actor, action, "quantity_sheet", sheet["id"], message, [], now, None, sheet)
+    event = audit_event(actor, action, "quantity_sheet", sheet["id"], message, [], now, previous_sheet, sheet)
     events = [event, *transfer_events]
     if paper_attachment:
         paper_attachment.previous_name = save_paper_attachment(
@@ -230,6 +235,8 @@ def delete_quantity_sheet(conn, actor, sheet_id):
     validate_quantity_sheet_permission(actor, sheet)
     require_editable_quantity_sheets(conn, [sheet_id])
     now = now_iso()
+    if sheet.get("husbandry"):
+        replace_links(conn, {"id": sheet_id, "rows": []})
     delete_quantity_sheet_by_id_repository(conn, sheet_id)
     event = audit_event(
         actor,

@@ -1,3 +1,4 @@
+from server_app.domains.husbandry.repository import initialize as initialize_husbandry
 from server_app.persistence.audit_storage import ensure_schema as ensure_audit_storage
 from server_app.persistence.billing_snapshot_storage import ensure_schema as ensure_bill_snapshot_storage
 from server_app.persistence.money_fields import ensure_schema as ensure_money_fields
@@ -28,6 +29,7 @@ def initialize_base_schema(
             raise RuntimeError(f"检测到未完成的旧表迁移（{names}），请保留数据库并核对备份后恢复")
         initialize_infrastructure_schema(conn)
         initialize_billing_schema(conn)
+        initialize_husbandry(conn)
         initialize_reimbursement_schema(conn)
         initialize_system_schema(conn)
         initialize_inspection_schema(conn)

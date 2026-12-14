@@ -1,0 +1,92 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlparse
+
+from server_app.db import connect_db
+from server_app.domains.administration import audit_event, write_audit_events
+from server_app.domains.quantity.application import normalize_quantity_sheet, read_room_payload
+from server_app.shared import new_id, now_iso
+from server_app.shared.concurrency import StaleWriteError, begin_write
+from server_app.web.response import JsonResponse
+
+from . import links, service, workbook
+from .arrivals import candidates
+
+
+def _download(handler, actor, report):
+    from server_app.http import send_file_download
+
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "report.xlsx"
+        workbook.write_workbook(report, path)
+        period = report["period"]
+        with connect_db() as conn:
+            begin_write(conn)
+            write_audit_events(
+                conn,
+                [
+                    audit_event(
+                        actor,
+                        "husbandry.exported",
+                        "husbandry_report",
+                        new_id("report"),
+                        f"{actor['displayName']} 导出 {period} 饲养运行报表",
+                        [],
+                        now_iso(),
+                        None,
+                        {k: report[k] for k in ("version", "period", "asOf", "filters")},
+                    )
+                ],
+            )
+            conn.commit()
+        with path.open("rb") as source:
+            send_file_download(
+                handler,
+                source,
+                f"实验动物饲养运行报表_{period}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+    return True
+
+
+def handle(handler, params):
+    actor = handler.current_user()
+    if not actor:
+        return JsonResponse({"error": "请先登录"}, 401)
+    handler._actor_id = actor["id"]
+    path = urlparse(handler.path)
+    action = path.path.split("/")[-1]
+    try:
+        body = {k: v[0] for k, v in parse_qs(path.query).items()} if action == "purchases" else handler.read_json_body()
+        if not isinstance(body, dict):
+            raise ValueError("请提供报表参数")
+        with connect_db() as conn:
+            if action == "isolation":
+                result = links.isolation(conn, body, actor)
+                conn.commit()
+                return JsonResponse(result)
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("BEGIN")
+            if action == "purchases":
+                return JsonResponse(
+                    candidates(
+                        conn,
+                        body.get("month", ""),
+                        body.get("iacuc", ""),
+                        body.get("roomId", ""),
+                        body.get("sheetId", ""),
+                    )
+                )
+            if action == "check":
+                now = now_iso()
+                sheet = normalize_quantity_sheet(body, None, now)
+                room = read_room_payload(conn, sheet["roomId"]) or {}
+                return JsonResponse(links.prepare(conn, sheet, body, room, actor, now, preview=True))
+            report = service.snapshot(conn, body, export=action == "export")
+        if action == "export":
+            return _download(handler, actor, report)
+        return JsonResponse(report)
+    except StaleWriteError as exc:
+        return JsonResponse({"error": str(exc)}, 409)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, 400)

@@ -12,6 +12,7 @@ from typing import Any
 from server_app.cache import invalidate_data_cache, invalidate_data_cache_prefixes, log_perf
 from server_app.db import connect_db
 from server_app.domains.administration import audit_event, merge_audit_logs, write_audit_events
+from server_app.domains.husbandry.repository import has_links as has_husbandry_links
 from server_app.domains.intake.duplicates import (
     IntakeDuplicateConfirmationRequired,
     confirm_duplicate_identifiers,
@@ -220,6 +221,8 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
                 )
             )
         if method == "DELETE":
+            if has_husbandry_links(conn, item_id):
+                raise ValueError("批次已有饲养购入或隔离核对记录，不能删除")
             delete_intake_batch_repository(conn, item_id)
             conn.execute("DELETE FROM placement_tasks WHERE source_batch_id = ?", (item_id,))
         else:
@@ -400,6 +403,8 @@ def persist_intake_batch_status_reversal(body, actor):
             tasks, occupancies = intake_batch_activity(old_state, batch_id)
             try:
                 if receipt:
+                    if has_husbandry_links(conn, batch_id):
+                        raise ValueError("已有饲养购入或隔离核对记录，请先核对关联数据")
                     if batch_id in registrations:
                         raise ValueError("已有合格证接收登记")
                     if batch_id in quarantine:

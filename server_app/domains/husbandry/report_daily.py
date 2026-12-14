@@ -1,0 +1,212 @@
+"""Daily balances and stock counts within one filtered report snapshot."""
+
+from calendar import monthrange
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import date
+
+from server_app.domains.iacuc.rules import normalize_iacuc_number
+
+FACILITIES = {"zhujiang": "珠江新城", "bioisland": "生物岛", "": "设施待核对", "all": "合计"}
+
+
+def calendar_days(month, today):
+    end = monthrange(int(month[:4]), int(month[5:]))[1]
+    if month == today[:7]:
+        end = int(today[-2:])
+    return tuple(f"{month}-{day:02}" for day in range(1, end + 1))
+
+
+def known_sum(values):
+    """Do not turn an entirely missing measure into zero."""
+    total = None
+    for value in values:
+        if value is not None:
+            total = (total or 0) + value
+    return total
+
+
+def location(row):
+    facility = row.get("facility") or ""
+    return {
+        "facility": facility,
+        "facilityName": FACILITIES.get(facility, facility),
+        "roomId": row.get("roomId") or "",
+        "roomName": row.get("roomName") or "",
+        "species": row.get("species") or "",
+        "iacuc": normalize_iacuc_number(row.get("iacuc", "")).upper(),
+        "pi": (row.get("pi") or "").strip(),
+    }
+
+
+def matches(row, filters):
+    for key in ("facility", "roomId", "species", "iacuc", "pi"):
+        value = filters.get(key)
+        if key == "iacuc" and value:
+            value = normalize_iacuc_number(value).upper()
+        if value and value != row[key]:
+            return False
+    return True
+
+
+class Sheet:
+    """One row per saved sheet; daily entries are references to the original snapshot."""
+
+    __slots__ = ("animals", "cages", "days", "issues", "month", "place", "row")
+
+    def __init__(self, row, place, dates):
+        self.row = row
+        self.place = place
+        self.month = row["month"]
+        indexed = {item["date"]: item for item in row["days"]}
+        self.days = tuple(indexed.get(day, {}) for day in dates)
+        self.issues = list(row.get("issues") or [])
+        # A partial month is cut off today, never at a scheduled future entry.
+        source = self.days[-1] if any(day > dates[-1] for day in indexed) else row
+        self.cages = source.get("cages")
+        self.animals = source.get("animals") if row.get("confirmed") else None
+        if not row.get("confirmed"):
+            self.issues.append("期末只数未确认")
+        elif self.animals is None:
+            self.issues.append("期末只数缺失")
+        if any(item.get("cages") is None for item in self.days):
+            self.issues.append("逐日笼数缺报")
+        if not place["roomId"] or not place["facility"] or not place["species"]:
+            self.issues.append("房间、设施或物种待核对")
+        if not place["iacuc"] or not place["pi"]:
+            self.issues.append("项目负责人或伦理号待核对")
+        self.issues = list(dict.fromkeys(self.issues))
+
+
+def _joined(sheets, key):
+    return "、".join(sorted({sheet.place[key] for sheet in sheets if sheet.place[key]}))
+
+
+def _group(sheets):
+    first = sheets[0]
+    return {
+        **first.place,
+        "period": first.month,
+        "sheetId": first.row["id"] if len(sheets) == 1 else "",
+        "species": _joined(sheets, "species"),
+        "pi": _joined(sheets, "pi"),
+        "sheetCount": len(sheets),
+    }, sheets
+
+
+def _day_record(group, entry, weekly):
+    base, sheets = group
+    index, day, label = entry
+    parts = [sheet.days[index] for sheet in sheets]
+    totals = {key: known_sum(item.get(key) for item in parts) for key in ("animals", "cages", "added", "removed")}
+    missing = [
+        f"{name}缺报 {count} 张"
+        for key, name in (("animals", "只数"), ("cages", "笼数"))
+        if (count := sum(item.get(key) is None for item in parts))
+    ]
+    if weekly and "月末" in label:
+        totals["animals"] = known_sum(sheet.animals for sheet in sheets)
+        if any(sheet.animals is None for sheet in sheets):
+            missing.append("月末只数仅计已确认")
+    return {**base, "date": day, "dateType": label, **totals, "status": "；".join(missing)}
+
+
+class DailyRows(Sequence):
+    """Slice by date and project without building a year of expanded dictionaries."""
+
+    def __init__(self, by_month, calendars, *, weekly=False):
+        self.weekly = weekly
+        self.blocks = []
+        self.count = 0
+        for month, dates in calendars.items():
+            groups = defaultdict(list)
+            for sheet in by_month.get(month, ()):
+                p = sheet.place
+                groups[(p["facility"], p["roomId"] or p["roomName"], p["iacuc"])].append(sheet)
+            if not groups:
+                continue
+            entries = []
+            for i, day in enumerate(dates):
+                friday = date.fromisoformat(day).weekday() == 4
+                month_end = i + 1 == monthrange(int(month[:4]), int(month[5:]))[1]
+                if not weekly or friday or month_end:
+                    label = "周五、月末" if friday and month_end else "周五" if friday else "月末" if month_end else ""
+                    entries.append((i, day, label))
+            buckets = [_group(groups[key]) for key in sorted(groups)]
+            self.blocks.append((entries, buckets))
+            self.count += len(entries) * len(buckets)
+
+    def __len__(self):
+        return self.count
+
+    def __iter__(self):
+        for entries, groups in self.blocks:
+            for entry in entries:
+                for group in groups:
+                    yield _day_record(group, entry, self.weekly)
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return [self[index] for index in range(*key.indices(self.count))]
+        index = key + self.count if key < 0 else key
+        if 0 <= index < self.count:
+            for entries, groups in self.blocks:
+                day, group = divmod(index, len(groups))
+                if day < len(entries):
+                    return _day_record(groups[group], entries[day], self.weekly)
+                index -= len(entries) * len(groups)
+        raise IndexError(key)
+
+
+def _present(item):
+    return (item.get("cages") or 0) > 0 or (item.get("animals") or 0) > 0
+
+
+def _counts(sheets):
+    return tuple(len({sheet.place[key] for sheet in sheets if sheet.place[key]}) for key in ("pi", "iacuc"))
+
+
+def operations(sheets, calendars):
+    """Compute peaks *after* combining same-day balances, never by adding individual peaks."""
+    totals = defaultdict(int)
+    gaps = set()
+    active, closing, current = [], [], []
+    end = max(calendars)
+    for sheet in sheets:
+        for day, item in zip(calendars[sheet.month], sheet.days, strict=True):
+            if item.get("cages") is None:
+                gaps.add(day)
+            else:
+                totals[day] += item["cages"]
+        if any(_present(item) for item in sheet.days):
+            active.append(sheet)
+        if sheet.month == end:
+            closing.append(sheet)
+            if (sheet.cages or 0) > 0 or (sheet.animals or 0) > 0:
+                current.append(sheet)
+    complete = sorted(totals.keys() - gaps)
+    day_count = sum(map(len, calendars.values()))
+    maximum = max(complete, key=totals.get, default=None)
+    minimum = min(complete, key=totals.get, default=None)
+    pi, iacuc = _counts(active)
+    end_pi, end_iacuc = _counts(current)
+    return {
+        "sheetCount": len(sheets),
+        "cageDays": sum(totals.values()) if totals else None,
+        "avgCages": round(sum(totals[day] for day in complete) / len(complete), 2) if complete else None,
+        "maxCages": totals.get(maximum),
+        "maxDate": maximum,
+        "minCages": totals.get(minimum),
+        "minDate": minimum,
+        "completeDays": len(complete),
+        "missingDays": day_count - len(complete),
+        "piCount": pi if sheets else None,
+        "iacucCount": iacuc if sheets else None,
+        "endPiCount": end_pi if closing else None,
+        "endIacucCount": end_iacuc if closing else None,
+        "animals": known_sum(sheet.animals for sheet in closing),
+        "cages": known_sum(sheet.cages for sheet in closing),
+        "registered": known_sum(sheet.days[-1].get("animals") for sheet in closing),
+        "missingAnimals": sum(sheet.animals is None for sheet in closing) if closing else None,
+        "missingCages": sum(sheet.cages is None for sheet in closing) if closing else None,
+    }

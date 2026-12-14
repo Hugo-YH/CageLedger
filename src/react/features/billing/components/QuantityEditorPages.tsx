@@ -100,7 +100,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                           <QuantityEntryCells
                             mobile={mobile}
                             onEdited={onEdited}
-                            key={rows[leftIndex].id}
+                            key={rows[leftIndex].id + "-" + (rows[leftIndex].purchase?.sourceId ?? "")}
                             ref={(handle) => {
                               rowRefs.current[leftIndex] = handle;
                             }}
@@ -120,7 +120,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                         <QuantityEntryCells
                           mobile={mobile}
                           onEdited={onEdited}
-                          key={rows[rightIndex].id}
+                          key={rows[rightIndex].id + "-" + (rows[rightIndex].purchase?.sourceId ?? "")}
                           ref={(handle) => {
                             rowRefs.current[rightIndex] = handle;
                           }}

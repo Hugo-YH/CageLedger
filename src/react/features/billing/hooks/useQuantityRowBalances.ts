@@ -1,3 +1,4 @@
+import { nextQuantityBalance } from "../../../../domain/quantitySheets";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 import type { QuantitySheetRow } from "../../../api/contracts";
@@ -17,9 +18,7 @@ export function useQuantityRowBalances(
       if (!handle) return;
       const row = handle.getRow();
       hasAnimalBalance ||= Number(row.animalCount || 0) > 0;
-      const autoAnimals = Math.max(animals + Number(row.addedCount || 0) - Number(row.removedCount || 0), 0);
-      animals = row.animalCount == null ? autoAnimals : row.animalCount;
-      cages = row.cageCount == null ? (animalDetails ? animals : cages) : row.cageCount;
+      ({ animals, cages } = nextQuantityBalance(row, animalDetails, animals, cages));
       handle.setCalculated(animals, cages);
     });
     if (hasAnimalBalance) rowRefs.current.forEach((handle) => handle?.clearValidationIssue?.("animalCount"));

@@ -1,3 +1,4 @@
+import { QuantityPurchases } from "./QuantityPurchases";
 import { InfoCircleFilled, LockOutlined } from "@ant-design/icons";
 import { PersonNamesInput } from "../../../components/ui/PersonNamesInput";
 import { formatPersonNames } from "../../../../domain/personNames";
@@ -296,6 +297,7 @@ export function QuantitySheetEditorForm({
           />
           <QuantityBillingOptions editor={editor} />
         </div>
+        <QuantityPurchases editor={editor} />
         <QuantityDetailsToolbar
           mobile={mobile}
           rowCount={editorRows.length}

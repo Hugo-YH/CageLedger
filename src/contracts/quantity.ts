@@ -1,3 +1,4 @@
+import type { HusbandrySave, PurchaseLink } from "./husbandry";
 export type BillingUnit = "cage_day" | "animal_day";
 
 export interface QuantitySheetPaperAttachment {
@@ -17,6 +18,7 @@ export interface CustomBillingSegment {
 }
 
 export interface QuantitySheetRow {
+  purchase?: PurchaseLink;
   id: string;
   date: string;
   rawDateInput: string;
@@ -37,6 +39,7 @@ export interface QuantitySheetRow {
 }
 
 export interface QuantitySheet {
+  husbandry?: HusbandrySave;
   id: string;
   month: string;
   roomId: string;

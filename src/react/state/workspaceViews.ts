@@ -27,6 +27,7 @@ export const WORKSPACE_VIEW_MODULES = {
   "billing-cage-map": "billing",
   "billing-quantity-entry": "billing",
   "billing-quantity-saved": "billing",
+  "billing-husbandry": "billing",
   "billing-settlement": "settlement",
   "billing-monthly-summary": "settlement",
   "workflow-center": "settlement",

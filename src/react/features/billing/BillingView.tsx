@@ -15,7 +15,9 @@ const MonthlyBillingSummary = lazy(() =>
   import("./components/MonthlyBillingSummary").then((module) => ({ default: module.MonthlyBillingSummary })),
 );
 
-type BillingMode = "cage-map" | "quantity-entry" | "quantity-saved" | "settlement" | "monthly-summary";
+const HusbandryView = lazy(() => import("./HusbandryView"));
+
+type BillingMode = "husbandry" | "cage-map" | "quantity-entry" | "quantity-saved" | "settlement" | "monthly-summary";
 
 export function BillingView({
   user,
@@ -39,6 +41,7 @@ export function BillingView({
     ) : undefined;
   const body = (
     <div data-feature="billing">
+      {mode === "husbandry" ? <HusbandryView navigationAction={navigationAction} /> : null}
       {mode === "quantity-entry" ? (
         <QuantitySheetView user={user} mode="entry" navigationAction={navigationAction} />
       ) : null}
@@ -92,6 +95,7 @@ export function BillingView({
 }
 
 function billingTitle(mode: BillingMode) {
+  if (mode === "husbandry") return "饲养运行报表";
   if (mode === "cage-map") return "动态笼位图结算";
   if (mode === "quantity-entry") return "录入数量统计表";
   if (mode === "quantity-saved") return "已保存数量统计表";

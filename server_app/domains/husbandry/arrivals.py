@@ -1,0 +1,206 @@
+"""Only completed housing receipts can suggest purchases. A suggestion never moves an animal."""
+
+import hashlib
+import json
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+
+from server_app.domains.iacuc.rules import normalize_iacuc_number
+from server_app.domains.intake.animal_species import animal_label, canonical_species
+from server_app.domains.reception.dates import valid_date
+from server_app.shared.quantity_balances import row_count
+
+from . import repository as repo
+
+
+def today():
+    return datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+
+
+def digest(value):
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def norm(text):
+    return normalize_iacuc_number(text).upper()
+
+
+def expected_date(day, facility, species):
+    if not day or facility not in ("zhujiang", "bioisland") or (facility == "bioisland" and not species):
+        return ""
+    actual = date.fromisoformat(day)
+    delay = 7 - actual.weekday() if facility == "zhujiang" else (0 if species == "monkey" else 7)
+    try:
+        return (actual + timedelta(days=delay)).isoformat()
+    except OverflowError:
+        return ""
+
+
+def _records(raw):
+    values = json.loads(raw or "[]")
+    return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
+
+
+def _events(batch):
+    receipts = _records(batch["receipts"])
+    lines = _records(batch["entries"]) if batch["source_batch_version"] == batch["updated_at"] else []
+    ids = [r.get("id") for r in receipts]
+    # A partially attributed split must never get a batch total on every delivery.
+    split = len(receipts) > 1
+    valid = bool(lines) and all(row_count(x.get("quantity")) is not None for x in lines)
+    assigned = (
+        valid and all(ids) and len(set(ids)) == len(ids) and set(ids) == {line.get("receiptId") for line in lines}
+    )
+    for i, receipt in enumerate(receipts or [{}]):
+        key = receipt.get("id") or f"legacy-{i}"
+        day = valid_date(receipt.get("actualReceiptDate"))
+        verified = valid and (not split or assigned) and bool(day)
+        amount = (
+            sum(row_count(x["quantity"]) for x in lines if not split or x.get("receiptId") == key)
+            if verified
+            else (None if split or batch["registered"] else row_count(batch["quantity"]))
+        )
+        yield key, day, amount, verified, split and not assigned
+
+
+def _location(batch, rooms, by_name, tasks):
+    targets = {t[0] for t in tasks}
+    names = by_name[batch["room_name"].strip() if batch["room_name"] else ""]
+    choices = targets if tasks else names
+    room = rooms.get(next(iter(choices)), {}) if len(choices) == 1 else {}
+    days = {valid_date(t[1]) if t[2] == "active" else "" for t in tasks}
+    moved = next(iter(days)) if len(days) == 1 else ""
+    return room, moved, len(days) > 1 or len(targets) > 1
+
+
+def _balance(source, events, start, cutoff):
+    amount = source["quantity"]
+    problems = []
+    if not source["receiptDate"]:
+        problems.append("缺实际接收日期")
+    if not source["expectedDate"]:
+        problems.append("日期或房间归属待核")
+    if source["ambiguous"]:
+        problems.append("分次接收或入驻归属待核")
+    if not source["verified"]:
+        problems.append("实收数量待核")
+    if any(m["version"] != source["version"] for m in events):
+        problems.append("已登记后来源变更")
+    moved = sum(m["quantity"] for m in events if m["kind"] == "购入")
+    used = sum(m["quantity"] for m in events if m["kind"] != "继续隔离")
+    left = amount - used if amount is not None else None
+    if left is not None and left < 0:
+        problems.append("已分配数量超过来源数量")
+    rabbit = source["facility"] == "bioisland" and source["species"] == "兔"
+    tracked = bool(rabbit and source["receiptDate"] >= start and source["verified"] and not problems)
+    isolated = None
+    if tracked:
+        if not left:
+            isolated = 0
+        elif not moved and source["expectedDate"] > cutoff:
+            isolated = left
+        elif any(e["kind"] == "继续隔离" and e["quantity"] >= left for e in events):
+            isolated = left
+        else:
+            problems.append("隔离差额待核")
+    elif rabbit and source["receiptDate"] < start:
+        problems.append("启用前隔离存量未盘点")
+    if not rabbit and left and left > 0 and source["expectedDate"] <= cutoff:
+        problems.append("待入驻或数量有差异")
+    return dict(
+        source,
+        trackingStart=start,
+        remaining=left,
+        moved=moved,
+        isolated=isolated,
+        issue="、".join(problems),
+        movements=events,
+        revision=digest([source["version"], events]),
+        canReview=tracked and bool(left and left > 0),
+    )
+
+
+def arrivals(conn, cutoff, *, iacuc="", exclude=""):
+    rooms = repo.rooms(conn)
+    names = defaultdict(set)
+    for rid, room in rooms.items():
+        names[room["name"].strip()].add(rid)
+    tasks = repo.task_groups(conn, iacuc)
+    movements = repo.movements(conn, exclude)
+    start = repo.activated(conn)
+    for b in repo.batches(conn, iacuc):
+        ethics = norm(b["iacuc"] or "")
+        if iacuc and ethics != iacuc:
+            continue
+        species = canonical_species(b["species"])
+        for receipt, day, qty, verified, split in _events(b):
+            if day > cutoff:
+                continue
+            room, actual, unclear = _location(b, rooms, names, tasks[b["id"], receipt])
+            facility = room.get("facility", "")
+            sid = digest([b["id"], receipt])
+            source = dict(
+                batchId=b["id"],
+                sourceId=sid,
+                batchNo=b["batch_no"],
+                roomId=room.get("id", ""),
+                roomName=room.get("name") or b["room_name"] or "",
+                facility=facility,
+                species=animal_label(species) or "",
+                iacuc=ethics,
+                pi=b["pi"] or "",
+                receiptDate=day,
+                expectedDate=actual or expected_date(day, facility, species),
+                quantity=qty,
+                verified=verified,
+                ambiguous=split or unclear or bool(actual and day and actual < day),
+                receiptId=receipt,
+            )
+            source["version"] = digest([source, b["updated_at"], b["registered"]])
+            yield _balance(source, [m for m in movements[sid] if m["date"] <= cutoff], start, cutoff)
+
+
+def candidates(conn, month, iacuc, room_id, sheet_id="", as_of=None):
+    as_of = as_of or today()
+    ethics = norm(iacuc)
+    if not valid_date(month + "-01") or not room_id or not ethics:
+        raise ValueError("请选择月份、饲养间和 IACUC")
+    other = any(norm(r["iacuc"]) == ethics and r["id"] != sheet_id for r in repo.matches(conn, month, room_id))
+    results = []
+    for r in arrivals(conn, as_of, iacuc=ethics, exclude=sheet_id):
+        if r["roomId"] != room_id or not r["receiptDate"] or r["receiptDate"][:7] > month:
+            continue
+        if r["remaining"] == 0:
+            continue
+        due = r["expectedDate"]
+        auto = bool(
+            due
+            and due[:7] == month
+            and due <= as_of
+            and not other
+            and not r["ambiguous"]
+            and r["remaining"]
+            and r["remaining"] > 0
+            and not r["movements"]
+            and r["quantity"] is not None
+        )
+        results.append(
+            {
+                k: r[k]
+                for k in (
+                    "sourceId",
+                    "batchNo",
+                    "version",
+                    "receiptDate",
+                    "expectedDate",
+                    "quantity",
+                    "verified",
+                    "remaining",
+                    "issue",
+                )
+            }
+            | {"auto": auto, "multiple": other, "future": due > as_of, "ambiguous": r["ambiguous"]}
+        )
+    return {"items": sorted(results, key=lambda x: (x["expectedDate"], x["batchNo"]), reverse=True), "today": as_of}

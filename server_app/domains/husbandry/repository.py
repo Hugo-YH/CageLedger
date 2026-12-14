@@ -1,0 +1,110 @@
+"""All reads use the caller's snapshot, including pre-save conflict checks."""
+
+import json
+from collections import defaultdict
+
+
+def initialize(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS husbandry_purchases(
+        sheet_id TEXT NOT NULL REFERENCES quantity_sheets(id) ON DELETE CASCADE,
+        row_id TEXT NOT NULL, source_id TEXT NOT NULL, batch_id TEXT NOT NULL,
+        entered_on TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
+        source_version TEXT NOT NULL, PRIMARY KEY(sheet_id,row_id))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS husbandry_source ON husbandry_purchases(source_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS husbandry_batch ON husbandry_purchases(batch_id)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS husbandry_isolation(
+        id TEXT PRIMARY KEY, source_id TEXT NOT NULL, batch_id TEXT NOT NULL,
+        event_day TEXT NOT NULL, kind TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
+        notes TEXT NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, source_version TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS isolation_batch ON husbandry_isolation(batch_id)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS husbandry_activation(
+        id INTEGER PRIMARY KEY CHECK(id=1), start_date TEXT NOT NULL)""")
+    conn.execute("INSERT OR IGNORE INTO husbandry_activation VALUES(1,date('now','+8 hours'))")
+
+
+def activated(conn):
+    return conn.execute("SELECT start_date FROM husbandry_activation WHERE id=1").fetchone()[0]
+
+
+def rooms(conn):
+    return {
+        r["id"]: {**json.loads(r["payload"]), "id": r["id"], "name": r["name"]}
+        for r in conn.execute("SELECT id,name,payload FROM rooms")
+    }
+
+
+def sheets(conn, start, end):
+    for r in conn.execute(
+        "SELECT payload FROM quantity_sheets WHERE month BETWEEN ? AND ? ORDER BY month,room_id,iacuc,id", (start, end)
+    ):
+        yield json.loads(r[0])
+
+
+def matches(conn, month, room_id):
+    return conn.execute("SELECT id,iacuc FROM quantity_sheets WHERE month=? AND room_id=?", (month, room_id))
+
+
+def batches(conn, iacuc=""):
+    sql = """SELECT b.id,b.batch_no,b.iacuc,b.pi,b.quantity,b.room_name,b.updated_at,
+        json_extract(b.payload,'$.species') species, json_extract(b.payload,'$.receipts') receipts,
+        r.source_batch_version, r.updated_at registered, json_extract(r.payload,'$.lines') entries
+        FROM intake_batches b LEFT JOIN reception_registrations r ON b.id=r.batch_id
+        WHERE b.status='received' AND coalesce(json_extract(b.payload,'$.intakePurpose'),'housing')<>'direct_sampling'"""
+    if iacuc:
+        sql += " AND instr(upper(b.iacuc),?)>0"
+    return conn.execute(sql + " ORDER BY b.id", (iacuc,) if iacuc else ())
+
+
+def task_groups(conn, iacuc):
+    groups = defaultdict(list)
+    sql = """SELECT t.source_batch_id,t.source_receipt_id,t.target_room_id,t.actual_move_in_date,t.status
+           FROM placement_tasks t JOIN intake_batches b ON b.id=t.source_batch_id
+           WHERE b.status='received' AND t.status<>'cancelled'"""
+    for r in conn.execute(sql + (" AND instr(upper(b.iacuc),?)>0" if iacuc else ""), (iacuc,) if iacuc else ()):
+        groups[(r[0], r[1])].append(tuple(r)[2:])
+    return groups
+
+
+def movements(conn, exclude=""):
+    groups = defaultdict(list)
+    for r in conn.execute(
+        """SELECT source_id, entered_on, quantity, '购入', source_version,sheet_id,row_id
+        FROM husbandry_purchases WHERE sheet_id<>?
+        UNION ALL SELECT source_id,event_day,quantity,kind,source_version,'',id
+        FROM husbandry_isolation ORDER BY 2,6 DESC,7""",
+        (exclude,),
+    ):
+        groups[r[0]].append(dict(date=r[1], quantity=r[2], kind=r[3], version=r[4], sheetId=r[5], rowId=r[6]))
+    return groups
+
+
+def replace_links(conn, sheet):
+    conn.execute("DELETE FROM husbandry_purchases WHERE sheet_id=?", (sheet["id"],))
+    conn.executemany(
+        """INSERT INTO husbandry_purchases
+        (sheet_id,row_id,source_id,batch_id,entered_on,quantity,source_version) VALUES(?,?,?,?,?,?,?)""",
+        [
+            (sheet["id"], row["id"], link["sourceId"], link["batchId"], row["date"], row["addedCount"], link["version"])
+            for row in sheet["rows"]
+            if (link := row.get("purchase"))
+        ],
+    )
+
+
+def has_links(conn, batch_id):
+    return (
+        conn.execute(
+            """SELECT 1 FROM husbandry_purchases WHERE batch_id=?
+        UNION ALL SELECT 1 FROM husbandry_isolation WHERE batch_id=? LIMIT 1""",
+            (batch_id, batch_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def record_event(conn, event):
+    conn.execute(
+        """INSERT INTO husbandry_isolation(id,source_id,batch_id,event_day,kind,quantity,notes,actor_id,created_at,source_version)
+                    VALUES(:id,:sourceId,:batchId,:date,:kind,:quantity,:notes,:actorId,:at,:version)""",
+        event,
+    )

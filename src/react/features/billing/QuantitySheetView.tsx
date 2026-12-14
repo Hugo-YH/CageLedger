@@ -353,7 +353,7 @@ export function QuantitySheetView({
             paperFileCount={confirmSave.paperFiles.length}
             hasSavedPaper={Boolean(editor.savedPaperAttachment)}
             onCancel={() => setConfirmSave(null)}
-            onConfirm={() => void persistSheet()}
+            onConfirm={(token) => void persistSheet(token)}
             pending={save.isPending}
           />
         ) : null}

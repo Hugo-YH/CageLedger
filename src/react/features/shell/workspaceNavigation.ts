@@ -93,6 +93,13 @@ export function billingSidebarItems(): BillingSidebarItem[] {
       icon: "book",
       dataUi: "nav-billing-quantity-saved",
     },
+    {
+      view: "billing-husbandry",
+      label: "饲养运行报表",
+      description: "按设施、房间和伦理查看及导出月报与年报",
+      icon: "grid",
+      dataUi: "nav-billing-husbandry",
+    },
   ];
 }
 

@@ -1,13 +1,10 @@
+import { quantityBillingEdits } from "../quantityBillingEdits";
+import { usePurchaseDraft } from "./usePurchaseDraft";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useWorkspaceMemory } from "../../../state/workspaceMemory";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  CustomBillingSegment,
-  QuantitySheet,
-  QuantitySheetPaperAttachment,
-  SessionUser,
-} from "../../../api/contracts";
+import type { QuantitySheet, QuantitySheetPaperAttachment, SessionUser } from "../../../api/contracts";
 import { usePrincipalIdentities } from "../../../api/administration";
 import {
   useQuantitySheetOpeningBalance,
@@ -17,7 +14,6 @@ import {
 } from "../../../api/quantitySheets";
 import {
   createQuantitySheet,
-  createCustomBillingSegment,
   normalizeQuantitySheet,
   roomBillingProfile,
   roomBillingUnit,
@@ -98,6 +94,22 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   const unit = roomBillingUnit(selectedRoom);
   const billingProfile = roomBillingProfile(selectedRoom);
   const animalDetails = unit === "animal_day" || draft.animalDetailEnabled;
+  const purchases = usePurchaseDraft(
+    draft,
+    setDraft,
+    editorRows,
+    setEditorRows,
+    rowRefs,
+    metadataEnabled && animalDetails && !confirmSave && !draft.lockedForSettlement,
+    exists,
+  );
+  const unitChoice = useRef("");
+  const hiddenMovements = useRef("");
+  const hasMovements = () =>
+    rowRefs.current.some((handle) => {
+      const row = handle?.getRow();
+      return row && (row.addedCount || row.removedCount || row.purchase);
+    });
   const principalIdentity = identitiesQuery.data?.items.find((item) => item.pi.trim() === draft.pi.trim());
   const freeCageAllowance = Number(principalIdentity?.freeCageAllowance ?? 10);
   const supportsFreeCages = billingProfile.freeAllowance && unit === "cage_day" && freeCageAllowance > 0;
@@ -146,6 +158,10 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     setValidationIssues((current) =>
       current.filter((issue) => issue.field !== key && !(key === "month" && issue.field === "customBillingSegments")),
     );
+    if (key === "animalDetailEnabled") {
+      hiddenMovements.current = !value && hasMovements() ? draft.id : "";
+      unitChoice.current = draft.id;
+    }
     if (key === "iacuc") {
       iacucLookup.reset();
       const code = normalizeIacuc(String(value));
@@ -168,90 +184,18 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     setDraft((current) => ({ ...current, [key]: source }));
   }
 
-  function setFreeCageEnabled(enabled: boolean) {
-    setDraft((current) => ({
-      ...current,
-      preferredFreeCages: enabled ? current.preferredFreeCages : null,
-      freeCagePriority: enabled ? 1 : null,
-    }));
-  }
-
-  function setFullExemption(enabled: boolean) {
-    setDraft((current) => ({
-      ...current,
-      fullExemption: enabled,
-      preferredFreeCages: enabled ? null : current.preferredFreeCages,
-      freeCagePriority: enabled ? null : current.freeCagePriority,
-      tierCagePriority: enabled ? null : current.tierCagePriority,
-    }));
-  }
-
-  function setTierPriorityEnabled(enabled: boolean) {
-    setDraft((current) => ({
-      ...current,
-      tierCagePriority: enabled ? 1 : null,
-    }));
-  }
-
-  function addCustomBillingSegment() {
-    setDraft((current) => ({
-      ...current,
-      customBillingEnabled: true,
-      customUnitPrice: null,
-      customBillingSegments: [
-        ...current.customBillingSegments,
-        createCustomBillingSegment(current.month, billingProfile.price),
-      ],
-    }));
-  }
-
-  function updateCustomBillingSegment(id: string, update: Partial<CustomBillingSegment>) {
-    const changed = new Set(Object.keys(update));
-    const datesChanged = changed.has("startDate") || changed.has("endDate");
-    if (datesChanged) {
-      changed.add("startDate");
-      changed.add("endDate");
-    }
-    if (changed.has("quantityMode")) changed.add("quantity");
-    setValidationIssues((current) =>
-      current.filter(
-        (issue) =>
-          issue.field !== "customBillingSegments" ||
-          (!(issue.segmentId === id && issue.segmentField && changed.has(issue.segmentField)) &&
-            !(!issue.segmentId && (datesChanged || changed.has("quantityMode")))),
-      ),
-    );
-    setDraft((current) => ({
-      ...current,
-      customBillingSegments: current.customBillingSegments.map((segment) =>
-        segment.id === id ? { ...segment, ...update } : segment,
-      ),
-    }));
-  }
-
-  function removeCustomBillingSegment(id: string) {
-    setValidationIssues((current) =>
-      current.filter(
-        (issue) => issue.field !== "customBillingSegments" || (issue.segmentId !== id && Boolean(issue.segmentId)),
-      ),
-    );
-    setDraft((current) => {
-      const customBillingSegments = current.customBillingSegments.filter((segment) => segment.id !== id);
-      return {
-        ...current,
-        customBillingSegments,
-        customBillingEnabled: customBillingSegments.length > 0,
-        customUnitPrice: customBillingSegments.length ? current.customUnitPrice : null,
-      };
-    });
-  }
-
   function chooseRoom(roomId: string) {
     setValidationIssues((current) => current.filter((issue) => issue.field !== "roomId"));
     rowRefs.current.forEach((handle) => handle?.clearValidationIssue?.("animalCount"));
     const room = rooms.find((item) => item.id === roomId);
     const billingUnit = roomBillingUnit(room);
     const nextBillingProfile = roomBillingProfile(room);
+    const keepUnit = exists || unitChoice.current === draft.id || (Boolean(selectedRoom) && hasMovements());
+    if (selectedRoom && billingUnit === "animal_day" && !animalDetails && hasMovements()) {
+      setNotice("已有笼数增减，请先清除增减再改为按只计费的房间。");
+      setNoticeKind("info");
+      return;
+    }
     setDraft((current) => ({
       ...current,
       roomId,
@@ -259,7 +203,8 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       manager: user.displayName,
       roomManager: room?.roomManager || "",
       billingUnit,
-      animalDetailEnabled: billingUnit === "animal_day" ? true : current.animalDetailEnabled,
+      animalDetailEnabled:
+        billingUnit === "animal_day" || (keepUnit ? current.animalDetailEnabled : room?.facility === "zhujiang"),
       tierCagePriority: nextBillingProfile.tiered && billingUnit === "cage_day" ? current.tierCagePriority : null,
     }));
   }
@@ -283,6 +228,11 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
 
   function requestSave(event: React.FormEvent) {
     event.preventDefault();
+    if (!animalDetails && hiddenMovements.current === draft.id && hasMovements()) {
+      setNotice("已隐藏的增减明细仍以只为单位，请打开动物数量后核对保存。");
+      setNoticeKind("info");
+      return;
+    }
     if (!metadataReady) {
       setNotice("房间或负责人配置尚未就绪，请重试后保存。");
       setNoticeKind("error");
@@ -304,7 +254,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     if (files.length) setValidationIssues((current) => current.filter((issue) => issue.field !== "paperAttachment"));
   }
 
-  async function persistSheet() {
+  async function persistSheet(token?: string) {
     if (!confirmSave || saving.current) return;
     if (!metadataReady) {
       setConfirmSave(null);
@@ -315,7 +265,17 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     const isCurrent = saveRequest.begin();
     saving.current = true;
     try {
-      const response = await save.mutateAsync(confirmSave);
+      const response = await save.mutateAsync({
+        ...confirmSave,
+        sheet: {
+          ...confirmSave.sheet,
+          husbandry: {
+            ignoredPurchases: confirmSave.sheet.husbandry?.ignoredPurchases,
+            confirm: Boolean(token),
+            token,
+          },
+        },
+      });
       if (!isCurrent()) return;
       const normalized = normalizeQuantitySheet(response.item);
       if (mode === "entry") {
@@ -375,6 +335,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     resetValidation();
     iacucLookup.reset();
     const next = normalizeQuantitySheet(sheet);
+    hiddenMovements.current = "";
     peopleEdits.current = { code: normalizeIacuc(next.iacuc), pi: true, owner: true };
     setDraft(next);
     setEditorRows(makeEditorRows(next));
@@ -396,6 +357,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   }
 
   return {
+    purchases,
     lastSaved,
     rooms,
     draft,
@@ -443,12 +405,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     recalculate,
     customBillingSegmentCount,
     setField,
-    setFreeCageEnabled,
-    setFullExemption,
-    setTierPriorityEnabled,
-    addCustomBillingSegment,
-    updateCustomBillingSegment,
-    removeCustomBillingSegment,
+    ...quantityBillingEdits(setDraft, setValidationIssues, billingProfile.price),
     chooseRoom,
     requestSave,
     persistSheet,

@@ -170,17 +170,23 @@ export function normalizeQuantitySheet(sheet: Partial<QuantitySheet>): QuantityS
     pageCount: Math.max(Number(sheet.pageCount || 1), 1),
     rows: (sheet.rows || []).map((row) => normalizeQuantityRow(row, month)),
     updatedAt: sheet.updatedAt || "",
+    husbandry: sheet.husbandry,
+  };
+}
+
+export function nextQuantityBalance(row: QuantitySheetRow, animalDetails: boolean, animals: number, cages: number) {
+  const delta = (row.addedCount ?? 0) - (row.removedCount ?? 0);
+  return {
+    animals: row.animalCount ?? (animalDetails ? Math.max(0, animals + delta) : animals),
+    cages: row.cageCount ?? (animalDetails ? cages : Math.max(0, cages + delta)),
   };
 }
 
 export function calculateQuantityBalances(rows: QuantitySheetRow[], animalDetails: boolean) {
-  let animals = 0;
-  let cages = 0;
+  let balance = { animals: 0, cages: 0 };
   return rows.map((row) => {
-    const autoAnimals = Math.max(animals + Number(row.addedCount || 0) - Number(row.removedCount || 0), 0);
-    animals = row.animalCount == null ? autoAnimals : row.animalCount;
-    cages = row.cageCount == null ? (animalDetails ? animals : cages) : row.cageCount;
-    return { ...row, calculatedAnimalCount: animals, calculatedCageCount: cages };
+    balance = nextQuantityBalance(row, animalDetails, balance.animals, balance.cages);
+    return { ...row, calculatedAnimalCount: balance.animals, calculatedCageCount: balance.cages };
   });
 }
 

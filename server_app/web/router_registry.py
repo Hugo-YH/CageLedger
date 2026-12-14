@@ -13,6 +13,7 @@ from server_app.domains.administration import (
     system_info,
     user_from_token,
 )
+from server_app.domains.husbandry.routes import handle as husbandry_handler
 from server_app.domains.reception.certificate_routes import handle as reception_certificate_handler
 from server_app.domains.reception.routes import prepare as prepare_reception
 from server_app.domains.reception.routes import read as read_reception
@@ -108,6 +109,11 @@ API_ROUTER.add("POST", r"/api/intake-batches/print-data", intake_print_data_hand
 API_ROUTER.add("POST", r"/api/intake-batches/statistics-data", intake_statistics_data_handler)
 API_ROUTER.add("POST", r"/api/intake-batches/revert-status", revert_intake_status_handler)
 API_ROUTER.add("POST", r"/api/intake-batches/recognition-preview", intake_recognition_preview_handler)
+API_ROUTER.add("GET", r"/api/husbandry/purchases", husbandry_handler)
+API_ROUTER.add("POST", r"/api/husbandry/check", husbandry_handler)
+API_ROUTER.add("POST", r"/api/husbandry/report", husbandry_handler)
+API_ROUTER.add("POST", r"/api/husbandry/export", husbandry_handler)
+API_ROUTER.add("POST", r"/api/husbandry/isolation", husbandry_handler)
 API_ROUTER.add("GET", r"/api/receptions", read_reception)
 API_ROUTER.add("GET", r"/api/receptions/filter-options", read_reception)
 API_ROUTER.add("POST", r"/api/receptions/preview", prepare_reception)
