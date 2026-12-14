@@ -196,7 +196,6 @@ export type QuantitySheetValidationIssue = {
     | "month"
     | "roomId"
     | "iacuc"
-    | "paperAttachment"
     | "customBillingSegments"
     | "addedType"
     | "removedType"

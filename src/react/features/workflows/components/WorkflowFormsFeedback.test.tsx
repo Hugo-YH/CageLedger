@@ -366,18 +366,24 @@ it("disables retained inactive reads and gives a switched workflow its own draft
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 });
 
-it("reports a completed return registration once with the required scan policy", async () => {
+it("registers both feeding returns without scans even while the optional scan list loads", async () => {
+  api.savedScans.mockReturnValue({ isFetching: true });
   api.advance.mockResolvedValueOnce({});
   const registered = vi.fn();
-  render(<WorkflowRegistrationModal target={target} onCancel={vi.fn()} onRegistered={registered} />);
+  render(
+    <WorkflowRegistrationModal target={{ ...target, attachments: [] }} onCancel={vi.fn()} onRegistered={registered} />,
+  );
+  expect(await screen.findByText("饲养费结算单扫描件（选填）")).toBeVisible();
+  expect(screen.getByText("报销单扫描件（选填）")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "保存登记" }));
   await waitFor(() => expect(registered).toHaveBeenCalledOnce());
+  expect(api.upload).not.toHaveBeenCalled();
   expect(feedback.success).toHaveBeenCalledWith("结算单交回登记已保存", "2026-11 · 负责人甲");
   expect(api.advance).toHaveBeenCalledWith({
     workflowId: "workflow",
     toStatus: "statement_archived",
     registration: {
-      requireReturnAttachments: true,
+      requireReturnAttachments: false,
       reimbursementForms: target.reimbursementForms,
       signedStatementReturned: true,
       signedStatementNote: "签字件",
@@ -387,26 +393,41 @@ it("reports a completed return registration once with the required scan policy",
   });
 });
 
-it("requires an attachment for each switched-on return and uses earlier uploaded scans", async () => {
-  api.savedScans.mockReturnValue({ data: { items: [savedScan("settlement")] } });
+it.each(["settlement", "reimbursement"] as const)(
+  "keeps a previous %s scan without requiring its counterpart",
+  async (kind) => {
+    api.savedScans.mockReturnValue({ data: { items: [savedScan(kind)] } });
+    api.advance.mockResolvedValueOnce({});
+    render(<WorkflowRegistrationModal target={target} onCancel={vi.fn()} onRegistered={vi.fn()} />);
+    expect(await screen.findByText(`${kind}.pdf`, { exact: true })).toBeVisible();
+    const other = kind === "settlement" ? "reimbursement" : "settlement";
+    expect(screen.queryByText(`${other}.pdf`, { exact: true })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "保存登记" }));
+    await waitFor(() => expect(api.advance).toHaveBeenCalledOnce());
+    expect(api.upload).not.toHaveBeenCalled();
+  },
+);
+
+it("still requires the technical service settlement scan but not its reimbursement scan", async () => {
+  const technical = { ...target, sourceType: "pi_merged_technical_service", attachments: [] };
   api.advance.mockResolvedValueOnce({});
-  render(<WorkflowRegistrationModal target={target} onCancel={vi.fn()} onRegistered={vi.fn()} />);
-  expect(await screen.findByText("settlement.pdf", { exact: true })).toBeVisible();
-  expect(screen.queryByText("reimbursement.pdf", { exact: true })).not.toBeInTheDocument();
+  const view = render(<WorkflowRegistrationModal target={technical} onCancel={vi.fn()} onRegistered={vi.fn()} />);
+  expect(await screen.findByText("报销单扫描件（选填）")).toBeVisible();
   const save = screen.getByRole("button", { name: "保存登记" });
   fireEvent.click(save);
-  await screen.findByText("请上传报销单扫描件");
+  await screen.findByText("请上传技术服务费结算单扫描件");
   expect(api.advance).not.toHaveBeenCalled();
-
   await waitFor(() => expect(screen.getByRole("button", { name: "关闭弹窗" })).toBeEnabled());
-  const reimbursement = screen.getByRole("switch", { name: "报销单" });
-  fireEvent.click(reimbursement);
-  expect(reimbursement).not.toBeChecked();
-  await waitFor(() => expect(screen.queryByText("请上传报销单扫描件")).not.toBeInTheDocument());
-  fireEvent.submit(reimbursement.closest("form")!);
+  api.savedScans.mockReturnValue({ data: { items: [savedScan("settlement")] } });
+  view.rerender(<WorkflowRegistrationModal target={technical} onCancel={vi.fn()} onRegistered={vi.fn()} />);
+  await waitFor(() => expect(screen.getByText("settlement.pdf", { exact: true })).toBeVisible());
+  await waitFor(() => expect(save).not.toHaveClass(/ant-btn-loading/));
+  fireEvent.click(save);
   await waitFor(() =>
     expect(api.advance).toHaveBeenCalledWith(
-      expect.objectContaining({ registration: expect.objectContaining({ reimbursementFormReturned: false }) }),
+      expect.objectContaining({
+        registration: expect.objectContaining({ requireReturnAttachments: true, reimbursementFormReturned: true }),
+      }),
     ),
   );
 });

@@ -173,32 +173,35 @@ class QuantityPaperAttachmentsTests(unittest.TestCase):
             handler_support.HandlerSupportMixin.handle_quantity_sheet_save(handler, sheet_id)
         return handler.send_json.call_args.args
 
-    def test_entry_save_requires_a_new_or_existing_paper_attachment(self):
+    def test_paper_is_optional_on_create_and_edit_even_for_legacy_clients(self):
         sheet = {"id": "a", "pi": "张三", "month": "2026-11", "iacuc": "Z2026001", "roomName": "8014"}
         body = {"sheet": sheet, "requirePaperAttachment": True}
-        error = {"error": "请上传纸质数量统计表"}
-        self.assertEqual(self.save_via_handler(body, sheet_id=None), (error, 400))
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM quantity_sheets").fetchone()[0], 0)
-
-        self.save("a", [])
-        sheet = get_quantity_sheet(self.conn, "a")
-        body["sheet"] = sheet
-        body["expectedUpdatedAt"] = sheet["updatedAt"]
-        self.assertEqual(self.save_via_handler(body), (error, 400))
-        self.assertEqual(get_quantity_sheet(self.conn, "a")["updatedAt"], sheet["updatedAt"])
+        created, status = self.save_via_handler(body, sheet_id=None)
+        self.assertEqual(status, 201)
+        self.assertIsNone(created["item"]["paperAttachment"])
+        body["expectedUpdatedAt"] = created["item"]["updatedAt"]
+        body["sheet"] = {**sheet, "funding": "项目调整"}
+        edited, status = self.save_via_handler(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(edited["item"]["funding"], "项目调整")
+        self.assertIsNone(edited["item"]["paperAttachment"])
+        self.assertIsNone(stored_name(self.conn, "a"))
+        body["expectedUpdatedAt"] = edited["item"]["updatedAt"]
 
         response, status = self.save_via_handler(body, files=[("paper.pdf", pdf())])
         self.assertEqual(status, 200)
         original = stored_name(self.conn, "a")
         self.assertTrue((self.root / original).is_file())
         body["expectedUpdatedAt"] = response["item"]["updatedAt"]
-        self.assertEqual(self.save_via_handler({**body, "removePaperAttachment": True}), (error, 400))
         reused, status = self.save_via_handler(body)
         self.assertEqual(status, 200)
         self.assertEqual(stored_name(self.conn, "a"), original)
+        self.assertEqual(reused["item"]["paperAttachment"], response["item"]["paperAttachment"])
         (self.root / original).unlink()
         body["expectedUpdatedAt"] = reused["item"]["updatedAt"]
-        self.assertEqual(self.save_via_handler(body), (error, 400))
+        _, status = self.save_via_handler(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(stored_name(self.conn, "a"), original)
 
     def test_removal_commits_metadata_and_audit_before_unlinking_and_keeps_pinned_exports(self):
         self.save("a", [("evidence.pdf", pdf())])

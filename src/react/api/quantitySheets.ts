@@ -153,7 +153,6 @@ export function useSaveQuantitySheet() {
       const body: QuantitySheetWritePayload = {
         sheet,
         expectedUpdatedAt: exists ? sheet.updatedAt : "",
-        requirePaperAttachment: true,
       };
       const payload = JSON.stringify(body);
       if (!paperFiles.length) return requestJson<QuantitySheetWriteResponse>(url, { method, body: payload });

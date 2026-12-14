@@ -1740,7 +1740,7 @@
           "method": "POST",
           "path": "/api/quantity-sheets",
           "purpose": "新建或兼容保存统计表，支持 rows[].purchase 接收关联与 husbandry 月末核对",
-          "request": "{sheet,expectedUpdatedAt?,requirePaperAttachment?} 或 multipart payload、file[]",
+          "request": "{sheet,expectedUpdatedAt?}，纸质附件选填，上传用 multipart payload、file[]",
           "response": "{item,affectedItems,auditLogs,perf}",
           "protection": "quantity_save",
           "notes": "可多选 PDF、JPEG、PNG、HEIC、HEIF 或 WebP，按 file 顺序合成一份 PDF；最多 20 个，合计 30 MiB。"
@@ -1749,7 +1749,7 @@
           "method": "PUT",
           "path": "/api/quantity-sheets/{id}",
           "purpose": "编辑统计表并复核接收关联和月末结余",
-          "request": "{sheet,expectedUpdatedAt?,removePaperAttachment?,requirePaperAttachment?} 或 multipart payload、file[]",
+          "request": "{sheet,expectedUpdatedAt?,removePaperAttachment?}，纸质附件选填，上传用 multipart payload、file[]",
           "response": "{item,affectedItems,auditLogs,perf}",
           "protection": "quantity_save",
           "notes": "removePaperAttachment=true 移除整份合并 PDF，要求准确的 expectedUpdatedAt。锁定、缺少版本或版本过期返回 409，同时上传文件返回 400。"
@@ -2116,7 +2116,7 @@
           "method": "POST",
           "path": "/api/billing-workflows/advance",
           "purpose": "推进、登记、撤回、锁定或解锁",
-          "request": "{workflowId,toStatus,note,registration?}；登记页面传 requireReturnAttachments=true",
+          "request": "{workflowId,toStatus,note,registration?}；饲养费结算单及报销单扫描件选填，技术服务费结算单仍需上传",
           "response": "流程与版本响应",
           "protection": "workflow_action"
         },

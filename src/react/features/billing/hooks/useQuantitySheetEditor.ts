@@ -17,7 +17,6 @@ import {
   normalizeQuantitySheet,
   roomBillingProfile,
   roomBillingUnit,
-  type QuantitySheetValidationIssue,
 } from "../../../../domain/quantitySheets";
 import type { QuantityRowHandle } from "../components/QuantityEditorPages";
 import {
@@ -33,10 +32,6 @@ import { useQuantityRowBalances } from "./useQuantityRowBalances";
 import { useQuantityValidation } from "./useQuantityValidation";
 
 const normalizeIacuc = (value: string) => value.trim().toUpperCase();
-const missingPaperAttachment: QuantitySheetValidationIssue = {
-  field: "paperAttachment",
-  message: "请上传纸质数量统计表。",
-};
 
 export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved", editRequested = false) {
   const feedback = useOperationFeedback();
@@ -209,15 +204,14 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     }));
   }
 
-  function validateEditor(form?: HTMLFormElement, checkPaper = true) {
+  function validateEditor(form?: HTMLFormElement) {
     const sheet = collectQuantitySheet(draft, rowRefs.current, {
       manager: user.displayName,
       roomManager: selectedRoom?.roomManager || "",
       billingUnit: unit,
       animalDetailEnabled: animalDetails,
     });
-    const paperIssue = checkPaper && !savedPaperAttachment && !paperFiles.length ? missingPaperAttachment : undefined;
-    const issues = validateSheet({ ...sheet, month: draft.month }, form, paperIssue);
+    const issues = validateSheet({ ...sheet, month: draft.month }, form);
     if (issues.some((issue) => issue.field === "customBillingSegments")) setOptionsExpanded(true);
     if (issues.length) {
       setNotice("请修正标出的字段后保存。");
@@ -251,7 +245,6 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   function setPaperFiles(files: File[]) {
     if (draft.lockedForSettlement) return;
     setPaperDraft(files);
-    if (files.length) setValidationIssues((current) => current.filter((issue) => issue.field !== "paperAttachment"));
   }
 
   async function persistSheet(token?: string) {

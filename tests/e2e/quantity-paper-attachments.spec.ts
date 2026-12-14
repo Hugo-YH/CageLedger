@@ -80,7 +80,7 @@ test("quantity entry opens help popovers and accepts paper file drops", async ({
 
   const uploadHelp = page.getByRole("button", { name: "纸质数量统计表上传说明", exact: true });
   const uploadCopy = page.getByText(/支持 PDF、JPEG、PNG/);
-  await expect(page.getByRole("group", { name: "纸质数量统计表（必传）", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "纸质数量统计表（选填）", exact: true })).toBeVisible();
   await expect(uploadCopy).toBeHidden();
   await uploadHelp.press("Enter");
   await expect(uploadCopy).toBeVisible();
@@ -111,7 +111,7 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   page,
   request,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const month = "2026-11";
   const iacuc = "Z2026126";
   const pi = "纸质表验证负责人";
@@ -142,9 +142,9 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   await page.getByLabel("第 1 行结余笼数", { exact: true }).fill("6");
   const dropTarget = page.getByRole("button", { name: "点击或拖拽上传纸质数量统计表", exact: true });
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
-  await expect(page.getByText(/^请上传纸质数量统计表/)).toBeVisible();
-  await expect(dropTarget).toBeFocused();
-  await expect(page.getByRole("dialog", { name: "确认保存数量统计表", exact: true })).toHaveCount(0);
+  const confirmation = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
+  await confirmation.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(confirmation).toBeHidden();
   const [picker] = await Promise.all([page.waitForEvent("filechooser"), dropTarget.click()]);
   expect(picker.isMultiple()).toBe(true);
   await picker.setFiles([
@@ -165,6 +165,9 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect(saved.status(), await saved.text()).toBe(201);
   const { item } = await saved.json();
   expect(item.paperAttachment).toMatchObject({ sheetId: item.id, fileName: firstName });
+  const savedNotice = page.getByRole("status").filter({ hasText: "数量统计表已保存" });
+  await expect(savedNotice).toBeVisible();
+  await savedNotice.getByRole("button", { name: "关闭通知", exact: true }).click();
 
   const secondSheet = {
     id: "paper-test-room-8015",
@@ -173,6 +176,8 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
     pi,
     roomId: "room-paper-8015",
     roomName: "8015",
+    billingUnit: item.billingUnit,
+    animalDetailEnabled: item.animalDetailEnabled,
     rows: [{ date: "2026-11-01", cageCount: 4 }],
   };
   const second = await page.request.post("/api/quantity-sheets", {
@@ -188,14 +193,13 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   await openSavedQuantitySheets(page);
   const firstRow = page
     .getByRole("row")
-    .filter({ has: page.getByRole("cell", { name: "8014", exact: true }) })
+    .filter({ has: page.getByText("8014", { exact: true }) })
     .filter({ hasText: iacuc });
   await firstRow.getByRole("button", { name: "预览", exact: true }).click();
   const preview = page.getByRole("dialog", { name: `${month} · ${iacuc}`, exact: true });
   const previewActions = preview.locator(".ant-modal-header").getByRole("group", { name: "数量统计表预览操作" });
   await expect(previewActions.getByRole("button", { name: "打印", exact: true })).toBeEnabled();
   await expect(previewActions.getByRole("button", { name: "导出 PDF", exact: true })).toBeEnabled();
-  await expect(page.getByRole("status").filter({ hasText: "数量统计表已保存" })).toBeVisible();
   const [pdf] = await Promise.all([
     page.waitForEvent("download", { timeout: 15000 }),
     previewActions.getByRole("button", { name: "下载纸质附件", exact: true }).click(),
@@ -204,13 +208,11 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect((await readFile(await pdf.path())).subarray(0, 5).toString()).toBe("%PDF-");
   expect(pdfPageCount(await pdf.path())).toBe(2);
   await page.keyboard.press("Escape");
-  for (const message of ["纸质附件已开始下载", "数量统计表已保存"]) {
-    await page
-      .getByRole("status")
-      .filter({ hasText: message })
-      .getByRole("button", { name: "关闭通知", exact: true })
-      .click();
-  }
+  await page
+    .getByRole("status")
+    .filter({ hasText: "纸质附件已开始下载" })
+    .getByRole("button", { name: "关闭通知", exact: true })
+    .click();
 
   const quantityActions = page.getByRole("group", { name: "已保存统计表操作", exact: true });
   const downloadAttachment = quantityActions.getByRole("button", { name: "下载附件", exact: true });
@@ -334,6 +336,7 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
         id: "paper-lock-transfer-source",
         pi: "其他项目负责人",
         iacuc: "Z2026127",
+        initialAnimalCount: 4,
         rows: [{ date: "2026-11-01", cageCount: 3, removedCount: 1, removedType: "转出", transferOutToIacuc: iacuc }],
       },
     },

@@ -123,7 +123,6 @@ it("associates root errors, focuses the first field and keeps browser constraint
     { field: "month", message: "请选择月份" },
     { field: "roomId", message: "请选择房间" },
     { field: "iacuc", message: "请填写 IACUC 编号" },
-    { field: "paperAttachment", message: "请上传纸质数量统计表。" },
   ];
   const { container } = render(form(editor));
   const element = container.querySelector("form")!;
@@ -140,17 +139,13 @@ it("associates root errors, focuses the first field and keeps browser constraint
   focusQuantityValidationIssue(element, editor.validationIssues[0]);
   expect(month).toHaveFocus();
   expect(scrollIntoView).toHaveBeenCalledOnce();
-  const upload = screen.getByRole("group", { name: "纸质数量统计表（必传）" });
-  expect(screen.getByText("必传", { exact: true })).toBeVisible();
-  expect(upload).toHaveAccessibleDescription("请上传纸质数量统计表。");
-  expect(upload.querySelector('input[type="file"]')).toHaveAttribute("aria-invalid", "true");
-  upload.scrollIntoView = vi.fn();
-  focusQuantityValidationIssue(element, editor.validationIssues[3]);
-  expect(within(upload).getByRole("button")).toHaveFocus();
+  const upload = screen.getByRole("group", { name: "纸质数量统计表（选填）" });
+  expect(upload.querySelector('input[type="file"]')).not.toBeRequired();
+  expect(upload.querySelector('input[type="file"]')).not.toHaveAttribute("aria-invalid");
   const iacuc = screen.getByLabelText("IACUC 编号");
   expect(iacuc).toBeRequired();
   fireEvent.invalid(iacuc);
-  expect(editor.validateEditor).toHaveBeenCalledWith(element, false);
+  expect(editor.validateEditor).toHaveBeenCalledWith(element);
   expect(editor.requestSave).not.toHaveBeenCalled();
 });
 
@@ -200,23 +195,22 @@ it("focuses the mobile metadata picker without nesting forms or shadowing the ed
 it("stages valid mobile files in order and rejects mixed invalid batches atomically", async () => {
   mobileViewport();
   const editor = editorFixture();
-  editor.validationIssues = [{ field: "paperAttachment", message: "请上传纸质数量统计表。" }];
   const view = render(form(editor));
-  const upload = screen.getByRole("group", { name: "纸质数量统计表（必传）" });
+  const upload = screen.getByRole("group", { name: "纸质数量统计表（选填）" });
   const input = within(upload).getByLabelText<HTMLInputElement>("选择照片或 PDF");
   expect(input.multiple).toBe(true);
-  expect(input).toHaveAttribute("aria-invalid", "true");
-  expect(input).toHaveAccessibleDescription("请上传纸质数量统计表。");
+  expect(input).not.toBeRequired();
+  expect(input).not.toHaveAttribute("aria-invalid");
   const first = new File(["pdf"], "首页.pdf", { type: "application/pdf" });
   const second = new File(["heif"], "续页.HEIF", { type: "image/heif" });
   const third = new File(["png"], "末页.png", { type: "image/png" });
   fireEvent.change(input, { target: { files: [first, new File([], "空白.png")] } });
   expect(await within(upload).findByRole("alert")).toHaveTextContent("请选择非空");
+  expect(within(upload).getByLabelText("选择照片或 PDF")).toHaveAccessibleDescription(/请选择非空/);
   expect(editor.setPaperFiles).not.toHaveBeenCalled();
   fireEvent.change(input, { target: { files: [first, second, third] } });
   await waitFor(() => expect(editor.setPaperFiles).toHaveBeenCalledExactlyOnceWith([first, second, third]));
   editor.paperFiles = [first, second, third];
-  editor.validationIssues = [];
   view.rerender(form(editor));
   expect(within(upload).getByLabelText("选择照片或 PDF")).not.toHaveAttribute("aria-invalid");
   expect(screen.getByRole("button", { name: "预览 末页.png" })).toBeEnabled();

@@ -55,9 +55,10 @@ test("手机数量表验证、轮转、合并照片、筛选与编辑保留原�
   await expect(room).toBeVisible();
   await expect(cages).toHaveValue("6");
   await save.click();
-  await expect(page.getByText(/^请上传纸质数量统计表/)).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "确认保存数量统计表" })).toHaveCount(0);
-  const attachment = page.getByRole("group", { name: "纸质数量统计表（必传）" });
+  const confirmation = page.getByRole("dialog", { name: "确认保存数量统计表" });
+  await confirmation.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  const attachment = page.getByRole("group", { name: "纸质数量统计表（选填）" });
   await attachment
     .locator('input[type="file"]')
     .setInputFiles([quantityPaperPhoto("首页.png"), quantityPaperPhoto("续页.png")]);

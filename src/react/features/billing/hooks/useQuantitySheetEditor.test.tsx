@@ -207,7 +207,6 @@ describe("quantity editor draft lifecycle", () => {
       method: "PUT",
       body: {
         expectedUpdatedAt: "original-version",
-        requirePaperAttachment: true,
         sheet: { manager: user.displayName, roomManager: "房间管理员" },
       },
     });
@@ -413,7 +412,7 @@ describe("quantity editor draft lifecycle", () => {
     await act(async () => result.current.persistSheet());
     expect(writes[0]).toMatchObject({
       method: "PUT",
-      body: { expectedUpdatedAt: "original-version", requirePaperAttachment: true },
+      body: { expectedUpdatedAt: "original-version" },
       paperFiles: [{ name: "第一页.pdf" }, { name: "第二页.heic" }],
     });
     expect(result.current.notice).toBe("附件处理失败");
@@ -429,7 +428,7 @@ describe("quantity editor draft lifecycle", () => {
     expect(result.current.savedPaperAttachment).toBeUndefined();
   });
 
-  it.each(["entry", "saved"] as const)("requires a paper attachment before confirming a %s save", async (mode) => {
+  it.each(["entry", "saved"] as const)("allows a %s save without a paper attachment", async (mode) => {
     const { result } = renderHook(() => useQuantitySheetEditor(user, mode, mode === "saved"), { wrapper });
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
     act(() => {
@@ -440,28 +439,21 @@ describe("quantity editor draft lifecycle", () => {
       }
       result.current.setField("funding", "未保存草稿");
     });
+    if (mode === "entry") {
+      act(() => result.current.setPaperFiles([new File(["PDF"], "草稿.pdf")]));
+      act(() => result.current.setPaperFiles([]));
+    }
     act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.confirmSave).toBeNull();
-    expect(result.current.validationIssues).toEqual([{ field: "paperAttachment", message: "请上传纸质数量统计表。" }]);
-    expect(result.current.draft.funding).toBe("未保存草稿");
-    expect(writes).toHaveLength(0);
-
-    const file = new File(["PDF"], "补传.pdf", { type: "application/pdf" });
-    act(() => result.current.setPaperFiles([file]));
     expect(result.current.validationIssues).toEqual([]);
-    act(() => result.current.setPaperFiles([]));
-    act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.confirmSave).toBeNull();
-
-    act(() => result.current.setPaperFiles([file]));
-    act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.confirmSave?.paperFiles).toEqual([file]);
+    expect(result.current.confirmSave?.paperFiles).toEqual([]);
+    expect(writes).toHaveLength(0);
     await act(async () => result.current.persistSheet());
     expect(writes[0]).toMatchObject({
       method: mode === "entry" ? "POST" : "PUT",
-      body: { requirePaperAttachment: true, sheet: { funding: "未保存草稿" } },
-      paperFiles: [{ name: "补传.pdf" }],
+      body: { sheet: { funding: "未保存草稿" } },
     });
+    expect(writes[0].body).not.toHaveProperty("requirePaperAttachment");
+    expect(writes[0].paperFiles).toBeUndefined();
   });
 
   it("keeps custom segments while applying the existing exemption and room-unit rules", async () => {
@@ -560,18 +552,12 @@ describe("quantity editor draft lifecycle", () => {
     await waitFor(() => expect(result.current.metadataReady).toBe(true));
     act(() => result.current.setField("month", ""));
     act(() => result.current.requestSave(submitEvent()));
-    expect(result.current.validationIssues.map(({ field }) => field)).toEqual([
-      "month",
-      "roomId",
-      "iacuc",
-      "paperAttachment",
-    ]);
+    expect(result.current.validationIssues.map(({ field }) => field)).toEqual(["month", "roomId", "iacuc"]);
     expect(result.current.confirmSave).toBeNull();
     act(() => result.current.chooseRoom("mouse"));
-    expect(result.current.validationIssues.map(({ field }) => field)).toEqual(["month", "iacuc", "paperAttachment"]);
+    expect(result.current.validationIssues.map(({ field }) => field)).toEqual(["month", "iacuc"]);
     act(() => result.current.setField("month", "2026-09"));
     act(() => result.current.setField("iacuc", "Z1"));
-    act(() => result.current.setPaperFiles([new File(["PDF"], "附件.pdf")]));
     expect(result.current.validationIssues).toEqual([]);
   });
 

@@ -173,10 +173,12 @@ function WorkflowRegistrationForm({
     otherProjectOptions: FundingBookReference[];
     unknownFundingBookNos: string[];
   }>({ otherProjectOptions: [], unknownFundingBookNos: [] });
-  const settlementLabel = target.sourceType === "pi_merged_technical_service" ? "技术服务费结算单" : "饲养费结算单";
+  const technicalService = target.sourceType === "pi_merged_technical_service";
+  const settlementLabel = technicalService ? "技术服务费结算单" : "饲养费结算单";
   const hasPayableAmount = Number(target.totalAmount || 0) > 0;
   const active = useContext(DialogActivityContext);
   const savedScans = useWorkflowRegistrationAttachments(target.id, active);
+  const waitingForRequiredScan = technicalService && savedScans.isFetching;
   const fundingBookOptions = useWorkflowFundingBookOptions(
     target.id,
     active && hasPayableAmount && Boolean(reimbursementFormReturned),
@@ -196,7 +198,7 @@ function WorkflowRegistrationForm({
   }
 
   async function submitRegistration(confirmed = false) {
-    if (savedScans.isFetching) return;
+    if (waitingForRequiredScan) return;
     await runOperation(() =>
       save.run(
         async () => {
@@ -224,7 +226,7 @@ function WorkflowRegistrationForm({
             workflowId: target.id,
             toStatus: "statement_archived",
             registration: {
-              requireReturnAttachments: true,
+              requireReturnAttachments: technicalService,
               reimbursementForms: reimbursementForms.map((entry) => ({
                 formNo: entry.formNo,
                 amount: Number(entry.amount) || 0,
@@ -253,8 +255,7 @@ function WorkflowRegistrationForm({
     const group = pi.endsWith("课题组") ? pi : `${pi}课题组`;
     const month = `${target.month.replace("-", "年")}月`;
     const extension = file.name.slice(file.name.lastIndexOf("."));
-    const settlementTitle =
-      target.sourceType === "pi_merged_technical_service" ? settlementLabel : "实验动物饲养费核算汇总表";
+    const settlementTitle = technicalService ? settlementLabel : "实验动物饲养费核算汇总表";
     let fileName = `${group}-${settlementTitle}-${month}${extension}`;
     if (kind === "reimbursement") {
       const { reimbursementForms: entries } = form.getFieldsValue();
@@ -282,15 +283,26 @@ function WorkflowRegistrationForm({
   }
 
   function attachmentField(kind: BillingWorkflowAttachment["kind"], label: string) {
+    const required = technicalService && kind === "settlement";
     const attachment =
       uploadedScans[kind] ??
       (savedScans.data?.items ?? target.attachments)?.filter((scan) => scan.kind === kind).at(-1);
     return (
       <Form.Item
-        label={<FormFieldLabel label={label} helpLabel={`${label}上传说明`} help={workflowScanUploadHelp} />}
+        label={
+          <FormFieldLabel
+            label={required ? label : `${label}（选填）`}
+            helpLabel={`${label}上传说明`}
+            help={workflowScanUploadHelp}
+          />
+        }
         name={scanFieldNames[kind]}
-        required
-        rules={[{ validator: () => (attachment ? Promise.resolve() : Promise.reject(new Error(`请上传${label}`))) }]}
+        required={required}
+        rules={
+          required
+            ? [{ validator: () => (attachment ? Promise.resolve() : Promise.reject(new Error(`请上传${label}`))) }]
+            : undefined
+        }
         style={kind === "reimbursement" ? { marginTop: 12 } : undefined}
       >
         <WorkflowScanUpload
@@ -399,7 +411,7 @@ function WorkflowRegistrationForm({
           取消
         </Button>
         <Button
-          disabled={upload.pending || savedScans.isFetching}
+          disabled={upload.pending || waitingForRequiredScan}
           loading={save.pending}
           type="primary"
           onClick={() => void submitRegistration()}

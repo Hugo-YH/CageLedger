@@ -114,8 +114,8 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
             self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM billing_workflow_attachments").fetchone()[0], 0)
             self.assertEqual(list(Path(root).rglob("*.pdf")), [])
 
-    def test_registration_requires_only_the_enabled_document_scans(self):
-        workflow_id = "required-scans"
+    def test_housing_registration_accepts_no_scans_or_existing_scans_and_ignores_client_metadata(self):
+        workflow_id = "optional-scans"
         self.insert_workflow(workflow_id, "statement_sent", month="2026-11")
         self.conn.commit()
         registration = {
@@ -134,16 +134,22 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as root,
             patch.object(workflow_application, "REIMBURSEMENT_ATTACHMENTS_PATH", Path(root)),
         ):
-            with self.assertRaisesRegex(ValueError, "请上传饲养费结算单扫描件"):
-                register(registration)
+            with self.assertRaisesRegex(ValueError, "请确认已交回"):
+                register({**registration, "signedStatementReturned": False})
+            with self.assertRaisesRegex(ValueError, "必须填写报销单号和金额"):
+                register({**registration, "reimbursementForms": []})
+            workflow, _, _ = register(registration)
+            self.assertEqual(workflow["attachments"], [])
+            self.assertEqual(workflow["receivedAmount"], 123.45)
+            self.assertEqual(
+                get_billing_workflow_detail(self.conn, workflow_id)["workflowStatus"], "statement_archived"
+            )
+            with self.conn:
+                update_workflow_status(self.conn, workflow_id, "statement_sent", ADMIN, "重新登记")
             settlement = workflow_application.add_billing_workflow_attachment(
                 self.conn, ADMIN, workflow_id, "settlement", "结算单.pdf", b"%PDF settlement", "application/pdf"
             )["item"]
-            with self.assertRaisesRegex(ValueError, "请上传报销单扫描件"):
-                register(registration)
-            self.assertEqual(get_billing_workflow_detail(self.conn, workflow_id)["workflowStatus"], "statement_sent")
-
-            workflow, _, _ = register({**registration, "reimbursementFormReturned": False, "reimbursementForms": []})
+            workflow, _, _ = register(registration)
             self.assertEqual([item["id"] for item in workflow["attachments"]], [settlement["id"]])
             with self.conn:
                 update_workflow_status(self.conn, workflow_id, "statement_sent", ADMIN, "登记报销附件")
@@ -153,6 +159,37 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
             )["item"]
             workflow, _, _ = register(registration)
             self.assertEqual({item["id"] for item in workflow["attachments"]}, {settlement["id"], reimbursement["id"]})
+
+            with self.conn:
+                update_workflow_status(self.conn, workflow_id, "statement_sent", ADMIN, "核对历史扫描件")
+            workflow_application.workflow_attachment_path(workflow_id, settlement["storedName"]).unlink()
+            workflow, _, _ = register({**registration, "requireReturnAttachments": False})
+            self.assertEqual([item["id"] for item in workflow["attachments"]], [reimbursement["id"]])
+
+    def test_technical_service_still_requires_its_statement_but_not_the_reimbursement_scan(self):
+        workflow_id = "technical-scans"
+        self.insert_workflow(workflow_id, "statement_sent", month="2026-11", source_type="pi_merged_technical_service")
+        self.conn.commit()
+        registration = {
+            "requireReturnAttachments": True,
+            "signedStatementReturned": True,
+            "reimbursementFormReturned": True,
+            "reimbursementForms": [{"formNo": "BX-002", "amount": 123.45}],
+        }
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(workflow_application, "REIMBURSEMENT_ATTACHMENTS_PATH", Path(root)),
+        ):
+            with self.assertRaisesRegex(ValueError, "请上传技术服务费结算单扫描件"), self.conn:
+                update_workflow_status(self.conn, workflow_id, "statement_archived", ADMIN, registration=registration)
+            workflow_application.add_billing_workflow_attachment(
+                self.conn, ADMIN, workflow_id, "settlement", "结算单.pdf", b"%PDF settlement", "application/pdf"
+            )
+            with self.conn:
+                workflow, _, _ = update_workflow_status(
+                    self.conn, workflow_id, "statement_archived", ADMIN, registration=registration
+                )
+            self.assertEqual([item["kind"] for item in workflow["attachments"]], ["settlement"])
 
     def insert_sheet(self, sheet_id, *, month, pi="王力", iacuc=IACUC, updated_at="2026-09-01T00:00:00+00:00"):
         payload = {

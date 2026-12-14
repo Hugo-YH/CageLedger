@@ -103,7 +103,7 @@ export function QuantitySheetEditorForm({
         id="quantity-sheet-entry-form"
         className={`${mobile || mode === "entry" ? "panel large " : ""}quantity-editor-panel quantity-entry-panel`}
         onSubmit={requestSave}
-        onInvalidCapture={(event) => validateEditor(event.currentTarget, false)}
+        onInvalidCapture={(event) => validateEditor(event.currentTarget)}
       >
         {!mobile && header}
         <div className="quantity-sheet-fields">
@@ -292,7 +292,6 @@ export function QuantitySheetEditorForm({
             onFiles={editor.setPaperFiles}
             saved={editor.savedPaperAttachment}
             savedUpdatedAt={draft.updatedAt || undefined}
-            validationIssues={validationIssues}
             disabled={Boolean(draft.lockedForSettlement || editor.confirmSave) || editor.save.isPending}
           />
           <QuantityBillingOptions editor={editor} />

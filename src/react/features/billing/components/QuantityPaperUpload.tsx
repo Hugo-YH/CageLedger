@@ -3,16 +3,13 @@ import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { UploadOutlined } from "@ant-design/icons";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { Alert, Flex, Tag, Typography, Upload } from "antd";
-import { useState } from "react";
+import { useId, useState } from "react";
 
-import type { QuantitySheetValidationIssue } from "../../../../domain/quantitySheets";
 import type { QuantitySheetPaperAttachment } from "../../../api/contracts";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
 import { ActionIcon } from "../../../components/ui/ActionIcon";
 import { HelpPopover } from "../../../components/ui";
-import { quantityValidationProps } from "../quantityValidation";
 import { PaperAttachmentDownloadButton } from "./PaperAttachmentDownloadButton";
-import { QuantityFieldError } from "./QuantityFieldError";
 
 const paperFileExtensions = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"];
 const acceptedPaperFiles = [
@@ -24,25 +21,22 @@ const acceptedPaperFiles = [
   "image/heif",
   "image/webp",
 ].join(",");
-const paperTarget = { field: "paperAttachment" } as const;
 
 export function QuantityPaperUpload({
   files,
   onFiles,
   saved,
   savedUpdatedAt,
-  validationIssues,
   disabled,
 }: {
   files: File[];
   onFiles: (files: File[]) => void;
   saved?: QuantitySheetPaperAttachment;
   savedUpdatedAt?: string;
-  validationIssues: QuantitySheetValidationIssue[];
   disabled: boolean;
 }) {
   const [error, setError] = useState("");
-  const validation = quantityValidationProps(validationIssues, paperTarget);
+  const errorId = useId();
 
   const mobile = useIsMobileLayout();
   function validate(next: File[]) {
@@ -81,7 +75,6 @@ export function QuantityPaperUpload({
         disabled={disabled}
         accept={acceptedPaperFiles}
         error={error}
-        issues={validationIssues}
         validate={validate}
         change={(next) => {
           setError("");
@@ -95,7 +88,7 @@ export function QuantityPaperUpload({
         <h3 data-quantity-section="paper" tabIndex={-1}>
           纸质数量统计表
         </h3>
-        {!saved && !files.length && <Typography.Text type="danger">必传</Typography.Text>}
+        {!saved && !files.length && <Typography.Text type="secondary">选填</Typography.Text>}
         <HelpPopover label="纸质数量统计表上传说明">
           支持 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计不超过 30 MiB。保存时按列表顺序合并为一份 PDF。
         </HelpPopover>
@@ -115,13 +108,13 @@ export function QuantityPaperUpload({
           <Flex
             vertical
             gap={4}
-            id={validation.id}
             role="group"
-            aria-label={saved ? "纸质数量统计表（可替换）" : "纸质数量统计表（必传）"}
-            aria-describedby={validation["aria-describedby"]}
+            aria-label={saved ? "纸质数量统计表（可替换）" : "纸质数量统计表（选填）"}
+            aria-describedby={error ? errorId : undefined}
           >
             <Upload.Dragger
-              aria-invalid={validation["aria-invalid"]}
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? errorId : undefined}
               accept={{ format: acceptedPaperFiles, filter: "native" }}
               beforeUpload={(file, selected) => {
                 if (!disabled && file === selected[0]) {
@@ -139,8 +132,7 @@ export function QuantityPaperUpload({
                 <span>点击或拖拽上传纸质数量统计表</span>
               </Flex>
             </Upload.Dragger>
-            {error ? <Alert role="alert" type="error" showIcon title={error} /> : null}
-            <QuantityFieldError issues={validationIssues} target={paperTarget} />
+            {error ? <Alert role="alert" type="error" showIcon title={<span id={errorId}>{error}</span>} /> : null}
           </Flex>
           {files.length ? (
             <ol className="quantity-paper-list" aria-label="待保存的纸质附件">

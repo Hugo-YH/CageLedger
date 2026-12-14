@@ -122,9 +122,7 @@ def list_billing_workflow_attachments(conn, workflow_id, *, available_only=False
 def update_workflow_status(conn, workflow_id, next_status, actor, note="", registration=None):
     if next_status == WORKFLOW_STATUS_ARCHIVED and registration is not None:
         registration = dict(registration)
-        registration["attachments"] = list_billing_workflow_attachments(
-            conn, workflow_id, available_only=registration.get("requireReturnAttachments") is True
-        )
+        registration["attachments"] = list_billing_workflow_attachments(conn, workflow_id, available_only=True)
     return update_workflow_status_service(
         conn, workflow_id, next_status, actor, note, workflow_service_ports(), registration
     )

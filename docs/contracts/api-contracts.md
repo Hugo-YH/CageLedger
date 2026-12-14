@@ -445,7 +445,7 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 
 ### 纸质数量统计表
 
-- 录入页面保存时传入 `requirePaperAttachment: true`。写事务内确认本次有新附件或表内已有附件；缺少附件或试图移除唯一附件时返回 400。未提供此字段的旧客户端沿用原保存协议。
+- 纸质附件选填。新建、编辑均可不附文件，未重新上传时保留原件。录入页面不再发送 `requirePaperAttachment`，兼容旧客户端的布尔值，传 `true` 也不会强制上传。
 - `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 接受原 JSON。上传多个附件时使用 multipart，`payload` 为原 JSON 字符串，按页面顺序追加多个同名 `file`。每张表接受 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计 30 MiB。照片需为单张静态图片。服务端校验内容并合成为一份 PDF，保留原 PDF 页数。补传替换已有 PDF。未提供文件或删除操作时保留已有附件。
 - `PUT /api/quantity-sheets/{id}` 传 `removePaperAttachment: true` 和准确的 `expectedUpdatedAt` 时移除已保存的整份合并 PDF，统计表仍保留。缺少版本、版本过期或统计表被结算锁定时返回 409。删除与上传不能在同一个请求提交，冲突返回 400。附件记录与审计在同一事务提交，旧文件在提交成功后清理，已固定附件版本的 ZIP 可继续完成。
 - `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算预览通过 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement&documentVersion=…` 下载本次预览对应来源表的纸质附件 ZIP，预览版本过期返回 409。省略 `documentVersion` 时，`scope=statement` 按有效结算快照或当前月份及负责人范围读取。省略 `scope` 时兼容旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。
@@ -478,7 +478,7 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 
 附件 ZIP 和流程详情使用相同的已登记附件及纸质表来源，沿用登录鉴权。ZIP 内沿用原文件名称和格式，重名时追加序号。当前版本失效返回 409，附件暂时不可读返回 503。
 
-交回登记读取 `GET /api/billing-workflows/{id}?view=registration-attachments`，返回本流程已上传且可读取的扫描件 `{ items }`。登记请求传 `registration.requireReturnAttachments: true`，服务端按已交回开关复核对应类型的扫描件，缺少时返回 400。未提供此字段的旧客户端沿用原登记协议。
+交回登记读取 `GET /api/billing-workflows/{id}?view=registration-attachments`，返回本流程已上传且可读取的扫描件 `{ items }`。饲养费结算单和报销单扫描件均选填，旧客户端传 `registration.requireReturnAttachments: true` 也不会强制上传这两类文件。技术服务费结算单沿用原规则，登记页面传 `true` 时仍要求有可读取的结算单扫描件。登记使用服务端读取的附件，忽略客户端自行传入的附件清单。交回确认和报销明细校验保持不变。
 
 `POST /api/billing-workflows/{id}/attachments` 支持上传 PDF、静态 JPEG 或 PNG，单个上传文件上限为 30 MiB。JPEG 和 PNG 保存为单页 PDF，沿用上传文件名的主干并使用 `.pdf` 扩展名，附件大小和校验和以生成的 PDF 为准。单份下载和 ZIP 使用同一份保存后的文件，历史附件按其已存格式读取。
 

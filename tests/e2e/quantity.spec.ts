@@ -6,7 +6,6 @@ import {
   openQuantityEntry,
   openSavedQuantitySheets,
   quantityPaperPhoto,
-  selectQuantityPaperAttachment,
   test,
 } from "./fixtures";
 
@@ -124,10 +123,7 @@ test("a new quantity sheet brings in an editable count from the previous month",
     await expect(cages).toHaveValue("8");
     await cages.fill("9");
     await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("期初测试负责人");
-    await page
-      .getByRole("group", { name: "纸质数量统计表（必传）" })
-      .locator('input[type="file"]')
-      .setInputFiles(quantityPaperPhoto("首页.png"));
+    await expect(page.getByRole("group", { name: "纸质数量统计表（选填）" })).toBeVisible();
     await page.getByRole("button", { name: "保存统计表", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     const [response] = await Promise.all([
@@ -139,6 +135,7 @@ test("a new quantity sheet brings in an editable count from the previous month",
     expect(response.status()).toBe(201);
     const { item } = await response.json();
     currentId = item.id;
+    expect(item.paperAttachment).toBeNull();
     expect(item.rows[0]).toMatchObject({ date: "2026-12-01", cageCount: 9 });
     const prior = await (await page.request.get(`/api/quantity-sheets/${sourceId}`)).json();
     expect(prior.item.rows.at(-1).cageCount).toBe(8);
@@ -176,7 +173,7 @@ test("a new quantity sheet keeps its cell values when changing month and saves t
   await page.getByLabel("IACUC 编号", { exact: true }).fill(iacuc);
   await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E 月份切换负责人");
   await page
-    .getByRole("group", { name: "纸质数量统计表（必传）" })
+    .getByRole("group", { name: "纸质数量统计表（选填）" })
     .locator('input[type="file"]')
     .setInputFiles(quantityPaperPhoto("首页.png"));
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
@@ -351,7 +348,7 @@ test(
     await iacucInput.fill("E2E-IACUC-001");
     await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E负责人");
     await page.getByLabel("第 1 行结余笼数", { exact: true }).fill("2");
-    await selectQuantityPaperAttachment(page);
+    await expect(page.getByRole("group", { name: "纸质数量统计表（选填）" })).toBeVisible();
     await page.getByRole("button", { name: "保存统计表", exact: true }).click();
     const confirmDialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     await expect(confirmDialog).toBeVisible();

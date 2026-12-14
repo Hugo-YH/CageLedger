@@ -1,14 +1,10 @@
 import { UploadOutlined } from "@ant-design/icons";
 import { Button, Card, ImageUploader, ImageViewer, SafeArea, Tag, type ImageUploadItem } from "antd-mobile";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { syncNativeField } from "../../../components/ui/mobileFieldAttributes";
 import { activateMobilePanel } from "../../../components/ui/mobileOverlayFocus";
-import { QuantityFieldError } from "./QuantityFieldError";
-import { quantityValidationProps } from "../quantityValidation";
-import type { QuantitySheetValidationIssue } from "../../../../domain/quantitySheets";
 
-const target = { field: "paperAttachment" } as const;
 function localItem(file: File): ImageUploadItem {
   // The service accepts an ordered multipart batch only at save time. The
   // uploader stores file handles, never a separate remote upload or data URI.
@@ -21,7 +17,6 @@ export function QuantityMobilePaper({
   disabled,
   accept,
   error,
-  issues,
   validate,
   change,
 }: {
@@ -30,7 +25,6 @@ export function QuantityMobilePaper({
   disabled: boolean;
   accept: string;
   error: string;
-  issues: QuantitySheetValidationIssue[];
   validate: (batch: File[]) => boolean;
   change: (files: File[]) => void;
 }) {
@@ -43,30 +37,25 @@ export function QuantityMobilePaper({
     if (!preview || !panel) return;
     return activateMobilePanel(panel, () => setPreview(""));
   }, [preview, panel]);
-  const validation = quantityValidationProps(issues, target);
+  const errorId = useId();
   return (
     <Card
       className="quantity-mobile-paper"
       title="纸质数量统计表"
-      extra={
-        <Tag color="danger" fill="outline">
-          必传
-        </Tag>
-      }
+      extra={<Tag fill="outline">{saved ? "可替换" : "选填"}</Tag>}
     >
       {saved}
       <div
         role="group"
-        aria-label="纸质数量统计表（必传）"
-        id={validation.id}
-        aria-describedby={validation["aria-describedby"]}
+        aria-label={saved ? "纸质数量统计表（可替换）" : "纸质数量统计表（选填）"}
+        aria-describedby={error ? errorId : undefined}
       >
         <ImageUploader
           ref={(handle) =>
             syncNativeField(handle?.nativeElement, {
               "aria-label": "选择照片或 PDF",
-              "aria-describedby": validation["aria-describedby"],
-              "aria-invalid": validation["aria-invalid"],
+              "aria-describedby": error ? errorId : undefined,
+              "aria-invalid": Boolean(error) || undefined,
             })
           }
           accept={accept}
@@ -96,11 +85,10 @@ export function QuantityMobilePaper({
           支持 PDF、JPEG、PNG、HEIC、HEIF、WebP。最多 20 个，共 30 MiB，保存时按顺序合并为 PDF。
         </div>
         {error ? (
-          <div role="alert" className="quantity-field-error">
+          <div id={errorId} role="alert" className="quantity-field-error">
             {error}
           </div>
         ) : null}
-        <QuantityFieldError issues={issues} target={target} />
       </div>
       {files.length ? (
         <ol aria-label="待保存的纸质附件" className="quantity-mobile-file-list">
