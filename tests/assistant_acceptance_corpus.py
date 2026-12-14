@@ -342,7 +342,7 @@ def create_database(path):
             version_status="active",
             workflow_status="statement_locked",
             generated_at=DAY,
-            payload={"id": "version", "statement": {"id": "statement", "workflowId": "workflow", "totalAmount": 12.34}},
+            payload={"id": "version", "statement": {"id": "version", "workflowId": "workflow", "totalAmount": 12.34}},
         )
         insert(
             "billing_statement_version_lines",
