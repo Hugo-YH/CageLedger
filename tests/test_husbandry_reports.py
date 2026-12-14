@@ -126,6 +126,37 @@ class ReportTests(unittest.TestCase):
             self.assertIsNone(empty[field], field)
         self.assertIn("无数量表", empty["status"])
 
+    def test_recorded_average_uses_daily_subtotals_including_zero_without_filling_missing_balances(self):
+        existing = sheet("existing", cages=3)
+        late = sheet("late", iacuc="A-102", cages=2)
+        for day in late["days"][:3]:
+            day["cages"] = None
+        existing["days"][0]["cages"] = None
+        existing["days"][1]["cages"] = 0
+        existing["days"][2]["cages"] = 8
+        report = projected([existing, late], today="2026-01-05")
+        for row in (total(report, "2026-01"), report["rooms"][0]):
+            # The daily registered subtotals are unknown, 0, 8, 5, 5.
+            self.assertEqual((row["cageDays"], row["recordedDays"], row["recordedAvgCages"]), (18, 4, 4.5))
+            self.assertEqual((row["recordedMaxCages"], row["recordedMaxDate"]), (8, "2026-01-03"))
+            self.assertEqual((row["completeDays"], row["missingDays"], row["avgCages"]), (2, 3, 5))
+            self.assertEqual(row["maxCages"], 5)
+        self.assertIsNone(report["daily"][1]["cages"])
+        selected = projected([existing, late], today="2026-01-05", iacuc="A-102")
+        self.assertEqual(total(selected, "2026-01")["recordedDays"], 2)
+        self.assertEqual(total(selected, "2026-01")["recordedAvgCages"], 2)
+
+    def test_annual_average_weights_days_and_ignores_completely_unobserved_dates(self):
+        january = sheet("a", cages=5)
+        february = sheet("b", "2026-02", cages=0)
+        empty = sheet("empty", cages=None)
+        report = projected([january, february, empty], period="2026", today="2026-02-02")
+        jan = total(report, "2026-01")
+        self.assertEqual((jan["recordedDays"], jan["recordedAvgCages"], jan["avgCages"]), (31, 5, None))
+        annual = total(report, "2026")
+        self.assertEqual((annual["recordedDays"], annual["recordedAvgCages"]), (33, round(155 / 33, 2)))
+        self.assertEqual(total(report, "2026-02")["recordedAvgCages"], 0)
+
     def test_all_missing_and_unmapped_rooms_stay_unknown(self):
         item = sheet(
             "unknown",
@@ -147,6 +178,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((row["missingDays"], row["missingAnimals"], row["missingCages"]), (31, 1, 1))
         self.assertIsNone(row["animals"])
         self.assertIsNone(row["cageDays"])
+        self.assertEqual((row["recordedDays"], row["recordedAvgCages"], row["recordedMaxCages"]), (0, None, None))
         self.assertIsNone(report["species"][0]["purchased"])
         self.assertIn("设施", report["issues"][0]["issue"])
         self.assertFalse(projected([item], facility="zhujiang")["projects"])
@@ -257,6 +289,48 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(row["isolated"])
         self.assertEqual((row["received"], row["moved"], row["animals"]), (9, 9, 9))
         self.assertEqual({r["sourceId"] for r in report["issues"]}, {"missing", "old"})
+
+    def test_later_purchase_clears_the_backlog_without_erasing_prior_snapshots(self):
+        received = source(
+            "due",
+            facility="zhujiang",
+            species="小鼠",
+            receiptDate="2026-01-06",
+            expectedDate="2026-01-12",
+            remaining=0,
+            isolated=None,
+            movements=[event("2026-03-02", "购入", 9)],
+        )
+        report = projected(sources=[received], period="2026", today="2026-04-01")
+        for period, counts in [
+            ("2026-01", (1, 9, 0, 1)),
+            ("2026-02", (0, None, 0, 1)),
+            ("2026-03", (0, None, 9, 0)),
+            ("2026-04", (0, None, None, 0)),
+            ("2026", (1, 9, 9, 0)),
+        ]:
+            row = total(report, period)
+            self.assertEqual((row["receiptCount"], row["received"], row["moved"], row["arrivalIssues"]), counts)
+        self.assertNotIn("接收待核", total(report, "2026")["status"])
+        self.assertFalse(report["issues"])
+        self.assertEqual([row["period"] for row in report["arrivals"]], ["2026-01", "2026-02", "2026-03"])
+
+    def test_undated_source_keeps_only_dated_movements_and_one_unassigned_issue(self):
+        item = source(
+            "missing",
+            receiptDate="",
+            verified=False,
+            issue="缺实际接收日期",
+            movements=[event("2026-02-08", "购入", 4)],
+        )
+        report = projected(sources=[item], period="2026")
+        [case] = report["issues"]
+        self.assertEqual(case["period"], "日期待核")
+        [movement] = report["arrivals"]
+        self.assertEqual((movement["period"], movement["moved"]), ("2026-02", 4))
+        annual = total(report, "2026")
+        self.assertEqual((annual["receiptCount"], annual["received"], annual["arrivalIssues"]), (0, None, 0))
+        self.assertEqual((annual["moved"], annual["isolated"], annual["missingIsolation"]), (4, None, None))
 
 
 class WorkbookTests(unittest.TestCase):

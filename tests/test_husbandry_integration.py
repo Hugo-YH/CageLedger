@@ -234,6 +234,31 @@ class HusbandryIntegrationTests(unittest.TestCase):
         [total] = section(self.report("overview", facility="zhujiang"), "overview")["rows"][:1]
         self.assertEqual((total["received"], total["moved"]), (28, 28))
 
+    def test_month_end_backlog_agrees_in_month_comparison_year_and_export(self):
+        self.as_of = "2027-03-15"
+        self.batch()
+        self.batch(2, receipts=[])
+        self.batch(3, receipts=[{"id": "actual", "actualReceiptDate": "2027-03-05"}])
+        for period in ("2027-02", "2027-03", "2027"):
+            report = self.report("issues", period=period)
+            self.assertEqual(report["undatedReceipts"], 1)
+            issues = section(report, "issues")["rows"]
+            self.assertEqual(sum(row["period"] == "日期待核" for row in issues), 1)
+            self.assertEqual(len(issues), 2 if period == "2027-02" else 3)
+            export = service.snapshot(self.conn, {"period": period, "version": report["version"]}, export=True)
+            self.assertEqual(section(report, "overview")["rows"], section(export, "overview")["rows"])
+            for key in ("overview", "species"):
+                for row in section(export, key)["rows"]:
+                    if row["period"] == "2027-02":
+                        self.assertEqual((row["receiptCount"], row["arrivalIssues"]), (0, 1))
+                    if row["period"] == "2027":
+                        self.assertEqual((row["receiptCount"], row["arrivalIssues"]), (2, 2))
+            feb = [r for r in section(export, "overview")["rows"] if r["period"] == "2027-02"]
+            self.assertTrue(feb)
+        filtered = self.report("issues", period="2027", facility="bioisland")
+        self.assertEqual(filtered["undatedReceipts"], 0)
+        self.assertFalse(section(filtered, "issues")["rows"])
+
     def test_missing_dates_ambiguous_rooms_future_and_actual_task_override(self):
         missing = self.batch(receipts=[])
         future = self.batch(2, receipts=[{"id": "actual", "actualReceiptDate": "2027-01-31"}])

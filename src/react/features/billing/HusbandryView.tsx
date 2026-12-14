@@ -25,7 +25,7 @@ function Highlights({ report, facility }: { report: HusbandryReport; facility?: 
   if (!summary) return null;
   const year = report.period.length === 4;
   const monthly = series.filter((r) => String(r.period).length === 7);
-  const peak = Math.max(1, ...monthly.map((r) => Number(r.avgCages) || 0));
+  const peak = Math.max(1, ...monthly.map((r) => Number(r.recordedAvgCages) || 0));
   return (
     <Card size="small">
       <Flex vertical gap="small">
@@ -34,8 +34,8 @@ function Highlights({ report, facility }: { report: HusbandryReport; facility?: 
             cages: "期末笼数",
             animals: "期末已确认只数",
             cageDays: "已知笼日",
-            avgCages: "完整日平均笼数",
-            maxCages: "单日最高笼数",
+            recordedAvgCages: "登记日均笼数",
+            recordedMaxCages: "单日最高笼数",
             iacucCount: "在养伦理数",
           }).map(([key, label]) => (
             <Statistic key={key} title={label} value={display(summary[key])} />
@@ -43,27 +43,35 @@ function Highlights({ report, facility }: { report: HusbandryReport; facility?: 
         </div>
         {year && (
           <Flex vertical gap={4}>
-            <Typography.Text type="secondary">逐月日均笼数 · 只统计笼数完整的日期</Typography.Text>
+            <Typography.Text type="secondary">逐月日均笼数 · 按有笼数登记的日期计算</Typography.Text>
             <Flex wrap gap="small">
               {monthly.map((r) => (
                 <Flex key={r.period} vertical gap={2} flex="1 0 60px" style={{ minWidth: 0 }}>
                   <span>{String(r.period).slice(-2)} 月</span>
-                  <meter
-                    aria-label={r.period + " 月日均笼数"}
-                    style={{ width: "100%" }}
-                    min={0}
-                    max={peak}
-                    value={Number(r.avgCages) || 0}
-                  />
-                  <strong>{display(r.avgCages)}</strong>
+                  {r.recordedAvgCages != null && (
+                    <meter
+                      aria-label={r.period + " 月日均笼数"}
+                      style={{ width: "100%" }}
+                      min={0}
+                      max={peak}
+                      value={Number(r.recordedAvgCages)}
+                    />
+                  )}
+                  <strong>{display(r.recordedAvgCages)}</strong>
                 </Flex>
               ))}
             </Flex>
           </Flex>
         )}
         <Typography.Text type="secondary">
-          截至 {report.asOf} · {summary.status || "已核对"} · 空缺以 — 显示
+          截至 {report.asOf} · 笼数有登记 {summary.recordedDays} 天，其中完整 {summary.completeDays} 天 ·{" "}
+          {summary.status || "已核对"} · 空缺以 — 显示
         </Typography.Text>
+        {report.undatedReceipts > 0 && (
+          <Typography.Text type="secondary">
+            另有 {report.undatedReceipts} 笔接收缺实际接收日期，已在数据核对清单单列，未计入各期接收笔数。
+          </Typography.Text>
+        )}
       </Flex>
     </Card>
   );
@@ -121,6 +129,8 @@ function ReportTable({
           "iacuc",
           "batchNo",
           "cages",
+          "recordedAvgCages",
+          "arrivalIssues",
           "animals",
           "issue",
           "actions",
@@ -211,7 +221,9 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
         context={
           <HelpPopover label="饲养运行报表说明">
             <p>按已保存数量表统计，包含减免和检疫间。每周取周五，月末另列。未确认只数可在伦理项目明细核对。</p>
+            <p>登记日均为已知笼日除以有笼数登记的天数。部分项目缺报时只算已登记的小计，完整日均值另列。</p>
             <p>接收按实收日，购入按实际入驻日。生物岛隔离兔只统计启用后可核实的余量，未盘点存量另列待核。</p>
+            <p>当期接收只统计期内接收的批次明细，期末待核包含往期未结项。年报待核取最后一期。</p>
             <p>月报总览同时列上月，年报按月累计笼日，期末取最后一期。导出包含当前筛选的全部分表和所有页。</p>
           </HelpPopover>
         }

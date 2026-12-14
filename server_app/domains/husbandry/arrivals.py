@@ -107,7 +107,7 @@ def _balance(source, events, start, cutoff):
             problems.append("隔离差额待核")
     elif rabbit and source["receiptDate"] < start:
         problems.append("启用前隔离存量未盘点")
-    if not rabbit and left and left > 0 and source["expectedDate"] <= cutoff:
+    if not rabbit and left and left > 0 and source["expectedDate"] and source["expectedDate"] <= cutoff:
         problems.append("待入驻或数量有差异")
     return dict(
         source,

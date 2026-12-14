@@ -1,3 +1,4 @@
+import type { HusbandryReport } from "../../src/contracts/husbandry";
 import {
   ensureTestInfrastructure,
   expect,
@@ -86,6 +87,8 @@ test("received purchase stays editable and month close, report and workbook agre
     await openNavigationEntry(page, "饲养费管理", "饲养运行报表");
     const region = page.getByRole("region", { name: "饲养运行报表工作区" });
     await expect(region.getByText("期末已确认只数", { exact: true }).first()).toBeVisible();
+    await expect(region.getByText("登记日均笼数", { exact: true }).first()).toBeVisible();
+    await expect(region.getByRole("columnheader", { name: /期末接收待核笔数/ }).first()).toBeVisible();
     await region.getByRole("tab", { name: "伦理项目明细" }).click();
     await expect(region.getByRole("row").filter({ hasText: iacuc }).first()).toContainText("已确认");
     const downloadButton = region.getByRole("button", { name: "导出 Excel" });
@@ -95,8 +98,18 @@ test("received purchase stays editable and month close, report and workbook agre
     const downloaded = page.waitForEvent("download");
     await region.getByRole("button", { name: "导出 Excel" }).click();
     expect((await downloaded).suggestedFilename()).toContain("2026-11.xlsx");
+    const annual = page.waitForResponse(
+      (r) => r.url().endsWith("/api/husbandry/report") && r.request().postDataJSON()?.period === "2026",
+    );
     await region.getByText("年报", { exact: true }).click();
+    const report: HusbandryReport = await (await annual).json();
     await expect(region.getByText(/逐月日均笼数/)).toBeVisible();
+    const november = report.sections[0].rows.find((r) => r.facility === "all" && r.period === "2026-11");
+    expect(november?.recordedDays).toBe(30);
+    await expect(region.getByRole("meter", { name: "2026-11 月日均笼数" })).toHaveAttribute(
+      "value",
+      String(november?.recordedAvgCages),
+    );
     await region.getByRole("tab", { name: "每日饲养统计" }).click();
     await expect(region.getByRole("columnheader", { name: /日期类型/ }).first()).toBeVisible();
     await dismissNotice();

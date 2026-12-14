@@ -18,11 +18,15 @@ QUANTITY = (
 )
 OPERATIONS = (
     ("cageDays", "已知笼日"),
+    ("recordedAvgCages", "登记日均笼数"),
+    ("recordedDays", "有笼数登记天数"),
+    ("recordedMaxCages", "登记最高笼数"),
+    ("recordedMaxDate", "登记最高日期"),
     ("avgCages", "完整日平均笼数"),
-    ("maxCages", "最高笼数"),
-    ("maxDate", "最高日期"),
-    ("minCages", "最低笼数"),
-    ("minDate", "最低日期"),
+    ("maxCages", "完整日最高笼数"),
+    ("maxDate", "完整日最高日期"),
+    ("minCages", "完整日最低笼数"),
+    ("minDate", "完整日最低日期"),
     ("completeDays", "笼数完整天数"),
     ("missingDays", "笼数缺报天数"),
     ("cages", "期末笼数"),
@@ -34,11 +38,12 @@ OPERATIONS = (
     ("endIacucCount", "期末在养伦理数"),
 )
 RECEIVED = (
+    ("receiptCount", "当期接收笔数"),
     ("received", "核实接收只数"),
     ("moved", "关联购入只数"),
     ("isolated", "生物岛兔已知隔离只数"),
     ("missingIsolation", "隔离余量待核笔数"),
-    ("arrivalIssues", "接收待核笔数"),
+    ("arrivalIssues", "期末接收待核笔数"),
 )
 COVERAGE = (
     ("sheetCount", "数量表张数"),

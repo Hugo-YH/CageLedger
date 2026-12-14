@@ -89,7 +89,7 @@ def _status(result, sheets, records, months, current):
     if not sheets:
         notes.append("无数量表")
     elif result["missingDays"]:
-        notes.append("笼日仅已知小计，均值和高低值只计完整日")
+        notes.append("笼数有缺报，登记日均与登记最高值按已知小计计算")
     if current:
         notes.append("本月尚未结束" if len(months) == 1 else "本年截至今日")
     if result["missingAnimals"]:
@@ -100,8 +100,8 @@ def _status(result, sheets, records, months, current):
         notes.append("期初或变动只数不完整")
     if any(sheet.issues for sheet in sheets):
         notes.append("数量表待核")
-    if any(row["issue"] for row in records):
-        notes.append("接收待核")
+    if result["arrivalIssues"]:
+        notes.append("期末接收待核")
     if any(s.place["facility"] == "bioisland" and s.place["species"] == "兔" for s in sheets) or any(
         r["facility"] == "bioisland" and r["species"] == "兔" for r in records
     ):
@@ -215,7 +215,7 @@ def build_report(period, rows, arrivals, today, filters):
         group.sort(
             key=lambda s: (s.place["facility"], s.place["roomName"], s.place["roomId"], s.place["iacuc"], s.row["id"])
         )
-    intake = monthly_arrivals(arrivals, filters, calendars)
+    intake, undated = monthly_arrivals(arrivals, filters, calendars)
     facilities.update(item["facility"] for records in intake.values() for item in records)
     scopes = [filters["facility"]] if filters.get("facility") else ["all", *sorted(facilities)]
     active_sheets = [s for month in selected for s in by_month[month]]
@@ -233,10 +233,12 @@ def build_report(period, rows, arrivals, today, filters):
             per_room, per_species = _breakdowns(key, sheets, records, days, today)
             rooms.extend(per_room)
             species.extend(per_species)
-    projects, issues = _details(active_sheets, active_records)
+    closing = [r for r in intake[max(selected)] if r["receiptDate"]]
+    projects, issues = _details(active_sheets, [*closing, *undated])
     return {
         "period": period,
         "asOf": selected[max(selected)][-1],
+        "undatedReceipts": len(undated),
         "sections": sections(
             overview,
             rooms,

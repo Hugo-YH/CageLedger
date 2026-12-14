@@ -61,6 +61,7 @@ export interface ReportSection {
 export interface HusbandryReport {
   period: string;
   asOf: string;
+  undatedReceipts: number;
   today: string;
   version: string;
   pageSize: number;

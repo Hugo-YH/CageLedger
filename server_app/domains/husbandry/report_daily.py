@@ -184,7 +184,12 @@ def operations(sheets, calendars):
             closing.append(sheet)
             if (sheet.cages or 0) > 0 or (sheet.animals or 0) > 0:
                 current.append(sheet)
-    complete = sorted(totals.keys() - gaps)
+    # A late first entry cannot turn the other projects' recorded cages into a missing day.
+    # No entry at all is still unknown. An explicitly registered zero is a real observation.
+    recorded = sorted(totals)
+    cage_days = sum(totals.values()) if recorded else None
+    recorded_peak = max(recorded, key=totals.get, default=None)
+    complete = [day for day in recorded if day not in gaps]
     day_count = sum(map(len, calendars.values()))
     maximum = max(complete, key=totals.get, default=None)
     minimum = min(complete, key=totals.get, default=None)
@@ -192,7 +197,11 @@ def operations(sheets, calendars):
     end_pi, end_iacuc = _counts(current)
     return {
         "sheetCount": len(sheets),
-        "cageDays": sum(totals.values()) if totals else None,
+        "cageDays": cage_days,
+        "recordedDays": len(recorded),
+        "recordedAvgCages": round(cage_days / len(recorded), 2) if recorded else None,
+        "recordedMaxCages": totals.get(recorded_peak),
+        "recordedMaxDate": recorded_peak,
         "avgCages": round(sum(totals[day] for day in complete) / len(complete), 2) if complete else None,
         "maxCages": totals.get(maximum),
         "maxDate": maximum,
