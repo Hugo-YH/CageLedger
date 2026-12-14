@@ -20,6 +20,7 @@ import { downloadWorkflowAttachmentArchive, useWorkflowDetail } from "../../../a
 import { formatDateTime, formatMoney, PageSkeleton } from "../../../components/WorkspaceUi";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { PaperAttachmentDownloadButton } from "../../billing/components/PaperAttachmentDownloadButton";
+import { WorkflowScanManager } from "./WorkflowScanManager";
 import { QueryFeedback } from "./LedgerListShared";
 
 function timeLabel(value?: string) {
@@ -355,7 +356,12 @@ function WorkflowDetailContent({
         <Timeline className="workflow-timeline" items={items} mode="start" />
       </section>
       <section className="workflow-detail-section" aria-label="附件">
-        <Typography.Title level={4}>附件</Typography.Title>
+        <Flex align="center" justify="space-between" gap={8} style={{ marginBottom: 12 }}>
+          <Typography.Title level={4} style={{ margin: 0 }}>
+            附件
+          </Typography.Title>
+          <WorkflowScanManager workflow={workflow} />
+        </Flex>
         {workflowAttachments.length ? (
           <Flex vertical align="start" gap={8}>
             {workflowAttachments.map((attachment) => (

@@ -23,6 +23,7 @@ from server_app.domains.iacuc.sync import sync_project_derived_fields_after_iacu
 from server_app.domains.quantity.paper_attachments import write_paper_zip
 from server_app.domains.workflow import application as workflow_application
 from server_app.domains.workflow.application import update_workflow_status
+from server_app.domains.workflow.attachment_exports import workflow_attachment_sources, write_workflow_attachment_zip
 from server_app.domains.workflow.facade import get_billing_workflow_detail, list_billing_workflow_lines
 from server_app.legacy import initialize_schema
 from server_app.pdf.cache import PDF_PRIORITY_WARM, PdfExportCache
@@ -66,6 +67,37 @@ class BillingWorkflowFreezeTests(unittest.TestCase):
 
     def tearDown(self):
         self.conn.close()
+
+    def test_deleting_a_registered_scan_preserves_original_quantity_paper_in_the_workflow_zip(self):
+        self.insert_sheet("source", month="2026-11")
+        self.insert_workflow("scan-zip", "statement_sent", month="2026-11", source_ids=["source"])
+        stored_name = f"{'a' * 32}.pdf"
+        save_paper_attachment(self.conn, "source", stored_name, "2026-11-30", ADMIN["id"])
+        self.conn.commit()
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(workflow_application, "REIMBURSEMENT_ATTACHMENTS_PATH", Path(root)),
+            patch("server_app.domains.quantity.paper_attachments.PAPER_ATTACHMENT_ROOT", Path(root)),
+        ):
+            paper = Path(root) / stored_name
+            paper.write_bytes(b"%PDF original paper")
+            item = workflow_application.add_billing_workflow_attachment(
+                self.conn, ADMIN, "scan-zip", "settlement", "statement.pdf", b"%PDF statement", "application/pdf"
+            )["item"]
+            update_workflow_status(
+                self.conn, "scan-zip", "statement_archived", ADMIN, registration={"signedStatementReturned": True}
+            )
+            self.conn.commit()
+            workflow_application.delete_billing_workflow_attachment(self.conn, ADMIN, "scan-zip", item["id"])
+            _, scans, papers = workflow_attachment_sources(self.conn, "scan-zip")
+            self.assertEqual(scans, [])
+            self.assertEqual([row["id"] for row in papers], ["source"])
+            output = io.BytesIO()
+            write_workflow_attachment_zip(output, "scan-zip", scans, papers)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(len(archive.namelist()), 1)
+                self.assertEqual(archive.read(archive.namelist()[0]), b"%PDF original paper")
+            self.assertEqual(paper.read_bytes(), b"%PDF original paper")
 
     def test_scan_upload_describes_the_stored_pdf_bytes(self):
         self.insert_workflow("scan-workflow", "statement_sent", month="2026-11")

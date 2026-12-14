@@ -11,6 +11,7 @@ from pathlib import Path
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.config import REIMBURSEMENT_ATTACHMENTS_PATH
 from server_app.domains.administration import audit_event, merge_audit_logs, write_audit_events
+from server_app.domains.workflow import attachment_repository as scans
 from server_app.domains.workflow.constants import (
     VERSION_STATUS_ACTIVE,
     VERSION_STATUS_VOIDED,
@@ -54,6 +55,7 @@ from server_app.domains.workflow.service import (
 )
 from server_app.runtime_logging import emit_event
 from server_app.shared import as_float, as_int, clean_text, new_id, now_iso
+from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.shared.photo_pdf import (
     MAX_ATTACHMENT_FILES,
     MAX_ATTACHMENT_UPLOAD_BYTES,
@@ -106,25 +108,27 @@ def save_billing_statement_workflow(conn, statement, lines, actor, note=""):
     return result
 
 
+def _scan_metadata(row):
+    return {
+        "id": row["id"],
+        "workflowId": row["workflow_id"],
+        "kind": row["kind"],
+        "originalName": row["original_name"],
+        "mimeType": row["mime_type"],
+        "sizeBytes": row["size_bytes"],
+        "createdByName": row["created_by_name"],
+        "createdAt": row["created_at"],
+    }
+
+
 def list_billing_workflow_attachments(conn, workflow_id, *, available_only=False):
     rows = conn.execute(
-        """SELECT id, kind, original_name, stored_name, mime_type, size_bytes, created_by_name, created_at
+        """SELECT id, workflow_id, kind, original_name, stored_name, mime_type, size_bytes, created_by_name, created_at
            FROM billing_workflow_attachments WHERE workflow_id = ? ORDER BY created_at, rowid""",
         (workflow_id,),
     ).fetchall()
     return [
-        {
-            "id": row["id"],
-            "workflowId": workflow_id,
-            "kind": row["kind"],
-            "originalName": row["original_name"],
-            "mimeType": row["mime_type"],
-            "sizeBytes": row["size_bytes"],
-            "createdByName": row["created_by_name"],
-            "createdAt": row["created_at"],
-        }
-        for row in rows
-        if not available_only or workflow_attachment_path(workflow_id, row["stored_name"]).is_file()
+        _scan_metadata(row) for row in rows if not available_only or _scan_available(workflow_id, row["stored_name"])
     ]
 
 
@@ -150,7 +154,78 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
 
 
 def workflow_attachment_path(workflow_id, stored_name):
-    return REIMBURSEMENT_ATTACHMENTS_PATH / "workflows" / workflow_id / stored_name
+    for part in (workflow_id, stored_name):
+        if not part or part in (".", "..") or any(char in part for char in ("/", "\\", "\x00")):
+            raise LookupError("结算流程附件路径无效")
+    root = REIMBURSEMENT_ATTACHMENTS_PATH / "workflows"
+    directory = root / workflow_id
+    target = directory / stored_name
+    if root.is_symlink() or directory.is_symlink() or target.is_symlink():
+        raise LookupError("结算流程附件路径无效")
+    return target
+
+
+def _scan_available(workflow_id, stored_name):
+    try:
+        return workflow_attachment_path(workflow_id, stored_name).is_file()
+    except (LookupError, OSError):
+        return False
+
+
+def _editable_scan_stage(conn, actor, workflow_id):
+    if not actor.get("id") or actor.get("role") not in ("admin", "room_admin"):
+        raise PermissionError("没有管理结算流程附件的权限")
+    stage = scans.scan_stage(conn, workflow_id)
+    if not stage:
+        raise LookupError("结算流程不存在")
+    status = stage["workflow_status"]
+    if status == WORKFLOW_STATUS_LOCKED:
+        raise StaleWriteError("该流程已锁定，请先解锁再修改附件")
+    if status not in (WORKFLOW_STATUS_SENT, WORKFLOW_STATUS_ARCHIVED):
+        raise StaleWriteError("仅已发起或已登记的未锁定流程可修改附件")
+    if (stage["current_version_id"] or status == WORKFLOW_STATUS_ARCHIVED) and (
+        stage["version_status"] != VERSION_STATUS_ACTIVE or stage["version_workflow_status"] != status
+    ):
+        raise StaleWriteError("当前结算版本或状态不一致，请刷新后核对")
+    return stage
+
+
+def _sync_registered_scans(conn, stage, row, *, deleting):
+    # Sent uploads are staged for registration. A reverted registration can still
+    # contain a scan being removed, so deletion also checks that current version.
+    registered = stage["workflow_status"] == WORKFLOW_STATUS_ARCHIVED
+    if not stage["current_version_id"] or (not registered and not deleting):
+        return
+    workflow_id = row["workflow_id"]
+    workflow = get_billing_workflow(conn, workflow_id)
+    version = get_billing_version(conn, stage["current_version_id"], workflow_id=workflow_id, active_only=True)
+    statement = version["statement"]
+    attachments = list(statement.get("attachments") or workflow.get("attachments") or [])
+    if deleting:
+        retained = [item for item in attachments if item["id"] != row["id"]]
+        if len(retained) == len(attachments):
+            return
+        if (
+            registered
+            and row["kind"] == "settlement"
+            and "pi_merged_technical_service" in (stage["source_type"], statement.get("sourceType"))
+        ):
+            remaining = {item["id"] for item in retained}
+            if not any(
+                item["kind"] == "settlement" and item["id"] in remaining
+                for item in list_billing_workflow_attachments(conn, workflow_id, available_only=True)
+            ):
+                raise StaleWriteError("已登记的技术服务费结算单须保留一份扫描件，请先上传新件再删除旧件")
+    else:
+        retained = [*attachments, _scan_metadata(row)]
+    scans.replace_registered_scans(conn, workflow_id, stage["current_version_id"], retained)
+
+
+def _commit_scan(conn):
+    try:
+        conn.commit()
+    finally:
+        invalidate_data_cache_prefixes("billing_workflows::", "billing_statements::", "reimbursement_records::")
 
 
 def _cleanup_failed_workflow_upload(conn, target, attachment_id):
@@ -196,8 +271,7 @@ def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, bo
 
 
 def add_billing_workflow_scan(conn, actor, workflow_id, kind, files):
-    if not get_billing_workflow(conn, workflow_id):
-        raise LookupError("结算流程不存在")
+    initial = _editable_scan_stage(conn, actor, workflow_id)
     if kind not in ("settlement", "reimbursement"):
         raise ValueError("附件类型仅支持 settlement 或 reimbursement")
     filename, body = _prepare_scan_pdf(files)
@@ -235,6 +309,12 @@ def add_billing_workflow_scan(conn, actor, workflow_id, kind, files):
         with target.open("xb") as stored:
             cleanup.callback(_cleanup_failed_workflow_upload, conn, target, attachment_id)
             stored.write(body)
+        # Conversion and disk I/O may take seconds. Re-read after reserving the
+        # writer so a concurrent lock, withdrawal or registration wins cleanly.
+        begin_write(conn)
+        stage = _editable_scan_stage(conn, actor, workflow_id)
+        if stage != initial:
+            raise StaleWriteError("流程状态或结算版本已变化，请刷新后重新上传")
         conn.execute(
             """INSERT INTO billing_workflow_attachments
                (id, workflow_id, kind, original_name, stored_name, mime_type, size_bytes, sha256,
@@ -255,28 +335,54 @@ def add_billing_workflow_scan(conn, actor, workflow_id, kind, files):
                 json.dumps(item, ensure_ascii=False),
             ),
         )
+        _sync_registered_scans(conn, stage, scans.owned_scan(conn, workflow_id, attachment_id), deleting=False)
         write_audit_events(conn, [event])
-        conn.commit()
+        _commit_scan(conn)
         cleanup.pop_all()
     return {"item": item, "auditLogs": merge_audit_logs([], [event])}
+
+
+def delete_billing_workflow_attachment(conn, actor, workflow_id, attachment_id):
+    with ExitStack() as cleanup:
+        begin_write(conn)
+        cleanup.callback(conn.rollback)
+        stage = _editable_scan_stage(conn, actor, workflow_id)
+        row = scans.owned_scan(conn, workflow_id, attachment_id)
+        if not row or row["kind"] not in ("settlement", "reimbursement"):
+            raise LookupError("结算流程附件不存在")
+        workflow_attachment_path(workflow_id, row["stored_name"])
+        _sync_registered_scans(conn, stage, row, deleting=True)
+        unreferenced = scans.remove_scan(conn, workflow_id, attachment_id, row["stored_name"])
+        event = audit_event(
+            actor,
+            "billing_workflow.attachment_deleted",
+            "billing_workflow_attachment",
+            attachment_id,
+            f"{actor['displayName']} 删除结算流程附件 {row['original_name']}",
+            [],
+            now_iso(),
+            {**_scan_metadata(row), "sha256": row["sha256"]},
+            None,
+        )
+        write_audit_events(conn, [event])
+        _commit_scan(conn)
+        cleanup.pop_all()
+    # Never unlink on a rollback or on an ambiguous commit result.
+    if unreferenced:
+        try:
+            workflow_attachment_path(workflow_id, row["stored_name"]).unlink(missing_ok=True)
+        except (LookupError, OSError):
+            emit_event("billing_workflow_attachment_cleanup_uncertain", level=logging.WARNING, rate_limit=True)
+    return {"workflowId": workflow_id, "attachmentId": attachment_id, "auditLogs": merge_audit_logs([], [event])}
 
 
 def get_billing_workflow_attachment(conn, actor, attachment_id):
     row = conn.execute("SELECT * FROM billing_workflow_attachments WHERE id = ?", (attachment_id,)).fetchone()
     if not row:
         raise LookupError("结算流程附件不存在")
-    item = {
-        "id": row["id"],
-        "workflowId": row["workflow_id"],
-        "kind": row["kind"],
-        "originalName": row["original_name"],
-        "storedName": row["stored_name"],
-        "mimeType": row["mime_type"],
-        "sizeBytes": row["size_bytes"],
-        "createdByName": row["created_by_name"],
-        "createdAt": row["created_at"],
-    }
+    item = {**_scan_metadata(row), "storedName": row["stored_name"]}
     target = workflow_attachment_path(item["workflowId"], item["storedName"])
-    if not target.is_file():
-        raise LookupError("结算流程附件文件不存在")
-    return item, target.read_bytes()
+    try:
+        return item, target.read_bytes()
+    except FileNotFoundError as exc:
+        raise LookupError("结算流程附件文件不存在") from exc

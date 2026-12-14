@@ -4,6 +4,22 @@ from server_app.web import route_matchers
 
 
 class RouteMatcherTests(unittest.TestCase):
+    def test_workflow_scan_delete_requires_two_decoded_single_segment_ids(self):
+        route = route_matchers.billing_workflow_attachment_delete_route
+        prefix = "/api/billing-workflows/"
+        self.assertEqual(route(prefix + "wf%201/attachments/a%252Fb"), ("wf 1", "a%2Fb"))
+        for value in (
+            "wf/attachments",
+            "/attachments/id",
+            "wf/attachments/",
+            "wf%2F1/attachments/id",
+            "wf/attachments/id%2F2",
+            "wf/attachments/id/foo",
+            "wf/other/id",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(route(prefix + value), (None, None))
+
     def test_workflow_attachment_download_accepts_empty_suffix_and_preserves_single_segment_rules(self):
         route = route_matchers.billing_workflow_attachment_download_route
         prefix = "/api/billing-workflows/attachments/"

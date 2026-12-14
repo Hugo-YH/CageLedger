@@ -247,6 +247,7 @@ FINANCE_DATASETS: dict[str, Dataset] = {
         },
         relations={"workflow": _link("billing_workflows", "workflowId")},
         target=("workflow-center", {"workflowId": "workflowId"}),
+        description="按附件 ID 统计当前上传记录，含登记前暂存件，不含已删除件。交回情况以关联流程的登记字段为准。",
     ),
     "billing_reimbursement_forms": _project(
         "交回报销单",

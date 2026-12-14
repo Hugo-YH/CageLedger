@@ -138,4 +138,12 @@ test("单据跟踪手机通过单一入口上传照片或 PDF，支持追加、�
   await expect(receiptReview).toBeHidden();
   await expect(receipt.getByRole("link", { name: "报销.pdf" })).toBeVisible();
   expect(uploads).toEqual(["settlement", "reimbursement"]);
+  await button(receipt, "删除报销.pdf").click();
+  const confirmation = page.getByRole("dialog", { name: "删除这份扫描件？" });
+  await button(confirmation, "取消").click();
+  await expect(receipt.getByRole("link")).toBeVisible();
+  await button(receipt, "删除报销.pdf").click();
+  await button(confirmation, "确认删除").click();
+  await expect(receipt.getByRole("link")).toHaveCount(0);
+  await expect(button(receipt, "上传报销单扫描件")).toBeEnabled();
 });

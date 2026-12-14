@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import type { Locator } from "@playwright/test";
 import {
   ensureTestInfrastructure,
   expect,
@@ -15,6 +16,27 @@ const revertSheetIds = ["sheet-e2e-revert-1", "sheet-e2e-revert-2"];
 const lateSheetId = "sheet-e2e-late";
 const reregisterSheetId = "sheet-e2e-reregister";
 const lockSheetIds = ["sheet-e2e-lock-1", "sheet-e2e-lock-2", "sheet-e2e-lock-sent"];
+
+async function expectAlignedFields(modal: Locator) {
+  const row = modal.locator(".workflow-reimbursement-row").first();
+  await expect(row).toBeVisible();
+  await expect
+    .poll(() =>
+      row.evaluate((node) => {
+        const fields = Array.from(
+          node.querySelectorAll(".ant-select, .workflow-reimbursement-number .ant-input, .ant-input-number"),
+        );
+        const boxes = fields.map((field) => field.getBoundingClientRect());
+        const stacked = node.getBoundingClientRect().width <= 480;
+        return boxes.map(({ height, top }) => [height - boxes[0].height, stacked ? 0 : top - boxes[0].top]);
+      }),
+    )
+    .toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+}
 
 test.afterEach(async ({ page }) => {
   await page.request.delete(`/api/quantity-sheets/${zeroSheetId}`).catch(() => {});
@@ -157,7 +179,7 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
 });
 
 test("已登记流程可补录报销单并更新状态标签", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(100_000);
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
@@ -221,10 +243,12 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
     { width: 1280, height: 900 },
     { width: 1180, height: 820 },
     { width: 760, height: 900 },
+    { width: 390, height: 844 },
     { width: 844, height: 390 },
   ]) {
     await page.setViewportSize(viewport);
     await expect(recording).toBeVisible();
+    await expectAlignedFields(recording);
     await expect(recording.locator("input[capture]")).toHaveCount(0);
     await expect(recording.getByText("拍照上传")).toHaveCount(0);
     await expect(recording.getByText("或拖拽单个文件到这里")).toBeVisible();
@@ -258,6 +282,37 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   expect((await download.body()).subarray(0, 5).toString()).toBe("%PDF-");
   await expect(detail).toContainText("补录报销单");
   await expect(detail).toContainText("发起结算流程");
+  await detail.getByRole("button", { name: "管理扫描件" }).click();
+  const manager = page.getByRole("dialog", { name: /管理扫描件/ });
+  const scans = manager.getByRole("group", { name: "报销单扫描件" });
+  await scans.getByRole("button", { name: "删除补录报销单.pdf" }).click();
+  await page.getByRole("button", { name: "确认删除" }).click();
+  await expect(scans.getByRole("link")).toHaveCount(0);
+  await scans.getByText("或拖拽单个文件到这里").drop({ files: quantityPaperPhoto("更正.png") });
+  const replacement = scans.getByRole("link");
+  await expect(replacement).toBeVisible();
+  const href = await replacement.getAttribute("href");
+  await manager.getByRole("button", { name: "完成", exact: true }).click();
+  await expect(manager).toBeHidden();
+  await expect(receipt).toHaveCount(0);
+  await expect(detail.locator(`a[href="${href}"]`)).toBeVisible();
+  await expect(detail).toContainText("BX-LATE-001");
+  await detail.getByRole("button", { name: "管理扫描件" }).click();
+  await scans.getByRole("button", { name: /^删除/ }).click();
+  const lock = await page.request.post("/api/billing-workflows/advance", {
+    data: { workflowId: (await generated.json()).workflow.id, toStatus: "statement_locked", note: "锁定结算流程" },
+  });
+  await expect(lock).toBeOK();
+  const conflict = page.waitForResponse(
+    (res) => res.request().method() === "DELETE" && res.url().includes("/attachments/"),
+  );
+  await page.getByRole("button", { name: "确认删除" }).click();
+  expect((await conflict).status()).toBe(409);
+  await expect(manager.getByRole("alert")).toContainText("已锁定");
+  await expect(manager.getByRole("button", { name: /^(上传|删除)/ })).toHaveCount(0);
+  await manager.getByRole("button", { name: "完成", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "管理扫描件" })).toHaveCount(0);
+  await expect(await page.request.get(href!)).toBeOK();
   await detail.locator(".ant-modal-close").click();
 });
 
@@ -352,6 +407,19 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(modal.getByText("每次只能上传一个扫描件，请选择一个文件。")).toBeHidden();
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
   await dismissSuccessNotice();
+  await dropTarget.drop({ files: photo });
+  const sameName = modal.getByRole("link", { name: settlementName });
+  await expect(sameName).toHaveCount(2);
+  await dismissSuccessNotice();
+  const firstUrl = await sameName.first().getAttribute("href");
+  const secondUrl = await sameName.last().getAttribute("href");
+  expect(firstUrl).not.toBe(secondUrl);
+  await modal.getByRole("button", { name: /^删除.*第 1 份/ }).click();
+  await page.getByRole("button", { name: "确认删除" }).click();
+  await expect(sameName).toHaveCount(1);
+  await expect(sameName).toHaveAttribute("href", secondUrl!);
+  expect((await page.request.get(firstUrl!)).status()).toBe(404);
+  await dismissSuccessNotice();
   await modal.getByRole("button", { name: /取\s*消/ }).click();
   await expect(modal).toHaveCount(0);
   await register.click();
@@ -359,6 +427,7 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
   const reimbursementToggle = modal.getByRole("switch", { name: "报销单", exact: true });
   await reimbursementToggle.click();
+  await expectAlignedFields(modal);
   await modal.getByPlaceholder("报销单号", { exact: true }).fill("BX-RE-001");
   await expect(modal.getByText("报销单扫描件（选填）", { exact: true })).toBeVisible();
   await reimbursementToggle.click();

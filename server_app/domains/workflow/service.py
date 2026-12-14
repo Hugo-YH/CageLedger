@@ -483,12 +483,13 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
     statement["reimbursementFormReturned"] = True
     statement["reimbursementRequired"] = True
     statement["receivedAmount"] = sum(entry["amount"] for entry in merged_forms)
-    # Keep the registered evidence intact. Only reimbursement scans can be added by a late return.
-    registered = list(statement.get("attachments") or [])
-    registered_ids = {item["id"] for item in registered}
-    statement["attachments"] = registered + [
-        item for item in attachments if item["kind"] == "reimbursement" and item["id"] not in registered_ids
-    ]
+    # A permitted late claim on a locked statement must not change its scans.
+    if current_status != deps.WORKFLOW_STATUS_LOCKED:
+        registered = list(statement.get("attachments") or [])
+        registered_ids = {item["id"] for item in registered}
+        statement["attachments"] = registered + [
+            item for item in attachments if item["kind"] == "reimbursement" and item["id"] not in registered_ids
+        ]
     statement["reimbursementRecordedAt"] = at
     statement["reimbursementRecordedBy"] = {
         "id": actor.get("id", ""),

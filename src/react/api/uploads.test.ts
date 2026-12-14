@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { uploadFile } from "./administration";
 import { uploadAnimalInspectionPhoto } from "./animalManagement";
-import { uploadWorkflowAttachment } from "./workflows";
+import { deleteWorkflowAttachment, uploadWorkflowAttachment } from "./workflows";
 import { uploadFeedbackAttachment } from "./feedback";
 import { captureDiagnostics, clearDiagnostics } from "../diagnostics/collector";
 
@@ -78,6 +78,16 @@ describe.each(cases)("$name", ({ url, run, itemOnly }) => {
     );
     expect(JSON.stringify(captureDiagnostics())).not.toMatch(/private-name|record%20id|finding%20id/);
   });
+});
+
+it("deletes only the specified workflow scan by its two encoded identifiers", async () => {
+  const payload = { workflowId: "a b", attachmentId: "c?#" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(payload)));
+  await expect(deleteWorkflowAttachment(payload.workflowId, payload.attachmentId)).resolves.toEqual(payload);
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/billing-workflows/a%20b/attachments/c%3F%23",
+    expect.objectContaining({ method: "DELETE" }),
+  );
 });
 
 it("does not accept a successful feedback response without the required attachment", async () => {

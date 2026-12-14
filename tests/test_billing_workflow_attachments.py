@@ -2,6 +2,7 @@ import hashlib
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -10,12 +11,16 @@ from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
 from server_app.domains.workflow import application as workflow
-from server_app.domains.workflow.persistence import insert_billing_workflow
-from server_app.legacy import initialize_schema
+from server_app.domains.workflow.attachment_exports import workflow_attachment_sources, write_workflow_attachment_zip
+from server_app.domains.workflow.payloads import build_version_payload, build_workflow_payload
+from server_app.domains.workflow.persistence import insert_billing_version, insert_billing_workflow
+from server_app.legacy import get_billing_workflow_detail, initialize_schema, list_billing_workflows_page
 from server_app.shared import photo_pdf
+from server_app.web import read_billing_actions as reads
 from server_app.web import reimbursement_actions as web
 
 ACTOR = {"id": "scan-admin", "username": "admin", "displayName": "登记员", "role": "admin"}
+ROOM_ADMIN = {**ACTOR, "id": "room-admin", "role": "room_admin"}
 HEIC = Path(__file__).parent / "fixtures" / "quantity-attachment.heic"
 
 
@@ -43,13 +48,37 @@ class BillingWorkflowAttachmentTests(unittest.TestCase):
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
         initialize_schema(self.conn)
-        insert_billing_workflow(self.conn, {"id": "scan", "workflowStatus": "statement_sent"})
-        self.conn.commit()
+        self.add_workflow("scan")
         self.enterContext(patch.object(web, "connect_db", return_value=self.conn))
+        self.enterContext(patch.object(reads, "connect_db", return_value=self.conn))
 
-    def upload(self, files, *, kind="reimbursement", workflow_id="scan"):
+    def add_workflow(self, workflow_id, source_type="cage_map"):
+        at = "2026-12-01T11:00:00+08:00"
+        statement = {
+            "id": f"version-{workflow_id}",
+            "workflowId": workflow_id,
+            "month": "2026-11",
+            "pi": workflow_id,
+            "iacuc": workflow_id,
+            "sourceType": source_type,
+            "workflowStatus": "statement_sent",
+            "totalAmount": 200,
+        }
+        version = build_version_payload(statement, workflow_id, 1, "active", "statement_sent", at, "", "", "")
+        payload = build_workflow_payload(
+            workflow_id, workflow_id, "2026-11", source_type, "statement_sent", version, at
+        )
+        insert_billing_workflow(self.conn, payload)
+        insert_billing_version(self.conn, version)
+        self.conn.commit()
+
+    def advance(self, status, *, workflow_id="scan", registration=None):
+        workflow.update_workflow_status(self.conn, workflow_id, status, ACTOR, "测试", registration)
+        self.conn.commit()
+
+    def upload(self, files, *, kind="reimbursement", workflow_id="scan", actor=ACTOR):
         handler = Mock()
-        handler.require_user.return_value = ACTOR
+        handler.require_user.return_value = actor
         handler.path = f"/api/billing-workflows/{workflow_id}/attachments?kind={kind}"
         handler.headers = {"Content-Type": "multipart/form-data; boundary=scan-boundary"}
         handler.read_raw_body.return_value = (
@@ -64,6 +93,42 @@ class BillingWorkflowAttachmentTests(unittest.TestCase):
         )
         web.ReimbursementActionsMixin.handle_billing_workflow_attachment_upload(handler, workflow_id)
         return handler.send_json.call_args.args
+
+    def delete(self, attachment_id, *, workflow_id="scan", actor=ACTOR):
+        handler = Mock()
+        handler.require_user.return_value = actor
+        web.ReimbursementActionsMixin.handle_billing_workflow_attachment_delete(handler, workflow_id, attachment_id)
+        return handler.send_json.call_args.args
+
+    def staged(self):
+        handler = Mock()
+        handler.require_user.return_value = ACTOR
+        handler.path = "/api/billing-workflows/scan?view=registration-attachments"
+        reads.ReadBillingActionsMixin.get_billing_workflow(handler, handler.path, "scan")
+        return handler.send_json.call_args.args[0]
+
+    def assert_registered(self, items):
+        expected = [item["id"] for item in items]
+        stored = workflow.get_billing_workflow(self.conn, "scan")
+        version = workflow.get_billing_version(self.conn, stored["currentVersionId"])
+        listed = list_billing_workflows_page(self.conn, {"limit": 10, "offset": 0})["items"]
+        for record in (
+            stored,
+            stored["currentVersion"]["statement"],
+            version["statement"],
+            get_billing_workflow_detail(self.conn, "scan"),
+            next(item for item in listed if item["id"] == "scan"),
+        ):
+            self.assertEqual([a["id"] for a in record["attachments"]], expected)
+        if not items:
+            with self.assertRaisesRegex(LookupError, "没有可打包"):
+                workflow_attachment_sources(self.conn, "scan")
+            return
+        _, scans, papers = workflow_attachment_sources(self.conn, "scan")
+        output = BytesIO()
+        write_workflow_attachment_zip(output, "scan", scans, papers)
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(archive.namelist(), [item["originalName"] for item in items])
 
     def assert_published(self, items):
         ids = [item["id"] for item in items]
@@ -179,3 +244,158 @@ class BillingWorkflowAttachmentTests(unittest.TestCase):
             self.assertEqual(self.upload(files, kind="other")[1], 400)
             compose.assert_not_called()
         self.assert_published([])
+
+    def test_delete_staged_scan_requires_login_authorization_and_matching_workflow(self):
+        self.add_workflow("other")
+        original = pdf()
+        item = self.upload([("first.pdf", original)], actor=ROOM_ADMIN)[0]["item"]
+        handler = Mock()
+        handler.require_user.return_value = None
+        web.ReimbursementActionsMixin.handle_billing_workflow_attachment_delete(handler, "scan", item["id"])
+        handler.send_json.assert_not_called()
+        denied = {**ACTOR, "role": "viewer"}
+        self.assertEqual(self.upload([("denied.pdf", original)], actor=denied)[1], 403)
+        self.assertEqual(self.delete(item["id"], actor=denied)[1], 403)
+        self.assertEqual(self.delete(item["id"], workflow_id="other")[1], 404)
+        self.assertEqual(self.delete(item["id"], workflow_id="missing")[1], 404)
+        self.assertEqual(self.delete("unknown")[1], 404)
+        self.assertEqual(self.staged()["workflowStatus"], "statement_sent")
+        self.assertEqual([a["id"] for a in self.staged()["items"]], [item["id"]])
+        self.assertEqual(workflow.get_billing_workflow_attachment(self.conn, ACTOR, item["id"])[1], original)
+        result, status = self.delete(item["id"], actor=ROOM_ADMIN)
+        self.assertEqual(status, 200)
+        self.assertEqual((result["workflowId"], result["attachmentId"]), ("scan", item["id"]))
+        self.assertEqual(result["auditLogs"][0]["action"], "billing_workflow.attachment_deleted")
+        self.assertEqual(self.staged()["items"], [])
+        self.assertEqual(self.delete(item["id"])[1], 404)
+        self.assertFalse(workflow.workflow_attachment_path("scan", item["storedName"]).exists())
+        with self.assertRaises(LookupError):
+            workflow.get_billing_workflow_attachment(self.conn, ACTOR, item["id"])
+        events = self.conn.execute("SELECT action FROM audit_events WHERE entity_id=? ORDER BY rowid", (item["id"],))
+        self.assertEqual(
+            [row["action"] for row in events],
+            ["billing_workflow.attachment_uploaded", "billing_workflow.attachment_deleted"],
+        )
+
+    def test_registered_replacement_updates_all_projections_zip_and_late_claims(self):
+        old = self.upload([("old.pdf", pdf())], kind="settlement")[0]["item"]
+        self.advance("statement_archived", registration={"signedStatementReturned": True})
+        self.assert_registered([old])
+        receipt = self.upload([("claim.pdf", pdf())], actor=ROOM_ADMIN)[0]["item"]
+        self.assert_registered([old, receipt])
+        self.assertEqual(self.delete(old["id"], actor=ROOM_ADMIN)[1], 200)
+        self.assert_registered([receipt])
+        replacement = self.upload([("new.pdf", pdf())], kind="settlement")[0]["item"]
+        self.assert_registered([receipt, replacement])
+        self.assertEqual(self.delete(receipt["id"])[1], 200)
+        self.assert_registered([replacement])
+        updated, _, _ = workflow.record_archived_reimbursement(
+            self.conn, "scan", [{"formNo": "BX-1", "amount": 200}], ACTOR
+        )
+        self.conn.commit()
+        self.assertEqual([item["id"] for item in updated["attachments"]], [replacement["id"]])
+        self.assertEqual(self.delete(replacement["id"])[1], 200)
+        self.assert_registered([])
+        detail = get_billing_workflow_detail(self.conn, "scan")
+        self.assertEqual(detail["receivedAmount"], 200)
+        self.assertEqual(detail["reimbursementFormNos"], ["BX-1"])
+        self.assertTrue(detail["signedStatementReturned"])
+
+    def test_technical_statement_must_have_a_readable_replacement_before_removal(self):
+        self.add_workflow("technical", "pi_merged_technical_service")
+
+        def add(name):
+            return self.upload([(name, pdf())], kind="settlement", workflow_id="technical")[0]["item"]
+
+        def remove(item):
+            return self.delete(item["id"], workflow_id="technical")[1]
+
+        first = add("first.pdf")
+        self.assertEqual(remove(first), 200)
+        old = add("registered.pdf")
+        self.advance(
+            "statement_archived",
+            workflow_id="technical",
+            registration={"signedStatementReturned": True, "requireReturnAttachments": True},
+        )
+        self.assertEqual(remove(old), 409)
+        new = add("replacement.pdf")
+        self.assertEqual(remove(old), 200)
+        missing = add("unavailable.pdf")
+        workflow.workflow_attachment_path("technical", missing["storedName"]).unlink()
+        self.assertEqual(remove(new), 409)
+        self.assertEqual(remove(missing), 200)
+        self.assertEqual(
+            [a["id"] for a in get_billing_workflow_detail(self.conn, "technical")["attachments"]], [new["id"]]
+        )
+
+    def test_lock_blocks_both_scan_writes_even_with_lock_permission_then_unlock_restores_them(self):
+        actor = {**ACTOR, "billingLockAllowed": True}
+        for stage in ("statement_sent", "statement_archived"):
+            if stage == "statement_archived":
+                self.advance(stage, registration={"signedStatementReturned": True})
+            item = self.upload([("first.pdf", pdf())], actor=actor)[0]["item"]
+            self.advance("statement_locked")
+            self.assertEqual(self.staged()["workflowStatus"], "statement_locked")
+            self.assertEqual(self.upload([("second.pdf", pdf())], actor=actor)[1], 409)
+            self.assertEqual(self.delete(item["id"], actor=actor)[1], 409)
+            self.assertEqual([a["id"] for a in self.staged()["items"]], [item["id"]])
+            self.advance(stage)
+            self.assertEqual(self.delete(item["id"], actor=actor)[1], 200)
+            replacement = self.upload([("second.pdf", pdf())], actor=actor)[0]["item"]
+            self.assertEqual(self.delete(replacement["id"], actor=actor)[1], 200)
+
+    def test_lock_during_conversion_discards_the_unpublished_file(self):
+        prepare = workflow._prepare_scan_pdf
+
+        def lock_after_conversion(files):
+            result = prepare(files)
+            self.assertFalse(self.conn.in_transaction)
+            self.advance("statement_locked")
+            return result
+
+        with patch.object(workflow, "_prepare_scan_pdf", side_effect=lock_after_conversion):
+            self.assertEqual(self.upload([("page.jpg", photo())])[1], 409)
+        self.assert_published([])
+        self.assertEqual(self.staged()["workflowStatus"], "statement_locked")
+
+    def test_locked_late_claim_does_not_import_staged_files_and_reverted_registration_can_delete_them(self):
+        item = self.upload([("staged.pdf", pdf())])[0]["item"]
+        self.advance("statement_locked")
+        updated, version, _ = workflow.record_archived_reimbursement(
+            self.conn, "scan", [{"formNo": "late", "amount": 50}], ACTOR
+        )
+        self.conn.commit()
+        self.assertEqual(updated["attachments"], [])
+        self.assertFalse(version["statement"].get("attachments"))
+        self.assertEqual([scan["id"] for scan in self.staged()["items"]], [item["id"]])
+        self.advance("statement_sent")
+        self.advance("statement_archived", registration={"signedStatementReturned": True})
+        self.assert_registered([item])
+        self.advance("statement_sent")
+        self.assertEqual(self.delete(item["id"])[1], 200)
+        self.assert_registered([])
+        self.advance("statement_generated")
+        self.assertEqual(self.upload([("new.pdf", pdf())])[1], 409)
+
+    def test_delete_and_registered_upload_rollback_on_audit_failure(self):
+        body = pdf()
+        item = self.upload([("keep.pdf", body)])[0]["item"]
+        self.advance("statement_archived", registration={"signedStatementReturned": True})
+        with patch.object(workflow, "write_audit_events", side_effect=RuntimeError("audit failed")):
+            with self.assertRaisesRegex(RuntimeError, "audit failed"):
+                self.delete(item["id"])
+            with self.assertRaisesRegex(RuntimeError, "audit failed"):
+                self.upload([("failed.pdf", pdf())])
+        self.assert_published([item])
+        self.assert_registered([item])
+        self.assertEqual(workflow.get_billing_workflow_attachment(self.conn, ACTOR, item["id"])[1], body)
+
+    def test_symlink_cannot_redirect_deletion_into_another_storage_directory(self):
+        item = self.upload([("scan.pdf", pdf())])[0]["item"]
+        folder = self.root / "workflows" / "scan"
+        moved = folder.rename(self.root / "other")
+        folder.symlink_to(moved, target_is_directory=True)
+        self.assertEqual(self.delete(item["id"])[1], 404)
+        self.assertTrue((moved / item["storedName"]).is_file())
+        self.assertEqual(self.staged()["items"], [])

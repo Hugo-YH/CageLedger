@@ -18,7 +18,6 @@ import {
 
 export function WorkflowMobileScan({
   label,
-  attachment,
   id,
   disabled,
   pending,
@@ -118,19 +117,9 @@ export function WorkflowMobileScan({
   }
 
   return (
-    <Flex vertical gap={8} role="group" aria-label={label}>
+    <Flex vertical gap={8}>
       {picker(false)}
       <Typography.Text type="secondary">可将多张照片合并为一份 PDF，最多 20 张，合计不超过 30 MiB。</Typography.Text>
-      {attachment && (
-        <Typography.Link
-          href={`/api/billing-workflows/attachments/${encodeURIComponent(attachment.id)}`}
-          target="_blank"
-          rel="noreferrer"
-          style={{ overflowWrap: "anywhere" }}
-        >
-          {attachment.originalName}
-        </Typography.Link>
-      )}
       {!page && error && <Alert role="alert" showIcon type="error" title={error} />}
       <Modal
         open={Boolean(page)}

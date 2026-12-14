@@ -478,9 +478,11 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 
 附件 ZIP 和流程详情使用相同的已登记附件及纸质表来源，沿用登录鉴权。ZIP 内沿用原文件名称和格式，重名时追加序号。当前版本失效返回 409，附件暂时不可读返回 503。
 
-交回登记读取 `GET /api/billing-workflows/{id}?view=registration-attachments`，返回本流程已上传且可读取的扫描件 `{ items }`。饲养费结算单和报销单扫描件均选填，旧客户端传 `registration.requireReturnAttachments: true` 也不会强制上传这两类文件。技术服务费结算单沿用原规则，登记页面传 `true` 时仍要求有可读取的结算单扫描件。登记使用服务端读取的附件，忽略客户端自行传入的附件清单。交回确认和报销明细校验保持不变。
+交回登记读取 `GET /api/billing-workflows/{id}?view=registration-attachments`，返回本流程已上传且可读取的扫描件和当前状态 `{ items, workflowStatus }`。饲养费结算单和报销单扫描件均选填，旧客户端传 `registration.requireReturnAttachments: true` 也不会强制上传这两类文件。技术服务费结算单沿用原规则，登记页面传 `true` 时仍要求有可读取的结算单扫描件。登记使用服务端读取的附件，忽略客户端自行传入的附件清单。交回确认和报销明细校验保持不变。
 
-补录报销单时，保留流程已登记的附件，仅追加本流程中可读取的报销单扫描件，按附件 ID 去重。流程详情和附件 ZIP 使用同一份清单。
+管理员和房间管理员可在已发起、已登记阶段上传扫描件，或用 `DELETE /api/billing-workflows/{workflowId}/attachments/{attachmentId}` 删除指定文件。成功返回 `{ workflowId, attachmentId, auditLogs }`，附件不属于该流程返回 404。锁定、流程状态冲突或删除已登记技术服务费的最后一份有效结算单时返回 409。上传和删除立即生效，已登记的流程同步更新当前版本、详情与 ZIP，保留交回状态、报销明细与金额。
+
+未锁定时补录报销单保留流程已登记的附件，仅追加本流程中可读取的报销单扫描件，按附件 ID 去重。锁定后补录不改变附件。
 
 `POST /api/billing-workflows/{id}/attachments` 的 `kind` 为 `settlement` 或 `reimbursement`。使用 multipart 的 `file` 字段上传一份 PDF，或重复该字段上传 1 至 20 张 JPEG、PNG、HEIC、HEIF 或 WebP 静态照片。文件合计不超过 30 MiB，单张照片最多 3200 万像素。照片按请求顺序各占一页，合并为一份 PDF，文件名沿用第一张照片的主干。单个 PDF 保留原文件。混传 PDF 与照片、上传多份 PDF 或任一照片处理失败时整批拒绝。
 

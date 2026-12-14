@@ -219,6 +219,9 @@ class HandlerSupportMixin:
     def billing_workflow_attachment_upload_route(self, path):
         return route_matchers.billing_workflow_attachment_upload_route(path)
 
+    def billing_workflow_attachment_delete_route(self, path):
+        return route_matchers.billing_workflow_attachment_delete_route(path)
+
     def billing_workflow_reimbursement_recording_route(self, path):
         return route_matchers.billing_workflow_reimbursement_recording_route(path)
 

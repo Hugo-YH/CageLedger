@@ -302,11 +302,16 @@ export function useWorkflowDetail(workflowId: string) {
   });
 }
 
+export interface WorkflowScanList {
+  items: BillingWorkflowAttachment[];
+  workflowStatus: string;
+}
+
 export function useWorkflowRegistrationAttachments(workflowId: string, enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.workflowRegistrationAttachments(workflowId),
     queryFn: ({ signal }) =>
-      requestJson<{ items: BillingWorkflowAttachment[] }>(
+      requestJson<WorkflowScanList>(
         `/api/billing-workflows/${encodeURIComponent(workflowId)}?view=registration-attachments`,
         { signal },
       ),
@@ -321,6 +326,13 @@ export function downloadWorkflowAttachmentArchive(workflowId: string) {
 
 export type WorkflowScanSource = File | File[];
 
+export function deleteWorkflowAttachment(workflowId: string, attachmentId: string) {
+  return requestJson<{ workflowId: string; attachmentId: string }>(
+    `/api/billing-workflows/${encodeURIComponent(workflowId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export async function uploadWorkflowAttachment(
   workflowId: string,
   kind: "settlement" | "reimbursement",
@@ -329,7 +341,10 @@ export async function uploadWorkflowAttachment(
 ) {
   const form = new FormData();
   const pages = Array.isArray(source) ? source : [source];
-  pages.forEach((page, index) => form.append("file", page, index === 0 && fileName ? fileName : page.name));
+  pages.forEach((page, index) => {
+    if (index === 0 && fileName) form.append("file", page, fileName);
+    else form.append("file", page);
+  });
   const payload = await requestMultipart<{ item?: BillingWorkflowAttachment }>(
     `/api/billing-workflows/${encodeURIComponent(workflowId)}/attachments?kind=${encodeURIComponent(kind)}`,
     form,

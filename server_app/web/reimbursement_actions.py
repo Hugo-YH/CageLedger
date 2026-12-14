@@ -55,6 +55,7 @@ from server_app.domains.reimbursement_ledger import (
 )
 from server_app.domains.workflow.application import (
     add_billing_workflow_scan,
+    delete_billing_workflow_attachment,
     get_billing_workflow_attachment,
 )
 from server_app.http import file_content_disposition
@@ -237,6 +238,25 @@ class ReimbursementActionsMixin:
             self.send_json(payload, HTTPStatus.CREATED)
         except PdfMergeUnavailable as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
+        except LookupError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except PermissionError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+    def handle_billing_workflow_attachment_delete(self, workflow_id, attachment_id):
+        user = self.require_user()
+        if not user:
+            return
+        try:
+            with connect_db() as conn:
+                payload = delete_billing_workflow_attachment(conn, user, workflow_id, attachment_id)
+            self.send_json(payload, HTTPStatus.OK)
+        except StaleWriteError as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:

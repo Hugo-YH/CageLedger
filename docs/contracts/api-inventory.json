@@ -162,6 +162,13 @@
       "audit": "原工作流事件及业务审计",
       "effects": "business_write"
     },
+    "workflow_scan": {
+      "version": "仅已发起或已登记的未锁定流程。事务中核对当前版本与状态，上传还会比对转换前的状态",
+      "idempotency": "上传按份保存，删除精确匹配流程与附件 ID，重复删除返回 404",
+      "transaction": "写事务同时更新附件、当前登记与审计。提交成功后才清理删除的文件",
+      "audit": "记录附件上传或删除，保留文件元数据",
+      "effects": "file_and_business_write"
+    },
     "registration": {
       "version": "登记由原状态机及财务校验保护",
       "idempotency": "表单号及登记规则按原服务；不是通用 requestId",
@@ -367,7 +374,7 @@
     "server_app/web/read_routes.py": "0f2737bacd52aa9bb111c46c177d9972019ceb6fa9e8152de59dc0f8bbc4f776",
     "server_app/web/write_routes.py": "24da022f8716d711ab9769582ec1fe156317aa0eec2daacdc323a84dac4638b7",
     "server_app/web/entity_contracts.py": "eff3ad76da49a345636bd533912801cfd7268afd73002a0cb6cef36b078f6086",
-    "server_app/web/route_matchers.py": "38848d7a0e871fb8e0509bafbd02c5daf33efb0dbc61e4599a60f0bfd6931f5a",
+    "server_app/web/route_matchers.py": "0430f5a628e54076c63bc8b3260645e0dae7c2b3c64d07765101d1da8498f881",
     "server_app/web/technical_services.py": "1e1366584826fbba027c0317fb6824ae648586fc26cbac1226407c30c6e20610",
     "server_app/web/data_quality.py": "1358fd2965baae6e913f6dfd94ab8007f64a6ea23906add4b8bbb5aef1d8aa4c",
     "server_app/web/system_features.py": "841504e28e9a794d88cd9bb2c6bfa01c12458f15f71aab9db6ec6d1d5069ec89",
@@ -385,7 +392,7 @@
     "server_app/web/route_definitions/__init__.py": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "server_app/web/route_definitions/operations.py": "9512452503f76f374d4742e17cb6bb28e9012cafacc0ffe8b19441b502c65502",
     "server_app/web/route_definitions/platform.py": "91fbdd0fe5c45efbab3908093272948b3dd6a1838674f222479d06a199ca3100",
-    "server_app/web/route_definitions/settlement.py": "431c545423c1ec6cc9479d8279f1d68cd9db1474c5e75cc4e1f877a2e8445545",
+    "server_app/web/route_definitions/settlement.py": "074114dfc8ad0b233c39af58fa6e03828c831c47a45cba5f769491645ab237bf",
     "server_app/web/route_definitions/support.py": "da3848715fadefeec17cce2ade3a3824dde449e7ab68221620a7e29927f4c5ba"
   },
   "groups": [
@@ -2090,7 +2097,7 @@
           "path": "/api/billing-workflows/{id}",
           "purpose": "流程详情",
           "request": "id；可选 view=registration-attachments",
-          "response": "{workflow,versions,events}；登记附件视图返回 {items}",
+          "response": "{workflow,versions,events}；登记附件视图返回 {items,workflowStatus}",
           "protection": "read",
           "permission": "login"
         },
@@ -2134,9 +2141,19 @@
           "purpose": "上传单据附件",
           "request": "kind，multipart file（1 个 PDF 或按序重复 file 提交 1 至 20 张 JPEG、PNG、HEIC、HEIF、WebP 照片，合计 ≤30 MiB）",
           "response": "{item}；照片按顺序合并为一份 PDF，返回保存后的文件名、类型和大小",
-          "protection": "upload",
-          "permission": "login",
-          "notes": "现有上传服务仅核对流程存在、类型、大小和文件；未按经手人或锁定状态限制。本轮保留现状，不宣称已补齐该权限边界。"
+          "protection": "workflow_scan",
+          "permission": "staff",
+          "notes": "已登记流程同步更新当前版本和详情。已锁定或状态冲突时返回 409。"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/billing-workflows/{workflowId}/attachments/{attachmentId}",
+          "purpose": "删除单据扫描件",
+          "request": "流程 ID 和附件 ID",
+          "response": "{workflowId,attachmentId,auditLogs}",
+          "protection": "workflow_scan",
+          "permission": "staff",
+          "notes": "附件不属于该流程返回 404。锁定、状态冲突或删除已登记技术服务费的最后一份有效结算单时返回 409。"
         },
         {
           "method": "GET",

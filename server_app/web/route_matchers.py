@@ -25,6 +25,16 @@ def billing_workflow_attachment_upload_route(path):
     return _between(path, "/api/billing-workflows/", "/attachments")
 
 
+def billing_workflow_attachment_delete_route(path):
+    prefix = "/api/billing-workflows/"
+    if not path.startswith(prefix):
+        return None, None
+    workflow, separator, attachment = path[len(prefix) :].partition("/attachments/")
+    if separator and (workflow_id := _single_segment(workflow)) and (attachment_id := _single_segment(attachment)):
+        return workflow_id, attachment_id
+    return None, None
+
+
 def billing_workflow_reimbursement_recording_route(path):
     return _between(path, "/api/billing-workflows/", "/reimbursement-forms")
 

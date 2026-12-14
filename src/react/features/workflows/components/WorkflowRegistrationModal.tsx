@@ -10,21 +10,16 @@ import { tagColors } from "../../../../theme/visual-system.mjs";
 
 import { fundingBookRemark, reviewFundingBookNos, type FundingBookReference } from "../../../../domain/fundingBookNo";
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
-import { formatSettlementTotal } from "../../../../domain/settlementAmount";
-import type { BillingWorkflow, BillingWorkflowAttachment, WorkflowScanSource } from "../../../api/workflows";
-import {
-  uploadWorkflowAttachment,
-  useAdvanceWorkflow,
-  useWorkflowFundingBookOptions,
-  useWorkflowRegistrationAttachments,
-} from "../../../api/workflows";
+import { useWorkflowScans } from "./useWorkflowScans";
+import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
+import { useAdvanceWorkflow, useWorkflowFundingBookOptions } from "../../../api/workflows";
 import { FundingBookConfirmationModal } from "./FundingBookConfirmationModal";
 import { validateAndFocus } from "../../../utils/validateAndFocus";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import { FormFieldLabel } from "../../../components/ui";
 import { ReimbursementFormFields } from "./ReimbursementFormFields";
 import { workflowScanUploadHelp } from "./workflowScan";
-import { WorkflowScanUpload } from "./WorkflowScanUpload";
+import { WorkflowScanReadWarning, WorkflowScanUpload } from "./WorkflowScanUpload";
 import { DialogActivityContext } from "../../../state/dialogActivity";
 
 interface RegistrationValues {
@@ -164,11 +159,12 @@ function WorkflowRegistrationForm({
   const signedStatementReturned = Form.useWatch("signedStatementReturned", form);
   const reimbursementFormReturned = Form.useWatch("reimbursementFormReturned", form);
   const reimbursementForms = Form.useWatch("reimbursementForms", form);
-  const [uploadedScans, setUploadedScans] = useState<
-    Partial<Record<BillingWorkflowAttachment["kind"], BillingWorkflowAttachment>>
-  >({});
   const save = useAsyncFormAction("交回登记失败，请重试");
-  const upload = useAsyncFormAction("扫描件上传失败，请重试");
+  const scans = useWorkflowScans(target, {
+    runOperation,
+    forms: () => form.getFieldsValue().reimbursementForms,
+    onUploaded: (kind) => form.setFields([{ name: scanFieldNames[kind], errors: [] }]),
+  });
   const operationPending = useRef(false);
   const [fundingBookReview, setFundingBookReview] = useState<{
     otherProjectOptions: FundingBookReference[];
@@ -178,7 +174,7 @@ function WorkflowRegistrationForm({
   const settlementLabel = technicalService ? "技术服务费结算单" : "饲养费结算单";
   const hasPayableAmount = Number(target.totalAmount || 0) > 0;
   const active = useContext(DialogActivityContext);
-  const savedScans = useWorkflowRegistrationAttachments(target.id, active);
+  const savedScans = scans.query;
   const waitingForRequiredScan = technicalService && savedScans.isFetching;
   const fundingBookOptions = useWorkflowFundingBookOptions(
     target.id,
@@ -251,44 +247,9 @@ function WorkflowRegistrationForm({
     );
   }
 
-  async function handleUpload(kind: BillingWorkflowAttachment["kind"], source: WorkflowScanSource) {
-    const file = Array.isArray(source) ? source[0] : source;
-    const pi = (formatPersonNames(target.pi) || "未命名").replace(/[<>:"/\\|?*]/g, "_");
-    const group = pi.endsWith("课题组") ? pi : `${pi}课题组`;
-    const month = `${target.month.replace("-", "年")}月`;
-    const extension = file.name.slice(file.name.lastIndexOf("."));
-    const settlementTitle = technicalService ? settlementLabel : "实验动物饲养费核算汇总表";
-    let fileName = `${group}-${settlementTitle}-${month}${extension}`;
-    if (kind === "reimbursement") {
-      const { reimbursementForms: entries } = form.getFieldsValue();
-      const amounts = (entries ?? []).map((entry) => entry.amount).filter((amount) => typeof amount === "number");
-      const amount = amounts.length ? amounts.reduce((total, amount) => total + amount, 0) : target.totalAmount;
-      fileName = `${group}-日常报销单-${month}-${formatSettlementTotal(amount)}元${extension}`;
-    }
-    let uploaded: BillingWorkflowAttachment | undefined;
-    await runOperation(() =>
-      upload.run(
-        () => uploadWorkflowAttachment(target.id, kind, source, fileName),
-        (attachment) => {
-          uploaded = attachment;
-          if (!attachment) return;
-          setUploadedScans((current) => ({ ...current, [kind]: attachment }));
-          form.setFields([{ name: scanFieldNames[kind], errors: [] }]);
-          feedback.success(
-            kind === "settlement" ? "结算单扫描件已上传" : "报销单扫描件已上传",
-            attachment.originalName || file.name,
-          );
-        },
-      ),
-    );
-    return uploaded;
-  }
-
   function attachmentField(kind: BillingWorkflowAttachment["kind"], label: string) {
     const required = technicalService && kind === "settlement";
-    const attachment =
-      uploadedScans[kind] ??
-      (savedScans.data?.items ?? target.attachments)?.filter((scan) => scan.kind === kind).at(-1);
+    const field = scans.field(kind, label, save.pending);
     return (
       <Form.Item
         label={
@@ -302,19 +263,17 @@ function WorkflowRegistrationForm({
         required={required}
         rules={
           required
-            ? [{ validator: () => (attachment ? Promise.resolve() : Promise.reject(new Error(`请上传${label}`))) }]
+            ? [
+                {
+                  validator: () =>
+                    field.attachments.length ? Promise.resolve() : Promise.reject(new Error(`请上传${label}`)),
+                },
+              ]
             : undefined
         }
         style={kind === "reimbursement" ? { marginTop: 12 } : undefined}
       >
-        <WorkflowScanUpload
-          attachment={attachment ?? null}
-          label={label}
-          uploadError={upload.error}
-          disabled={save.pending || upload.pending}
-          pending={upload.pending}
-          onUpload={(file) => handleUpload(kind, file)}
-        />
+        <WorkflowScanUpload {...field} />
       </Form.Item>
     );
   }
@@ -322,7 +281,7 @@ function WorkflowRegistrationForm({
   return (
     <Form
       name={`workflow-registration-${target.id}`}
-      disabled={save.pending || upload.pending}
+      disabled={save.pending || scans.pending}
       form={form}
       initialValues={registrationInitialValues(target)}
       layout="vertical"
@@ -332,22 +291,10 @@ function WorkflowRegistrationForm({
         void submitRegistration();
       }}
     >
-      {save.error || upload.error ? (
-        <Alert role="alert" showIcon style={{ marginBottom: 12 }} title={save.error || upload.error} type="error" />
+      {save.error || scans.error ? (
+        <Alert role="alert" showIcon style={{ marginBottom: 12 }} title={save.error || scans.error} type="error" />
       ) : null}
-      {savedScans.isError ? (
-        <Alert
-          showIcon
-          style={{ marginBottom: 12 }}
-          title="无法读取已上传扫描件"
-          type="warning"
-          action={
-            <Button loading={savedScans.isFetching} onClick={() => void savedScans.refetch()}>
-              重试读取扫描件
-            </Button>
-          }
-        />
-      ) : null}
+      <WorkflowScanReadWarning query={savedScans} />
       <Form.Item
         name="signedStatementReturned"
         rules={[
@@ -411,11 +358,11 @@ function WorkflowRegistrationForm({
         </>
       ) : null}
       <Flex justify="flex-end" gap={8} style={{ marginTop: 16 }}>
-        <Button disabled={save.pending || upload.pending} onClick={onCancel}>
+        <Button disabled={save.pending || scans.pending} onClick={onCancel}>
           取消
         </Button>
         <Button
-          disabled={upload.pending || waitingForRequiredScan}
+          disabled={scans.pending || waitingForRequiredScan}
           loading={save.pending}
           type="primary"
           onClick={() => void submitRegistration()}

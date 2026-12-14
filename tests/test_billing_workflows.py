@@ -626,10 +626,12 @@ class BillingWorkflowListTests(unittest.TestCase):
             update_workflow_status(
                 self.conn, workflow_id, "statement_archived", ADMIN, registration={"signedStatementReturned": True}
             )
-            upload("settlement", "unregistered.pdf")
-            missing = upload("reimbursement", "missing.pdf")
-            workflow_application.workflow_attachment_path(workflow_id, missing["storedName"]).unlink()
-            receipt = upload("reimbursement", "late.pdf")
+            # Legacy uploads were staged without changing the registered statement.
+            with patch.object(workflow_application, "_sync_registered_scans"):
+                upload("settlement", "unregistered.pdf")
+                missing = upload("reimbursement", "missing.pdf")
+                workflow_application.workflow_attachment_path(workflow_id, missing["storedName"]).unlink()
+                receipt = upload("reimbursement", "late.pdf")
             for index in (1, 2):
                 workflow, version, _ = record_archived_reimbursement(
                     self.conn, workflow_id, [{"formNo": f"BX-{index}", "amount": 50}], ADMIN

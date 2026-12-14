@@ -213,6 +213,13 @@ ROUTE_GROUPS = {
         },
         {
             "method": "DELETE",
+            "paths": ("/api/billing-workflows/{workflowId}/attachments/{attachmentId}",),
+            "matcher": "billing_workflow_attachment_delete_route",
+            "parameters": ("workflow_id", "attachment_id"),
+            "action": "delete_billing_workflow_attachment",
+        },
+        {
+            "method": "DELETE",
             "paths": ("/api/billing-workflows/{id}",),
             "matcher": "billing_workflow_route",
             "parameters": ("workflow_id",),

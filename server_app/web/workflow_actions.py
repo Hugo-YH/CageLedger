@@ -513,6 +513,7 @@ class WorkflowActionsMixin:
             return
         try:
             with connect_db() as conn:
+                begin_write(conn)
                 current = get_billing_workflow(conn, workflow_id)
                 if not current:
                     raise LookupError("结算流程不存在")

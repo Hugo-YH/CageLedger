@@ -7,18 +7,15 @@ import { useRef, useState } from "react";
 
 import { unverifiedFundingBookNos } from "../../../../domain/fundingBookNo";
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
-import type { BillingWorkflow, BillingWorkflowAttachment, WorkflowScanSource } from "../../../api/workflows";
-import {
-  recordWorkflowReimbursement,
-  uploadWorkflowAttachment,
-  useWorkflowFundingBookOptions,
-} from "../../../api/workflows";
+import type { BillingWorkflow } from "../../../api/workflows";
+import { recordWorkflowReimbursement, useWorkflowFundingBookOptions } from "../../../api/workflows";
 import { FundingBookConfirmationModal } from "./FundingBookConfirmationModal";
 import { validateAndFocus } from "../../../utils/validateAndFocus";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import { FormFieldLabel } from "../../../components/ui";
+import { useWorkflowScans } from "./useWorkflowScans";
 import { workflowScanUploadHelp } from "./workflowScan";
-import { WorkflowScanUpload } from "./WorkflowScanUpload";
+import { WorkflowScanReadWarning, WorkflowScanUpload } from "./WorkflowScanUpload";
 import { ReimbursementFormFields } from "./ReimbursementFormFields";
 
 interface RecordingValues {
@@ -86,9 +83,8 @@ function WorkflowReimbursementRecordingForm({
 }) {
   const feedback = useOperationFeedback();
   const [form] = Form.useForm<RecordingValues>();
-  const [attachment, setAttachment] = useState<BillingWorkflowAttachment | null>(null);
   const save = useAsyncFormAction("补录报销单失败，请重试");
-  const upload = useAsyncFormAction("扫描件上传失败，请重试");
+  const scans = useWorkflowScans(target, { runOperation, keepFileName: true });
   const operationPending = useRef(false);
   const [unverifiedFundingBookNumbers, setUnverifiedFundingBookNumbers] = useState<string[]>([]);
   const fundingBookOptions = useWorkflowFundingBookOptions(target?.id ?? "");
@@ -146,24 +142,6 @@ function WorkflowReimbursementRecordingForm({
     );
   }
 
-  async function handleUpload(source: WorkflowScanSource) {
-    let result: BillingWorkflowAttachment | undefined;
-    await runOperation(() =>
-      upload.run(
-        () => uploadWorkflowAttachment(target.id, "reimbursement", source),
-        (uploaded) => {
-          result = uploaded;
-          setAttachment(uploaded ?? null);
-          feedback.success(
-            "报销单扫描件已上传",
-            uploaded?.originalName || (Array.isArray(source) ? source[0] : source).name,
-          );
-        },
-      ),
-    );
-    return result;
-  }
-
   return (
     <>
       {target?.reimbursementForms?.length ? (
@@ -184,13 +162,14 @@ function WorkflowReimbursementRecordingForm({
           }
         />
       ) : null}
-      {save.error || upload.error ? (
-        <Alert role="alert" showIcon style={{ marginBottom: 12 }} title={save.error || upload.error} type="error" />
+      <WorkflowScanReadWarning query={scans.query} />
+      {save.error || scans.error ? (
+        <Alert role="alert" showIcon style={{ marginBottom: 12 }} title={save.error || scans.error} type="error" />
       ) : null}
       <Form
         name={`workflow-recording-${target.id}`}
         form={form}
-        disabled={save.pending || upload.pending}
+        disabled={save.pending || scans.pending}
         initialValues={{
           reimbursementForms: [{ formNo: defaultReimbursementFormNo(), amount: undefined, fundingBookNo: "" }],
         }}
@@ -211,21 +190,14 @@ function WorkflowReimbursementRecordingForm({
             />
           }
         >
-          <WorkflowScanUpload
-            attachment={attachment}
-            label="报销单扫描件"
-            uploadError={upload.error}
-            disabled={save.pending || upload.pending}
-            pending={upload.pending}
-            onUpload={handleUpload}
-          />
+          <WorkflowScanUpload {...scans.field("reimbursement", "报销单扫描件", save.pending)} />
         </Form.Item>
       </Form>
       <Flex justify="flex-end" gap={8} style={{ marginTop: 16 }}>
-        <Button disabled={save.pending || upload.pending} onClick={onCancel}>
+        <Button disabled={save.pending || scans.pending} onClick={onCancel}>
           取消
         </Button>
-        <Button disabled={upload.pending} loading={save.pending} type="primary" onClick={() => void submit()}>
+        <Button disabled={scans.pending} loading={save.pending} type="primary" onClick={() => void submit()}>
           保存补录
         </Button>
       </Flex>

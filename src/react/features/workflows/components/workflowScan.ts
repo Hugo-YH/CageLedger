@@ -1,7 +1,12 @@
-import type { BillingWorkflowAttachment, WorkflowScanSource } from "../../../api/workflows";
+import type { BillingWorkflow, BillingWorkflowAttachment, WorkflowScanSource } from "../../../api/workflows";
+import { formatPersonNames } from "../../../../domain/personNames";
+import { formatSettlementTotal } from "../../../../domain/settlementAmount";
 
 export interface WorkflowScanUploadProps {
-  attachment: BillingWorkflowAttachment | null;
+  attachments: BillingWorkflowAttachment[];
+  readOnly: boolean;
+  requireReplacement: boolean;
+  onDelete: (attachment: BillingWorkflowAttachment) => Promise<void>;
   label: string;
   disabled: boolean;
   id?: string;
@@ -10,6 +15,26 @@ export interface WorkflowScanUploadProps {
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
   onUpload: (source: WorkflowScanSource) => Promise<BillingWorkflowAttachment | undefined>;
+}
+
+export function scanFileName(
+  target: BillingWorkflow,
+  kind: BillingWorkflowAttachment["kind"],
+  source: WorkflowScanSource,
+  forms: { amount?: number }[] | undefined = target.reimbursementForms,
+) {
+  const file = Array.isArray(source) ? source[0] : source;
+  const pi = (formatPersonNames(target.pi) || "未命名").replace(/[<>:"/\\|?*]/g, "_");
+  const group = pi.endsWith("课题组") ? pi : `${pi}课题组`;
+  const month = `${target.month.replace("-", "年")}月`;
+  const extension = file.name.slice(file.name.lastIndexOf("."));
+  if (kind === "settlement") {
+    const title = target.sourceType === "pi_merged_technical_service" ? "技术服务费结算单" : "实验动物饲养费核算汇总表";
+    return `${group}-${title}-${month}${extension}`;
+  }
+  const amounts = (forms ?? []).map((entry) => entry.amount).filter((amount) => typeof amount === "number");
+  const amount = amounts.length ? amounts.reduce((total, amount) => total + amount, 0) : target.totalAmount;
+  return `${group}-日常报销单-${month}-${formatSettlementTotal(amount)}元${extension}`;
 }
 
 // A narrow window and touch support also occur on desktop computers.

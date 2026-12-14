@@ -196,6 +196,9 @@ class WriteActionsMixin:
         self.handle_billing_workflow_attachment_upload(workflow_id)
         return
 
+    def delete_billing_workflow_attachment(self, path, workflow_id, attachment_id):
+        self.handle_billing_workflow_attachment_delete(workflow_id, attachment_id)
+
     def post_reimbursement_records_import_monthly(self, path):
         self.handle_reimbursement_monthly_import()
         return

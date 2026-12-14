@@ -1,17 +1,26 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
+import type * as Workflows from "../../../api/workflows";
 import { WorkflowRegistrationModal } from "./WorkflowRegistrationModal";
 import { WorkflowReimbursementRecordingModal } from "./WorkflowReimbursementRecordingModal";
 import { WorkflowRevokeModal } from "./WorkflowRevokeModal";
 import { DialogActivityContext } from "../../../state/dialogActivity";
 
+function render(node: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return renderView(node, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+}
 const api = vi.hoisted(() => ({
   advance: vi.fn(),
   record: vi.fn(),
   upload: vi.fn(),
+  remove: vi.fn(),
   funding: vi.fn(),
   savedScans: vi.fn(),
   refetchFunding: vi.fn(),
@@ -20,28 +29,36 @@ const api = vi.hoisted(() => ({
 }));
 const feedback = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock("../../../hooks/useOperationFeedback", () => ({ useOperationFeedback: () => feedback }));
-vi.mock("../../../api/workflows", () => ({
-  useAdvanceWorkflow: () => ({ mutateAsync: api.advance }),
-  recordWorkflowReimbursement: api.record,
-  uploadWorkflowAttachment: api.upload,
-  useWorkflowRegistrationAttachments: api.savedScans,
-  useWorkflowFundingBookOptions: (id: string, enabled = true) => {
-    api.funding(id, enabled);
-    return {
-      data:
-        enabled && !api.fundingError
-          ? {
-              items: api.known ? [{ value: "FUND-1", label: "FUND-1" }] : [],
-              piFundingBookOptions: [],
-              piFundingBookNos: api.known ? ["FUND-1"] : [],
-            }
-          : undefined,
-      isError: enabled && api.fundingError,
-      isFetching: false,
-      refetch: api.refetchFunding,
-    };
-  },
-}));
+vi.mock("../../../api/workflows", async (importOriginal) => {
+  const actual = await importOriginal<typeof Workflows>();
+  return {
+    useAdvanceWorkflow: () => ({ mutateAsync: api.advance }),
+    recordWorkflowReimbursement: api.record,
+    uploadWorkflowAttachment: api.upload,
+    deleteWorkflowAttachment: api.remove,
+    useWorkflowRegistrationAttachments: (id: string) => {
+      const query = actual.useWorkflowRegistrationAttachments(id, false);
+      const saved = api.savedScans();
+      return { ...saved, data: query.data ?? saved.data };
+    },
+    useWorkflowFundingBookOptions: (id: string, enabled = true) => {
+      api.funding(id, enabled);
+      return {
+        data:
+          enabled && !api.fundingError
+            ? {
+                items: api.known ? [{ value: "FUND-1", label: "FUND-1" }] : [],
+                piFundingBookOptions: [],
+                piFundingBookNos: api.known ? ["FUND-1"] : [],
+              }
+            : undefined,
+        isError: enabled && api.fundingError,
+        isFetching: false,
+        refetch: api.refetchFunding,
+      };
+    },
+  };
+});
 vi.mock("../../../components/ui/Modal", () => ({
   Modal: ({
     children,
@@ -624,7 +641,7 @@ function mobileScanInputs(kind: "registration" | "recording") {
   const labels = kind === "registration" ? ["饲养费结算单扫描件", "报销单扫描件"] : ["报销单扫描件"];
   for (const label of labels) {
     const field = screen.getByRole("group", { name: label });
-    expect(within(field).getAllByRole("button")).toHaveLength(1);
+    expect(within(field).getAllByRole("button", { name: /^上传/ })).toHaveLength(1);
     expect(within(field).getByRole("button", { name: `上传${label}` })).toHaveTextContent("上传扫描件");
     const picker = mobileFilePicker(field);
     expect(picker.accept).toContain("application/pdf");
@@ -633,6 +650,54 @@ function mobileScanInputs(kind: "registration" | "recording") {
   const group = screen.getByRole("group", { name: "报销单扫描件" });
   return { group, picker: () => mobileFilePicker(group), create, revoke };
 }
+
+it.each(["registration", "recording"] as const)("keeps the selected scan after a failed delete in %s", async (kind) => {
+  const first = savedScan("reimbursement");
+  const second = { ...first, id: "second" };
+  api.savedScans.mockReturnValue({ data: { items: [first, second], workflowStatus: "statement_sent" } });
+  api.remove.mockRejectedValueOnce(new Error("删除失败，请重试")).mockResolvedValueOnce({});
+  const { group } = mobileScanInputs(kind);
+  const select = () => fireEvent.click(within(group).getByRole("button", { name: /删除.*第 2 份/ }));
+  const confirm = () => fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+  select();
+  expect(api.remove).not.toHaveBeenCalled();
+  confirm();
+  expect(await screen.findByText("删除失败，请重试")).toBeVisible();
+  expect(within(group).getAllByRole("link")).toHaveLength(2);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "确认删除" })).not.toBeInTheDocument());
+  select();
+  confirm();
+  await waitFor(() => expect(within(group).getAllByRole("link")).toHaveLength(1));
+  expect(within(group).getByRole("link")).toHaveAttribute(
+    "href",
+    "/api/billing-workflows/attachments/scan-reimbursement",
+  );
+  expect(api.remove.mock.calls).toEqual([
+    ["workflow", "second"],
+    ["workflow", "second"],
+  ]);
+  expect(feedback.success).toHaveBeenCalledWith("扫描件已删除", first.originalName);
+  expect(api.record).not.toHaveBeenCalled();
+  expect(api.advance).not.toHaveBeenCalled();
+});
+
+it("respects the locked status returned by the scan list even when the form opened before locking", () => {
+  api.savedScans.mockReturnValue({ data: { items: target.attachments, workflowStatus: "statement_locked" } });
+  renderWorkflowForm("recording", vi.fn());
+  const group = within(screen.getByRole("group", { name: "报销单扫描件" }));
+  expect(group.getByText("已锁定，扫描件仅供查看。")).toBeVisible();
+  expect(group.getByRole("link")).toHaveTextContent("reimbursement.pdf");
+  expect(group.queryByRole("button")).not.toBeInTheDocument();
+});
+
+it("requires a replacement before deleting the only registered technical service settlement", () => {
+  const technical = { ...target, sourceType: "pi_merged_technical_service", workflowStatus: "statement_archived" };
+  render(<WorkflowRegistrationModal target={technical} onCancel={vi.fn()} onRegistered={vi.fn()} />);
+  const group = within(screen.getByRole("group", { name: "技术服务费结算单扫描件" }));
+  expect(group.getByText(/请先上传新扫描件/)).toBeVisible();
+  expect(group.queryByRole("button", { name: /^删除/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "删除reimbursement.pdf" })).toBeEnabled();
+});
 
 it("keeps the ordered mobile receipt pages on upload failure and retries the same batch", async () => {
   const { group, picker, create, revoke } = mobileScanInputs("registration");

@@ -133,6 +133,8 @@
 }
 
 .workflow-reimbursement-fields {
+  --reimbursement-label-height: 22px;
+
   container: reimbursement-fields / inline-size;
 }
 
@@ -146,6 +148,23 @@
 .workflow-reimbursement-fields .ant-form-item {
   min-width: 0;
   margin-bottom: 12px;
+}
+
+/* Keep the help trigger on the same line as the other two labels. */
+.workflow-reimbursement-fields .workflow-reimbursement-row .ant-form-item-label {
+  display: flex;
+}
+
+.workflow-reimbursement-fields .workflow-reimbursement-row .ant-form-item-label > label {
+  display: flex;
+  align-items: center;
+  height: var(--reimbursement-label-height);
+}
+
+.workflow-reimbursement-fields
+  .workflow-reimbursement-row
+  :is(.ant-select, .workflow-reimbursement-number .ant-input, .ant-input-number) {
+  height: var(--control-height);
 }
 
 .workflow-reimbursement-fields .ant-input-number {
@@ -186,7 +205,7 @@
 }
 
 .workflow-reimbursement-fields .workflow-reimbursement-remove {
-  margin-top: 30px;
+  margin-top: calc(var(--reimbursement-label-height) + 8px);
 }
 
 @container reimbursement-fields (width <= 480px) {
@@ -202,6 +221,10 @@
 }
 
 @media (width < 768px) {
+  .workflow-reimbursement-fields {
+    --reimbursement-label-height: 44px;
+  }
+
   .workflow-reimbursement-fields .workflow-reimbursement-number {
     font-size: var(--ant-font-size-lg, 16px);
     line-height: var(--ant-line-height-lg, 1.5);
