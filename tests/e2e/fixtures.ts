@@ -150,18 +150,18 @@ export async function openWorkflowCenter(page: Page) {
 }
 
 export async function uploadWorkflowSettlementScan(dialog: Locator) {
-  await dialog
-    .locator('input[type="file"]')
-    .first()
-    .setInputFiles({
-      name: "settlement-scan.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7xUAAAAASUVORK5CYII=",
-        "base64",
-      ),
-    });
-  await expect(dialog.locator(".ant-upload-list-item-done")).toBeVisible();
+  const scans = dialog.getByRole("group", { name: /结算单扫描件$/ });
+  await scans.locator('input[type="file"]').setInputFiles({
+    name: "settlement-scan.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7xUAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  const saved = scans.getByRole("link", { name: /\.pdf$/i });
+  await expect(saved).toBeVisible();
+  await expect(saved).toHaveAttribute("href", /^\/api\/billing-workflows\/attachments\/.+/);
   const notice = dialog.page().locator(".ant-notification-notice-success").filter({ hasText: "结算单扫描件已上传" });
   await notice.getByRole("button", { name: "关闭通知", exact: true }).click();
 }
