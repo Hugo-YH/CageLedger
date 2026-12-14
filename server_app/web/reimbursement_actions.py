@@ -54,7 +54,7 @@ from server_app.domains.reimbursement_ledger import (
     save_claim as save_reimbursement_claim,
 )
 from server_app.domains.workflow.application import (
-    add_billing_workflow_attachment,
+    add_billing_workflow_scan,
     get_billing_workflow_attachment,
 )
 from server_app.http import file_content_disposition
@@ -63,8 +63,9 @@ from server_app.services.reimbursement import (
 )
 from server_app.shared import clean_text, now_iso
 from server_app.shared.concurrency import StaleWriteError, begin_write, require_current_version
+from server_app.shared.photo_pdf import MAX_ATTACHMENT_FILES, PdfMergeUnavailable
 from server_app.web import animal_inspection as animal_inspection_web
-from server_app.web.multipart import parse_multipart_upload
+from server_app.web.multipart import parse_multipart_files, parse_multipart_upload
 
 
 class ReimbursementActionsMixin:
@@ -226,14 +227,16 @@ class ReimbursementActionsMixin:
         if not user:
             return
         try:
-            filename, body = parse_multipart_upload(self.headers.get("Content-Type", ""), self.read_raw_body())
+            files = parse_multipart_files(
+                self.headers.get("Content-Type", ""), self.read_raw_body(), max_files=MAX_ATTACHMENT_FILES
+            )
             query = parse_qs(urlparse(self.path).query)
             kind = clean_text(query.get("kind", [""])[0])
             with connect_db() as conn:
-                payload = add_billing_workflow_attachment(
-                    conn, user, workflow_id, kind, filename, body, self.headers.get("Content-Type", "")
-                )
+                payload = add_billing_workflow_scan(conn, user, workflow_id, kind, files)
             self.send_json(payload, HTTPStatus.CREATED)
+        except PdfMergeUnavailable as exc:
+            self.send_json({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:

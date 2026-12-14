@@ -225,6 +225,9 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   ]) {
     await page.setViewportSize(viewport);
     await expect(recording).toBeVisible();
+    await expect(recording.locator("input[capture]")).toHaveCount(0);
+    await expect(recording.getByText("拍照上传")).toHaveCount(0);
+    await expect(recording.getByText("或拖拽单个文件到这里")).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
       .toBe(true);
@@ -340,6 +343,8 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await expect(scanHelpText).toBeVisible();
   await scanHelp.press("Escape");
   const dropTarget = modal.getByText("或拖拽单个文件到这里", { exact: true });
+  await expect(modal.locator("input[capture]")).toHaveCount(0);
+  await expect(modal.getByText("拍照上传")).toHaveCount(0);
   const photo = { name: "settlement-scan.jpg", mimeType: "image/jpeg", buffer: settlementScan };
   await dropTarget.drop({ files: [photo, quantityPaperPhoto("另一张.png")] });
   await expect(modal.getByText("每次只能上传一个扫描件，请选择一个文件。")).toBeVisible();

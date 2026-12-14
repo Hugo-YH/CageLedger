@@ -11,7 +11,7 @@ import { tagColors } from "../../../../theme/visual-system.mjs";
 import { fundingBookRemark, reviewFundingBookNos, type FundingBookReference } from "../../../../domain/fundingBookNo";
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
 import { formatSettlementTotal } from "../../../../domain/settlementAmount";
-import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
+import type { BillingWorkflow, BillingWorkflowAttachment, WorkflowScanSource } from "../../../api/workflows";
 import {
   uploadWorkflowAttachment,
   useAdvanceWorkflow,
@@ -23,7 +23,8 @@ import { validateAndFocus } from "../../../utils/validateAndFocus";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import { FormFieldLabel } from "../../../components/ui";
 import { ReimbursementFormFields } from "./ReimbursementFormFields";
-import { WorkflowScanUpload, workflowScanUploadHelp } from "./WorkflowScanUpload";
+import { workflowScanUploadHelp } from "./workflowScan";
+import { WorkflowScanUpload } from "./WorkflowScanUpload";
 import { DialogActivityContext } from "../../../state/dialogActivity";
 
 interface RegistrationValues {
@@ -250,7 +251,8 @@ function WorkflowRegistrationForm({
     );
   }
 
-  async function handleUpload(kind: BillingWorkflowAttachment["kind"], file: File) {
+  async function handleUpload(kind: BillingWorkflowAttachment["kind"], source: WorkflowScanSource) {
+    const file = Array.isArray(source) ? source[0] : source;
     const pi = (formatPersonNames(target.pi) || "未命名").replace(/[<>:"/\\|?*]/g, "_");
     const group = pi.endsWith("课题组") ? pi : `${pi}课题组`;
     const month = `${target.month.replace("-", "年")}月`;
@@ -266,7 +268,7 @@ function WorkflowRegistrationForm({
     let uploaded: BillingWorkflowAttachment | undefined;
     await runOperation(() =>
       upload.run(
-        () => uploadWorkflowAttachment(target.id, kind, file, fileName),
+        () => uploadWorkflowAttachment(target.id, kind, source, fileName),
         (attachment) => {
           uploaded = attachment;
           if (!attachment) return;
@@ -293,7 +295,7 @@ function WorkflowRegistrationForm({
           <FormFieldLabel
             label={required ? label : `${label}（选填）`}
             helpLabel={`${label}上传说明`}
-            help={workflowScanUploadHelp}
+            help={workflowScanUploadHelp()}
           />
         }
         name={scanFieldNames[kind]}
@@ -308,6 +310,7 @@ function WorkflowRegistrationForm({
         <WorkflowScanUpload
           attachment={attachment ?? null}
           label={label}
+          uploadError={upload.error}
           disabled={save.pending || upload.pending}
           pending={upload.pending}
           onUpload={(file) => handleUpload(kind, file)}

@@ -3,14 +3,16 @@ import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveBut
 import { Alert, Flex, Typography, Upload, type UploadFile } from "antd";
 import { useState } from "react";
 
-import type { BillingWorkflowAttachment } from "../../../api/workflows";
-import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
+import { isWorkflowPhone, type WorkflowScanUploadProps } from "./workflowScan";
+import { WorkflowMobileScan } from "./WorkflowMobileScan";
 
-export const workflowScanUploadHelp = "支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。";
+export function WorkflowScanUpload(props: WorkflowScanUploadProps) {
+  return isWorkflowPhone() ? <WorkflowMobileScan {...props} /> : <WorkflowDesktopScan {...props} />;
+}
 
 /** Keep a failed scan in memory so retry never requires choosing it again. */
-export function WorkflowScanUpload({
+function WorkflowDesktopScan({
   attachment,
   label,
   disabled,
@@ -19,17 +21,7 @@ export function WorkflowScanUpload({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   onUpload,
-}: {
-  attachment: BillingWorkflowAttachment | null;
-  label: string;
-  disabled: boolean;
-  id?: string;
-  pending: boolean;
-  "aria-describedby"?: string;
-  "aria-invalid"?: boolean;
-  onUpload: (file: File) => Promise<BillingWorkflowAttachment | undefined>;
-}) {
-  const mobile = useIsMobileLayout();
+}: WorkflowScanUploadProps) {
   const busy = disabled || pending;
   const [selected, setSelected] = useState<File | null>(null);
   const [status, setStatus] = useState<UploadFile["status"]>();
@@ -86,7 +78,7 @@ export function WorkflowScanUpload({
       }}
     >
       <Upload
-        type={mobile ? "select" : "drag"}
+        type="drag"
         hasControlInside
         accept={{ format: ".pdf,.jpg,.jpeg,.png", filter: "native" }}
         disabled={busy}
@@ -107,19 +99,15 @@ export function WorkflowScanUpload({
           icon={<UploadOutlined aria-hidden />}
           disabled={busy}
           loading={pending}
-          type={mobile ? "default" : "link"}
-          onKeyDown={
-            mobile
-              ? undefined
-              : (event) => {
-                  if (event.key === "Enter") event.stopPropagation();
-                }
-          }
+          type="link"
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.stopPropagation();
+          }}
           size="small"
         >
           上传扫描件
         </Button>
-        {!mobile && <Typography.Text type="secondary">或拖拽单个文件到这里</Typography.Text>}
+        <Typography.Text type="secondary">或拖拽单个文件到这里</Typography.Text>
       </Upload>
       {pending ? <Typography.Text role="status">正在上传扫描件…</Typography.Text> : null}
       {status === "error" && selected ? (

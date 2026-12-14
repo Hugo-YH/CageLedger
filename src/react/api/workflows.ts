@@ -319,14 +319,17 @@ export function downloadWorkflowAttachmentArchive(workflowId: string) {
   return requestDownload(`/api/billing-workflows/${encodeURIComponent(workflowId)}/attachments.zip`);
 }
 
+export type WorkflowScanSource = File | File[];
+
 export async function uploadWorkflowAttachment(
   workflowId: string,
   kind: "settlement" | "reimbursement",
-  file: File,
+  source: WorkflowScanSource,
   fileName?: string,
 ) {
   const form = new FormData();
-  form.set("file", file, fileName);
+  const pages = Array.isArray(source) ? source : [source];
+  pages.forEach((page, index) => form.append("file", page, index === 0 && fileName ? fileName : page.name));
   const payload = await requestMultipart<{ item?: BillingWorkflowAttachment }>(
     `/api/billing-workflows/${encodeURIComponent(workflowId)}/attachments?kind=${encodeURIComponent(kind)}`,
     form,

@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 
 import { unverifiedFundingBookNos } from "../../../../domain/fundingBookNo";
 import { defaultReimbursementFormNo } from "../../../../domain/reimbursementFormNo";
-import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
+import type { BillingWorkflow, BillingWorkflowAttachment, WorkflowScanSource } from "../../../api/workflows";
 import {
   recordWorkflowReimbursement,
   uploadWorkflowAttachment,
@@ -17,7 +17,8 @@ import { FundingBookConfirmationModal } from "./FundingBookConfirmationModal";
 import { validateAndFocus } from "../../../utils/validateAndFocus";
 import { useAsyncFormAction } from "../../../hooks/useAsyncFormAction";
 import { FormFieldLabel } from "../../../components/ui";
-import { WorkflowScanUpload, workflowScanUploadHelp } from "./WorkflowScanUpload";
+import { workflowScanUploadHelp } from "./workflowScan";
+import { WorkflowScanUpload } from "./WorkflowScanUpload";
 import { ReimbursementFormFields } from "./ReimbursementFormFields";
 
 interface RecordingValues {
@@ -145,15 +146,18 @@ function WorkflowReimbursementRecordingForm({
     );
   }
 
-  async function handleUpload(file: File) {
+  async function handleUpload(source: WorkflowScanSource) {
     let result: BillingWorkflowAttachment | undefined;
     await runOperation(() =>
       upload.run(
-        () => uploadWorkflowAttachment(target.id, "reimbursement", file),
+        () => uploadWorkflowAttachment(target.id, "reimbursement", source),
         (uploaded) => {
           result = uploaded;
           setAttachment(uploaded ?? null);
-          feedback.success("报销单扫描件已上传", uploaded?.originalName || file.name);
+          feedback.success(
+            "报销单扫描件已上传",
+            uploaded?.originalName || (Array.isArray(source) ? source[0] : source).name,
+          );
         },
       ),
     );
@@ -203,13 +207,14 @@ function WorkflowReimbursementRecordingForm({
             <FormFieldLabel
               label="报销单扫描件（选填）"
               helpLabel="报销单扫描件上传说明"
-              help={workflowScanUploadHelp}
+              help={workflowScanUploadHelp()}
             />
           }
         >
           <WorkflowScanUpload
             attachment={attachment}
             label="报销单扫描件"
+            uploadError={upload.error}
             disabled={save.pending || upload.pending}
             pending={upload.pending}
             onUpload={handleUpload}

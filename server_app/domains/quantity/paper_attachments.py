@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import tempfile
 import unicodedata
 import zipfile
@@ -17,12 +16,16 @@ from uuid import uuid4
 from server_app.config import DATA_ROOT
 from server_app.domains.workflow.constants import QUANTITY_SOURCE_TYPES as QUANTITY_SOURCE_TYPES
 from server_app.repositories.quantity_paper_attachments import attachment_rows_for_scopes, attachment_rows_for_sheets
-from server_app.shared.photo_pdf import write_photo_pdf
+from server_app.shared.photo_pdf import (
+    MAX_ATTACHMENT_FILES,
+    MAX_ATTACHMENT_UPLOAD_BYTES,
+    PdfMergeUnavailable,
+    UnsupportedPhotoFormat,
+    compose_attachment_pdf,
+)
 
 PAPER_ATTACHMENT_ROOT = DATA_ROOT / "files" / "quantity-sheets"
-MAX_PAPER_FILES = 20
-MAX_PAPER_UPLOAD_BYTES = 30 * 1024 * 1024
-MAX_PAPER_PDF_BYTES = 64 * 1024 * 1024
+MAX_PAPER_FILES = MAX_ATTACHMENT_FILES
 _STORED_NAME = re.compile(r"[0-9a-f]{32}\.pdf")
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*]')
 _LOG = logging.getLogger(__name__)
@@ -39,33 +42,14 @@ class PreparedPaperAttachment:
 
 
 def _compose_pdf(files, directory):
-    if len(files) > MAX_PAPER_FILES or sum(len(content) for _, content in files) > MAX_PAPER_UPLOAD_BYTES:
+    if len(files) > MAX_PAPER_FILES or sum(len(content) for _, content in files) > MAX_ATTACHMENT_UPLOAD_BYTES:
         raise ValueError("每张统计表最多上传 20 个文件，合计不能超过 30 MiB")
-    inputs = []
-    for index, (_, content) in enumerate(files):
-        path = directory / f"{index}.pdf"
-        if content.startswith(b"%PDF-"):
-            path.write_bytes(content)
-        else:
-            write_photo_pdf(content, path)
-        inputs.append(path)
-    output = directory / "combined.pdf"
     try:
-        subprocess.run(
-            ["pdfunite", *inputs, output],
-            check=True,
-            capture_output=False,
-            stderr=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            timeout=30,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        return compose_attachment_pdf(files, directory, allow_pdf=True)
+    except UnsupportedPhotoFormat as exc:
+        raise ValueError("纸质附件仅支持 PDF、JPEG、PNG、WebP、HEIC 或 HEIF") from exc
+    except PdfMergeUnavailable as exc:
         raise PaperAttachmentUnavailable("暂时无法合成纸质附件，请稍后重试") from exc
-    except subprocess.CalledProcessError as exc:
-        raise ValueError("无法合成附件，请检查 PDF 是否损坏、加密或没有页面") from exc
-    if not output.is_file() or output.stat().st_size > MAX_PAPER_PDF_BYTES:
-        raise ValueError("合成的 PDF 无效或超过 64 MiB，请缩小附件后重试")
-    return output
 
 
 def _stored_path(name):

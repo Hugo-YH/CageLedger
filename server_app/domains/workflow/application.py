@@ -3,9 +3,10 @@
 import hashlib
 import json
 import logging
-import mimetypes
+import tempfile
 from contextlib import ExitStack
 from io import BytesIO
+from pathlib import Path
 
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.config import REIMBURSEMENT_ATTACHMENTS_PATH
@@ -53,7 +54,15 @@ from server_app.domains.workflow.service import (
 )
 from server_app.runtime_logging import emit_event
 from server_app.shared import as_float, as_int, clean_text, new_id, now_iso
-from server_app.shared.photo_pdf import write_photo_pdf
+from server_app.shared.photo_pdf import (
+    MAX_ATTACHMENT_FILES,
+    MAX_ATTACHMENT_UPLOAD_BYTES,
+    PdfMergeUnavailable,
+    compose_attachment_pdf,
+    write_photo_pdf,
+)
+
+_SCAN_PHOTO_SUFFIXES = {".jpeg", ".jpg", ".jpe", ".jfif", ".png", ".heic", ".heif", ".webp"}
 
 
 def workflow_service_ports():
@@ -155,24 +164,43 @@ def _cleanup_failed_workflow_upload(conn, target, attachment_id):
         emit_event("billing_workflow_attachment_cleanup_uncertain", level=logging.WARNING, rate_limit=True)
 
 
+def _prepare_scan_pdf(files):
+    if not files or any(not clean_text(name) or not content for name, content in files):
+        raise ValueError("附件文件不能为空")
+    if len(files) > MAX_ATTACHMENT_FILES or sum(len(content) for _, content in files) > MAX_ATTACHMENT_UPLOAD_BYTES:
+        raise ValueError("每份扫描件最多上传 20 张照片，合计不能超过 30 MiB")
+    filename, body = files[0]
+    if len(files) == 1 and Path(filename).suffix.lower() == ".pdf":
+        return filename, body
+    for name, content in files:
+        suffix = Path(name).suffix.lower()
+        if suffix == ".pdf" or content.startswith(b"%PDF-"):
+            raise ValueError("PDF 须单独上传，多页扫描件请仅选择照片")
+        if suffix not in _SCAN_PHOTO_SUFFIXES:
+            raise ValueError("仅支持单个 PDF 或 JPEG、PNG、WebP、HEIC、HEIF 照片")
+    if len(files) == 1:
+        with BytesIO() as pdf:
+            write_photo_pdf(body, pdf)
+            body = pdf.getvalue()
+    else:
+        try:
+            with tempfile.TemporaryDirectory(prefix="cageledger-scan-") as staging:
+                body = compose_attachment_pdf(files, Path(staging), allow_pdf=False).read_bytes()
+        except OSError as exc:
+            raise PdfMergeUnavailable("暂时无法合成扫描件，请稍后重试") from exc
+    return f"{filename.rsplit('.', 1)[0]}.pdf", body
+
+
 def add_billing_workflow_attachment(conn, actor, workflow_id, kind, filename, body, content_type):
+    return add_billing_workflow_scan(conn, actor, workflow_id, kind, [(filename, body)])
+
+
+def add_billing_workflow_scan(conn, actor, workflow_id, kind, files):
     if not get_billing_workflow(conn, workflow_id):
         raise LookupError("结算流程不存在")
     if kind not in ("settlement", "reimbursement"):
         raise ValueError("附件类型仅支持 settlement 或 reimbursement")
-    if not filename or not body:
-        raise ValueError("附件文件不能为空")
-    if len(body) > 30 * 1024 * 1024:
-        raise ValueError("单个附件不能超过 30 MiB")
-    mime_type, _ = mimetypes.guess_type(filename or "")
-    if mime_type not in ("application/pdf", "image/jpeg", "image/png"):
-        raise ValueError("仅支持 PDF、JPEG 或 PNG 附件")
-    if mime_type != "application/pdf":
-        with BytesIO() as pdf:
-            write_photo_pdf(body, pdf, formats=("JPEG", "PNG"))
-            body = pdf.getvalue()
-        filename = f"{filename.rsplit('.', 1)[0]}.pdf"
-
+    filename, body = _prepare_scan_pdf(files)
     digest = hashlib.sha256(body).hexdigest()
     attachment_id = new_id("bwf-att")
     stored_name = f"{attachment_id}.pdf"

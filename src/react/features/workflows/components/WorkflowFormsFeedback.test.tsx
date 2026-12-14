@@ -582,3 +582,97 @@ it("focuses the first invalid Ant field after validation releases the submission
   expect(amount).toBeEnabled();
   expect(api.record).not.toHaveBeenCalled();
 });
+
+it.each([
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/136.0.0.0 Safari/537.36",
+  "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) Mobile/15E148",
+  "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_7 like Mac OS X) Mobile/15E148",
+  "Mozilla/5.0 (Linux; Android 14; Tablet) Chrome/136.0.0.0 Safari/537.36",
+])("keeps only the original file and drag controls on narrow touch devices without a phone UA (%s)", (userAgent) => {
+  mockViewport(true);
+  vi.stubGlobal("navigator", { userAgent, maxTouchPoints: 5 });
+  const { container } = renderWorkflowForm("recording", vi.fn());
+  expect(screen.getByText("或拖拽单个文件到这里")).toBeVisible();
+  expect(screen.queryByText("拍照上传")).not.toBeInTheDocument();
+  expect(container.querySelector("input[capture]")).toBeNull();
+});
+
+function mobileScanInputs(kind: "registration" | "recording") {
+  mockViewport(true);
+  const userAgent = kind === "registration" ? "Mozilla/5.0 (Linux; Android 14) Mobile" : "Mozilla/5.0 (iPhone) Mobile";
+  vi.stubGlobal("navigator", { userAgent, maxTouchPoints: 5 });
+  const revoke = vi.fn();
+  let nextUrl = 0;
+  const create = vi.fn(() => `blob:local-photo-${++nextUrl}`);
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    },
+  );
+  renderWorkflowForm(kind, vi.fn());
+  const group = screen.getByRole("group", { name: "报销单扫描件" });
+  const camera = group.querySelector<HTMLInputElement>('input[capture="environment"]');
+  const picker = () => group.querySelector<HTMLInputElement>('input[type="file"]:not([capture])')!;
+  if (!camera || !picker()) throw new Error("缺少拍照或文件选择入口");
+  expect(camera).toHaveAttribute("accept", "image/*");
+  expect(camera.multiple).toBe(false);
+  expect(picker().multiple).toBe(true);
+  return { camera, picker, create, revoke };
+}
+
+it("keeps the ordered mobile receipt pages on upload failure and retries the same batch", async () => {
+  const { picker, create, revoke } = mobileScanInputs("registration");
+  const front = new File(["front"], "front.jpg", { type: "image/jpeg" });
+  const back = new File(["back"], "back.heic", { type: "image/heic" });
+  const extra = new File(["extra"], "extra.png", { type: "image/png" });
+  api.upload.mockRejectedValueOnce(new Error("连接断开")).mockResolvedValueOnce({
+    ...savedScan("reimbursement"),
+    originalName: "手机报销.pdf",
+  });
+  fireEvent.change(picker(), { target: { files: [back, extra, front] } });
+  fireEvent.click(await screen.findByText("下一页"));
+  expect(screen.getByText("extra.png")).toBeVisible();
+  fireEvent.click(screen.getByText("移除"));
+  fireEvent.click(screen.getByText("前移"));
+  expect(screen.getByText("front.jpg")).toBeVisible();
+  expect(api.upload).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("合并上传（2 页）"));
+  const retry = await screen.findByText("重试上传");
+  expect(screen.getByText("第 1 / 2 页")).toBeVisible();
+  fireEvent.click(retry);
+  expect(await screen.findByText("手机报销.pdf")).toBeVisible();
+  expect(api.upload).toHaveBeenCalledTimes(2);
+  for (const args of api.upload.mock.calls) {
+    expect(args).toEqual([
+      "workflow",
+      "reimbursement",
+      [front, back],
+      "负责人甲课题组-日常报销单-2026年11月-25.50元.jpg",
+    ]);
+  }
+  expect(api.advance).not.toHaveBeenCalled();
+  expect(revoke).toHaveBeenCalledTimes(create.mock.calls.length);
+}, 12000);
+
+it("does not send invalid mobile batches or canceled photos when supplementing a claim", async () => {
+  const { camera, picker } = mobileScanInputs("recording");
+  const photo = new File(["front"], "front.jpg", { type: "image/jpeg" });
+  const pdf = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
+  fireEvent.change(picker(), { target: { files: [photo, pdf] } });
+  expect(await screen.findByText(/PDF 请单独选择/)).toBeVisible();
+  fireEvent.change(picker(), { target: { files: Array.from({ length: 21 }, (_, i) => new File(["p"], i + ".jpg")) } });
+  expect(await screen.findByText("最多合并 20 张照片。")).toBeVisible();
+  const large = new File(["image"], "large.jpg");
+  Object.defineProperty(large, "size", { value: 30 * 1024 * 1024 });
+  fireEvent.change(picker(), { target: { files: [large, photo] } });
+  expect(await screen.findByText(/文件合计超过/)).toBeVisible();
+  fireEvent.change(camera, { target: { files: [new File(["front"], "front", { type: "image/jpeg" })] } });
+  expect(await screen.findByText("front.jpg")).toBeVisible();
+  const controls = screen.getAllByLabelText("关闭弹窗");
+  fireEvent.click(controls[controls.length - 1]);
+  expect(screen.queryByText("front.jpg")).not.toBeInTheDocument();
+  expect(api.upload).not.toHaveBeenCalled();
+  expect(api.record).not.toHaveBeenCalled();
+});
