@@ -349,6 +349,12 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
     padding: 4px 16px 16px;
   }
 
+  /* Keep the animated accent on the leading fixed cell. Animating the row's
+     inset shadow repaints its full width as the pointer crosses each record. */
+  [data-feature="billing"] .table-wrap.quantity-saved-list tbody tr:hover {
+    box-shadow: none;
+  }
+
   .quantity-saved-list .quantity-saved-table td .table-cell-text {
     overflow-wrap: anywhere;
     white-space: normal;
@@ -362,6 +368,18 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
 
   [data-feature="billing"] .quantity-saved-table tbody > tr > td {
     transition: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    [data-feature="billing"] .quantity-saved-table tbody > tr:hover > td:first-child {
+      box-shadow: inset 3px 0 0 color-mix(in srgb, var(--primary) 24%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-feature="billing"] .quantity-saved-table tbody > tr > td:first-child {
+      transition: box-shadow var(--motion-base) var(--ease-standard);
+    }
   }
 }
 

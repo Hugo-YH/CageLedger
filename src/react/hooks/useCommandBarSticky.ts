@@ -43,24 +43,28 @@ export function useCommandBarSticky(requested: boolean) {
           window.visualViewport?.height ?? innerHeight,
           owner.clientHeight || innerHeight,
         );
-        const eligible = [...scope.bars].filter((item) => {
-          const rect = item.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && viewportHeight > 500 && rect.height <= viewportHeight * 0.25;
-        });
+        // Read each rectangle once before changing sticky attributes or CSS variables.
+        // Sticky positioning changes the origin but not the toolbar's border-box height.
+        const eligible = [...scope.bars]
+          .map((item) => ({ item, rect: item.getBoundingClientRect() }))
+          .filter(({ rect }) => {
+            return rect.width > 0 && rect.height > 0 && viewportHeight > 500 && rect.height <= viewportHeight * 0.25;
+          });
         // A nested editing/selection area takes precedence over an outer page bar.
-        eligible.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+        eligible.sort((a, b) => (a.item.compareDocumentPosition(b.item) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
         const active = eligible.at(-1);
-        for (const item of scope.bars) item.dataset.sticky = String(item === active);
         // Sticky top is relative to the padded scrollport. Align the desktop
         // toolbar with its edge so scrolled row actions cannot peek through.
         const ownerPadding = parseFloat(getComputedStyle(owner).paddingTop) || 0;
         const inset =
           window.innerWidth >= visualSystem.mobileBreakpoint ? -ownerPadding : Math.max(0, 8 - ownerPadding);
         for (const item of scope.bars) {
+          const sticky = String(item === active?.item);
+          if (item.dataset.sticky !== sticky) item.dataset.sticky = sticky;
           item.style.setProperty("--cl-command-bar-sticky-inset", `${inset}px`);
         }
         // Navigation gets breathing room. A sticky table head must sit flush.
-        const barHeight = active?.getBoundingClientRect().height ?? 0;
+        const barHeight = active?.rect.height ?? 0;
         const height = active ? barHeight + ownerPadding + inset + 8 : 0;
         if (height) {
           owner.style.setProperty("--cl-table-sticky-inset", `${barHeight + inset}px`);

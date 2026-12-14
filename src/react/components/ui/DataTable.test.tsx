@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TableProps } from "antd";
 
+import { useListPresentation } from "./useListPresentation";
 import { DataTable } from "./DataTable";
 import { loadStoredWidths, persistColumnWidths } from "./tableColumnWidths";
 
@@ -176,5 +177,36 @@ describe("DataTable", () => {
     expect(container.querySelector(".ant-table-small")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("checkbox")[1]);
     expect(onSelect).toHaveBeenCalledWith(["row-1"], rows, expect.objectContaining({ type: "single" }));
+  });
+  it("uses a plain measurement label and keeps the real header's focus and latest handler", () => {
+    const clicked = vi.fn();
+    const filters = {};
+    const labels = { name: "名称" };
+    function Header({ label, revision }: { label: string; revision: number }) {
+      return <button onClick={() => clicked(revision)}>{label}</button>;
+    }
+    function List({ revision }: { revision: number }) {
+      const presentation = useListPresentation("test-headers", labels, filters);
+      return (
+        <DataTable
+          presentation={presentation}
+          columns={[{ key: "name", title: <Header label="名称" revision={revision} />, width: 120 }]}
+          rowKey="id"
+          pagination={false}
+          dataSource={rows}
+          sticky
+        />
+      );
+    }
+    const { container, rerender } = render(<List revision={1} />);
+    const measure = container.querySelector(".ant-table-measure-row");
+    expect(measure).toHaveTextContent("名称");
+    expect(measure?.querySelector("button")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "名称" });
+    trigger.focus();
+    rerender(<List revision={2} />);
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    expect(clicked).toHaveBeenCalledWith(2);
   });
 });

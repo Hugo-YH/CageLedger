@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { normalizePath } from "vite";
 import { defineConfig } from "vitest/config";
+import { desktopProfilePlugin } from "./scripts/desktopProfilePlugin";
 
 const apiOrigin =
   process.env.CAGELEDGER_API_ORIGIN || `http://127.0.0.1:${process.env.CAGELEDGER_DEV_API_PORT || "5174"}`;
@@ -9,8 +10,12 @@ const docsOrigin =
   process.env.CAGELEDGER_DOCS_ORIGIN || `http://127.0.0.1:${process.env.CAGELEDGER_DOCS_PORT || "5175"}`;
 const devOrigin = process.env.CAGELEDGER_DEV_ORIGIN;
 
+// The SPA entry already runs before any view import. Vite can include it
+// again when a lazy chunk imports a shared binding from the entry.
+let appEntry: string | undefined;
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), process.env.CAGELEDGER_DESKTOP_PROFILE === "1" && desktopProfilePlugin()],
   publicDir: "assets",
   server: {
     host: "127.0.0.1",
@@ -36,6 +41,14 @@ export default defineConfig({
   },
   build: {
     outDir: "web-dist",
+    modulePreload: {
+      resolveDependencies(file, dependencies, { hostId, hostType }) {
+        if (hostType === "html" && hostId === "index.html") appEntry = file;
+        return hostType === "js" && appEntry && file !== appEntry
+          ? dependencies.filter((dependency) => dependency !== appEntry)
+          : dependencies;
+      },
+    },
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,

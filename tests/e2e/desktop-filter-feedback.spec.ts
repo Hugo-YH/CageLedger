@@ -32,6 +32,12 @@ for (const [group, label, columnLabel] of [
     const trigger = page.getByRole("button", { name: `筛选${columnLabel}`, exact: true });
     const header = page.getByRole("columnheader").filter({ has: trigger });
     await expect(trigger).toHaveCSS("opacity", "0");
+    // The independent rooms query has a 56px loading banner above the intake table.
+    // Measure hover geometry after that request settles, with the same exact rectangle assertion.
+    if (label === "待接收批次") {
+      await expect(page.getByText("正在加载房间信息；列表可先浏览。")).toBeHidden();
+      await expect(page.getByRole("button", { name: "重试房间信息" })).toHaveCount(0);
+    }
     const before = await header.boundingBox();
     await header.hover({ position: { x: 16, y: 2 } });
     await expect(trigger).toHaveCSS("opacity", "1");

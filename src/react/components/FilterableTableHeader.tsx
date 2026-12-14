@@ -88,13 +88,6 @@ function DesktopColumnTitle({
     );
   }
 
-  const searchText = search.trim();
-  const searchKey = (normalizeSearchText ? normalizeSearchText(searchText) : searchText).toLocaleLowerCase("zh-CN");
-  const visibleOptions = options.filter((option) => {
-    const text = `${option.label} ${option.value}`;
-    return (normalizeSearchText ? normalizeSearchText(text) : text).toLocaleLowerCase("zh-CN").includes(searchKey);
-  });
-  const selectedValues = new Set(selected);
   function setPopoverOpen(next: boolean) {
     if (next) {
       selectedRef.current = values;
@@ -121,90 +114,102 @@ function DesktopColumnTitle({
     updateSelection(selectedRef.current.filter((value) => !removed.has(value)));
   }
 
-  const content = (
-    <div
-      ref={panelRef}
-      id={panelId}
-      className="table-filter-panel"
-      data-ui="data-table-filter"
-      role="group"
-      aria-label={`筛选${label}选项`}
-      aria-busy={loading}
-    >
-      <ResponsiveSearch
-        aria-label={`搜索${label}筛选选项`}
-        allowClear
-        placeholder="搜索当前列"
-        value={search}
-        onChange={(value) => setSearch(value)}
-      />
-      <div className={dateHierarchy ? "table-date-filter-options" : "table-filter-options"}>
-        {error ? (
-          <Alert
-            type="error"
-            showIcon
-            title="筛选选项加载失败"
-            description={error}
-            action={
-              onRetry ? (
-                <Button icon={<ActionIcon name="refresh" />} size="small" onClick={onRetry}>
-                  重试
-                </Button>
-              ) : undefined
-            }
-          />
-        ) : null}
-        {loading && options.length > 0 ? (
-          <Typography.Text type="secondary" role="status">
-            正在更新筛选选项…
-          </Typography.Text>
-        ) : null}
-        {loading && !options.length ? (
-          <div role="status" aria-label={`${label}筛选选项正在加载`}>
-            <span className="app-visually-hidden">{label}筛选选项正在加载</span>
-            <Skeleton active paragraph={{ rows: 3 }} title={false} />
-          </div>
-        ) : error && !options.length ? null : dateHierarchy ? (
-          <DateFilterTree
-            label={label}
-            hierarchy={dateHierarchy}
-            options={options}
-            search={search}
-            values={selected}
-            onCheck={toggleSelection}
-          />
-        ) : visibleOptions.length ? (
-          <div className="table-filter-checkboxes">
-            {visibleOptions.map((option) => (
-              <Checkbox
-                key={option.value}
-                checked={selectedValues.has(option.value)}
-                onChange={(event) => toggleSelection([option.value], event.target.checked)}
-              >
-                <span>{option.label}</span>
-                <small>{option.count}</small>
-              </Checkbox>
-            ))}
-          </div>
-        ) : (
-          <p className="muted" role="status">
-            {search.trim() ? "没有匹配的筛选项，请调整搜索内容。" : "当前列没有可选项。"}
-          </p>
-        )}
+  // Ant resolves a content callback even for a closed trigger. Defer the
+  // work to an element inside the portal instead.
+  // Keep filtering and building the option tree off the closed header path.
+  const content = () => {
+    const searchText = search.trim();
+    const searchKey = (normalizeSearchText ? normalizeSearchText(searchText) : searchText).toLocaleLowerCase("zh-CN");
+    const visibleOptions = options.filter((option) => {
+      const text = `${option.label} ${option.value}`;
+      return (normalizeSearchText ? normalizeSearchText(text) : text).toLocaleLowerCase("zh-CN").includes(searchKey);
+    });
+    const selectedValues = new Set(selected);
+    return (
+      <div
+        ref={panelRef}
+        id={panelId}
+        className="table-filter-panel"
+        data-ui="data-table-filter"
+        role="group"
+        aria-label={`筛选${label}选项`}
+        aria-busy={loading}
+      >
+        <ResponsiveSearch
+          aria-label={`搜索${label}筛选选项`}
+          allowClear
+          placeholder="搜索当前列"
+          value={search}
+          onChange={(value) => setSearch(value)}
+        />
+        <div className={dateHierarchy ? "table-date-filter-options" : "table-filter-options"}>
+          {error ? (
+            <Alert
+              type="error"
+              showIcon
+              title="筛选选项加载失败"
+              description={error}
+              action={
+                onRetry ? (
+                  <Button icon={<ActionIcon name="refresh" />} size="small" onClick={onRetry}>
+                    重试
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : null}
+          {loading && options.length > 0 ? (
+            <Typography.Text type="secondary" role="status">
+              正在更新筛选选项…
+            </Typography.Text>
+          ) : null}
+          {loading && !options.length ? (
+            <div role="status" aria-label={`${label}筛选选项正在加载`}>
+              <span className="app-visually-hidden">{label}筛选选项正在加载</span>
+              <Skeleton active paragraph={{ rows: 3 }} title={false} />
+            </div>
+          ) : error && !options.length ? null : dateHierarchy ? (
+            <DateFilterTree
+              label={label}
+              hierarchy={dateHierarchy}
+              options={options}
+              search={search}
+              values={selected}
+              onCheck={toggleSelection}
+            />
+          ) : visibleOptions.length ? (
+            <div className="table-filter-checkboxes">
+              {visibleOptions.map((option) => (
+                <Checkbox
+                  key={option.value}
+                  checked={selectedValues.has(option.value)}
+                  onChange={(event) => toggleSelection([option.value], event.target.checked)}
+                >
+                  <span>{option.label}</span>
+                  <small>{option.count}</small>
+                </Checkbox>
+              ))}
+            </div>
+          ) : (
+            <p className="muted" role="status">
+              {search.trim() ? "没有匹配的筛选项，请调整搜索内容。" : "当前列没有可选项。"}
+            </p>
+          )}
+        </div>
+        <Space className="table-filter-actions">
+          <Checkbox checked={multiple} onChange={(event) => setMultiple(event.target.checked)}>
+            多选
+          </Checkbox>
+          <Button size="small" type="text" onClick={() => updateSelection([])}>
+            清空
+          </Button>
+          <Button size="small" type="primary" onClick={closeAndRestoreFocus}>
+            完成
+          </Button>
+        </Space>
       </div>
-      <Space className="table-filter-actions">
-        <Checkbox checked={multiple} onChange={(event) => setMultiple(event.target.checked)}>
-          多选
-        </Checkbox>
-        <Button size="small" type="text" onClick={() => updateSelection([])}>
-          清空
-        </Button>
-        <Button size="small" type="primary" onClick={closeAndRestoreFocus}>
-          完成
-        </Button>
-      </Space>
-    </div>
-  );
+    );
+  };
 
   return (
     <span
@@ -222,7 +227,7 @@ function DesktopColumnTitle({
       </Button>
       {filterable ? (
         <Popover
-          content={content}
+          content={<FilterPanel render={content} />}
           open={open}
           placement="bottomLeft"
           align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
@@ -249,6 +254,10 @@ function DesktopColumnTitle({
       ) : null}
     </span>
   );
+}
+
+function FilterPanel({ render }: { render: () => React.ReactNode }) {
+  return render();
 }
 
 function sameSelection(left: string[], right: string[]) {

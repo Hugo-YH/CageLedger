@@ -120,6 +120,7 @@ export function useSavedQuantityColumns({
             width,
             fixed: "end",
             minWidth: compact,
+            shouldCellUpdate: (row, previous) => row.lockedForSettlement !== previous.lockedForSettlement,
             render: (_, item) =>
               item.lockedForSettlement ? (
                 <Tag title="该数量统计表已用于结算，不能编辑或删除。">结算锁定</Tag>
@@ -131,6 +132,9 @@ export function useSavedQuantityColumns({
         return {
           key,
           dataIndex: key,
+          // MobileRecordList renders its own cards. This predicate runs only in the
+          // desktop table and deliberately excludes expiry, selection and actions.
+          shouldCellUpdate: (row, previous) => row[key] !== previous[key],
           width,
           title: (
             <QuantityColumnTitle

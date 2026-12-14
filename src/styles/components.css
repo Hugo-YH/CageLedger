@@ -1330,6 +1330,12 @@ button.app-mobile-page-actions-trigger[data-ui="mobile-page-actions"] {
 }
 
 @media (width >= 768px) {
+  /* Ant's fixed cell z-index grows with column count. Keep those cells
+     within their scroll body, below the sticky header and the command bar. */
+  [data-ui="workspace"] .app-data-table .ant-table-sticky-holder ~ .ant-table-body {
+    isolation: isolate;
+  }
+
   [data-ui="workspace"] .app-data-table .ant-table-sticky-holder {
     top: var(--cl-table-sticky-inset, 0) !important;
     z-index: var(--z-raised);

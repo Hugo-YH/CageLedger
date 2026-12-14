@@ -80,6 +80,9 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
       ] as const
     ).map(({ key, label, width }) => ({
       key,
+      // These values depend only on the immutable API row. Selection and commands
+      // use external state and must always be evaluated with their latest callbacks.
+      shouldCellUpdate: (row: SettlementCandidate, previous: SettlementCandidate) => row !== previous,
       dataIndex: key === "amount" ? "totalAmount" : key,
       width,
       align: key === "amount" ? ("right" as const) : undefined,
@@ -105,6 +108,14 @@ export function buildSettlementColumns(options: SettlementColumnsOptions): Table
         if (key === "feeType") return <FeeTypeTag feeType={candidate.feeType} />;
         if (key === "iacuc") {
           const text = candidate.iacucs.join("、") || candidate.error || "待检查";
+          // A single short identifier needs no hidden Typography measurement tree.
+          // Permit wrapping even at the minimum user-adjustable column width.
+          if (candidate.iacucs.length === 1 && /^[A-Za-z0-9-]{1,10}$/.test(text))
+            return (
+              <span title={text} style={{ overflowWrap: "anywhere" }}>
+                {text}
+              </span>
+            );
           return (
             <Typography.Paragraph
               style={{ margin: 0 }}

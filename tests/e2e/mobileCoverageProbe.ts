@@ -180,8 +180,27 @@ export function coverageProbe(page: Page, info: TestInfo, role: string) {
   return { snap, failed };
 }
 
+// Compute statistics outside the timed loop. For the original 32 intervals
+// nearest-rank P50 and P95 are exactly the original sorted indices 15 and 30.
+export function intervalSummary(intervalsMs: number[]) {
+  const sorted = [...intervalsMs].sort((a, b) => a - b);
+  const n = sorted.length;
+  const mean = sorted.reduce((a, b) => a + b, 0) / n;
+  return {
+    intervalsMs,
+    frames: n,
+    p50Ms: sorted[Math.ceil(n * 0.5) - 1],
+    p95Ms: sorted[Math.ceil(n * 0.95) - 1],
+    maxMs: sorted.at(-1),
+    stdDevMs: Math.sqrt(sorted.reduce((sum, t) => sum + (t - mean) ** 2, 0) / n),
+    // Chromium rAF timestamps quantize a nominal 60 Hz frame to 16.6–16.8 ms.
+    overBudgetRatio: sorted.filter((ms) => ms > 16.8001).length / n,
+    atLeast33_4Ratio: sorted.filter((ms) => ms >= 33.3999).length / n,
+  };
+}
+
 export async function measureScroll(list: Locator) {
-  return list.evaluate(async (el) => {
+  const sample = await list.evaluate(async (el) => {
     let scroller: Element | null = el;
     while (
       scroller &&
@@ -192,6 +211,14 @@ export async function measureScroll(list: Locator) {
     const origin = host.scrollTop;
     const range = host.scrollHeight - host.clientHeight - origin;
     let distance = 0;
+    const longTasks: { startTime: number; duration: number }[] = [];
+    const collect = (entries: PerformanceEntry[]) => {
+      for (const { startTime, duration } of entries) longTasks.push({ startTime, duration });
+    };
+    const observer = PerformanceObserver.supportedEntryTypes.includes("longtask")
+      ? new PerformanceObserver((list) => collect(list.getEntries()))
+      : null;
+    observer?.observe({ type: "longtask" });
     const times: number[] = [];
     for (let i = 0; i <= 32; i++) {
       const position = origin + range * (1 - Math.abs(16 - i) / 16);
@@ -200,17 +227,12 @@ export async function measureScroll(list: Locator) {
       times.push(time);
       distance = Math.max(distance, host.scrollTop - origin);
     }
-    const intervals = times
-      .slice(1)
-      .map((time, i) => time - times[i])
-      .sort((a, b) => a - b);
-    return {
-      distance,
-      frames: intervals.length,
-      p50Ms: intervals[15],
-      p95Ms: intervals[30],
-      maxMs: intervals.at(-1),
-      durationMs: times[32] - times[0],
-    };
+    if (observer) {
+      collect(observer.takeRecords());
+      observer.disconnect();
+    }
+    return { distance, range, times, longTasks: observer ? longTasks : null, durationMs: times[32] - times[0] };
   });
+  const { times, ...geometry } = sample;
+  return { ...geometry, ...intervalSummary(times.slice(1).map((time, i) => time - times[i])) };
 }

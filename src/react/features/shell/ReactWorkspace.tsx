@@ -37,6 +37,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -67,6 +68,7 @@ import { SyringeOutlined } from "../../components/ui/SyringeOutlined";
 import { ReleaseAnnouncementGate } from "./ReleaseAnnouncementGate";
 import { canOpenWorkspaceView, isViewVisible } from "../../state/workspaceViews";
 import { BillingView } from "../billing/BillingView";
+import { QuantitySheetView, SettlementCandidateList } from "../billing/billingViews";
 
 const QuarantineView = lazy(() =>
   import("../quarantine/QuarantineView").then((module) => ({ default: module.QuarantineView })),
@@ -212,7 +214,8 @@ function Workspace({ user }: { user: SessionUser }) {
     ui.activeView === "feedback" ? "dashboard" : ui.activeView,
   );
 
-  const settingsGroups = settingsNavigationGroups(user);
+  const openMenuKeys = useRef<string[]>([]);
+  const settingsGroups = useMemo(() => settingsNavigationGroups({ role }), [role]);
 
   const guardedNavigate = useCallback(
     async (view: WorkspaceView, target?: AssistantTarget) => {
@@ -276,105 +279,109 @@ function Workspace({ user }: { user: SessionUser }) {
     await logout.mutateAsync();
   }
 
-  const items: MenuProps["items"] = [
-    item("project-home", "主页", <HomeOutlined />),
-    {
-      key: "dashboard",
-      icon: <DashboardOutlined />,
-      label: <span onPointerEnter={preloadDashboard}>总览</span>,
-    },
-    {
-      key: "intake",
-      icon: <TagsOutlined />,
-      label: "笼卡管理",
-      children: [
-        item("intake-entry", "预约消息识别", <TagsOutlined />),
-        item("intake-batches", "待接收批次", <BookOutlined />),
-        item("cage-card-scanner", "二维码扫描", <QrcodeOutlined />),
-      ],
-    },
-    {
-      key: "reception",
-      icon: <BookOutlined />,
-      label: "接收管理",
-      children: [item("reception-list", "接收列表", <BookOutlined />)],
-    },
-    {
-      key: "quarantine",
-      icon: <AuditOutlined />,
-      label: "检疫管理",
-      children: [
-        item("quarantine-batches", "检疫批次", <BookOutlined />),
-        item("quarantine-parasite", "寄生虫检测", <AuditOutlined />),
-        item("quarantine-elisa", "ELISA检测", <AuditOutlined />),
-        item("quarantine-pcr", "PCR检测", <AuditOutlined />),
-        item("quarantine-reports", "检疫报告", <AuditOutlined />),
-      ],
-    },
-    item("cages", "笼位管理", <AppstoreOutlined />),
-    {
-      key: "animal",
-      icon: <AuditOutlined />,
-      label: "动物管理",
-      children: [
-        item("animal-inspection-entry", "动物巡检", <AuditOutlined />),
-        item("animal-inspection-findings", "异常处置", <WarningOutlined />),
-        item("animal-inspection-records", "巡检记录", <BookOutlined />),
-        item("animal-inspection-standards", "巡检标准", <BookOutlined />),
-      ],
-    },
-    {
-      key: "billing",
-      icon: <TableOutlined />,
-      label: "饲养费管理",
-      children: billingSidebarItems().map((entry) =>
-        entry.section
-          ? { type: "group" as const, key: `billing-section-${entry.section}`, label: entry.section }
-          : item(entry.view!, entry.label!, iconFor[entry.icon!], entry.dataUi),
-      ),
-    },
-    {
-      key: "technical-services",
-      icon: <SyringeOutlined />,
-      label: "技术服务费管理",
-      children: technicalServiceSidebarItems().map((entry) =>
-        item(entry.view!, entry.label!, iconFor[entry.icon!], entry.dataUi),
-      ),
-    },
-    {
-      key: "settlement",
-      icon: <CalculatorOutlined />,
-      label: "结算管理",
-      children: settlementSidebarItems(user.role === "admin" || Boolean(user.billingLockAllowed)).map((entry) =>
-        item(entry.view!, entry.label!, iconFor[entry.icon!], entry.dataUi),
-      ),
-    },
-    item("feedback", "帮助与反馈", <MessageOutlined />),
-    {
-      key: "settings",
-      icon: <SettingOutlined />,
-      label: "系统设置",
-      children: settingsGroups.map((group) => ({
-        key: group.key,
-        label: group.label,
-        children: group.items.map(({ view, label, icon }) => item(view, label, iconFor[icon])),
-      })),
-    },
-  ].filter((entry) => {
-    if (!entry || !("key" in entry)) return true;
-    const key = String(entry.key);
-    const groups: Record<string, WorkspaceView> = {
-      intake: "intake-entry",
-      reception: "reception-list",
-      quarantine: "quarantine-batches",
-      cages: "cages",
-      animal: "animal-inspection-entry",
-      billing: "billing-quantity-entry",
-      "technical-services": "technical-service-entry",
-      settlement: "billing-settlement",
-    };
-    return !groups[key] || visible(groups[key]);
-  });
+  const items = useMemo<MenuProps["items"]>(
+    () =>
+      [
+        item("project-home", "主页", <HomeOutlined />),
+        {
+          key: "dashboard",
+          icon: <DashboardOutlined />,
+          label: <span onPointerEnter={preloadDashboard}>总览</span>,
+        },
+        {
+          key: "intake",
+          icon: <TagsOutlined />,
+          label: "笼卡管理",
+          children: [
+            item("intake-entry", "预约消息识别", <TagsOutlined />),
+            item("intake-batches", "待接收批次", <BookOutlined />),
+            item("cage-card-scanner", "二维码扫描", <QrcodeOutlined />),
+          ],
+        },
+        {
+          key: "reception",
+          icon: <BookOutlined />,
+          label: "接收管理",
+          children: [item("reception-list", "接收列表", <BookOutlined />)],
+        },
+        {
+          key: "quarantine",
+          icon: <AuditOutlined />,
+          label: "检疫管理",
+          children: [
+            item("quarantine-batches", "检疫批次", <BookOutlined />),
+            item("quarantine-parasite", "寄生虫检测", <AuditOutlined />),
+            item("quarantine-elisa", "ELISA检测", <AuditOutlined />),
+            item("quarantine-pcr", "PCR检测", <AuditOutlined />),
+            item("quarantine-reports", "检疫报告", <AuditOutlined />),
+          ],
+        },
+        item("cages", "笼位管理", <AppstoreOutlined />),
+        {
+          key: "animal",
+          icon: <AuditOutlined />,
+          label: "动物管理",
+          children: [
+            item("animal-inspection-entry", "动物巡检", <AuditOutlined />),
+            item("animal-inspection-findings", "异常处置", <WarningOutlined />),
+            item("animal-inspection-records", "巡检记录", <BookOutlined />),
+            item("animal-inspection-standards", "巡检标准", <BookOutlined />),
+          ],
+        },
+        {
+          key: "billing",
+          icon: <TableOutlined />,
+          label: "饲养费管理",
+          children: billingSidebarItems().map((entry) =>
+            entry.section
+              ? { type: "group" as const, key: `billing-section-${entry.section}`, label: entry.section }
+              : item(entry.view!, entry.label!, iconFor[entry.icon!], entry.dataUi),
+          ),
+        },
+        {
+          key: "technical-services",
+          icon: <SyringeOutlined />,
+          label: "技术服务费管理",
+          children: technicalServiceSidebarItems().map((entry) =>
+            item(entry.view!, entry.label!, iconFor[entry.icon!], entry.dataUi),
+          ),
+        },
+        {
+          key: "settlement",
+          icon: <CalculatorOutlined />,
+          label: "结算管理",
+          children: settlementSidebarItems(role === "admin" || Boolean(billingLockAllowed)).map((entry) =>
+            item(entry.view!, entry.label!, iconFor[entry.icon!], entry.dataUi),
+          ),
+        },
+        item("feedback", "帮助与反馈", <MessageOutlined />),
+        {
+          key: "settings",
+          icon: <SettingOutlined />,
+          label: "系统设置",
+          children: settingsGroups.map((group) => ({
+            key: group.key,
+            label: group.label,
+            children: group.items.map(({ view, label, icon }) => item(view, label, iconFor[icon])),
+          })),
+        },
+      ].filter((entry) => {
+        if (!entry || !("key" in entry)) return true;
+        const key = String(entry.key);
+        const groups: Record<string, WorkspaceView> = {
+          intake: "intake-entry",
+          reception: "reception-list",
+          quarantine: "quarantine-batches",
+          cages: "cages",
+          animal: "animal-inspection-entry",
+          billing: "billing-quantity-entry",
+          "technical-services": "technical-service-entry",
+          settlement: "billing-settlement",
+        };
+        return !groups[key] || visible(groups[key]);
+      }),
+    [visible, role, billingLockAllowed, settingsGroups],
+  );
 
   function choosePage(key: string) {
     if (key === "project-home") openProjectHome();
@@ -414,6 +421,14 @@ function Workspace({ user }: { user: SessionUser }) {
           className="ant-main-menu"
           inlineCollapsed={ui.sidebarCollapsed}
           items={items}
+          onOpenChange={(keys) => {
+            // Fetch only code for an explicitly opened, permitted group. Keep
+            // data reads behind the navigation guard and the actual view.
+            const added = keys.find((key) => !openMenuKeys.current.includes(key));
+            openMenuKeys.current = keys;
+            if (added === "billing" && visible("billing-quantity-saved")) void QuantitySheetView.preload();
+            if (added === "settlement" && visible("billing-settlement")) void SettlementCandidateList.preload();
+          }}
           mode="inline"
           selectedKeys={[ui.activeView]}
           theme="dark"

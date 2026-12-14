@@ -24,7 +24,7 @@ export const CellText = memo(function CellText({
   useLayoutEffect(() => {
     if (visited) trigger.current?.focus({ preventScroll: true });
   }, [visited]);
-  const content: ReactNode = (
+  const content: ReactNode = (visited || open) && (
     <Typography.Paragraph
       style={{ maxWidth: "min(320px, calc(100vw - 64px))", overflowWrap: "anywhere", marginBottom: 0 }}
       copyable={copyable ? { text: fullText, tooltips: [copyLabel, "已复制"] } : false}

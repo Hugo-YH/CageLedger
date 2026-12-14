@@ -172,7 +172,11 @@ if (process.env.UI_MOBILE_CAPTURE === "1") {
     await expect(rows(page)).toHaveCount(1);
     const row = rows(page).first();
     await expect(row).toContainText("长名称演示课题组及联合研究中心项目负责人");
-    await row.getByRole("button", { name: /详情/ }).click();
+    // The quantity card now shows all nine fields without a disclosure.
+    const visibleFields = ["月份", "房间", "项目负责人", "实验负责人", "到期日", "登记人员", "更新时间", "状态"];
+    await expect(row.getByRole("term")).toHaveText(visibleFields);
+    await expect(row.locator("dd:visible")).toHaveCount(visibleFields.length);
+    await expect(row.getByRole("button", { name: /详情/ })).toHaveCount(0);
     // A scoped 150% text-only stress test, independent of browser zoom and device scale.
     const font = () =>
       row
@@ -195,7 +199,27 @@ if (process.env.UI_MOBILE_CAPTURE === "1") {
     await page.getByRole("tab", { name: "更多", exact: true }).click();
     await backFrom(page, page.getByRole("dialog", { name: "全部功能" }));
     await expect(row).toContainText(code);
-    await expect(row.getByRole("button", { name: /收起/ })).toBeVisible();
+    await expect(row.getByRole("term")).toHaveText(visibleFields);
+    await expect(row.locator("dd:visible")).toHaveCount(visibleFields.length);
+    await expect(row.getByRole("checkbox", { name: "选择 " + code })).toBeChecked();
+
+    // Verify disclosure state across the same overlay/back cycle on a record
+    // with secondary fields, including a real collapse after navigation.
+    await page.getByRole("tab", { name: "更多", exact: true }).click();
+    const menu = page.getByRole("dialog", { name: "全部功能" });
+    await button(menu, "帮助与反馈").click();
+    await expect(menu).toBeHidden();
+    const feedback = rows(page).filter({ hasText: "建议优化饲养间选择" });
+    await feedback.getByRole("button", { name: /详情/ }).press("Enter");
+    const collapse = feedback.getByRole("button", { name: /收起/ });
+    await expect(collapse).toBeVisible();
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await page.getByRole("tab", { name: "更多", exact: true }).click();
+    await backFrom(page, menu);
+    await expect(collapse).toBeVisible();
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await collapse.press("Enter");
+    await expect(feedback.getByRole("button", { name: /详情/ })).toHaveAttribute("aria-expanded", "false");
   });
 
   test("mobile resilience drops a pending lock dialog on revocation and requires a new login", async ({

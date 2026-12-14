@@ -1,6 +1,6 @@
 import { ColumnSettings } from "./ColumnSettings";
 import { useTableIdentity, type ListPresentation } from "./useListPresentation";
-import { isValidElement, useMemo } from "react";
+import { createContext, isValidElement, useContext, useMemo, type ReactNode } from "react";
 import type { KeyboardEvent, SyntheticEvent, ThHTMLAttributes } from "react";
 import { Table, type TableProps } from "antd";
 import { Resizable, type ResizeCallbackData } from "react-resizable";
@@ -10,6 +10,14 @@ import { useColumnWidths } from "./useColumnWidths";
 import { ListRefreshStatus } from "./ListRefreshStatus";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { MobileRecordList } from "./MobileRecordList";
+
+// Fixed-layout tables also render each title inside an inert body row to measure widths.
+// Only the real header needs the filter query, popover, event handlers and selection controls.
+const VisibleHeader = createContext(false);
+
+function HeaderTitle({ label, children }: { label: string; children: ReactNode }) {
+  return useContext(VisibleHeader) ? children : label;
+}
 
 const DEFAULT_COLUMN_WIDTH = 140;
 const FLEX_SPACER_KEY = "__app_table_flex_spacer__";
@@ -30,7 +38,11 @@ function ResizableHeaderCell({
   ...restProps
 }: ResizableHeaderCellProps) {
   if (!width || !onResize) {
-    return <th {...restProps}>{children}</th>;
+    return (
+      <th {...restProps}>
+        <VisibleHeader value={true}>{children}</VisibleHeader>
+      </th>
+    );
   }
   const currentWidth = width;
 
@@ -72,7 +84,9 @@ function ResizableHeaderCell({
         />
       }
     >
-      <th {...restProps}>{children}</th>
+      <th {...restProps}>
+        <VisibleHeader value={true}>{children}</VisibleHeader>
+      </th>
     </Resizable>
   );
 }
@@ -141,6 +155,7 @@ function ResizableDataTable<RecordType extends object>({
   const tableClassName = ["app-data-table", className].filter(Boolean).join(" ");
   const { widths: overrides, resize } = useColumnWidths(resizeKey);
   const hidden = presentation?.hidden;
+  const plainMeasure = Boolean(presentation && !components?.header?.cell);
   const sortKey = presentation?.sort?.key;
   const defaultOrder = presentation?.sort?.isDefault;
   const sortDirection = presentation?.sort?.dir;
@@ -180,6 +195,9 @@ function ResizableDataTable<RecordType extends object>({
       const existingHeaderCell = column.onHeaderCell;
       return {
         ...column,
+        ...(plainMeasure && isValidElement(column.title) && (label || colKey === "selection")
+          ? { title: <HeaderTitle label={label ?? ""}>{column.title}</HeaderTitle> }
+          : {}),
         ...(semanticAlign ? { align: semanticAlign } : {}),
         width,
         onHeaderCell: (cellColumn) => {
@@ -221,7 +239,7 @@ function ResizableDataTable<RecordType extends object>({
         ? [...resolvedColumns.slice(0, rightFixedIndex), flexSpacer, ...resolvedColumns.slice(rightFixedIndex)]
         : resolvedColumns;
     return { mergedColumns, totalWidth: Math.ceil(totalWidth), hasFluidWidth };
-  }, [overrides, props.columns, resize, hidden, sortKey, sortDirection, defaultOrder]);
+  }, [overrides, props.columns, resize, hidden, plainMeasure, sortKey, sortDirection, defaultOrder]);
 
   const mergedComponents = useMemo(
     () => ({ ...components, header: { cell: ResizableHeaderCell, ...components?.header } }),
@@ -233,14 +251,15 @@ function ResizableDataTable<RecordType extends object>({
     props.expandable?.expandedRowRender && props.expandable.showExpandColumn !== false
       ? (pixelWidth(props.expandable.columnWidth) ?? 48)
       : 0;
+  const { x: requestedX, y, scrollToFirstRowOnChange } = scroll ?? {};
   const mergedScroll = useMemo(() => {
     const width = totalWidth + selectionWidth + expansionWidth;
     const x =
-      typeof scroll?.x === "number"
-        ? Math.max(scroll.x, width)
-        : (scroll?.x ?? (hasFluidWidth ? "max-content" : width || undefined));
-    return { ...scroll, x };
-  }, [scroll, totalWidth, hasFluidWidth, selectionWidth, expansionWidth]);
+      typeof requestedX === "number"
+        ? Math.max(requestedX, width)
+        : (requestedX ?? (hasFluidWidth ? "max-content" : width || undefined));
+    return { x, y, scrollToFirstRowOnChange };
+  }, [requestedX, y, scrollToFirstRowOnChange, totalWidth, hasFluidWidth, selectionWidth, expansionWidth]);
 
   return (
     <>

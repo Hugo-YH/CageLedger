@@ -1,3 +1,4 @@
+import { mockQuantityPages } from "./desktopScrollProbe";
 import { writeFile } from "node:fs/promises";
 import { expect, openSavedQuantitySheets, test } from "./fixtures";
 import { prepareCoverage } from "./mobileCoverageData";
@@ -12,63 +13,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     page.setDefaultTimeout(20_000);
     await prepareCoverage(page, "admin");
     await page.setViewportSize({ width: 1366, height: 768 });
-    const total = 10000;
-    const idReads: number[] = [];
-    const pages: { limit: number; offset: number; count: number }[] = [];
-    const unexpected: string[] = [];
-    const firstPi = "大规模显示验证用合成课题组".repeat(5);
-    const sample = await page.request.get("/api/quantity-sheets?view=summary&limit=1&offset=0");
-    await expect(sample).toBeOK();
-    const template = (await sample.json()).items[0];
-    expect(template?.id).toBeTruthy();
-    await page.route("**/api/quantity-sheets**", async (route) => {
-      const url = new URL(route.request().url());
-      if (route.request().method() !== "GET" || url.pathname.includes("load-test-")) {
-        unexpected.push(route.request().method() + " " + url.pathname);
-        return route.abort();
-      }
-      if (url.pathname !== "/api/quantity-sheets") return route.continue();
-      const params = url.searchParams;
-      const filtered = Boolean(JSON.parse(params.get("columnFilters") ?? "{}").iacuc?.length);
-      const count = filtered ? 1 : total;
-      const offset = Number(params.get("offset") ?? 0);
-      const limit = Number(params.get("limit"));
-      const ids = params.get("view") === "ids";
-      if (ids) idReads.push(offset);
-      else pages.push({ limit, offset, count });
-      const items = Array.from({ length: Math.min(limit, count - offset) }, (_, i) => {
-        const n = i + offset;
-        const id = "load-test-" + n;
-        if (ids) return { id };
-        return {
-          ...template,
-          id,
-          iacuc: "L" + (9000000 + n),
-          pi: n === 0 ? firstPi : "测试组" + n,
-          roomName: n % 2 ? "模拟房间" : "长名称显示验证合成饲养间".repeat(3),
-          manager: n % 4 ? "模拟登记员" : "",
-          lockedForSettlement: n % 3 === 0,
-        };
-      });
-      return route.fulfill({
-        json: {
-          items,
-          page: {
-            total: count,
-            limit,
-            offset,
-            hasMore: offset + items.length < count,
-          },
-        },
-      });
-    });
-    await page.route("**/api/filter-options?**", (route) => {
-      const params = new URL(route.request().url()).searchParams;
-      if (params.get("list") !== "quantity-sheets" || params.get("column") !== "iacuc") return route.continue();
-      return route.fulfill({
-        json: { items: ["L9000000", "L9000001"].map((value) => ({ value, label: value, count: 1 })) },
-      });
-    });
+    const { total, idReads, pages, unexpected, firstPi } = await mockQuantityPages(page);
     await page.goto("/app");
     const start = Date.now();
     await openSavedQuantitySheets(page);
@@ -145,7 +90,19 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
       const toolbar = document.querySelector(".quantity-saved-toolbar")!;
       const h = head.getBoundingClientRect();
       const t = toolbar.getBoundingClientRect();
+      // Compare actual hit targets as well as the toolbar and header rectangles.
+      // A fixed selection cell can paint above a correctly positioned header.
+      const first = head.querySelector("th")!;
+      const last = [...head.querySelectorAll("th")].find((cell) => cell.textContent?.trim() === "操作")!;
+      const visible = (th: Element) => {
+        const rect = th.getBoundingClientRect();
+        return [0.15, 0.5, 0.85].every((fraction) =>
+          th.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height * fraction)),
+        );
+      };
       return {
+        selectionAboveRows: visible(first),
+        actionsAboveRows: visible(last),
         sticky: Boolean(el.querySelector(".ant-table-sticky-holder")),
         toolbarBottom: t.bottom,
         top: h.top,
@@ -155,6 +112,8 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
     });
     await page.screenshot({ path: info.outputPath("flow-large-list-pinned.png"), animations: "disabled" });
     expect(pinned.sticky).toBe(true);
+    expect(pinned.selectionAboveRows).toBe(true);
+    expect(pinned.actionsAboveRows).toBe(true);
     if (pinned.sticky) {
       expect.soft(pinned.top).toBeGreaterThanOrEqual(pinned.toolbarBottom - 1);
       expect.soft(pinned.top).toBeLessThanOrEqual(pinned.toolbarBottom + 1);

@@ -77,7 +77,10 @@ test("records repeatable list, search and save UI performance evidence", async (
     expect(firstListEntry.apiRequests).toBeGreaterThan(0);
 
     const search = page.getByRole("searchbox", { name: "搜索检疫批次", exact: true });
-    const other = page.getByRole("row").filter({ hasText: "性能基线批次 00" });
+    // The first page now contains 20 of the 24 records, newest first. The
+    // record next to the target is on that page even after the target is saved.
+    const other = page.getByRole("row").filter({ hasText: "性能基线批次 13" });
+    await expect(page.getByRole("row").filter({ hasText: "性能基线" })).toHaveCount(20);
     await expect(other).toBeVisible();
     const searchResponse = await measure(page, async () => {
       const filtered = page.waitForResponse((response) => {
@@ -89,6 +92,7 @@ test("records repeatable list, search and save UI performance evidence", async (
       expect((await filtered).ok()).toBe(true);
       await expect(page.getByRole("row").filter({ hasText: targetName })).toBeVisible();
       await expect(other).toHaveCount(0);
+      await expect(page.getByRole("row").filter({ hasText: "性能基线" })).toHaveCount(1);
     });
     expect(searchResponse.apiRequests).toBeGreaterThan(0);
 

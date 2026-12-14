@@ -9,13 +9,8 @@ import type { AssistantTarget } from "../../../contracts/assistant";
 import type { WorkspaceView } from "../../state/ui";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useViewVisibility } from "../../state/systemFeatureVisibility";
+import { QuantitySheetView, SettlementCandidateList } from "./billingViews";
 
-const QuantitySheetView = lazy(() =>
-  import("./QuantitySheetView").then((module) => ({ default: module.QuantitySheetView })),
-);
-const SettlementCandidateList = lazy(() =>
-  import("./components/SettlementCandidateList").then((module) => ({ default: module.SettlementCandidateList })),
-);
 const MonthlyBillingSummary = lazy(() =>
   import("./components/MonthlyBillingSummary").then((module) => ({ default: module.MonthlyBillingSummary })),
 );

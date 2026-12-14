@@ -1,4 +1,5 @@
 import { expect, openNavigationEntry, openSettingsView, test } from "./fixtures";
+import { prepareCoverage } from "./mobileCoverageData";
 
 test("Ant components follow system theme changes without navigation or reload", async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme: "light" });
@@ -54,6 +55,8 @@ test("business table resize persists without sorting requests and stays inside e
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await prepareCoverage(page, "admin");
+  await expect(await page.request.post("/api/auth/logout")).toBeOK();
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
@@ -61,7 +64,10 @@ test("business table resize persists without sorting requests and stays inside e
   await openNavigationEntry(page, "笼卡管理", "待接收批次");
   const region = page.getByRole("region", { name: "待接收批次列表" });
   await expect(region).toBeVisible();
-  const actionsHeader = region.locator(".ant-table-thead th.ant-table-cell-fix-end");
+  const fixedHeaders = region.locator(".ant-table-thead th.ant-table-cell-fix-end");
+  await expect(fixedHeaders).toHaveText(["状态", "操作"]);
+  await expect(fixedHeaders.first()).toHaveCSS("position", "sticky");
+  const actionsHeader = fixedHeaders.filter({ hasText: "操作" });
   await expect(actionsHeader).toHaveText("操作");
   await expect(actionsHeader).toHaveCSS("position", "sticky");
   const slider = region.getByRole("slider", { name: "调整选择列宽" });
@@ -87,8 +93,12 @@ test("business table resize persists without sorting requests and stays inside e
   );
   expect(headerWidthsAfterResize[0]).toBe(headerWidthsBeforeResize[0] + 16);
   await actionSlider.focus();
+  // Widen first so the full 16px reduction stays above the declared 102px minimum.
+  await actionSlider.press("ArrowRight");
+  await actionSlider.press("ArrowRight");
+  await expect(actionSlider).toHaveAttribute("aria-valuenow", String(initialActionWidth + 32));
   await actionSlider.press("ArrowLeft");
-  await expect(actionSlider).toHaveAttribute("aria-valuenow", String(initialActionWidth - 16));
+  await expect(actionSlider).toHaveAttribute("aria-valuenow", String(initialActionWidth + 16));
   const fixedActionGeometry = await actionsHeader.evaluate((element) => {
     const content = element.closest<HTMLElement>(".ant-table-content");
     const actions = Array.from(
@@ -97,9 +107,9 @@ test("business table resize persists without sorting requests and stays inside e
     return {
       contentRight: Math.round(content?.getBoundingClientRect().right ?? 0),
       headerRight: Math.round(element.getBoundingClientRect().right),
-      buttonsVisible: actions.every(
-        (action) => action.getBoundingClientRect().right <= element.getBoundingClientRect().right,
-      ),
+      buttonsVisible:
+        actions.length > 0 &&
+        actions.every((action) => action.getBoundingClientRect().right <= element.getBoundingClientRect().right),
     };
   });
   expect(fixedActionGeometry.headerRight).toBe(fixedActionGeometry.contentRight);
@@ -109,7 +119,7 @@ test("business table resize persists without sorting requests and stays inside e
   await page.getByRole("menuitem", { name: /总览/ }).click();
   await openNavigationEntry(page, "笼卡管理", "待接收批次");
   await expect(slider).toHaveAttribute("aria-valuenow", String(initialWidth + 16));
-  await expect(actionSlider).toHaveAttribute("aria-valuenow", String(initialActionWidth - 16));
+  await expect(actionSlider).toHaveAttribute("aria-valuenow", String(initialActionWidth + 16));
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1200, height: 900 },
@@ -123,7 +133,14 @@ test("business table resize persists without sorting requests and stays inside e
     await page.setViewportSize(viewport);
     await expect(region).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(region.locator(".ant-table-content")).toHaveCSS("overflow-x", "auto");
+    if (viewport.width >= 768) {
+      await expect(region.locator(".ant-table-content")).toHaveCSS("overflow-x", "auto");
+      await expect(region.locator('[data-ui="mobile-record-list"]')).toHaveCount(0);
+    } else {
+      await expect(region.locator('[data-ui="mobile-record-list"] article').first()).toBeVisible();
+      await expect(region.locator(".ant-table-content")).toHaveCount(0);
+      expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
     if (viewport.width === 768) {
       const scrollOwners = await region.evaluate((element) => {
         const content = element.querySelector<HTMLElement>(".ant-table-content");

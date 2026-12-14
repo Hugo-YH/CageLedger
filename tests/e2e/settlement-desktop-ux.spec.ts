@@ -72,7 +72,17 @@ test(
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
-    await page.locator(".ant-pagination-next").click();
+    await expect(page.locator(".ant-pagination-options")).toContainText("5 条/页");
+    await expect(panel.locator(".ant-table-tbody > tr[data-row-key]")).toHaveCount(5);
+    await expect(panel).toHaveAttribute("aria-busy", "false");
+    // A shrinking table moves the pager while the size popup is leaving.
+    await expect(page.locator(".ant-select-dropdown:visible")).toHaveCount(0);
+    const next = page.getByRole("button", { name: "下一页", exact: true });
+    await expect(next).toBeEnabled();
+    await next.scrollIntoViewIfNeeded();
+    await next.click();
+    await expect.poll(() => data.lastQuery().get("offset")).toBe("5");
+    await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
     const checkbox = page.getByRole("checkbox", { name: "选择 合成结算负责人 06 2026-09 结算项", exact: true });
     await checkbox.check();
     await page.getByRole("menuitem", { name: /总览/ }).click();
@@ -223,3 +233,33 @@ for (const width of [1180, 1440]) {
     );
   }
 }
+
+test("settlement identifiers wrap at minimum column width and long lists still expand", async ({ page }) => {
+  const data = await mockCandidates(page);
+  data.items[0].iacucs = ["WWWWWWWWWW"];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSettlement(page);
+  const list = page.locator(".settlement-candidate-list");
+  const rows = list.locator("tr.ant-table-row");
+  const slider = list.getByRole("slider", { name: "调整IACUC列宽" });
+  const short = rows.first().getByText("WWWWWWWWWW", { exact: true });
+  await expect(short).toBeVisible();
+  for (let i = 0; i < 6; i++) await slider.press("ArrowLeft");
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveAttribute("aria-valuenow", "40");
+  await expect
+    .poll(() =>
+      short.evaluate((node) => {
+        const cell = node.closest("td")!;
+        return (
+          node.getClientRects().length > 1 &&
+          cell.scrollWidth <= cell.clientWidth + 1 &&
+          cell.scrollHeight <= cell.clientHeight + 1
+        );
+      }),
+    )
+    .toBe(true);
+  const long = rows.nth(1);
+  await long.getByText("展开", { exact: true }).click();
+  await expect(long).toContainText(data.items[1].iacucs.join("、"));
+});
