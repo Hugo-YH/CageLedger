@@ -1,4 +1,4 @@
-import { CameraOutlined, FolderOpenOutlined } from "@ant-design/icons";
+import { PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, Flex, Typography, Upload } from "antd";
 import { Image } from "antd-mobile";
 import { useEffect, useRef, useState } from "react";
@@ -51,10 +51,10 @@ export function WorkflowMobileScan({
     if (files !== pages) setFailed(false);
   }
 
-  function add(files: File[], camera: boolean) {
+  function add(files: File[]) {
     if (busy || sending.current || !files.length) return;
     const next = [...pages, ...files.map(normalizePhotoName)];
-    const message = validateScanBatch(next, camera);
+    const message = validateScanBatch(next);
     if (message) return setError(message);
     show(next, pages.length);
   }
@@ -88,31 +88,30 @@ export function WorkflowMobileScan({
     }
   }
 
-  function picker(camera: boolean, more = false) {
-    const blocked = busy || (more && pages.length >= maxPages);
-    const text = camera ? (more ? "继续拍照" : "拍照上传") : "选择文件";
+  function picker(append: boolean) {
+    const blocked = busy || pages.length >= maxPages;
     return (
       <Upload
-        accept={camera ? "image/*" : acceptedScanFiles}
-        capture={camera ? "environment" : undefined}
-        multiple={!camera}
+        hasControlInside
+        accept={append ? "image/*" : acceptedScanFiles}
+        multiple
         disabled={blocked}
         showUploadList={false}
         beforeUpload={(file, batch) => {
-          if (file === batch[0]) add(batch, camera);
+          if (file === batch[0]) add(batch);
           return Upload.LIST_IGNORE;
         }}
       >
         <Button
-          id={camera && !more ? id : undefined}
-          aria-label={text}
-          aria-describedby={more ? undefined : describedBy}
-          aria-invalid={more ? undefined : invalid}
-          icon={camera ? <CameraOutlined aria-hidden /> : <FolderOpenOutlined aria-hidden />}
+          id={append ? undefined : id}
+          aria-label={append ? undefined : `上传${label}`}
+          aria-describedby={append ? undefined : describedBy}
+          aria-invalid={append ? undefined : invalid}
+          icon={append ? <PlusOutlined aria-hidden /> : <UploadOutlined aria-hidden />}
           disabled={blocked}
-          type={camera ? "primary" : "default"}
+          size="small"
         >
-          {text}
+          {append ? "添加下一页" : "上传扫描件"}
         </Button>
       </Upload>
     );
@@ -120,11 +119,8 @@ export function WorkflowMobileScan({
 
   return (
     <Flex vertical gap={8} role="group" aria-label={label}>
-      <Flex wrap gap={8}>
-        {picker(true)}
-        {picker(false)}
-      </Flex>
-      <Typography.Text type="secondary">可连续拍多页，确认后合并为 PDF。最多 20 张，合计 30 MiB。</Typography.Text>
+      {picker(false)}
+      <Typography.Text type="secondary">可将多张照片合并为一份 PDF，最多 20 张，合计不超过 30 MiB。</Typography.Text>
       {attachment && (
         <Typography.Link
           href={`/api/billing-workflows/attachments/${encodeURIComponent(attachment.id)}`}
@@ -177,7 +173,7 @@ export function WorkflowMobileScan({
                   </Button>
                 </Flex>
                 <Flex wrap gap={8} align="center">
-                  {picker(true, true)}
+                  {picker(true)}
                   <Button type="link" disabled={busy || index === 0} onClick={() => move(-1)}>
                     前移
                   </Button>

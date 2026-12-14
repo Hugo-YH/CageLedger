@@ -597,6 +597,15 @@ it.each([
   expect(container.querySelector("input[capture]")).toBeNull();
 });
 
+function mobileFilePicker(scope: HTMLElement) {
+  const inputs = scope.querySelectorAll<HTMLInputElement>('input[type="file"]');
+  expect(inputs).toHaveLength(1);
+  const input = inputs[0];
+  expect(input).not.toHaveAttribute("capture");
+  expect(input.multiple).toBe(true);
+  return input;
+}
+
 function mobileScanInputs(kind: "registration" | "recording") {
   mockViewport(true);
   const userAgent = kind === "registration" ? "Mozilla/5.0 (Linux; Android 14) Mobile" : "Mozilla/5.0 (iPhone) Mobile";
@@ -612,18 +621,21 @@ function mobileScanInputs(kind: "registration" | "recording") {
     },
   );
   renderWorkflowForm(kind, vi.fn());
+  const labels = kind === "registration" ? ["饲养费结算单扫描件", "报销单扫描件"] : ["报销单扫描件"];
+  for (const label of labels) {
+    const field = screen.getByRole("group", { name: label });
+    expect(within(field).getAllByRole("button")).toHaveLength(1);
+    expect(within(field).getByRole("button", { name: `上传${label}` })).toHaveTextContent("上传扫描件");
+    const picker = mobileFilePicker(field);
+    expect(picker.accept).toContain("application/pdf");
+    expect(picker.accept).toContain("image/jpeg");
+  }
   const group = screen.getByRole("group", { name: "报销单扫描件" });
-  const camera = group.querySelector<HTMLInputElement>('input[capture="environment"]');
-  const picker = () => group.querySelector<HTMLInputElement>('input[type="file"]:not([capture])')!;
-  if (!camera || !picker()) throw new Error("缺少拍照或文件选择入口");
-  expect(camera).toHaveAttribute("accept", "image/*");
-  expect(camera.multiple).toBe(false);
-  expect(picker().multiple).toBe(true);
-  return { camera, picker, create, revoke };
+  return { group, picker: () => mobileFilePicker(group), create, revoke };
 }
 
 it("keeps the ordered mobile receipt pages on upload failure and retries the same batch", async () => {
-  const { picker, create, revoke } = mobileScanInputs("registration");
+  const { group, picker, create, revoke } = mobileScanInputs("registration");
   const front = new File(["front"], "front.jpg", { type: "image/jpeg" });
   const back = new File(["back"], "back.heic", { type: "image/heic" });
   const extra = new File(["extra"], "extra.png", { type: "image/png" });
@@ -631,8 +643,18 @@ it("keeps the ordered mobile receipt pages on upload failure and retries the sam
     ...savedScan("reimbursement"),
     originalName: "手机报销.pdf",
   });
-  fireEvent.change(picker(), { target: { files: [back, extra, front] } });
-  fireEvent.click(await screen.findByText("下一页"));
+  fireEvent.change(picker(), { target: { files: [back] } });
+  const preview = await within(group).findByRole("dialog");
+  expect(within(preview).getByRole("button", { name: "添加下一页" })).toBeEnabled();
+  expect(mobileFilePicker(preview)).toHaveAttribute("accept", "image/*");
+  fireEvent.change(mobileFilePicker(preview), { target: { files: [] } });
+  expect(screen.getByText("back.heic")).toBeVisible();
+  expect(screen.getByText("第 1 / 1 页")).toBeVisible();
+  fireEvent.change(mobileFilePicker(preview), { target: { files: [extra, front] } });
+  expect(await screen.findByText("第 2 / 3 页")).toBeVisible();
+  fireEvent.click(screen.getByText("上一页"));
+  expect(screen.getByText("back.heic")).toBeVisible();
+  fireEvent.click(screen.getByText("下一页"));
   expect(screen.getByText("extra.png")).toBeVisible();
   fireEvent.click(screen.getByText("移除"));
   fireEvent.click(screen.getByText("前移"));
@@ -657,7 +679,7 @@ it("keeps the ordered mobile receipt pages on upload failure and retries the sam
 }, 12000);
 
 it("does not send invalid mobile batches or canceled photos when supplementing a claim", async () => {
-  const { camera, picker } = mobileScanInputs("recording");
+  const { picker } = mobileScanInputs("recording");
   const photo = new File(["front"], "front.jpg", { type: "image/jpeg" });
   const pdf = new File(["pdf"], "doc.pdf", { type: "application/pdf" });
   fireEvent.change(picker(), { target: { files: [photo, pdf] } });
@@ -668,11 +690,26 @@ it("does not send invalid mobile batches or canceled photos when supplementing a
   Object.defineProperty(large, "size", { value: 30 * 1024 * 1024 });
   fireEvent.change(picker(), { target: { files: [large, photo] } });
   expect(await screen.findByText(/文件合计超过/)).toBeVisible();
-  fireEvent.change(camera, { target: { files: [new File(["front"], "front", { type: "image/jpeg" })] } });
+  fireEvent.change(picker(), { target: { files: [new File(["front"], "front", { type: "image/jpeg" })] } });
   expect(await screen.findByText("front.jpg")).toBeVisible();
   const controls = screen.getAllByLabelText("关闭弹窗");
   fireEvent.click(controls[controls.length - 1]);
   expect(screen.queryByText("front.jpg")).not.toBeInTheDocument();
   expect(api.upload).not.toHaveBeenCalled();
+  expect(api.record).not.toHaveBeenCalled();
+});
+
+it("confirms a single mobile PDF without offering additional photo pages", async () => {
+  const { picker, create } = mobileScanInputs("recording");
+  const pdf = new File(["receipt"], "报销.pdf", { type: "application/pdf" });
+  api.upload.mockResolvedValueOnce({ ...savedScan("reimbursement"), originalName: pdf.name });
+  fireEvent.change(picker(), { target: { files: [pdf] } });
+  const confirm = await screen.findByRole("button", { name: "确认上传" });
+  expect(screen.queryByRole("button", { name: "添加下一页" })).not.toBeInTheDocument();
+  expect(create).not.toHaveBeenCalled();
+  expect(api.upload).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  expect(await screen.findByRole("link", { name: pdf.name })).toBeVisible();
+  expect(api.upload).toHaveBeenCalledExactlyOnceWith("workflow", "reimbursement", pdf);
   expect(api.record).not.toHaveBeenCalled();
 });

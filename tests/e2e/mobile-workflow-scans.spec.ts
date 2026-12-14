@@ -4,7 +4,7 @@ import { ensureTestInfrastructure, expect, openWorkflowCenter, quantityPaperPhot
 
 test.use({ hasTouch: true, userAgent: devices["iPhone 13"].userAgent });
 
-test("单据跟踪手机拍照支持续拍、调序和合并，补录可从文件选择", async ({ page }) => {
+test("单据跟踪手机通过单一入口上传照片或 PDF，支持追加、调序和合并", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
@@ -49,15 +49,23 @@ test("单据跟踪手机拍照支持续拍、调序和合并，补录可从文�
 
   const button = (target: Locator, name: string) => target.getByRole("button", { name, exact: true });
   async function pick(target: Locator, name: string) {
+    await expect(target.locator('input[type="file"]')).toHaveCount(1);
+    if (name !== "添加下一页") {
+      await expect(target.getByRole("button")).toHaveCount(1);
+      await expect(button(target, name)).toHaveText("上传扫描件");
+    }
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser", { timeout: 15000 }),
       button(target, name).click({ timeout: 12000 }),
     ]);
-    if (name === "选择文件") {
-      expect(await chooser.element().getAttribute("capture")).toBeNull();
+    expect(await chooser.element().getAttribute("capture")).toBeNull();
+    expect(chooser.isMultiple()).toBe(true);
+    const accept = await chooser.element().getAttribute("accept");
+    if (name === "添加下一页") {
+      expect(accept).toBe("image/*");
     } else {
-      expect(await chooser.element().getAttribute("capture")).toBe("environment");
-      expect(await chooser.element().getAttribute("accept")).toBe("image/*");
+      expect(accept).toContain("application/pdf");
+      expect(accept).toContain("image/jpeg");
     }
     return chooser;
   }
@@ -79,9 +87,9 @@ test("单据跟踪手机拍照支持续拍、调序和合并，补录可从文�
       "import sys; from PIL import Image; Image.new('RGB', (80, 40), 'white').save(sys.stdout.buffer, 'JPEG')",
     ]),
   };
-  await (await pick(scan, "拍照上传")).setFiles(portrait);
+  await (await pick(scan, "上传饲养费结算单扫描件")).setFiles(portrait);
   await expect(review.getByAltText("第 1 页预览")).toBeVisible();
-  await (await pick(review, "继续拍照")).setFiles(landscape);
+  await (await pick(review, "添加下一页")).setFiles(landscape);
   await expect(review.getByText("第 2 / 2 页")).toBeVisible();
   await button(review, "前移").click();
   await expect(review.getByText("第 1 / 2 页")).toBeVisible();
@@ -115,14 +123,17 @@ test("单据跟踪手机拍照支持续拍、调序和合并，补录可从文�
   await button(detail, "补录报销单").click();
   const recording = page.getByRole("dialog", { name: /补录报销单/ });
   const receipt = recording.getByRole("group", { name: "报销单扫描件" });
-  await (await pick(receipt, "拍照上传")).setFiles(portrait);
+  await (await pick(receipt, "上传报销单扫描件")).setFiles([portrait, landscape]);
   const receiptReview = page.getByRole("dialog", { name: "确认上传 · 报销单扫描件" });
+  await expect(receiptReview.getByText("第 1 / 2 页")).toBeVisible();
   await button(receiptReview, "取消").click();
   await expect(receiptReview).toBeHidden();
   expect(uploads).toEqual(["settlement"]);
   await (
-    await pick(receipt, "选择文件")
+    await pick(receipt, "上传报销单扫描件")
   ).setFiles({ name: "报销.pdf", mimeType: "application/pdf", buffer: await download.body() });
+  await expect(receiptReview).toBeVisible();
+  await expect(button(receiptReview, "添加下一页")).toHaveCount(0);
   await button(receiptReview, "确认上传").click();
   await expect(receiptReview).toBeHidden();
   await expect(receipt.getByRole("link", { name: "报销.pdf" })).toBeVisible();

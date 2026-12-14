@@ -13,7 +13,7 @@ export interface WorkflowScanUploadProps {
 }
 
 // A narrow window and touch support also occur on desktop computers.
-// Keep the same picker through rotation and only offer capture on phones.
+// Keep the phone's multi-page picker mounted through rotation.
 export function isWorkflowPhone() {
   if (typeof navigator === "undefined") return false;
   const { userAgent, userAgentData } = navigator as Navigator & { userAgentData?: { mobile: boolean } };
@@ -54,11 +54,11 @@ export function isPdf(file: File) {
   return /\.pdf$/i.test(file.name);
 }
 
-export function validateScanBatch(files: File[], camera: boolean) {
+export function validateScanBatch(files: File[]) {
   if (files.length > maxPages) return "最多合并 20 张照片。";
   if (files.some((file) => !file.size)) return "不能上传空文件，请重新选择。";
   if (scanBytes(files) > maxBytes) return "文件合计超过 30 MiB，请减少页数或缩小照片。";
-  if (files.some(isPdf)) return files.length === 1 && !camera ? "" : "PDF 请单独选择，不能与照片合并。";
+  if (files.some(isPdf)) return files.length === 1 ? "" : "PDF 请单独选择，不能与照片合并。";
   if (files.some((file) => !photoExtensions.some((ext) => file.name.toLowerCase().endsWith(ext)))) {
     return "请选择 JPEG、PNG、HEIC、HEIF 或 WebP 照片。";
   }
