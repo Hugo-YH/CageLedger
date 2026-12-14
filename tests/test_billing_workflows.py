@@ -1,8 +1,13 @@
 import json
 import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache_prefixes
+from server_app.domains.workflow import application as workflow_application
+from server_app.domains.workflow.attachment_exports import workflow_attachment_sources
 from server_app.legacy import (
     get_billing_workflow_detail,
     initialize_schema,
@@ -574,6 +579,8 @@ class BillingWorkflowListTests(unittest.TestCase):
         )
 
         self.assertEqual(workflow["workflowStatus"], "statement_locked")
+        self.assertTrue(workflow["reimbursementFormReturned"])
+        self.assertFalse(workflow["signedStatementReturned"])
         self.assertEqual(version["statement"]["workflowStatus"], "statement_locked")
         self.assertEqual(event["fromStatus"], "statement_locked")
         self.assertEqual(event["toStatus"], "statement_locked")
@@ -590,6 +597,48 @@ class BillingWorkflowListTests(unittest.TestCase):
             [{"formNo": "BX-LOCKED", "amount": 100, "fundingBookNo": ""}],
         )
         self.assertEqual(event["eventType"], "statement_unlocked")
+
+    def test_late_reimbursement_preserves_registered_scans_and_adds_each_readable_receipt_once(self):
+        workflow_id = "wf-late"
+        self._insert_workflow(
+            workflow_id,
+            "v-late",
+            "2026-07",
+            "张教授",
+            "李登记",
+            "Z2026001",
+            100,
+            "statement_sent",
+            source_type="pi_merged_technical_service",
+            statement_fields={"sourceType": "pi_merged_technical_service"},
+        )
+
+        def upload(kind, name):
+            return workflow_application.add_billing_workflow_attachment(
+                self.conn, ADMIN, workflow_id, kind, name, b"%PDF " + name.encode(), "application/pdf"
+            )["item"]
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(workflow_application, "REIMBURSEMENT_ATTACHMENTS_PATH", Path(root)),
+        ):
+            statement = upload("settlement", "signed.pdf")
+            update_workflow_status(
+                self.conn, workflow_id, "statement_archived", ADMIN, registration={"signedStatementReturned": True}
+            )
+            upload("settlement", "unregistered.pdf")
+            missing = upload("reimbursement", "missing.pdf")
+            workflow_application.workflow_attachment_path(workflow_id, missing["storedName"]).unlink()
+            receipt = upload("reimbursement", "late.pdf")
+            for index in (1, 2):
+                workflow, version, _ = record_archived_reimbursement(
+                    self.conn, workflow_id, [{"formNo": f"BX-{index}", "amount": 50}], ADMIN
+                )
+                self.assertEqual(workflow["attachments"], version["statement"]["attachments"])
+                self.assertEqual([item["id"] for item in workflow["attachments"]], [statement["id"], receipt["id"]])
+            _, scans, papers = workflow_attachment_sources(self.conn, workflow_id)
+            self.assertEqual([row["original_name"] for row in scans], ["signed.pdf", "late.pdf"])
+            self.assertEqual(papers, [])
 
     def test_zero_amount_workflow_does_not_require_or_accept_reimbursement(self):
         self._insert_workflow("wf-1", "v-1", "2026-07", "张教授", "李登记", "Z2026001", 0, "statement_sent")

@@ -143,7 +143,7 @@ def build_workflow_payload(workflow_id, iacuc, month, source_type, workflow_stat
         **({"sheetUpdatedAt": statement["sheetUpdatedAt"]} if statement.get("sheetUpdatedAt") else {}),
         **timestamps,
     }
-    if statement.get("signedStatementReturned") is not None:
+    if statement.get("signedStatementReturned") is not None or statement.get("reimbursementRecordedAt"):
         workflow_payload["signedStatementReturned"] = bool(statement.get("signedStatementReturned"))
         workflow_payload["signedStatementNote"] = statement.get("signedStatementNote", "")
         workflow_payload["reimbursementFormReturned"] = bool(statement.get("reimbursementFormReturned"))

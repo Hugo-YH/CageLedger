@@ -209,6 +209,7 @@ function WorkflowReimbursementRecordingForm({
         >
           <WorkflowScanUpload
             attachment={attachment}
+            label="报销单扫描件"
             disabled={save.pending || upload.pending}
             pending={upload.pending}
             onUpload={handleUpload}

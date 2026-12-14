@@ -463,6 +463,43 @@ it("reports a scan upload independently of registration", async () => {
   expect(api.advance).not.toHaveBeenCalled();
 });
 
+it("validates a dropped batch before replacing the saved scan and ignores drops while busy", async () => {
+  const write = deferred<BillingWorkflowAttachment>();
+  api.upload.mockReturnValueOnce(write.promise);
+  renderWorkflowForm("registration", vi.fn());
+  const button = screen.getByRole("button", { name: "上传报销单扫描件" });
+  function drop(...files: File[]) {
+    expect(fireEvent.drop(button, { dataTransfer: { files } })).toBe(false);
+  }
+  const file = new File(["receipt"], "报销单.pdf", { type: "application/pdf" });
+  expect(fireEvent.dragOver(button)).toBe(false);
+  drop(new File([], "empty.pdf"));
+  expect(await screen.findByText(/请选择非空的 PDF/)).toBeVisible();
+  drop(file, new File(["other"], "other.txt"));
+  expect(await screen.findByText(/每次只能上传一个扫描件/)).toBeVisible();
+  drop(new File(["bad"], "bad.txt"));
+  expect(await screen.findByText(/请选择非空的 PDF/)).toBeVisible();
+  expect(screen.getByText("reimbursement.pdf")).toBeVisible();
+  expect(api.upload).not.toHaveBeenCalled();
+
+  drop(file);
+  await waitFor(() => expect(button).toBeDisabled());
+  expect(screen.queryByText(/请选择非空的 PDF/)).not.toBeInTheDocument();
+  drop(new File(["next"], "next.png"));
+  expect(api.upload).toHaveBeenCalledExactlyOnceWith(
+    "workflow",
+    "reimbursement",
+    file,
+    expect.stringContaining("日常报销单"),
+  );
+  await act(async () => {
+    write.resolve({ ...savedScan("reimbursement"), originalName: file.name });
+    await write.promise;
+  });
+  expect(await screen.findByRole("link", { name: file.name })).toBeInTheDocument();
+  expect(api.advance).not.toHaveBeenCalled();
+});
+
 it("reports reimbursement recording after the write and preserves the form payload", async () => {
   api.record.mockResolvedValueOnce({});
   const recorded = vi.fn();
@@ -519,9 +556,8 @@ it("retries the failed scan without opening the file picker or repeating registr
     .mockResolvedValueOnce({ id: "scan", originalName: "重试扫描件.pdf" });
   renderWorkflowForm("registration", vi.fn());
   const file = new File(["scan"], "重试扫描件.pdf", { type: "application/pdf" });
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error("缺少上传入口");
-  fireEvent.change(input, { target: { files: [file] } });
+  const dropTarget = screen.getByRole("button", { name: "上传饲养费结算单扫描件" });
+  fireEvent.drop(dropTarget, { dataTransfer: { files: [file] } });
   const retry = await screen.findByRole("button", { name: "重试上传" });
   expect(api.upload).toHaveBeenCalledOnce();
   fireEvent.click(retry);

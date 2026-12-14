@@ -307,6 +307,7 @@ function WorkflowRegistrationForm({
       >
         <WorkflowScanUpload
           attachment={attachment ?? null}
+          label={label}
           disabled={save.pending || upload.pending}
           pending={upload.pending}
           onUpload={(file) => handleUpload(kind, file)}

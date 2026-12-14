@@ -454,7 +454,7 @@ def update_workflow_status(conn, workflow_id, next_status, actor, note, deps, re
     return updated_workflow, updated_version, event
 
 
-def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor, note, deps):
+def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor, note, deps, *, attachments):
     workflow = deps.get_billing_workflow(conn, workflow_id)
     if not workflow:
         raise LookupError("结算流程不存在")
@@ -483,6 +483,12 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
     statement["reimbursementFormReturned"] = True
     statement["reimbursementRequired"] = True
     statement["receivedAmount"] = sum(entry["amount"] for entry in merged_forms)
+    # Keep the registered evidence intact. Only reimbursement scans can be added by a late return.
+    registered = list(statement.get("attachments") or [])
+    registered_ids = {item["id"] for item in registered}
+    statement["attachments"] = registered + [
+        item for item in attachments if item["kind"] == "reimbursement" and item["id"] not in registered_ids
+    ]
     statement["reimbursementRecordedAt"] = at
     statement["reimbursementRecordedBy"] = {
         "id": actor.get("id", ""),

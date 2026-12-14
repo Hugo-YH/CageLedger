@@ -4,6 +4,7 @@ import { Alert, Flex, Typography, Upload, type UploadFile } from "antd";
 import { useState } from "react";
 
 import type { BillingWorkflowAttachment } from "../../../api/workflows";
+import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 
 export const workflowScanUploadHelp = "支持 PDF、JPEG、PNG，单个附件不超过 30 MiB。图片上传后会转换为 PDF。";
@@ -11,6 +12,7 @@ export const workflowScanUploadHelp = "支持 PDF、JPEG、PNG，单个附件不
 /** Keep a failed scan in memory so retry never requires choosing it again. */
 export function WorkflowScanUpload({
   attachment,
+  label,
   disabled,
   id,
   pending,
@@ -19,6 +21,7 @@ export function WorkflowScanUpload({
   onUpload,
 }: {
   attachment: BillingWorkflowAttachment | null;
+  label: string;
   disabled: boolean;
   id?: string;
   pending: boolean;
@@ -26,12 +29,14 @@ export function WorkflowScanUpload({
   "aria-invalid"?: boolean;
   onUpload: (file: File) => Promise<BillingWorkflowAttachment | undefined>;
 }) {
+  const mobile = useIsMobileLayout();
+  const busy = disabled || pending;
   const [selected, setSelected] = useState<File | null>(null);
   const [status, setStatus] = useState<UploadFile["status"]>();
   const [validationError, setValidationError] = useState("");
   const request = useLatestRequest();
   async function upload(file: File) {
-    if (disabled) return;
+    if (busy) return;
     if (!/\.(pdf|jpe?g|png)$/i.test(file.name) || !file.size || file.size > 30 * 1024 * 1024) {
       setValidationError("请选择非空的 PDF、JPEG 或 PNG 文件，单个附件不超过 30 MiB。");
       return;
@@ -64,36 +69,61 @@ export function WorkflowScanUpload({
         ]
       : [];
   return (
-    <Flex vertical gap={4}>
+    <Flex
+      vertical
+      gap={4}
+      onDragOverCapture={(event) => {
+        event.preventDefault();
+        if (busy || event.dataTransfer?.items?.length > 1) event.stopPropagation();
+      }}
+      onDropCapture={(event) => {
+        // Reject the batch before the single-file picker silently takes its first file.
+        event.preventDefault();
+        if (busy || event.dataTransfer.files.length > 1) {
+          event.stopPropagation();
+          if (!busy) setValidationError("每次只能上传一个扫描件，请选择一个文件。");
+        }
+      }}
+    >
       <Upload
-        accept=".pdf,.jpg,.jpeg,.png"
-        disabled={disabled}
+        type={mobile ? "select" : "drag"}
+        hasControlInside
+        accept={{ format: ".pdf,.jpg,.jpeg,.png", filter: "native" }}
+        disabled={busy}
         fileList={fileList}
         maxCount={1}
         showUploadList={{ showRemoveIcon: false, showPreviewIcon: true, showDownloadIcon: complete }}
         beforeUpload={() => false}
         onChange={({ file, fileList: next }) => {
-          // beforeUpload=false emits a compatibility File; the controlled list
-          // retains its original object, including the bytes needed for retry.
           const original = next.find((item) => item.uid === file.uid)?.originFileObj;
           if (original && file.status !== "removed") void upload(original);
         }}
       >
         <Button
           id={id}
+          aria-label={`上传${label}`}
           aria-describedby={ariaDescribedBy}
           aria-invalid={ariaInvalid}
           icon={<UploadOutlined aria-hidden />}
-          disabled={disabled}
+          disabled={busy}
           loading={pending}
+          type={mobile ? "default" : "link"}
+          onKeyDown={
+            mobile
+              ? undefined
+              : (event) => {
+                  if (event.key === "Enter") event.stopPropagation();
+                }
+          }
           size="small"
         >
           上传扫描件
         </Button>
+        {!mobile && <Typography.Text type="secondary">或拖拽单个文件到这里</Typography.Text>}
       </Upload>
       {pending ? <Typography.Text role="status">正在上传扫描件…</Typography.Text> : null}
       {status === "error" && selected ? (
-        <Button disabled={disabled} size="small" onClick={() => void upload(selected)}>
+        <Button disabled={busy} size="small" onClick={() => void upload(selected)}>
           重试上传
         </Button>
       ) : null}

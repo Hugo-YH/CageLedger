@@ -136,6 +136,7 @@ def record_archived_reimbursement(conn, workflow_id, reimbursement_forms, actor,
         actor,
         note,
         workflow_service_ports(),
+        attachments=list_billing_workflow_attachments(conn, workflow_id, available_only=True),
     )
 
 

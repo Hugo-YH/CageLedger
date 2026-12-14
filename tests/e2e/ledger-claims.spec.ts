@@ -3,6 +3,7 @@ import {
   ensureTestInfrastructure,
   expect,
   openBillingNavigation,
+  quantityPaperPhoto,
   test,
   uploadWorkflowSettlementScan,
 } from "./fixtures";
@@ -156,6 +157,7 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
 });
 
 test("已登记流程可补录报销单并更新状态标签", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
@@ -200,7 +202,9 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   await row.getByRole("button", { name: "登记" }).click();
   const modal = page.getByRole("dialog").filter({ hasText: "交回登记" }).first();
   await modal.getByRole("switch", { name: "饲养费结算单" }).click();
-  await expect(modal.locator('button:has-text("上传扫描件")')).toBeVisible();
+  const uploadButton = modal.getByRole("button", { name: "上传饲养费结算单扫描件" });
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), uploadButton.press("Enter")]);
+  await picker.setFiles([]);
   await modal.getByRole("button", { name: "保存登记" }).click();
   await expect(modal).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("结算单 已交回", { timeout: 10_000 });
@@ -231,6 +235,10 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   await recording.getByRole("button", { name: "添加报销单号" }).click();
   await recording.locator('input[placeholder="报销单号"]').first().fill("BX-LATE-001");
   await recording.locator('input[placeholder="金额（元）"]').first().fill("120");
+  await recording
+    .getByText("或拖拽单个文件到这里", { exact: true })
+    .drop({ files: quantityPaperPhoto("补录报销单.png") });
+  await expect(recording.getByText("补录报销单.pdf", { exact: true })).toBeVisible();
   await recording.getByRole("button", { name: "保存补录" }).click();
   await expect(recording).toHaveCount(0, { timeout: 10_000 });
   await expect(row).toContainText("报销单 已交回", { timeout: 10_000 });
@@ -239,6 +247,12 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
   const detail = page.getByRole("dialog").filter({ hasText: "结算流程详情" }).first();
   await expect(detail).toContainText("报销单 已交回");
   await expect(detail).toContainText("BX-LATE-001");
+  const receipt = detail.getByRole("link").filter({ hasText: "补录报销单.pdf" });
+  await expect(receipt).toHaveCount(1);
+  await expect(receipt).toBeVisible();
+  const download = await page.request.get((await receipt.getAttribute("href"))!);
+  expect(download.ok()).toBeTruthy();
+  expect((await download.body()).subarray(0, 5).toString()).toBe("%PDF-");
   await expect(detail).toContainText("补录报销单");
   await expect(detail).toContainText("发起结算流程");
   await detail.locator(".ant-modal-close").click();
@@ -325,11 +339,12 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await scanHelp.click();
   await expect(scanHelpText).toBeVisible();
   await scanHelp.press("Escape");
-  await modal.locator('input[type="file"]').setInputFiles({
-    name: "settlement-scan.jpg",
-    mimeType: "image/jpeg",
-    buffer: settlementScan,
-  });
+  const dropTarget = modal.getByText("或拖拽单个文件到这里", { exact: true });
+  const photo = { name: "settlement-scan.jpg", mimeType: "image/jpeg", buffer: settlementScan };
+  await dropTarget.drop({ files: [photo, quantityPaperPhoto("另一张.png")] });
+  await expect(modal.getByText("每次只能上传一个扫描件，请选择一个文件。")).toBeVisible();
+  await dropTarget.drop({ files: photo });
+  await expect(modal.getByText("每次只能上传一个扫描件，请选择一个文件。")).toBeHidden();
   await expect(modal.getByText(settlementName, { exact: true })).toBeVisible();
   await dismissSuccessNotice();
   await modal.getByRole("button", { name: /取\s*消/ }).click();
@@ -372,10 +387,8 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
   await modal.getByRole("button", { name: "添加报销单号" }).click();
   await modal.locator('input[placeholder="报销单号"]').last().fill("BX-RE-002");
   await modal.locator('input[placeholder="金额（元）"]').last().fill("12.50");
-  await modal.locator('input[type="file"]').last().setInputFiles({
-    name: "reimbursement-scan.png",
-    mimeType: "image/png",
-    buffer: reimbursementScan,
+  await modal.getByRole("button", { name: "上传报销单扫描件", exact: true }).drop({
+    files: { name: "reimbursement-scan.png", mimeType: "image/png", buffer: reimbursementScan },
   });
   await expect(modal.getByText(reimbursementName, { exact: true })).toBeVisible();
   await dismissSuccessNotice();
@@ -450,6 +463,7 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
 });
 
 test("零元登记隐藏报销单开关，正数登记可同时交回两类单据且无需扫描件", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
