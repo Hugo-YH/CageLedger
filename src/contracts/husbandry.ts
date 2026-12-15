@@ -58,7 +58,32 @@ export interface ReportSection {
   total: number;
   rows: ReportRow[];
 }
+export interface CageTrendDay {
+  date: string;
+  dateType: string;
+  cages: number | null;
+  derivedCages: number | null;
+  missingCages: number;
+}
+export interface ClosingGroup {
+  name: string;
+  facilityName: string;
+  cages: number | null;
+  registered: number | null;
+  derivedCages: number | null;
+  missingCages: number;
+}
+export interface HusbandryCharts {
+  days: CageTrendDay[];
+  rooms: ClosingGroup[];
+  species: ClosingGroup[];
+  islandSpecies: ClosingGroup[];
+  derivedCages: number | null;
+  conflicts: number;
+  before: Record<"cages" | "cageDays" | "recordedAvgCages" | "recordedMaxCages", number | null>;
+}
 export interface HusbandryReport {
+  charts: HusbandryCharts;
   period: string;
   asOf: string;
   undatedReceipts: number;

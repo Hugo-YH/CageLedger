@@ -17,6 +17,15 @@ def calendar_days(month, today):
     return tuple(f"{month}-{day:02}" for day in range(1, end + 1))
 
 
+def date_type(day: str) -> str:
+    value = date.fromisoformat(day)
+    friday = value.weekday() == 4
+    month_end = value.day == monthrange(value.year, value.month)[1]
+    if friday and month_end:
+        return "周五、月末"
+    return "周五" if friday else "月末" if month_end else ""
+
+
 def known_sum(values):
     """Do not turn an entirely missing measure into zero."""
     total = None
@@ -24,6 +33,13 @@ def known_sum(values):
         if value is not None:
             total = (total or 0) + value
     return total
+
+
+def rounded_average(total, days):
+    """Round once, half up, using the original non-negative integer counts."""
+    if total is None or not days:
+        return None
+    return (total + days // 2) // days
 
 
 def location(row):
@@ -98,7 +114,10 @@ def _day_record(group, entry, weekly):
     base, sheets = group
     index, day, label = entry
     parts = [sheet.days[index] for sheet in sheets]
-    totals = {key: known_sum(item.get(key) for item in parts) for key in ("animals", "cages", "added", "removed")}
+    totals = {
+        key: known_sum(item.get(key) for item in parts)
+        for key in ("animals", "cages", "originalCages", "derivedCages", "added", "removed")
+    }
     missing = [
         f"{name}缺报 {count} 张"
         for key, name in (("animals", "只数"), ("cages", "笼数"))
@@ -108,6 +127,14 @@ def _day_record(group, entry, weekly):
         totals["animals"] = known_sum(sheet.animals for sheet in sheets)
         if any(sheet.animals is None for sheet in sheets):
             missing.append("月末只数仅计已确认")
+    if (
+        base["facility"] == "bioisland"
+        and base["species"] == "豚鼠"
+        and any(item.get("cages") is None for item in parts)
+    ):
+        missing.append("豚鼠笼数待补")
+    if any(item.get("cageConflict") for item in parts):
+        missing.append("登记笼数与只数不符，已按一只一笼折算，请核对")
     return {**base, "date": day, "dateType": label, **totals, "status": "；".join(missing)}
 
 
@@ -127,10 +154,8 @@ class DailyRows(Sequence):
                 continue
             entries = []
             for i, day in enumerate(dates):
-                friday = date.fromisoformat(day).weekday() == 4
-                month_end = i + 1 == monthrange(int(month[:4]), int(month[5:]))[1]
-                if not weekly or friday or month_end:
-                    label = "周五、月末" if friday and month_end else "周五" if friday else "月末" if month_end else ""
+                label = date_type(day)
+                if not weekly or label:
                     entries.append((i, day, label))
             buckets = [_group(groups[key]) for key in sorted(groups)]
             self.blocks.append((entries, buckets))
@@ -199,10 +224,10 @@ def operations(sheets, calendars):
         "sheetCount": len(sheets),
         "cageDays": cage_days,
         "recordedDays": len(recorded),
-        "recordedAvgCages": round(cage_days / len(recorded), 2) if recorded else None,
+        "recordedAvgCages": rounded_average(cage_days, len(recorded)),
         "recordedMaxCages": totals.get(recorded_peak),
         "recordedMaxDate": recorded_peak,
-        "avgCages": round(sum(totals[day] for day in complete) / len(complete), 2) if complete else None,
+        "avgCages": rounded_average(sum(totals[day] for day in complete), len(complete)),
         "maxCages": totals.get(maximum),
         "maxDate": maximum,
         "minCages": totals.get(minimum),

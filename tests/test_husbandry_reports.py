@@ -10,6 +10,7 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 from server_app.domains.husbandry import workbook
+from server_app.domains.husbandry.ledger import ledger
 from server_app.domains.husbandry.reports import build_report
 
 
@@ -95,7 +96,7 @@ class ReportTests(unittest.TestCase):
             list(report), ["overview", "rooms", "species", "fridays", "daily", "projects", "arrivals", "issues"]
         )
         row = total(report, "2026-01")
-        self.assertEqual((row["cageDays"], row["avgCages"], row["cages"]), (77, 2.48, 2))
+        self.assertEqual((row["cageDays"], row["avgCages"], row["cages"]), (77, 2, 2))
         self.assertEqual((row["maxCages"], row["maxDate"]), (10, "2026-01-01"))
         self.assertEqual((row["minCages"], row["minDate"]), (2, "2026-01-03"))
         self.assertEqual((row["piCount"], row["iacucCount"], row["endIacucCount"]), (1, 1, 1))
@@ -137,7 +138,7 @@ class ReportTests(unittest.TestCase):
         report = projected([existing, late], today="2026-01-05")
         for row in (total(report, "2026-01"), report["rooms"][0]):
             # The daily registered subtotals are unknown, 0, 8, 5, 5.
-            self.assertEqual((row["cageDays"], row["recordedDays"], row["recordedAvgCages"]), (18, 4, 4.5))
+            self.assertEqual((row["cageDays"], row["recordedDays"], row["recordedAvgCages"]), (18, 4, 5))
             self.assertEqual((row["recordedMaxCages"], row["recordedMaxDate"]), (8, "2026-01-03"))
             self.assertEqual((row["completeDays"], row["missingDays"], row["avgCages"]), (2, 3, 5))
             self.assertEqual(row["maxCages"], 5)
@@ -154,8 +155,66 @@ class ReportTests(unittest.TestCase):
         jan = total(report, "2026-01")
         self.assertEqual((jan["recordedDays"], jan["recordedAvgCages"], jan["avgCages"]), (31, 5, None))
         annual = total(report, "2026")
-        self.assertEqual((annual["recordedDays"], annual["recordedAvgCages"]), (33, round(155 / 33, 2)))
+        self.assertEqual((annual["recordedDays"], annual["recordedAvgCages"]), (33, 5))
         self.assertEqual(total(report, "2026-02")["recordedAvgCages"], 0)
+
+    def test_annual_averages_round_once_from_actual_cage_days(self):
+        months = [sheet(str(i), f"2026-{i:02}", cages=int(i <= 6)) for i in range(1, 13)]
+        months[6]["days"][0]["cages"] = 1
+        row = total(projected(months, period="2026", today="2026-12-31"), "2026")
+        # 182 / 365 is below one half. Rounding to two decimals first would yield 0.50.
+        self.assertEqual((row["cageDays"], row["recordedDays"], row["completeDays"]), (182, 365, 365))
+        for key in ("recordedAvgCages", "avgCages"):
+            self.assertIs(type(row[key]), int)
+            self.assertEqual(row[key], 0)
+
+    def test_island_cages_keep_the_entered_balance_separate_from_daily_conversion(self):
+        room = {"facility": "bioisland", "defaultSpecies": "猕猴", "defaultBillingItem": "monkey"}
+        record = {
+            "month": "2026-01",
+            "billingUnit": "animal_day",
+            "initialAnimalCount": 0,
+            "initialCageCount": 0,
+            "rows": [
+                {"date": "2026-01-02", "cageCount": 3},
+                {"date": "2026-01-03", "animalCount": 4},
+                {"date": "2026-01-04", "cageCount": 4},
+                {"date": "2026-01-04", "addedCount": 1, "addedType": "购入"},
+                {"date": "2026-01-05", "cageCount": 0, "balanceSource": "manual"},
+                {"date": "2026-01-06", "removedCount": 5, "removedType": "转出"},
+            ],
+        }
+        row = ledger(record, room, "2026-01-06")
+        self.assertEqual([d["cages"] for d in row["days"]], [None, 3, 4, 5, 5, 0])
+        self.assertEqual([d["originalCages"] for d in row["days"]], [None, 3, 3, 4, 0, 0])
+        self.assertEqual([d["derivedCages"] for d in row["days"]], [None, None, 4, 5, 5, 0])
+        self.assertEqual([d["date"] for d in row["days"] if d["cageConflict"]], ["2026-01-05"])
+        self.assertEqual(row["cages"], 0)
+        self.assertIn("01-05 登记笼数与只数不符", "；".join(row["issues"]))
+
+    def test_no_conversion_for_group_housing_unknown_species_or_other_facilities(self):
+        record = {
+            "month": "2026-01",
+            "billingUnit": "animal_day",
+            "rows": [{"date": "2026-01-01", "animalCount": 5}, {"date": "2026-01-02", "cageCount": 2}],
+        }
+        for facility, species, item in (
+            ("bioisland", "guinea_pig", "guinea_pig"),
+            ("bioisland", "豚鼠", ""),
+            ("bioisland", "", ""),
+            ("bioisland", "未知", "rabbit"),
+            ("bioisland", "rabbit", "guinea_pig"),
+            ("zhujiang", "rabbit", "rabbit"),
+            ("", "rabbit", "rabbit"),
+        ):
+            with self.subTest(facility=facility, species=species, item=item):
+                room = {"facility": facility, "defaultSpecies": species, "defaultBillingItem": item}
+                row = ledger(record, room, "2026-01-02")
+                self.assertEqual([d["cages"] for d in row["days"]], [None, 2])
+                self.assertEqual([d["animals"] for d in row["days"]], [5, 5])
+                self.assertTrue(all(d["derivedCages"] is None and not d["cageConflict"] for d in row["days"]))
+                if row["species"] == "豚鼠":
+                    self.assertIn("豚鼠笼数待补录", row["issues"])
 
     def test_all_missing_and_unmapped_rooms_stay_unknown(self):
         item = sheet(
@@ -219,8 +278,19 @@ class ReportTests(unittest.TestCase):
             _ = weekly[len(weekly)]
 
     def test_cutoff_and_filters_apply_to_each_section(self):
-        target = sheet("ok", species="兔", facility="bioisland", pi="甲", confirmed=False)
-        target["days"][4]["cages"] = 100
+        target = ledger(
+            {
+                "id": "ok",
+                "roomId": "R1",
+                "iacuc": "A-101",
+                "pi": "甲",
+                "month": "2026-01",
+                "billingUnit": "animal_day",
+                "rows": [{"date": "2026-01-01", "animalCount": 6}, {"date": "2026-01-05", "animalCount": 100}],
+            },
+            {"facility": "bioisland", "defaultSpecies": "rabbit"},
+            "2026-01-31",
+        )
         other = sheet("other", roomId="R2", facility="bioisland", species="兔", pi="甲")
         filters = dict(facility="bioisland", species="兔", iacuc="a-101", pi="甲", roomId="R1")
         report = projected(
@@ -232,7 +302,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(len(report["daily"]), 4)
         self.assertEqual(len(report["fridays"]), 1)
         row = total(report, "2026-01", "bioisland")
-        self.assertEqual((row["avgCages"], row["maxCages"], row["registered"], row["animals"]), (2, 2, 6, None))
+        self.assertEqual((row["avgCages"], row["maxCages"], row["registered"], row["animals"]), (6, 6, 6, None))
         self.assertEqual([r["sourceId"] for r in report["arrivals"]], ["a"])
         self.assertEqual([r["sheetId"] for r in report["projects"]], ["ok"])
         for field in filters:
@@ -283,7 +353,9 @@ class ReportTests(unittest.TestCase):
             isolated=None,
             movements=[event("2026-01-30", "购入", 9)],
         )
-        sheet_row = sheet("monkey-sheet", animals=9, facility="bioisland", species="猴", opening=0, purchased=9)
+        sheet_row = sheet(
+            "monkey-sheet", animals=9, cages=9, facility="bioisland", species="猴", opening=0, purchased=9
+        )
         report = projected([sheet_row], [missing, old, monkey])
         row = total(report, "2026-01")
         self.assertIsNone(row["isolated"])
@@ -334,6 +406,43 @@ class ReportTests(unittest.TestCase):
 
 
 class WorkbookTests(unittest.TestCase):
+    def test_export_uses_integer_averages_and_keeps_cage_sources_distinct(self):
+        row = ledger(
+            {
+                "month": "2026-01",
+                "billingUnit": "animal_day",
+                "rows": [
+                    {"date": "2026-01-01", "animalCount": 4},
+                    {"date": "2026-01-02", "addedType": "购入", "addedCount": 1, "cageCount": 2},
+                ],
+            },
+            {"facility": "bioisland", "defaultSpecies": "兔"},
+            "2026-01-02",
+        )
+        report = build_report("2026-01", [row], [], "2026-01-02", {})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "housing.xlsx"
+            workbook.write_workbook(report, path)
+            book = load_workbook(path, read_only=True)
+            try:
+                for name in ("设施运行总览", "饲养间运行统计"):
+                    headers, first, *_ = book[name].iter_rows()
+                    values = {label.value: cell for label, cell in zip(headers, first, strict=True)}
+                    for key in ("登记日均笼数", "完整日平均笼数"):
+                        cell = values[key]
+                        self.assertEqual((cell.data_type, cell.value, cell.number_format), ("n", 5, "#,##0"))
+                    self.assertIsNone(values["期末已确认只数"].value)
+                for name in ("每日饲养统计", "每周笼位统计"):
+                    headers, *records = book[name].iter_rows(values_only=True)
+                    final = dict(zip(headers, records[-1], strict=True))
+                    self.assertEqual((final["笼数"], final["原表笼数"], final["按只折算笼数"]), (5, 2, 5))
+                    self.assertIn("请核对", final["登记情况"])
+                headers, project = book["伦理项目明细"].iter_rows(values_only=True)
+                closing = dict(zip(headers, project, strict=True))
+                self.assertEqual((closing["期末笼数"], closing["期末原表笼数"], closing["期末按只折算笼数"]), (5, 2, 5))
+            finally:
+                book.close()
+
     def test_streamed_export_consistent_with_preview_with_continuations_and_literal_text(self):
         report = build_report("2026-01", [sheet("id", pi="=1+2", cages=0, confirmed=False)], [], "2026-01-05", {})
         with TemporaryDirectory() as directory, patch.object(workbook, "_DATA_ROWS", 2):

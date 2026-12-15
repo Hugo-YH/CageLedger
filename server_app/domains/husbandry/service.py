@@ -44,10 +44,10 @@ def snapshot(conn, body, export=False):
             previous = (date.fromisoformat(row["month"] + "-01") - timedelta(days=1)).isoformat()[:7]
             if before["month"] == previous and row["opening"] is not None and before["animals"] != row["opening"]:
                 row["issues"].append("期初只数与上月确认结余不一致")
-    version = digest(["husbandry-report-v2", period, end, filters, rooms, sources, versions])
+    version = digest(["husbandry-report-v3", period, end, filters, rooms, sources, versions])
     if export:
         require_exact_version(version, body.get("version"), "报表来源已变化，请刷新后重新导出")
-    report = build_report(period, rows, sources, as_of, filters)
+    report = build_report(period, rows, sources, as_of, filters, include_charts=not export)
     report["version"] = version
     report["filters"] = filters
     if export:

@@ -25,6 +25,16 @@ def _cell(sheet, value):
     return set_literal_cell(WriteOnlyCell(sheet), value)
 
 
+def _data_cell(sheet, key, value):
+    if isinstance(value, str):
+        return _cell(sheet, value)
+    if value is not None and key in ("recordedAvgCages", "avgCages"):
+        cell = WriteOnlyCell(sheet, value=value)
+        cell.number_format = "#,##0"
+        return cell
+    return value
+
+
 def _new_sheet(book, section, number):
     suffix = f"（{number}）" if number > 1 else ""
     sheet = book.create_sheet(section["label"][: 31 - len(suffix)] + suffix)
@@ -63,8 +73,7 @@ def _write_section(book, section):
             number, count = number + 1, 0
             sheet = _new_sheet(book, section, number)
         # Numeric values stay numeric. A missing registration stays blank, including on subtotal rows.
-        values = [row.get(key) for key in keys]
-        sheet.append([_cell(sheet, value) if isinstance(value, str) else value for value in values])
+        sheet.append([_data_cell(sheet, key, row.get(key)) for key in keys])
         count += 1
     _finish(sheet, end_column, count)
 

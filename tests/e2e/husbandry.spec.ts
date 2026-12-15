@@ -9,7 +9,7 @@ import {
 } from "./fixtures";
 
 test("received purchase stays editable and month close, report and workbook agree", async ({ page }, testInfo) => {
-  test.setTimeout(90000);
+  test.setTimeout(150000);
   await page.clock.setFixedTime(new Date(2026, 10, 24, 12));
   const dismissNotice = async () => {
     const close = page.locator(".ant-notification-notice-close").first();
@@ -89,6 +89,51 @@ test("received purchase stays editable and month close, report and workbook agre
     await expect(region.getByText("期末已确认只数", { exact: true }).first()).toBeVisible();
     await expect(region.getByText("登记日均笼数", { exact: true }).first()).toBeVisible();
     await expect(region.getByRole("columnheader", { name: /期末接收待核笔数/ }).first()).toBeVisible();
+    await dismissNotice();
+    const plots = region.locator(".husbandry-plots");
+    await expect(plots.locator("canvas")).toHaveCount(2);
+    for (const [width, height] of [
+      [1366, 900],
+      [1180, 850],
+      [760, 970],
+      [844, 390],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await expect
+        .poll(() => plots.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length))
+        .toBe(width >= 1180 ? 2 : 1);
+      await expect
+        .poll(() =>
+          plots.locator("canvas").evaluateAll((els) =>
+            els.every((c) => {
+              const box = c.getBoundingClientRect();
+              return box.width > 200 && box.right <= window.innerWidth && box.left >= 0;
+            }),
+          ),
+        )
+        .toBe(true);
+      await page.screenshot({ path: testInfo.outputPath("husbandry-overview-" + width + ".png") });
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await plots.getByText("周五与月末", { exact: true }).click();
+    await plots.getByRole("button", { name: "取数日明细" }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer.getByText("11-06 周五")).toBeVisible();
+    await expect(drawer.getByText("11-30 月末")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await plots.getByText("每日", { exact: true }).click();
+    await plots.getByText("动物种类", { exact: true }).click();
+    await plots.getByRole("button", { name: "全部种类" }).click();
+    await expect(drawer).toContainText("小鼠");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await region.getByRole("button", { name: "折算前后对照" }).click();
+    await expect(drawer).toContainText("四舍五入取整");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
     await region.getByRole("tab", { name: "伦理项目明细" }).click();
     await expect(region.getByRole("row").filter({ hasText: iacuc }).first()).toContainText("已确认");
     const downloadButton = region.getByRole("button", { name: "导出 Excel" });
@@ -103,13 +148,19 @@ test("received purchase stays editable and month close, report and workbook agre
     );
     await region.getByText("年报", { exact: true }).click();
     const report: HusbandryReport = await (await annual).json();
-    await expect(region.getByText(/逐月日均笼数/)).toBeVisible();
+    await region.getByRole("tab", { name: "设施运行总览" }).click();
+    await expect(plots.getByText(/逐月日均笼数/)).toBeVisible();
     const november = report.sections[0].rows.find((r) => r.facility === "all" && r.period === "2026-11");
     expect(november?.recordedDays).toBe(30);
-    await expect(region.getByRole("meter", { name: "2026-11 月日均笼数" })).toHaveAttribute(
-      "value",
-      String(november?.recordedAvgCages),
-    );
+    const hasClosingCages = report.charts.rooms.some((room) => room.cages != null);
+    await expect(plots.locator("canvas")).toHaveCount(hasClosingCages ? 2 : 1);
+    if (!hasClosingCages) await expect(plots.getByText("所选范围没有可展示的笼数")).toBeVisible();
+    await plots.getByRole("button", { name: "逐月明细" }).click();
+    await expect(drawer.getByRole("row").filter({ hasText: "11月" })).toContainText(String(november?.recordedAvgCages));
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await plots.getByText("月末", { exact: true }).click();
+    await expect(plots.getByText("月末笼数（笼）")).toBeVisible();
     await region.getByRole("tab", { name: "每日饲养统计" }).click();
     await expect(region.getByRole("columnheader", { name: /日期类型/ }).first()).toBeVisible();
     await dismissNotice();

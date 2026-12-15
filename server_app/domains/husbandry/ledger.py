@@ -21,9 +21,11 @@ def last_date(month):
     return f"{month}-{calendar.monthrange(year, m)[1]}"
 
 
-def _species(room):
+def _species(room, *, strict=False):
     configured = canonical_species(room.get("defaultSpecies"))
     item = BILLING_RULES.get(room.get("defaultBillingItem"), {}).get("species")
+    if strict and room.get("defaultSpecies") and not configured:
+        return ""
     if configured and item and configured != item:
         return ""
     return animal_label(configured or item) or ""
@@ -43,10 +45,19 @@ def _balance(old, raw, delta, issues):
 
 
 def ledger(sheet, room, as_of):
+    """Project daily housing occupancy without changing the source or the close confirmation."""
+    return _ledger(sheet, room, as_of, for_report=True)
+
+
+def _ledger(sheet, room, as_of, *, for_report):
     month = sheet["month"]
     end = last_date(month)
     field = movement_field(sheet)
     detailed = field == "animalCount"
+    facility = room.get("facility", "")
+    island_report = for_report and facility == "bioisland"
+    species = _species(room, strict=island_report)
+    single_housing = island_report and species not in ("", "豚鼠")
     totals = {key: (0 if detailed else None) for key in (*INCOMING.values(), *OUTGOING.values())}
     issues = set()
     by_date = defaultdict(list)
@@ -67,6 +78,7 @@ def ledger(sheet, room, as_of):
         if day > as_of:
             break
         added = removed = 0
+        conflict = False
         for r in by_date[day]:
             incoming, outgoing = 0, 0
             for side, mapping in (("added", INCOMING), ("removed", OUTGOING)):
@@ -99,13 +111,26 @@ def ledger(sheet, room, as_of):
                 if n == 1 and not activity and opening is None:
                     opening = animals
             cages = _balance(cages, r.get("cageCount"), 0 if detailed else change, issues)
+            # Compare a newly recorded cage count to the balance at that entry, never a
+            # carried balance to a later movement (including another entry on the same day).
+            if (
+                single_housing
+                and animals is not None
+                and row_count(r.get("cageCount")) is not None
+                and cages != animals
+            ):
+                conflict = True
             if r.get("purchase") and not r["purchase"].get("verified"):
                 issues.add("购入来源为预约量，实收待核")
+        derived = animals if single_housing else None
         days.append(
             {
                 "date": day,
                 "animals": animals,
-                "cages": cages,
+                "cages": derived if derived is not None else cages,
+                "originalCages": cages,
+                "derivedCages": derived,
+                "cageConflict": conflict,
                 "added": added if detailed else None,
                 "removed": removed if detailed else None,
             }
@@ -119,14 +144,16 @@ def ledger(sheet, room, as_of):
         issues.add("理论与登记结余不一致")
     if animals is None:
         issues.add("缺结余只数")
-    if cages is None:
+    closing_cages = days[-1]["cages"] if days else cages
+    if closing_cages is None:
         issues.add("缺结余笼数")
     if any(d["cages"] is None for d in days):
-        issues.add("部分日期缺笼数")
-    facility = room.get("facility", "")
+        issues.add("豚鼠笼数待补录" if island_report and species == "豚鼠" else "部分日期缺笼数")
+    conflicts = [d["date"][5:] for d in days if d["cageConflict"]]
+    if conflicts:
+        issues.add(f"{'、'.join(conflicts)} 登记笼数与只数不符，已按一只一笼折算，请核对")
     if not facility:
         issues.add("房间或设施待核")
-    species = _species(room)
     if not species:
         issues.add("动物种类待核")
     close = sheet.get("husbandry", {})
@@ -141,7 +168,7 @@ def ledger(sheet, room, as_of):
         "pi": sheet.get("pi", ""),
         **totals,
         "animals": animals,
-        "cages": cages,
+        "cages": closing_cages,
         "opening": opening,
         "theoretical": theoretical,
         "confirmed": close.get("status") == "confirmed" and close.get("at") == sheet.get("updatedAt"),
@@ -151,7 +178,7 @@ def ledger(sheet, room, as_of):
 
 
 def review(sheet, room, as_of):
-    result = ledger(sheet, room, as_of)
+    result = _ledger(sheet, room, as_of, for_report=False)
     del result["days"]
     end = last_date(sheet["month"])
     result["monthEnd"] = end <= as_of

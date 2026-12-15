@@ -578,7 +578,7 @@
           "path": "/api/husbandry/report",
           "purpose": "查询饲养月报、年报和逐日明细",
           "request": "period,section,page,facility,roomId,species,pi,iacuc",
-          "response": "{asOf,version,options,sections,pageSize}",
+          "response": "{asOf,version,options,sections,pageSize,charts}",
           "protection": "read"
         },
         {

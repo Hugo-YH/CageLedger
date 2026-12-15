@@ -1,5 +1,5 @@
 import { FileExcelOutlined } from "@ant-design/icons";
-import { Alert, Card, Flex, Segmented, Statistic, Tabs, Typography, type TableProps } from "antd";
+import { Alert, Flex, Segmented, Tabs, Typography, type TableProps } from "antd";
 import { useState, type ReactNode } from "react";
 import type { HusbandryReport, ReportFilters, ReportRow, ReportSection } from "../../../contracts/husbandry";
 import { exportHusbandry, useHusbandryReport } from "../../api/husbandry";
@@ -10,6 +10,7 @@ import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect
 import { PageSkeleton } from "../../components/WorkspaceUi";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { QuantityPreviewModal } from "./components/QuantityPreviewModal";
+import { HusbandryOverview } from "./husbandry/HusbandryOverview";
 import { IsolationReview } from "./components/IsolationReview";
 
 const scopeLabels = { roomId: "饲养间", species: "动物种类", pi: "项目负责人", iacuc: "IACUC" } as const;
@@ -18,64 +19,6 @@ const facilities = [
   { label: "生物岛", value: "bioisland" },
 ];
 const display = (value: number | string | null) => (value == null || value === "" ? "—" : value);
-
-function Highlights({ report, facility }: { report: HusbandryReport; facility?: string }) {
-  const series = report.sections[0].rows.filter((row) => row.facility === (facility || "all"));
-  const summary = series.find((r) => r.period === report.period);
-  if (!summary) return null;
-  const year = report.period.length === 4;
-  const monthly = series.filter((r) => String(r.period).length === 7);
-  const peak = Math.max(1, ...monthly.map((r) => Number(r.recordedAvgCages) || 0));
-  return (
-    <Card size="small">
-      <Flex vertical gap="small">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(124px,1fr))", gap: 12 }}>
-          {Object.entries({
-            cages: "期末笼数",
-            animals: "期末已确认只数",
-            cageDays: "已知笼日",
-            recordedAvgCages: "登记日均笼数",
-            recordedMaxCages: "单日最高笼数",
-            iacucCount: "在养伦理数",
-          }).map(([key, label]) => (
-            <Statistic key={key} title={label} value={display(summary[key])} />
-          ))}
-        </div>
-        {year && (
-          <Flex vertical gap={4}>
-            <Typography.Text type="secondary">逐月日均笼数 · 按有笼数登记的日期计算</Typography.Text>
-            <Flex wrap gap="small">
-              {monthly.map((r) => (
-                <Flex key={r.period} vertical gap={2} flex="1 0 60px" style={{ minWidth: 0 }}>
-                  <span>{String(r.period).slice(-2)} 月</span>
-                  {r.recordedAvgCages != null && (
-                    <meter
-                      aria-label={r.period + " 月日均笼数"}
-                      style={{ width: "100%" }}
-                      min={0}
-                      max={peak}
-                      value={Number(r.recordedAvgCages)}
-                    />
-                  )}
-                  <strong>{display(r.recordedAvgCages)}</strong>
-                </Flex>
-              ))}
-            </Flex>
-          </Flex>
-        )}
-        <Typography.Text type="secondary">
-          截至 {report.asOf} · 笼数有登记 {summary.recordedDays} 天，其中完整 {summary.completeDays} 天 ·{" "}
-          {summary.status || "已核对"} · 空缺以 — 显示
-        </Typography.Text>
-        {report.undatedReceipts > 0 && (
-          <Typography.Text type="secondary">
-            另有 {report.undatedReceipts} 笔接收缺实际接收日期，已在数据核对清单单列，未计入各期接收笔数。
-          </Typography.Text>
-        )}
-      </Flex>
-    </Card>
-  );
-}
 
 function ReportTable({
   section,
@@ -97,7 +40,16 @@ function ReportTable({
     title: c.label,
     dataIndex: c.key,
     width: ["issue", "status"].includes(c.key) ? 320 : Math.max(120, c.label.length * 16 + 30),
-    render: display,
+    render: (value: ReportRow[string], row) =>
+      c.key === "cages" &&
+      value == null &&
+      row.facility === "bioisland" &&
+      row.species === "豚鼠" &&
+      (row.sheetCount || row.sheetId) ? (
+        <Typography.Text type="warning">待补</Typography.Text>
+      ) : (
+        display(value)
+      ),
   }));
   if (actions)
     columns.unshift({
@@ -191,6 +143,14 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
     setPage(1);
     setFailure("");
   }
+  function chooseFacility(facility?: string) {
+    setFilters({ ...filters, facility, roomId: undefined });
+    reset();
+  }
+  function changeSection(key: string) {
+    setSection(key);
+    reset();
+  }
   async function download() {
     if (!report || exporting) return;
     setFailure("");
@@ -210,18 +170,17 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
     void query.refetch();
   };
   return (
-    <section
-      className="monthly-billing-summary-layout"
-      style={{ gridTemplateColumns: "minmax(0, 1fr)" }}
-      aria-label="饲养运行报表工作区"
-    >
+    <section className="husbandry-report" aria-label="饲养运行报表工作区">
       <CommandBar
         title="饲养运行报表"
         actions={navigationAction}
         context={
           <HelpPopover label="饲养运行报表说明">
             <p>按已保存数量表统计，包含减免和检疫间。每周取周五，月末另列。未确认只数可在伦理项目明细核对。</p>
-            <p>登记日均为已知笼日除以有笼数登记的天数。部分项目缺报时只算已登记的小计，完整日均值另列。</p>
+            <p>
+              登记日均为已知笼日除以有笼数登记的天数，四舍五入到整数。部分项目缺报时只算已登记的小计，完整日均值另列。
+            </p>
+            <p>生物岛非豚鼠按每日结余只数一只一笼折算。豚鼠取实登笼数，缺填待补。折算仅用于报表。</p>
             <p>接收按实收日，购入按实际入驻日。生物岛隔离兔只统计启用后可核实的余量，未盘点存量另列待核。</p>
             <p>当期接收只统计期内接收的批次明细，期末待核包含往期未结项。年报待核取最后一期。</p>
             <p>月报总览同时列上月，年报按月累计笼日，期末取最后一期。导出包含当前筛选的全部分表和所有页。</p>
@@ -241,6 +200,7 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
       />
       <Flex wrap gap="small" align="center">
         <Segmented
+          aria-label="报表期间"
           value={annual ? "年报" : "月报"}
           options={["月报", "年报"]}
           onChange={(v) => {
@@ -285,10 +245,7 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
           value={filters.facility}
           options={facilities}
           style={{ flex: "1 0 112px", minWidth: 0, maxWidth: 188 }}
-          onChange={(facility) => {
-            setFilters({ ...filters, facility, roomId: undefined });
-            reset();
-          }}
+          onChange={chooseFacility}
         />
         {(Object.keys(scopeLabels) as Array<keyof typeof scopeLabels>).map((key) => (
           <Select
@@ -325,18 +282,30 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
       )}
       {report && current ? (
         <>
-          <Highlights report={report} facility={filters.facility} />
-          <Tabs
-            activeKey={section}
-            items={report.sections.map((s) => ({
-              key: s.key,
-              label: s.label + (s.key === "issues" ? `（${s.total}）` : ""),
-            }))}
-            onChange={(key) => {
-              setSection(key);
-              reset();
-            }}
+          <HusbandryOverview
+            key={report.period + "-" + filters.facility}
+            report={report}
+            facility={filters.facility}
+            visible={section === "overview"}
+            navigation={
+              <Tabs
+                styles={{ header: { marginBottom: 0 } }}
+                activeKey={section}
+                items={report.sections.map((s) => ({
+                  key: s.key,
+                  label: s.label + (s.key === "issues" ? `（${s.total}）` : ""),
+                }))}
+                onChange={changeSection}
+              />
+            }
+            choose={chooseFacility}
+            showIssues={() => changeSection("issues")}
           />
+          {report.undatedReceipts > 0 && (
+            <Typography.Text type="secondary">
+              有 {report.undatedReceipts} 笔接收缺实际接收日期，已在数据核对清单单列，未计入各期接收笔数。
+            </Typography.Text>
+          )}
           <ReportTable key={section} section={current} report={report} page={page} setPage={setPage} />
         </>
       ) : query.isPending ? (

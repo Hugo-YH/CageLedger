@@ -130,6 +130,6 @@ DeepSeek 判断本轮是在补齐澄清条件、修改查询还是更换话题�
 
 ## 饲养运行与月末确认
 
-沿用数量表的房间范围和只读定位。数量表的 `closeStatus` 为月中 current、待核 pending 或已确认 confirmed。仅当确认版本与当前保存版本一致时，`confirmedAnimals` 返回月末确认只数。历史未确认值保持缺失。数量行的 `addedType`、`removedType` 说明增减类别，`purchaseBatchNo` 提供购入关联来源，`addedCount` 仍为表中实际登记量。按笼登记的增减不得当作只数。按负责人查询在养量的原有登记口径保持不变。
+沿用数量表的房间范围和只读定位。数量表的 `closeStatus` 为月中 current、待核 pending 或已确认 confirmed。仅当确认版本与当前保存版本一致时，`confirmedAnimals` 返回月末确认只数。历史未确认值保持缺失。数量行的 `addedType`、`removedType` 说明增减类别，`purchaseBatchNo` 提供购入关联来源，`addedCount` 仍为表中实际登记量。按笼登记的增减不得当作只数。按负责人查询在养量的原有登记口径保持不变。数量行中的笼数保留原始登记值。生物岛非豚鼠按每日结余只数折算笼数及日均笼数取整仅用于饲养运行报表和其导出。
 
 `husbandry_purchases` 用数量表 ID 和行 ID 定位实际购入，按来源 ID 关联接收批次及接收事件。`husbandry_isolation` 按相同来源 ID 保存隔离去向。`husbandry_activation` 记录隔离追踪启用日。这三张内部表不作为独立助手数据集。跨月隔离余量、接收差异与缺报情况由「饲养运行报表」按期复核。

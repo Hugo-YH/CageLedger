@@ -17,6 +17,14 @@ let appEntry: string | undefined;
 export default defineConfig({
   plugins: [react(), process.env.CAGELEDGER_DESKTOP_PROFILE === "1" && desktopProfilePlugin()],
   publicDir: "assets",
+  // Pre-bundle the lazy report marks together so opening a chart does not restart the dev page.
+  optimizeDeps: {
+    include: [
+      "@ant-design/plots/es/components/line",
+      "@ant-design/plots/es/components/column",
+      "@ant-design/plots/es/components/bar",
+    ],
+  },
   server: {
     host: "127.0.0.1",
     port: 5173,

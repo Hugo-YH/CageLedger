@@ -1119,6 +1119,143 @@ table:not([class^="ant-"], [class*=" ant-"]) th {
   min-width: 0;
 }
 
+[data-feature="billing"] .husbandry-report {
+  display: grid;
+  container: husbandry / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-feature="billing"] .husbandry-metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  row-gap: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-metrics > div {
+  padding-inline: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-inline-end: 1px solid var(--button-secondary-line);
+}
+
+[data-feature="billing"] .husbandry-metrics > div:last-child {
+  border-inline-end: 0;
+}
+
+[data-feature="billing"] .husbandry-plots {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(350px, 2fr);
+  gap: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-chart {
+  min-width: 0;
+}
+
+[data-feature="billing"] .husbandry-title {
+  font-size: var(--text-lg);
+  line-height: var(--leading-section);
+}
+
+[data-feature="billing"] .husbandry-caption {
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  color: var(--muted);
+}
+
+[data-feature="billing"] .husbandry-chart .husbandry-caption {
+  margin-block: var(--space-2);
+}
+
+[data-feature="billing"] .husbandry-guide::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+  border-block-start: 1px dashed var(--muted);
+}
+
+[data-feature="billing"] .husbandry-facility {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(76px, 0.85fr) repeat(5, minmax(90px, 1fr)) minmax(228px, 2.3fr) 48px;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--button-secondary-line);
+}
+
+[data-feature="billing"] .husbandry-facility + .husbandry-caption {
+  margin-block-start: var(--space-2);
+}
+
+[data-feature="billing"] .husbandry-band {
+  display: flex;
+  height: 6px;
+  gap: 2px;
+  margin-block-end: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-tag);
+}
+
+@container husbandry (width < 985px) {
+  [data-feature="billing"] .husbandry-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div:nth-child(3) {
+    border-inline-end: 0;
+  }
+
+  [data-feature="billing"] .husbandry-facility {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding-block: var(--space-4);
+  }
+
+  [data-feature="billing"] .husbandry-facility > :first-child {
+    grid-row: 1;
+    grid-column: 1 / -2;
+  }
+
+  [data-feature="billing"] .husbandry-coverage {
+    grid-column: 1 / -1;
+  }
+
+  [data-feature="billing"] .husbandry-choose {
+    grid-row: 1;
+    grid-column: -2 / -1;
+    justify-self: end;
+  }
+}
+
+@container husbandry (width < 810px) {
+  [data-feature="billing"] .husbandry-plots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container husbandry (width < 625px) {
+  [data-feature="billing"] .husbandry-metrics,
+  [data-feature="billing"] .husbandry-facility {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div:nth-child(3) {
+    border-inline-end: 1px solid var(--button-secondary-line);
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div:nth-child(even) {
+    border-inline-end: 0;
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div {
+    padding-inline: var(--space-1);
+  }
+}
+
 [data-feature="billing"] .monthly-billing-summary-layout {
   display: grid;
   gap: 16px;

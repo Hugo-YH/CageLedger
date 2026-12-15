@@ -408,6 +408,39 @@ class HusbandryIntegrationTests(unittest.TestCase):
         zero = self.confirm(draft("empty", opening=0, cages=0))
         self.assertEqual(zero["husbandry"]["animals"], 0)
 
+    def test_island_conversion_is_read_only_and_applies_to_daily_weekly_and_closing_stats(self):
+        record = draft(
+            roomId="room-rabbit",
+            roomName="兔一室",
+            billingUnit="animal_day",
+            opening=6,
+            cages=None,
+            rows=[
+                {"id": "in", "date": "2027-01-08", "addedType": "购入", "addedCount": 2},
+                {"id": "manual", "date": "2027-01-15", "cageCount": 2, "balanceSource": "manual"},
+                {"id": "out", "date": "2027-01-22", "removedType": "取材", "removedCount": 8, "animalCount": 0},
+            ],
+        )
+        self.assertEqual(self.check(record)["cages"], 2)
+        saved = self.confirm(record)
+        self.assertEqual((saved["husbandry"]["animals"], saved["husbandry"]["cages"]), (0, 2))
+        report = self.report("daily", facility="bioisland")
+        row = section(report, "overview")["rows"][0]
+        self.assertEqual((row["completeDays"], row["recordedDays"], row["missingDays"]), (31, 31, 0))
+        self.assertEqual((row["cageDays"], row["recordedAvgCages"], row["avgCages"]), (154, 5, 5))
+        self.assertEqual((row["recordedMaxCages"], row["recordedMaxDate"]), (8, "2027-01-08"))
+        self.assertEqual((row["cages"], row["animals"], row["missingCages"]), (0, 0, 0))
+        daily = section(report, "daily")["rows"]
+        self.assertEqual([d["date"] for d in daily if "请核对" in d["status"]], ["2027-01-15"])
+        weekly = section(self.report("fridays"), "fridays")["rows"]
+        self.assertEqual([d["cages"] for d in weekly], [6, 8, 8, 0, 0, 0])
+        for key in ("rooms", "species", "projects"):
+            [detail] = section(self.report(key), key)["rows"]
+            self.assertEqual((detail["cages"], detail["animals"]), (0, 0))
+        [issue] = section(self.report("issues"), "issues")["rows"]
+        self.assertIn("01-15 登记笼数与只数不符", issue["issue"])
+        self.assertEqual(get_quantity_sheet_for_write(self.conn, saved["id"]), saved)
+
     def test_mirrored_transfer_cancels_peer_confirmation_without_new_external_receipts(self):
         target = self.confirm(draft("peer", opening=3, cages=1, iacuc="Z2027002"))
         self.assertEqual(target["husbandry"]["status"], "confirmed")

@@ -52,6 +52,7 @@ COVERAGE = (
     ("status", "登记情况"),
 )
 SNAPSHOT = (("date", "日期"), ("dateType", "日期类型"), *PROJECT[1:], ("sheetCount", "数量表张数"))
+CAGE_SOURCES = (("originalCages", "原表笼数"), ("derivedCages", "按只折算笼数"))
 CHANGES = ("purchased", "split", "transferIn", "transferOut", "sampled", "deaths")
 
 
@@ -76,6 +77,7 @@ def sections(overview, rooms, species, fridays, daily, projects, arrivals, issue
             fridays,
             *SNAPSHOT,
             ("cages", "笼数"),
+            *CAGE_SOURCES,
             ("animals", "只数（月末仅计确认）"),
             ("status", "登记情况"),
         ),
@@ -88,6 +90,7 @@ def sections(overview, rooms, species, fridays, daily, projects, arrivals, issue
             ("removed", "减少只数"),
             ("animals", "登记只数"),
             ("cages", "笼数"),
+            *CAGE_SOURCES,
             ("status", "登记情况"),
         ),
         _section(
@@ -97,6 +100,8 @@ def sections(overview, rooms, species, fridays, daily, projects, arrivals, issue
             *PROJECT,
             *QUANTITY,
             ("cages", "期末笼数"),
+            ("originalCages", "期末原表笼数"),
+            ("derivedCages", "期末按只折算笼数"),
             ("cageDays", "已知笼日"),
             ("confirmed", "期末确认"),
             ("status", "登记情况"),

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from .report_arrivals import monthly_arrivals, receipt_totals
 from .report_daily import FACILITIES, DailyRows, Sheet, calendar_days, known_sum, location, matches, operations
 from .report_sections import CHANGES, sections
+from .visualization import chart_data
 
 
 def _calendars(period, today):
@@ -42,6 +43,8 @@ def _project(sheet):
         "cageDays": known_sum(day.get("cages") for day in sheet.days),
         "animals": sheet.animals,
         "cages": sheet.cages,
+        "originalCages": sheet.days[-1].get("originalCages"),
+        "derivedCages": sheet.days[-1].get("derivedCages"),
         "registered": sheet.days[-1].get("animals"),
         "confirmed": "已确认" if row.get("confirmed") else "未确认",
         "difference": _difference(sheet.animals, row.get("theoretical")),
@@ -90,6 +93,14 @@ def _status(result, sheets, records, months, current):
         notes.append("无数量表")
     elif result["missingDays"]:
         notes.append("笼数有缺报，登记日均与登记最高值按已知小计计算")
+    if any(
+        s.place["facility"] == "bioisland"
+        and s.place["species"] == "豚鼠"
+        and s.month == max(months)
+        and s.cages is None
+        for s in sheets
+    ):
+        notes.append("生物岛豚鼠期末笼数待补")
     if current:
         notes.append("本月尚未结束" if len(months) == 1 else "本年截至今日")
     if result["missingAnimals"]:
@@ -197,7 +208,7 @@ def _details(sheets, records):
     return projects, issues
 
 
-def build_report(period, rows, arrivals, today, filters):
+def build_report(period, rows, arrivals, today, filters, *, include_charts=False):
     """Each input may be a one-pass iterator. Only the overview includes the comparison month."""
     calendars = _calendars(period, today)
     selected = {month: days for month, days in calendars.items() if month.startswith(period)}
@@ -239,6 +250,7 @@ def build_report(period, rows, arrivals, today, filters):
         "period": period,
         "asOf": selected[max(selected)][-1],
         "undatedReceipts": len(undated),
+        **({"charts": chart_data(active_sheets, selected, annual=len(period) == 4)} if include_charts else {}),
         "sections": sections(
             overview,
             rooms,
