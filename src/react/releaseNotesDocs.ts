@@ -4,6 +4,16 @@ import { ARCHIVED_RELEASE_NOTES } from "./releaseNotesArchive";
 
 const current: ReleaseNote[] = [
   {
+    version: "1.43.1",
+    build: "323",
+    releasedAt: "2026-12-18",
+    title: "笼卡打印",
+    items: [
+      "普通笼卡和 8014 临时笼卡在 A4 纸四边至少留出 6 mm，避免打印机裁掉边框和二维码。原标签纸的切线、间距和每页张数保持不变。",
+      "房间号按长度调整字号。品系、规格或多人电话换行后，如果表格超出卡片，只缩小这一张卡内的表格。打印时请选择 A4 纵向、实际大小（100%），关闭“适合页面”。",
+    ],
+  },
+  {
     version: "1.43.0",
     build: "322",
     releasedAt: "2026-12-15",
