@@ -76,7 +76,6 @@ describe("print templates", () => {
     expect(html).toContain("grid-template-columns:repeat(2,100mm)");
     expect(html).toContain("grid-auto-rows:40mm;gap:2mm");
     expect(html).toContain(".standard-card{position:relative;width:100mm;height:40mm");
-    expect(html).toContain("width:9.5mm");
     expect(html).toContain("width:19mm;height:19mm");
     expect(html).toContain('viewBox="0 0 23 23"');
     expect(html).toContain("5/5");
@@ -84,7 +83,7 @@ describe("print templates", () => {
     expect(html).not.toContain("保存后生成");
   });
 
-  it("reorders standard-card contact fields while preserving the lower grid dimensions", () => {
+  it("keeps contact fields above the recording rows, room and QR code", () => {
     const batch = {
       id: "batch-1",
       batchNo: "（Z2026013）2026110401",
@@ -124,22 +123,10 @@ describe("print templates", () => {
     expect(table.querySelector(".cycle")?.textContent).toBe("2026.11.4-2026.12.4");
     expect(table.querySelector(".room")?.textContent).toBe("8101");
     expect(table.querySelectorAll('[aria-label="笼卡二维码"]')).toHaveLength(1);
-    const columnWidths = Array.from(table.querySelectorAll("col"), (column) => Number.parseFloat(column.style.width));
-    const cellWidths = (row: HTMLTableRowElement) => {
-      let column = 0;
-      return Array.from(row.cells, (cell) => {
-        const width = columnWidths.slice(column, column + cell.colSpan).reduce((sum, value) => sum + value, 0);
-        column += cell.colSpan;
-        return width;
-      });
-    };
-    expect(rows.slice(0, 4).map(cellWidths)).toEqual(Array.from({ length: 4 }, () => [20, 30, 16, 34]));
-    expect(cellWidths(rows[4])).toEqual([14, 11, 25, 31, 19]);
-    expect(cellWidths(rows[5])).toEqual([14, 11, 25, 31]);
-    expect(rows.slice(6).map(cellWidths)).toEqual([
-      [14, 11, 25],
-      [14, 11, 25],
-    ]);
+    expect(Array.from(rows[4].cells, (cell) => cell.textContent)).toEqual(["日期", "数目变化", "饲养周期", "房间", ""]);
+    expect(table.querySelector<HTMLTableCellElement>(".qr-cell")!.rowSpan).toBe(4);
+    expect(table.querySelector<HTMLTableCellElement>(".room")!.rowSpan).toBe(3);
+    expect(rows.slice(6).map((row) => row.cells.length)).toEqual([3, 3]);
   });
 
   it("leaves absent standard-card contact and specification values blank without legacy fallbacks", () => {
@@ -281,9 +268,6 @@ describe("print templates", () => {
       ".temporary-card .temporary-batch .batch-iacuc-highlight{font-size:2.6mm;color:#b91c1c;font-weight:800}",
     );
     expect(html.match(/aria-label="笼卡二维码"/g)).toHaveLength(1);
-    expect(html).toContain(
-      '<table class="temporary-card-grid"><colgroup><col style="width:19mm"><col style="width:28mm"><col style="width:18mm">',
-    );
     expect(html).not.toContain("实验动物信息卡");
     expect(html).not.toContain("笼号");
     expect(html).toContain('class="temporary-strain" colspan="2"');

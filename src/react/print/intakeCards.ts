@@ -91,7 +91,23 @@ export function intakeCardsPrintHtml(batches: IntakePrintBatch[], options: Intak
     kind === "temporary"
       ? renderTemporaryCard
       : (item: IntakeCardPrintItem) => renderStandardCard(item, options.contactPhones);
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${title}</title><style>${printStyles()}</style></head><body>${pages.map((page) => `<div class="${sheetClass}">${page.map(render).join("")}</div>`).join("")}<script>window.addEventListener("load",()=>{window.focus();window.print()},{once:true})</script></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${title}</title><style>${printStyles()}</style></head><body>${pages.map((page) => `<div class="${sheetClass}">${page.map(render).join("")}</div>`).join("")}<script>
+window.addEventListener("load",()=>{
+  // A table can grow past its CSS height when several values wrap. Measure
+  // all cards before writing styles so full batches need only one layout.
+  const fits = Array.from(document.querySelectorAll(".sheet table"), table => {
+    const card = table.parentElement;
+    const style = getComputedStyle(card);
+    const height = card.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return { table, scale: height / table.getBoundingClientRect().height };
+  });
+  for (const { table, scale } of fits) {
+    if (scale < 0.999) table.style.transform = "scale(" + scale + ")";
+  }
+  window.focus();
+  window.print();
+},{once:true})
+</script></body></html>`;
 }
 
 export function openIntakeCardPrint(batches: IntakePrintBatch[], options: IntakeCardPrintOptions = {}) {
@@ -144,7 +160,10 @@ function renderStandardCard(
   const phone = blank ? "" : String(contactPhones?.[batch.id] || "");
   const phoneClass =
     splitPersonNames(owner).length > 1 || splitPersonNames(phone).length > 1 ? "value value-compact" : "value";
-  const roomStyle = /^\d{4}$/.test(String(batch.roomName || "")) ? ' style="font-size:12mm"' : "";
+  const room = blank ? "" : String(batch.roomName || "").trim();
+  // Allow for bold digits and full-width room names in the 26 mm text area.
+  const roomWidth = Array.from(room).reduce((sum, char) => sum + (/\d/.test(char) ? 0.62 : 1), 0);
+  const roomFont = Math.min(10.5, 26 / Math.max(1, roomWidth)).toFixed(2);
   const quantityRatio = blank ? "" : cardQuantityRatio(batch, card);
   const cycle = blank ? "" : formatRange(batch.intakeDate, batch.endDate);
   const cycleFont = cycle.length > 19 ? "2.1mm" : "2.32mm";
@@ -153,13 +172,13 @@ function renderStandardCard(
     : String(card?.qrId || "")
         .trim()
         .toUpperCase();
-  return `<section class="standard-card"><table><colgroup><col style="width:14mm"><col style="width:6mm"><col style="width:5mm"><col style="width:25mm"><col style="width:16mm"><col style="width:8mm"><col style="width:7mm"><col style="width:9.5mm"><col style="width:9.5mm"></colgroup>
-<tr style="height:4.86mm"><td class="label" colspan="2">批次号</td><td class="value value-compact standard-batch" style="line-height:.85" colspan="2">${blank ? "" : highlightBatchIacuc(batch.batchNo, batch.iacuc)}</td><td class="label">供应商</td><td class="value" colspan="4">${blank ? "" : escapeHtml(abbreviateSupplier(batch.supplier))}</td></tr>
-<tr style="height:4.86mm"><td class="label" colspan="2">项目负责人</td><td class="${standardPersonValueClass(pi)}" colspan="2">${escapeHtml(pi)}</td><td class="label">动物品系</td><td class="value" colspan="4">${blank ? "" : escapeHtml(batch.strainStandard || batch.strainRaw)}</td></tr>
-<tr style="height:4.86mm"><td class="label label-long" colspan="2">实验负责人/助手</td><td class="${standardPersonValueClass(owner)}" colspan="2">${escapeHtml(owner)}</td><td class="label">动物规格</td><td class="value" colspan="4">${blank ? "" : escapeHtml(batch.specification)}</td></tr>
-<tr style="height:4.86mm"><td class="label" colspan="2">联系电话</td><td class="${phoneClass}" colspan="2">${escapeHtml(phone)}</td><td class="label">接收日期</td><td class="value" colspan="4">${blank ? "" : escapeHtml(formatDate(batch.intakeDate))}</td></tr>
-<tr style="height:3.91mm"><td class="row-head">日期</td><td class="row-head" colspan="2">数目变化</td><td class="row-head">饲养周期</td><td class="row-head" colspan="3">房间</td><td class="qr-cell" colspan="2" rowspan="4">${qrId ? qrCodeSvg(qrId, "笼卡二维码", 1) : ""}</td></tr>
-<tr style="height:5.26mm"><td class="value">${blank ? "" : escapeHtml(formatDate(batch.intakeDate))}</td><td class="value quantity-ratio" style="font-size:2.32mm" colspan="2">${escapeHtml(quantityRatio)}</td><td class="cycle" style="font-size:${cycleFont}">${escapeHtml(cycle)}</td><td class="room"${roomStyle} colspan="3" rowspan="3">${blank ? "" : escapeHtml(batch.roomName)}</td></tr>
+  return `<section class="standard-card"><table><colgroup><col style="width:14mm"><col style="width:6mm"><col style="width:5mm"><col style="width:25mm"><col style="width:16mm"><col><col style="width:19.4mm"></colgroup>
+<tr><td class="label" colspan="2">批次号</td><td class="value value-compact standard-batch" style="line-height:.85" colspan="2">${blank ? "" : highlightBatchIacuc(batch.batchNo, batch.iacuc)}</td><td class="label">供应商</td><td class="value" colspan="2">${blank ? "" : escapeHtml(abbreviateSupplier(batch.supplier))}</td></tr>
+<tr><td class="label" colspan="2">项目负责人</td><td class="${standardPersonValueClass(pi)}" colspan="2">${escapeHtml(pi)}</td><td class="label">动物品系</td><td class="value" colspan="2">${blank ? "" : escapeHtml(batch.strainStandard || batch.strainRaw)}</td></tr>
+<tr><td class="label label-long" colspan="2">实验负责人/助手</td><td class="${standardPersonValueClass(owner)}" colspan="2">${escapeHtml(owner)}</td><td class="label">动物规格</td><td class="value" colspan="2">${blank ? "" : escapeHtml(batch.specification)}</td></tr>
+<tr><td class="label" colspan="2">联系电话</td><td class="${phoneClass}" colspan="2">${escapeHtml(phone)}</td><td class="label">接收日期</td><td class="value" colspan="2">${blank ? "" : escapeHtml(formatDate(batch.intakeDate))}</td></tr>
+<tr style="height:3.91mm"><td class="row-head">日期</td><td class="row-head" colspan="2">数目变化</td><td class="row-head">饲养周期</td><td class="row-head" colspan="2">房间</td><td class="qr-cell" rowspan="4">${qrId ? qrCodeSvg(qrId, "笼卡二维码", 1) : ""}</td></tr>
+<tr style="height:5.26mm"><td class="value">${blank ? "" : escapeHtml(formatDate(batch.intakeDate))}</td><td class="value quantity-ratio" style="font-size:2.32mm" colspan="2">${escapeHtml(quantityRatio)}</td><td class="cycle" style="font-size:${cycleFont}">${escapeHtml(cycle)}</td><td class="room" style="font-size:${roomFont}mm" colspan="2" rowspan="3">${escapeHtml(room)}</td></tr>
 <tr style="height:5.26mm"><td></td><td colspan="2"></td><td></td></tr><tr style="height:5.26mm"><td></td><td colspan="2"></td><td></td></tr></table></section>`;
 }
 
@@ -171,7 +190,7 @@ function renderTemporaryCard({ batch, card, blank }: IntakeCardPrintItem) {
     : String(card?.qrId || "")
         .trim()
         .toUpperCase();
-  return `<section class="temporary-card"><table class="temporary-card-grid"><colgroup><col style="width:19mm"><col style="width:28mm"><col style="width:18mm"></colgroup>
+  return `<section class="temporary-card"><table class="temporary-card-grid"><colgroup><col style="width:19mm"><col><col style="width:18mm"></colgroup>
 <tr class="temporary-owner-row"><th>实验负责人</th><td class="${temporaryTextClass("temporary-owner", owner, 20)}">${blank ? "" : escapeHtml(owner)}</td><td class="temporary-qr-cell" rowspan="2">${qrId ? qrCodeSvg(qrId, "笼卡二维码", 1) : ""}</td></tr>
 <tr class="temporary-pi-row"><th>项目负责人</th><td>${blank ? "" : escapeHtml(formatPersonNames(batch.pi))}</td></tr>
 <tr><th>批次编号</th><td class="temporary-batch" colspan="2">${blank ? "" : highlightBatchIacuc(batch.batchNo, batch.iacuc)}</td></tr>
@@ -241,10 +260,17 @@ function printStyles() {
   return `:root{color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;background:#fff;font-family:"Source Han Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;color:#0f172a}
-.sheet{width:210mm;height:297mm;display:grid;align-content:start;justify-content:center;break-after:page;page-break-after:always}
+/* Keep the die-cut grid fixed. Allow 0.35 mm for print pixel rounding beyond the 6 mm margin. */
+.sheet{--safe-edge:6.35mm;width:210mm;height:297mm;display:grid;align-content:start;justify-content:center;break-after:page;page-break-after:always}
 .sheet:last-child{break-after:auto;page-break-after:auto}
+.sheet table{transform-origin:top center}
 .standard-sheet{padding:2.5mm 4mm;grid-template-columns:repeat(2,100mm);grid-auto-rows:40mm;gap:2mm}
 .standard-card{position:relative;width:100mm;height:40mm;border:0;overflow:hidden;background:#fff}
+.standard-card:nth-child(odd){padding-left:calc(var(--safe-edge) - 4mm)}
+.standard-card:nth-child(even){padding-right:calc(var(--safe-edge) - 4mm)}
+.standard-card:nth-child(-n+2){padding-top:calc(var(--safe-edge) - 2.5mm)}
+.standard-card:nth-child(n+13){padding-bottom:calc(var(--safe-edge) - 2.5mm)}
+.standard-card:nth-child(n+3):nth-child(-n+12) tr:nth-child(-n+4){height:4.86mm}
 .standard-card table{width:100%;height:100%;border-collapse:separate;border-spacing:0;border-top:.32mm solid #111827;border-left:.32mm solid #111827;table-layout:fixed}
 .standard-card td{border:0;border-right:.32mm solid #111827;border-bottom:.32mm solid #111827;padding:.12mm .55mm;vertical-align:middle;font-size:2.45mm;line-height:1;word-break:break-word;overflow:hidden}
 .standard-card .label{font-size:2.35mm;font-weight:800;color:#111827;white-space:nowrap}
@@ -255,13 +281,15 @@ body{margin:0;background:#fff;font-family:"Source Han Sans SC","Noto Sans CJK SC
 .standard-card .standard-batch{font-size:1.85mm}
 .standard-card .standard-batch .batch-iacuc-highlight{font-size:2.4mm}
 .standard-card .row-head{text-align:center;font-weight:800;font-size:2.35mm;white-space:nowrap}
-.standard-card .room{text-align:center;color:#7f0000;font-size:9.25mm;font-weight:900}
+.standard-card .room{text-align:center;color:#7f0000;white-space:nowrap;font-weight:900}
 .standard-card .cycle{font-size:1.86mm;font-weight:800;text-align:center;letter-spacing:-.06mm;white-space:nowrap}
 .standard-card .quantity-ratio{font-size:2.18mm;font-weight:700;white-space:nowrap}
 .standard-card .qr-cell{padding:0}
 .standard-card .qr-cell svg{display:block;width:19mm;height:19mm;margin:0 auto}
 .temporary-sheet{padding:7mm 5.5mm;grid-template-columns:repeat(3,65mm);grid-auto-rows:55mm;gap:2mm}
 .temporary-card{width:65mm;height:55mm;overflow:visible;background:#fff}
+.temporary-card:nth-child(3n+1){padding-left:calc(var(--safe-edge) - 5.5mm)}
+.temporary-card:nth-child(3n){padding-right:calc(var(--safe-edge) - 5.5mm)}
 .temporary-card .temporary-card-grid{width:100%;height:54.6mm;border-collapse:collapse;table-layout:fixed;border:.3mm solid #111}
 .temporary-card th,.temporary-card td{height:7.32mm;border:.25mm solid #111;padding:.35mm .6mm;text-align:center;vertical-align:middle;overflow:hidden;word-break:break-word;font-size:2.5mm;line-height:1.08}
 .temporary-card th{font-size:2.55mm;font-weight:800;white-space:nowrap}
