@@ -9,6 +9,7 @@ from server_app.domains.intake.ai_parse import ai_parse_intake_images, ai_parse_
 from server_app.domains.intake.recognition_images import read_image
 from server_app.domains.intake.recognition_jobs import JOBS
 from server_app.domains.intake.recognition_uploads import UPLOADS, RecognitionBusy, UploadExpired, request_images
+from server_app.shared import clean_text
 from server_app.web import JsonResponse
 from server_app.web.multipart import parse_multipart_files
 from server_app.web.router import HANDLED
@@ -44,25 +45,29 @@ def intake_ai_parse_handler(handler, _params):
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
+    has_images = body.get("images", []) != [] or body.get("imageRefs", []) != []
+    raw = str(body.get("rawMessage") or "")
+    rooms = body.get("roomNames") or []
+
     def recognize():
-        if ("images" in body and body["images"] != []) or ("imageRefs" in body and body["imageRefs"] != []):
+        if has_images:
             images = request_images(body, user["id"])
-            parsed, usage, evidence = ai_parse_intake_images(
-                str(body.get("rawMessage") or ""), body.get("roomNames") or [], images, decoded=True
-            )
+            parsed, usage, evidence = ai_parse_intake_images(raw, rooms, images, decoded=True)
             return {"item": parsed, "usage": usage, "recognition": evidence}
         # Validate even empty reference collections rather than silently accepting malformed input.
         if "imageRefs" in body:
             request_images(body, user["id"])
-        parsed, usage = ai_parse_intake_message(
-            str(body.get("rawMessage") or ""),
-            [str(name) for name in (body.get("roomNames") or [])],
-        )
+        parsed, usage = ai_parse_intake_message(raw, [str(name) for name in rooms])
         return {"item": parsed, "usage": usage}
 
     try:
         # Only running requests are merged; an explicit retry after completion always calls AI again.
-        key = hashlib.sha256(json.dumps([user["id"], body], sort_keys=True).encode()).hexdigest()
+        # Match text normalization and sorting in the actual model prompt.
+        # Image order, filename, references and validation inputs remain exact.
+        inputs = body if has_images else [clean_text(raw), sorted(str(name) for name in rooms)]
+        key = hashlib.sha256(
+            json.dumps([user["id"], inputs], sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
         result = JOBS.run(key, recognize)
     except UploadExpired as exc:
         return JsonResponse({"error": str(exc), "code": "INTAKE_UPLOAD_EXPIRED"}, HTTPStatus.GONE)

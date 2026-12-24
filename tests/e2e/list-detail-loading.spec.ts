@@ -134,7 +134,7 @@ test("technical service list uses summary and detail is loaded on demand", async
   const preview = page.getByRole("dialog", { name: "技术服务明细预览" });
   await expect(preview).toBeVisible();
   await expect.poll(() => detailCount).toBe(1);
-  await preview.getByRole("button", { name: "关闭", exact: true }).click();
+  await preview.locator(".ant-modal-footer").getByRole("button", { name: "关闭", exact: true }).click();
   await delayed?.fulfill({ json: { item: detail } }).catch(() => undefined);
   await expect(preview).toBeHidden();
   await row.getByRole("button", { name: "编辑", exact: true }).click();

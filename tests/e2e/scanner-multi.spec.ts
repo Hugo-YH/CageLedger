@@ -293,7 +293,7 @@ test.describe("touch multi-code selection", () => {
     expect(requests).toBe(0);
     const number = await selectedNumber(page, "CD34");
     await page.getByRole("button", { name: `选择二维码 ${number}`, exact: true }).tap();
-    await expect(page.getByLabel("笼卡识别码")).toHaveValue("CD34");
+    await expect(page.getByLabel("笼卡识别码", { exact: true })).toHaveValue("CD34");
     await expect(page.locator(".scanner-result-card")).toContainText("触屏选择结果");
     expect(requests).toBe(1);
     await page.getByRole("button", { name: "重新选择二维码", exact: true }).tap();

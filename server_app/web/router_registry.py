@@ -1,5 +1,6 @@
 """API assembly: namespace delegates, lightweight system routes, then domain actions."""
 
+import sqlite3
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlparse
 
@@ -8,11 +9,11 @@ from server_app.db import connect_db
 from server_app.domains.administration import (
     acknowledge_release_announcement,
     acknowledge_release_announcements,
-    release_announcement_acknowledgements,
     release_announcement_status,
     system_info,
     user_from_token,
 )
+from server_app.domains.administration.auth import session_account
 from server_app.domains.husbandry.routes import handle as husbandry_handler
 from server_app.domains.reception.certificate_routes import handle as reception_certificate_handler
 from server_app.domains.reception.routes import prepare as prepare_reception
@@ -33,19 +34,33 @@ from server_app.web.intake_strain import intake_strain_standardize_handler
 from server_app.web.response import JsonResponse
 from server_app.web.route_registration import register_domain_routes
 from server_app.web.router import Router
+from server_app.web.server import account_database
 
 
 def current_session_response(handler, params):
-    include = parse_qs(urlparse(handler.path).query).get("include", [])
+    query = parse_qs(urlparse(handler.path).query)
+    include = query.get("include", [])
     if include in (["features"], ["workspace"]):
-        with connect_db() as conn:
+        with account_database(handler, connect_db) as conn:
             conn.execute("BEGIN")
             with log_stage("workspace", "account", component="auth", slow_only=True):
-                user = user_from_token(conn, handler.session_token())
+                history = None
+                if include == ["workspace"] and query.get("includeAnnouncements") == ["1"]:
+                    try:
+                        user, history = session_account(conn, handler.session_token(), include_announcements=True)
+                    except sqlite3.Error:
+                        # The independent announcement route can retry. An optional
+                        # projection must never prevent session renewal.
+                        user = user_from_token(conn, handler.session_token())
+                else:
+                    user = user_from_token(conn, handler.session_token())
             if not user:
                 return JsonResponse({"user": None}, HTTPStatus.UNAUTHORIZED)
             handler._actor_id = user["id"]
-            return JsonResponse(session_payload(conn, user, True, include_assistant=include == ["workspace"]))
+            payload = session_payload(conn, user, True, include_assistant=include == ["workspace"])
+            if history is not None:
+                payload["releaseAnnouncements"] = history
+            return JsonResponse(payload)
     user = handler.current_user()
     if not user:
         return JsonResponse({"user": None}, HTTPStatus.UNAUTHORIZED)
@@ -53,11 +68,11 @@ def current_session_response(handler, params):
 
 
 def get_release_announcement_status(handler, params):
-    user = handler.current_user()
-    if not user:
-        return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
-    handler._actor_id = user["id"]
-    with connect_db() as conn:
+    with account_database(handler, connect_db) as conn:
+        user = user_from_token(conn, handler.session_token())
+        if not user:
+            return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
+        handler._actor_id = user["id"]
         return JsonResponse(release_announcement_status(conn, user["id"], params["version"]))
 
 
@@ -71,13 +86,12 @@ def post_release_announcement_acknowledgement(handler, params):
 
 
 def get_release_announcement_acknowledgements(handler, _params):
-    with connect_db() as conn:
-        conn.execute("BEGIN")
-        user = user_from_token(conn, handler.session_token())
+    with account_database(handler, connect_db) as conn:
+        user, history = session_account(conn, handler.session_token(), include_announcements=True)
         if not user:
             return JsonResponse({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
         handler._actor_id = user["id"]
-        return JsonResponse(release_announcement_acknowledgements(conn, user["id"]))
+        return JsonResponse(history)
 
 
 def post_release_announcement_acknowledgements(handler, _params):

@@ -25,7 +25,7 @@ from server_app.domains.intake.recognition_images import ImageWriteSession
 from server_app.domains.intake.recognition_merge import confirmed_merge
 from server_app.domains.intake.recognition_reconciliation import append_round, confirmed_supplement, preview
 from server_app.domains.intake.recognition_uploads import acknowledge_saved_images, request_images
-from server_app.domains.intake.rules import CageCardQrAllocator, is_cage_card_qr_id
+from server_app.domains.intake.rules import CageCardQrAllocator, reservation_code
 from server_app.domains.intake.service import intake_receipt_total
 from server_app.domains.quarantine.workflow import intake_links
 from server_app.domains.reception.certificate_repository import registration_summaries
@@ -43,11 +43,12 @@ from server_app.repositories.entities import (
 from server_app.repositories.entities import (
     upsert_placement_task as upsert_placement_task_repository,
 )
+from server_app.repositories.intake_codes import CardReservations, refresh_codes
 from server_app.repositories.intake_transactions import (
     read_intake_batches_for_write,
     read_intake_context,
-    reserved_card_qr_ids,
 )
+from server_app.runtime_logging import log_stage
 from server_app.shared import as_int, clean_text, new_id
 from server_app.shared.concurrency import begin_write, require_current_version, require_exact_version
 
@@ -62,6 +63,16 @@ class IntakeCommandPorts:
     write_perf_summary: Callable[..., dict[str, Any]]
 
 
+def _save_stage(stage):
+    return log_stage("intake_save", stage, component="intake", slow_only=True)
+
+
+def _card_allocator(conn, exclude_batch_id):
+    with log_stage("intake_codes", "refresh", component="intake", slow_only=True):
+        refresh_codes(conn, reservation_code)
+    return CageCardQrAllocator(set(), reservations=CardReservations(conn, exclude_batch_id))
+
+
 def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports):
     started_at = time.perf_counter()
     status = HTTPStatus.OK
@@ -71,16 +82,19 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
         else []
     )
     with ImageWriteSession() as image_writer, connect_db() as conn:
-        image_writer.prepare(images)
-        begin_write(conn)
+        with _save_stage("prepare_images"):
+            image_writer.prepare(images)
+        with _save_stage("write_lock"):
+            begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
         normalized_payload = dict(payload)
         raw_item = dict(payload.get("item") if isinstance(payload.get("item"), dict) else payload)
         target_id = str(raw_item.get("id") or new_id(spec["id_prefix"])) if method == "POST" else item_id
         if method == "POST":
             raw_item["id"] = target_id
-        old_state = read_intake_context(conn, [target_id])
-        state = copy.deepcopy(old_state)
+        with _save_stage("related_records"):
+            old_state = read_intake_context(conn, [target_id])
+            state = copy.deepcopy(old_state)
         existing = next((entry for entry in old_state.get("intakeBatches", []) if entry.get("id") == item_id), None)
         if existing and tracks_arrivals(existing):
             raise ValueError("分次接收批次已关联历史笼卡，不能直接编辑或删除，请核对接收记录")
@@ -127,11 +141,11 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
         item = ports.normalize_entity_payload("intakeBatches", normalized_payload, item_id, method, spec["id_prefix"])
         item["updatedAt"] = updated_at
         if method == "POST":
-            ports.insert_entity(state, "intakeBatches", item, used_qr_ids=reserved_card_qr_ids(conn, item["id"]))
+            ports.insert_entity(state, "intakeBatches", item, card_allocator=_card_allocator(conn, item["id"]))
             status = HTTPStatus.CREATED
         elif method == "PUT":
             require_current_version(existing or {}, payload.get("expectedUpdatedAt"), "待接收批次")
-            ports.replace_entity(state, "intakeBatches", item_id, item, used_qr_ids=reserved_card_qr_ids(conn, item_id))
+            ports.replace_entity(state, "intakeBatches", item_id, item, card_allocator=_card_allocator(conn, item_id))
         elif method == "DELETE":
             item = ports.delete_entity(state, "intakeBatches", item_id)
         else:
@@ -189,7 +203,8 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
                 ]
                 if review := candidate["recognition"].get("review"):
                     candidate["recognition"]["review"] = {**review, "reminders": [*review["reminders"], warning]}
-        events = build_audit_events(actor, old_state, state, updated_at)
+        with _save_stage("audit_diff"):
+            events = build_audit_events(actor, old_state, state, updated_at)
         if merge_changes is not None:
             events.append(
                 audit_event(
@@ -235,7 +250,8 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
             saved_item = next(
                 (entry for entry in state.get("intakeBatches", []) if entry.get("id") == item.get("id")), item
             )
-            upsert_intake_batch_repository(conn, saved_item)
+            with _save_stage("persist_batch"):
+                upsert_intake_batch_repository(conn, saved_item)
             item = saved_item
             next_task_ids = {
                 task.get("id")
@@ -252,9 +268,11 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
             for task in state.get("placementTasks", []):
                 if task.get("sourceBatchId") == item.get("id"):
                     upsert_placement_task_repository(conn, task)
-        write_audit_events(conn, events)
-        conn.commit()
-        image_writer.committed = True
+        with _save_stage("audit_write"):
+            write_audit_events(conn, events)
+        with _save_stage("commit"):
+            conn.commit()
+            image_writer.committed = True
         if images:
             acknowledge_saved_images(payload, actor["id"])
 
@@ -586,9 +604,7 @@ def persist_intake_receipt_confirmations(body, actor, ports):
             raise ValueError("分次接收请填写本次实收只数")
         # One reservation set per transaction, including the earlier cards of all selected batches.
         if arrivals:
-            allocator = CageCardQrAllocator(
-                {clean_text(value).upper() for value in reserved_card_qr_ids(conn, None) if is_cage_card_qr_id(value)}
-            )
+            allocator = _card_allocator(conn, None)
         receipts = []
         for batch in batches:
             identity = batch["id"]

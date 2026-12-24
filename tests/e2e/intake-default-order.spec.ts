@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openNavigationEntry, test } from "./fixtures";
 
 function listResponse(page: Page, offset: number, sortDir?: string) {
   return page.waitForResponse((response) => {
@@ -20,11 +20,7 @@ test("undetermined intake dates stay first across pages, filters and refresh whi
   const health = await (await page.request.get("/api/health")).json();
   // Business fixtures are only written to the launcher's disposable E2E database.
   expect(health.database).toMatch(/cageledger-e2e-[^/]+\/cageledger\.sqlite$/);
-  expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).ok()).toBe(
-    true,
-  );
-  await page.goto("/app");
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   const prefix = `ORDER-${Date.now()}`;
   const supplier = `${prefix}-supplier`;
   const ids: string[] = [];

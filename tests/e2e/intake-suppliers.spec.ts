@@ -1,11 +1,8 @@
-import { expect, openIntakeEntry, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openIntakeEntry, test } from "./fixtures";
 
 test("local and AI supplier recognition share regional aliases without collapsing branches", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openAdminWorkspaceWithRooms(page);
   await openIntakeEntry(page);
   let supplier = "";
   await page.route("**/api/intake/ai-parse", (route) =>
@@ -22,7 +19,7 @@ test("local and AI supplier recognition share regional aliases without collapsin
   for (const [raw, shortName] of cases) {
     supplier = raw;
     await page.getByLabel("预约消息", { exact: true }).fill(`供应商：${raw}\n数量：10\n到货直接取材`);
-    await page.getByRole("button", { name: "本地识别", exact: true }).click();
+    await page.getByRole("button", { name: "本地识别", exact: true }).press("Enter");
     await expect(page.getByLabel("供应商", { exact: true })).toHaveValue(shortName);
     await page
       .getByRole("status")
@@ -31,7 +28,7 @@ test("local and AI supplier recognition share regional aliases without collapsin
       .click();
     await expect(page.getByRole("status").filter({ hasText: "预约消息已识别" })).toBeHidden();
     await page.getByLabel("供应商", { exact: true }).fill("待核对");
-    await page.getByRole("button", { name: "AI识别", exact: true }).click();
+    await page.getByRole("button", { name: "AI识别", exact: true }).press("Enter");
     await expect(page.getByLabel("供应商", { exact: true })).toHaveValue(shortName);
     await page
       .getByRole("status")

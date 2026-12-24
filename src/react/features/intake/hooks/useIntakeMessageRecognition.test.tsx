@@ -88,6 +88,51 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+it("starts the single text IACUC lookup while AI is pending and reuses only a confirmed match", async () => {
+  const { result, draft, replaceDraft } = setup();
+  draft.rawMessage = "饲养需求批次号：（Z2025034）2025090302";
+  const inference = deferred<{ item: { iacuc: string; batchNo: string } }>();
+  vi.mocked(aiParseIntakeMessage).mockReturnValue(inference.promise);
+  const lookup = vi.spyOn(client, "ensureQueryData").mockResolvedValue({
+    items: [{ iacuc: "Z2025034", project: "同一个项目" }],
+  });
+  let pending!: Promise<void>;
+  act(() => {
+    pending = result.current.aiParseMessage();
+  });
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(replaceDraft).not.toHaveBeenCalled();
+  await act(async () => {
+    inference.resolve({ item: { iacuc: "Z2025034", batchNo: "（Z2025034）2025090302" } });
+    await pending;
+  });
+  expect(replaceDraft.mock.calls[0][0].project).toBe("同一个项目");
+  expect(lookup).toHaveBeenCalledOnce();
+});
+
+it("discards a speculative match if the AI returns a different project", async () => {
+  const { result, draft, replaceDraft } = setup();
+  draft.rawMessage = "（Z2025034）2025090302";
+  vi.mocked(aiParseIntakeMessage).mockResolvedValue({ item: { iacuc: "Z2025035", batchNo: "（Z2025035）2025090302" } });
+  const lookup = vi
+    .spyOn(client, "ensureQueryData")
+    .mockResolvedValueOnce({ items: [{ iacuc: "Z2025034", project: "原项目" }] })
+    .mockResolvedValueOnce({ items: [{ iacuc: "Z2025035", project: "核对项目" }] });
+  await act(() => result.current.aiParseMessage());
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(replaceDraft.mock.calls[0][0].project).toBe("核对项目");
+});
+
+it.each(["images", "mixed"])("does not start an early project lookup for %s", async (kind) => {
+  const { result, draft, recognition } = setup();
+  draft.rawMessage = "（Z2025034）2025090302";
+  if (kind === "mixed") draft.rawMessage += "、（Z2025035）2025090302";
+  else vi.mocked(recognition.snapshot).mockReturnValue([{ name: "核对.png", dataUrl: "data:image/png;base64,eA==" }]);
+  const lookup = vi.spyOn(client, "ensureQueryData");
+  await act(() => result.current.aiParseMessage());
+  expect(lookup).not.toHaveBeenCalled();
+});
+
 it("starts independent local lookups together and shares repeated clicks until the complete draft is ready", async () => {
   const strain = deferred<{ item: string }>();
   const project = deferred<{ items: { iacuc: string; project: string }[] }>();

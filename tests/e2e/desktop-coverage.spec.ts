@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test";
 import { SETTINGS_NAVIGATION_GROUPS } from "../../src/react/features/shell/workspaceNavigation";
 import { canOpenWorkspaceView, WORKSPACE_VIEW_MODULES, type WorkspaceView } from "../../src/react/state/workspaceViews";
-import { expect, openNavigationEntry, openSettlementNavigation, openSettingsView, test } from "./fixtures";
+import {
+  expect,
+  mockReleaseAnnouncements,
+  openNavigationEntry,
+  openSettlementNavigation,
+  openSettingsView,
+  test,
+} from "./fixtures";
 import { prepareCoverage } from "./mobileCoverageData";
 import { desktopCoverageProbe, measureDesktopList } from "./desktopCoverageProbe";
 
@@ -181,9 +188,7 @@ if (process.env.UI_DESKTOP_CAPTURE === "1") {
             await expect(page.locator('iframe[title="结算单预览"]')).toHaveCount(0);
           }
         }
-        await page.route("**/api/release-announcements", (route) =>
-          route.fulfill({ json: { acknowledgedVersions: [] } }),
-        );
+        await mockReleaseAnnouncements(page, []);
         await page.reload();
         await page.getByRole("button", { name: "我知道了", exact: true }).waitFor();
         await snap("release", "系统更新");

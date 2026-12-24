@@ -20,10 +20,10 @@ def prepare(image):
             return image, None
         if source.mode == "RGBA" and source.getchannel("A").getextrema() != (255, 255):
             return image, None
-        rgb = source.convert("RGB")
-        red, green, blue = rgb.split()
-        minimum = ImageChops.darker(ImageChops.darker(red, green), blue)
-        bounds = minimum.point(lambda value: 0 if value == 255 else 255).getbbox()
+        # For fully opaque inputs, inverted white is zero on *all* channels.
+        # Avoid converting, splitting and retaining several full-size planes.
+        with ImageChops.invert(source) as inverted:
+            bounds = inverted.getbbox(alpha_only=False)
         if not bounds:
             return image, None
         padding = max(32, round(min(width, height) * 0.02))

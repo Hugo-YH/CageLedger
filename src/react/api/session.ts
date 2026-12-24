@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import type { WorkspaceSessionResponse } from "../../contracts/administration";
 import type { SessionResponse, SessionUser } from "./contracts";
 import { ApiError, requestJson } from "./client";
 import { queryKeys } from "./queryKeys";
@@ -16,17 +17,27 @@ export function useSession(enabled = true) {
   return useQuery({
     queryKey: queryKeys.session,
     queryFn: async ({ signal }) => {
-      let session: SessionResponse;
+      const initial = client.getQueryData(queryKeys.session) === undefined;
+      let response: WorkspaceSessionResponse;
       try {
-        session = await requestJson<SessionResponse>("/api/auth/me?include=workspace", { signal });
+        const path = initial
+          ? "/api/auth/me?include=workspace&includeAnnouncements=1"
+          : "/api/auth/me?include=workspace";
+        response = await requestJson<WorkspaceSessionResponse>(path, { signal });
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 401) throw error;
-        session = { user: null };
+        response = { user: null };
       }
       signal.throwIfAborted();
+      const { releaseAnnouncements, ...session } = response;
       const previous = client.getQueryData<SessionResponse>(queryKeys.session);
       if (previous?.user && sessionScope(previous.user) !== sessionScope(session.user)) {
         clearAccountData(client);
+      }
+      if (initial && session.user && Array.isArray(releaseAnnouncements?.acknowledgedVersions)) {
+        const key = [...queryKeys.releaseAnnouncementHistory, session.user.id];
+        // Do not roll back a confirmation that completed while authentication was pending.
+        if (client.getQueryData(key) === undefined) client.setQueryData(key, releaseAnnouncements);
       }
       return session;
     },

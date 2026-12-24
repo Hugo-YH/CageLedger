@@ -52,6 +52,19 @@ class RecognitionCopyTests(unittest.TestCase):
                 self.assertIs(processed, original)
                 self.assertIsNone(facts)
 
+    def test_opaque_rgba_keeps_single_channel_near_white_marks(self):
+        original = screenshot("RGBA", (255, 255, 255, 255))
+        with Image.open(BytesIO(original.body)) as source:
+            source.putpixel((217, 169), (255, 254, 255, 255))
+            stream = BytesIO()
+            source.save(stream, format="PNG")
+            processed, facts = prepare(RecognitionImage(original.name, original.mime, stream.getvalue()))
+            self.assertIsNotNone(facts)
+            with Image.open(BytesIO(processed.body)) as copy:
+                rebuilt = Image.new("RGBA", source.size, "white")
+                rebuilt.paste(copy, facts["cropBox"][:2])
+                self.assertEqual(source.tobytes(), rebuilt.tobytes())
+
     def test_ai_uses_copy_while_evidence_and_saved_input_hashes_refer_to_original(self):
         original = screenshot()
         expected, _ = prepare(original)

@@ -33,6 +33,13 @@ class PerformanceIndexTests(unittest.TestCase):
                 plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql)]
                 self.assertTrue(any("idx_intake_batches_default_order" in step for step in plan), plan)
 
+            conn.execute("UPDATE intake_batches SET status='printed' WHERE id!='dated'")
+            pending = sql.replace("ORDER BY", "WHERE status != 'received' ORDER BY")
+            self.assertEqual([row[0] for row in conn.execute(pending)], ["null", "tie", "blank"])
+            plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + pending)]
+            self.assertTrue(any("idx_intake_pending_order" in step for step in plan), plan)
+            self.assertFalse(any("TEMP B-TREE" in step for step in plan), plan)
+
     def test_feeding_candidate_scope_index_preserves_first_match_and_separate_fee_types(self):
         with closing(sqlite3.connect(":memory:")) as conn:
             conn.row_factory = sqlite3.Row

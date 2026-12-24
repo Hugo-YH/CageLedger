@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, openBillingNavigation, test } from "./fixtures";
+import { ensureTestInfrastructure, expect, openAdminWorkspaceWithRooms, openBillingNavigation, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
@@ -149,12 +149,8 @@ test("selecting all settlement candidates fetches later pages concurrently witho
 test("settlement candidates merge a principal investigator's IACUC sheets", async ({ page }) => {
   // Include both real exports, the preview and the subsequent batch write in this test's budget.
   test.setTimeout(60_000);
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   for (const [index, id] of sheetIds.entries()) {
     const cageCount = index === 0 ? 6 : index === 1 ? 12 : 8;
@@ -193,6 +189,8 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   const monthFilter = page.locator(".table-filter-panel:visible");
   await monthFilter.getByRole("searchbox").fill(month);
   const monthOption = monthFilter.getByRole("checkbox", { name: new RegExp(`^${Number(month.slice(5))}月`) });
+  await expect(monthOption).toBeVisible();
+  await expect(monthFilter.locator(".ant-tree-treenode-motion")).toHaveCount(0);
   await monthOption.click();
   await expect(monthOption).toBeChecked();
   await monthFilter.getByRole("button", { name: "完成", exact: true }).click();
@@ -217,21 +215,29 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   await expect(row).toContainText("¥");
   await page.getByLabel("每页显示条数").click();
   await page.getByRole("option", { name: "5 条/页", exact: true }).click();
-  await page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true }).check();
+  await expect(page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ })).toHaveCount(5);
+  // This checkbox reflects all pages once the asynchronous selection is complete.
+  const selectAll = page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true });
+  await selectAll.click();
+  await expect(selectAll).toBeChecked();
   const bulkToolbar = page.getByRole("group", { name: "结算批量操作", exact: true });
   await expect(bulkToolbar.getByText(/^已选 \d+ 项：饲养费 \d+ 项、技术服务费 \d+ 项$/)).toBeVisible();
   await expect(bulkToolbar.getByRole("button", { name: "清空选择", exact: true })).toBeEnabled();
   await expect(bulkToolbar.getByRole("button", { name: "批量导出 PDF", exact: true })).toBeEnabled();
   await page.locator(".ant-pagination-next").click();
+  await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
+  await expect(settlementRegion).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ }).first()).toBeChecked();
   await page.locator(".ant-pagination-prev").click();
+  await expect(page.locator(".ant-pagination-item-active")).toHaveText("1");
   await page.getByLabel("每页显示条数").click();
   await page.getByRole("option", { name: "10 条/页", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true })).toBeChecked();
+  await expect(settlementRegion).toHaveAttribute("aria-busy", "false");
+  await expect(selectAll).toBeChecked();
   await page.getByRole("button", { name: "结算月份，点击切换排序", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true })).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true })).toBeChecked();
-  await page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true }).uncheck();
+  await expect(settlementRegion).toHaveAttribute("aria-busy", "false");
+  await expect(selectAll).toBeChecked();
+  await selectAll.uncheck();
   for (const checkbox of await page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ }).all()) {
     await expect(checkbox).not.toBeChecked();
   }
@@ -523,12 +529,8 @@ test("settlement preview header keeps long IACUC lists and actions clear of the 
 }, testInfo) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1098, height: 652 });
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   for (const [index, id] of overflowSheetIds.entries()) {
     await page.request.post("/api/quantity-sheets", {
@@ -636,7 +638,7 @@ test("settlement preview header keeps long IACUC lists and actions clear of the 
   await page.setViewportSize({ width: 390, height: 844 });
   const download = preview.getByRole("button", { name: "下载结算资料", exact: true });
   await download.press("Enter");
-  const menu = preview.getByRole("menu");
+  const menu = page.getByRole("menu", { name: "下载结算资料", exact: true });
   await expect(menu.getByRole("menuitem", { name: "饲养费核算汇总表（PDF）", exact: true })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: "纸质数量统计表附件", exact: true })).toBeDisabled();
   await expect(menu.getByRole("menuitem", { name: "打包下载（ZIP）", exact: true })).toBeDisabled();
@@ -652,12 +654,8 @@ test.afterEach(async ({ page }) => {
 });
 
 test("发起结算流程 generates the notification email template", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   await page.request.post("/api/quantity-sheets", {
     data: {
@@ -682,7 +680,6 @@ test("发起结算流程 generates the notification email template", async ({ pa
     },
   });
 
-  await page.reload();
   await openBillingNavigation(page);
   await page.getByRole("menuitem", { name: /结算列表/ }).click();
   await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();

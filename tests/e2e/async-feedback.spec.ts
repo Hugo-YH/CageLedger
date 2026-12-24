@@ -115,16 +115,13 @@ for (const recording of [false, true]) {
       const fields = dialog.locator(".workflow-reimbursement-fields");
       await fields.scrollIntoViewIfNeeded();
       for (const selector of [
-        ".ant-select",
+        viewport.width < 768 ? '[data-ui="mobile-field-trigger"][aria-label="经费本编号"]' : ".ant-select",
         "input.ant-input",
         ".ant-input-number",
         ".workflow-reimbursement-remove",
       ]) {
         const control = fields.locator(selector).first();
-        await expect(control).toHaveCSS(
-          "height",
-          viewport.width < 768 ? (selector === ".workflow-reimbursement-remove" ? "44px" : "40px") : "32px",
-        );
+        await expect(control).toHaveCSS("height", viewport.width < 768 ? "44px" : "32px");
         const box = await control.boundingBox();
         if (!box) throw new Error(`控件未显示: ${selector}`);
         expect(box.x).toBeGreaterThanOrEqual(0);

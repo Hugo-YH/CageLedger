@@ -20,6 +20,8 @@ async function openWorkflowMonth(page: Page, month: string) {
   const filter = page.locator(".table-filter-panel:visible");
   await filter.getByRole("searchbox").fill(month);
   const option = filter.getByRole("checkbox", { name: new RegExp(`^${Number(month.slice(5))}月`) });
+  await expect(option).toBeVisible();
+  await expect(filter.locator(".ant-tree-treenode-motion")).toHaveCount(0);
   if (!(await option.isChecked())) await option.click();
   await expect(option).toBeChecked();
   await filter.getByRole("button", { name: "完成", exact: true }).click();
@@ -127,14 +129,7 @@ test("房间管理员按账号撤回本人流程，按钮与接口权限一致�
   expect(initiated.ok()).toBeTruthy();
   const ownId = (await initiated.json()).workflow.id as string;
   await page.reload();
-  await openWorkflowCenter(page);
-  await page.getByRole("button", { name: "筛选结算月份", exact: true }).click();
-  const monthFilter = page.locator(".table-filter-panel:visible");
-  await monthFilter.getByRole("searchbox").fill(month);
-  const monthOption = monthFilter.getByRole("checkbox", { name: new RegExp(`^${Number(month.slice(5))}月`) });
-  await monthOption.click();
-  await expect(monthOption).toBeChecked();
-  await monthFilter.getByRole("button", { name: "完成", exact: true }).click();
+  await openWorkflowMonth(page, month);
   const ownWorkflow = page.getByRole("row").filter({ hasText: ownPi });
   const foreignWorkflow = page.getByRole("row").filter({ hasText: foreignPi });
   await expect(ownWorkflow).toBeVisible();
@@ -359,14 +354,7 @@ test("房间管理员可登记他人发起的结算流程，登记信息和台�
     data: { workflowId, toStatus: "statement_archived", registration: { signedStatementReturned: false } },
   });
   expect(invalid.status()).toBe(400);
-  await openWorkflowCenter(page);
-  await page.getByRole("button", { name: "筛选结算月份", exact: true }).click();
-  const monthFilter = page.locator(".table-filter-panel:visible");
-  await monthFilter.getByRole("searchbox").fill(month);
-  const monthOption = monthFilter.getByRole("checkbox", { name: new RegExp(`^${Number(month.slice(5))}月`) });
-  await monthOption.click();
-  await expect(monthOption).toBeChecked();
-  await monthFilter.getByRole("button", { name: "完成", exact: true }).click();
+  await openWorkflowMonth(page, month);
   const row = page.getByRole("row").filter({ hasText: pi });
   await expect(row).toBeVisible();
   await expect(row.getByRole("button", { name: "撤回", exact: true })).toHaveCount(0);

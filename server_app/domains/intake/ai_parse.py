@@ -17,7 +17,6 @@ from server_app.domains.intake.husbandry_period import (
     parse_husbandry_months,
 )
 from server_app.domains.intake.identifier_recognition import (
-    identifier_candidates,
     normalize_recognized_identifiers,
     recognized_identifiers,
 )
@@ -25,12 +24,13 @@ from server_app.domains.intake.recognition_image_copy import prepare as prepare_
 from server_app.domains.intake.recognition_images import decode_images
 from server_app.domains.intake.recognition_pipeline import normalize_image_recognition
 from server_app.domains.intake.strain_standard import abbreviate_supplier, standardize_strain
+from server_app.runtime_logging import log_stage
 from server_app.services.ai import deepseek_chat_json
 from server_app.shared import clean_text
 from server_app.shared.intake_identifiers import batch_identifiers_in_text, identifier_iacucs, normalize_intake_batch_no
 
 SYSTEM_RULES = """采购单号(C)与订单编号(DC)按编号本身分别提取，不被“订单号”等标题混淆，不互相覆盖，DC完整保留两位后缀。未知格式不截断、不猜测。同一预约可含多个采购单、订单和饲养需求，各字段保留全部编号以顿号分隔；不推断两两配对，不按编号数量乘动物数量。不同IACUC应分开预约。
-你是实验动物接收预约消息解析器。请从用户粘贴的预约接收文本中提取以下字段，并输出严格的 JSON 对象（不要输出 JSON 外的任何内容）：
+你是实验动物接收预约消息解析器。请提取以下字段，仅输出紧凑的 JSON 对象，不加缩进、说明或重复字段：
 {
   "purchaseOrderNo": "采购申请单号，如 C2026043035083",
   "orderNo": "完整订单编号，如 DC202604303508301，保留末尾两位，不与采购单号混写",
@@ -213,11 +213,11 @@ def ai_parse_intake_message(raw_message: str, room_names: list[str] | None = Non
     user_prompt = f"预约接收文本：\n{text}"
     if room_names:
         user_prompt += f"\n\n可选饲养房间号：{', '.join(sorted(room_names))}"
-    payload, usage = deepseek_chat_json(SYSTEM_RULES, user_prompt)
+    payload, usage = deepseek_chat_json(SYSTEM_RULES, user_prompt, fast_json=True)
     payload = dict(payload)
-    candidates = identifier_candidates(text)
-    if any(candidates.values()):
-        payload.update(recognized_identifiers(text))
+    identifiers = recognized_identifiers(text)
+    if any(identifiers.values()):
+        payload.update(identifiers)
     batches = batch_identifiers_in_text(text)
     if batches:
         payload["batchNo"] = "、".join(batches)
@@ -249,8 +249,7 @@ IMAGE_RULES = """
 "maleQuantity"、"femaleQuantity": 本次申请的雄雌只数，无依据则 null；
 "recognition": {"extractedText": "与预约有关的原文字段摘要", "warnings": ["需要人工核对的问题"],
  "fieldSources": {"字段名": "对应图片文件名及字段原文"}}；
-"imageSources": [{"imageIndex": 1, "purchaseOrderNo": "该图C采购单号", "orderNo": "该图完整DC订单编号", "batchNo": "该图批次号",
- "iacuc": "该图伦理号", "age": "该图规格/日龄"}]，每图各一项，缺失字段为空。
+"imageSources": 按下方分类结构每图各一项，保留各图的编号和规格原文。不要在其他位置重复输出逐图数组。
 必须区分伦理可申请总数/剩余数量、本批申请数量、采购明细数量、赠送、本次到货备注与后续到货备注。
 只提取这些事实及原文，不自行做赠送加法，不将备注合计再次加到明细数量，实际数量由系统本地计算。
 审核备注中的“饲养4周，8101，4笼”分别表示28天、房间8101、笼数4，不能把周龄当饲养周期。
@@ -310,17 +309,18 @@ def ai_parse_intake_images(raw_message, room_names, images, *, decoded=False):
         prompt += "\n可选饲养房间号：" + ", ".join(str(name) for name in room_names[:200])
     rules = SYSTEM_RULES.replace("当前年份 2026", f"当前年份 {date.today().year}") + IMAGE_RULES + SOURCE_RULES
     copies, processing = [], []
-    for index, image in enumerate(decoded_images):
-        prepared, facts = prepare_image_copy(image)
-        copies.append(prepared)
-        if facts is not None:
-            processing.append({"imageIndex": index + 1, **facts})
-    payload, usage = deepseek_chat_json(
-        rules, prompt, image_urls=[image.data_url for image in copies], model=DEEPSEEK_VISION_MODEL
-    )
+    with log_stage("intake_recognition", "prepare_images", component="intake", slow_only=True):
+        for index, image in enumerate(decoded_images):
+            prepared, facts = prepare_image_copy(image)
+            copies.append(prepared)
+            if facts is not None:
+                processing.append({"imageIndex": index + 1, **facts})
+        image_urls = [image.data_url for image in copies]
+    payload, usage = deepseek_chat_json(rules, prompt, image_urls=image_urls, model=DEEPSEEK_VISION_MODEL)
     if not payload:
         raise ValueError("图片未识别出预约字段，请更换清晰截图或补充文字后重试。")
-    item, evidence = normalize_image_recognition(payload, DEEPSEEK_VISION_MODEL, _normalize_payload)
+    with log_stage("intake_recognition", "normalize", component="intake", slow_only=True):
+        item, evidence = normalize_image_recognition(payload, DEEPSEEK_VISION_MODEL, _normalize_payload)
     evidence["inputImages"] = [
         {"name": image.name, "sha256": hashlib.sha256(image.body).hexdigest()} for image in decoded_images
     ]

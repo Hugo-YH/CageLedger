@@ -46,10 +46,10 @@ def route_column_filter_options(handler, path):
     if not list_name or not column:
         handler.send_json({"error": "缺少 list 或 column 参数"}, 400)
         return True
-    if not handler.require_user():
-        return True
-    filters = handler.list_filters(default_limit=20, max_limit=10000)
     with connect_db() as conn:
+        if not handler.require_user(conn):
+            return True
+        filters = handler.list_filters(default_limit=20, max_limit=10000)
         if list_name == "quantity-sheets":
             handler.send_json(list_quantity_sheet_filter_options(conn, filters, filtered_where, column))
         elif list_name == "intake-batches":

@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 
 import {
   chooseCageRoom,
-  ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openSettlementNavigation,
   openIntakeEntry,
   openQuantityEntry,
@@ -75,8 +75,8 @@ test("sign in within the warm workspace budget", async ({ page }) => {
 });
 
 test("open intake, cages, and quantity entry", async ({ page }) => {
-  await openAuthenticatedWorkspace(page);
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
+  await expect(page.getByRole("heading", { name: workspaceTitle, exact: true })).toBeVisible();
   await openIntakeEntry(page);
   await expect(page.getByRole("heading", { name: "接收笼卡", exact: true, level: 2 })).toBeVisible();
   await page
@@ -123,7 +123,7 @@ test("open intake, cages, and quantity entry", async ({ page }) => {
   await expect(
     page.locator("#quantity-sheet-room").locator("xpath=ancestor::div[contains(@class, 'ant-select')][1]"),
   ).toContainText("8014");
-  await page.getByRole("switch", { name: "动物数量", exact: true }).click();
+  await page.getByRole("switch", { name: "动物数量", exact: true }).setChecked(true);
   await page.getByLabel("第 1 行增加", { exact: true }).fill("10");
   await page.getByRole("combobox", { name: "第 1 行增加类型", exact: true }).click();
   await page.getByRole("option", { name: "购入", exact: true }).click();

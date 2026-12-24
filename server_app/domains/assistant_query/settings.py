@@ -98,6 +98,10 @@ def _unique_fields(pairs):
 
 def _read_policy(conn):
     row = conn.execute("SELECT settings_json, updated_at FROM assistant_settings WHERE id = 'default'").fetchone()
+    return _decode_policy(row)
+
+
+def _decode_policy(row):
     if row is None:
         return {
             "enabled": True,
@@ -133,8 +137,18 @@ def _restricted(item, account):
 
 
 def read_access(conn, actor):
-    account = _current_account(conn, actor)
-    item = _read_policy(conn)
+    require_account(actor)
+    # Fetch the current active role and its policy in one read. A missing
+    # default row and an invalid stored policy have different meanings.
+    account = conn.execute(
+        """SELECT u.id,u.role,s.id AS policy_id,s.settings_json,s.updated_at
+           FROM users u LEFT JOIN assistant_settings s ON s.id='default'
+           WHERE u.id=? AND u.active=1""",
+        (actor["id"],),
+    ).fetchone()
+    if account is None:
+        raise PermissionError(ACCOUNT_REQUIRED)
+    item = _decode_policy(account if account["policy_id"] is not None else None)
     return {"canUse": _can_use(item, account), "dataScope": "authorized" if _restricted(item, account) else "all"}
 
 

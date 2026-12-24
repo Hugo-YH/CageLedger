@@ -97,6 +97,7 @@ from server_app.web.pdf_exports import (
     invalidate_all_pdf_cache,
 )
 from server_app.web.ports import app_ports
+from server_app.web.server import account_database
 
 
 def _session_cookie(value, expires):
@@ -124,7 +125,7 @@ class WorkflowActionsMixin:
                 {"Retry-After": str(retry_after)},
             )
             return
-        with connect_db() as conn:
+        with account_database(self, connect_db) as conn:
             with log_stage("login", "authenticate", component="auth", slow_only=True):
                 user = authenticate(conn, username, password)
             if not user:

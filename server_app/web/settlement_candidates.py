@@ -12,16 +12,16 @@ from server_app.web.ports import app_ports
 def handle(handler, method, path):
     if method != "GET" or path not in ("/api/settlement-candidates", "/api/settlement-candidates/filter-options"):
         return False
-    actor = handler.require_user()
-    if not actor:
-        return True
     try:
-        filters = handler.list_filters(default_limit=10, max_limit=100)
-        query = parse_qs(urlparse(handler.path).query)
-        raw = query.get("columnFilters", [""])[0]
-        if raw:
-            filters["columnFilters"] = columns({"columnFilters": raw}, COLUMNS)
         with connect_db() as conn:
+            actor = handler.require_user(conn)
+            if not actor:
+                return True
+            filters = handler.list_filters(default_limit=10, max_limit=100)
+            query = parse_qs(urlparse(handler.path).query)
+            raw = query.get("columnFilters", [""])[0]
+            if raw:
+                filters["columnFilters"] = columns({"columnFilters": raw}, COLUMNS)
 
             def calculate(month, pi):
                 return app_ports().generate_billing_statement_by_pi(

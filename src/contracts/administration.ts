@@ -1,4 +1,4 @@
-import type { SessionUser } from "./session";
+import type { SessionResponse, SessionUser } from "./session";
 
 export interface IacucIndexItem {
   iacuc: string;
@@ -62,6 +62,10 @@ export interface ReleaseAnnouncementStatus {
 
 export interface ReleaseAnnouncementHistory {
   acknowledgedVersions: string[];
+}
+
+export interface WorkspaceSessionResponse extends SessionResponse {
+  releaseAnnouncements?: ReleaseAnnouncementHistory;
 }
 
 export interface SystemLatencyMetrics {

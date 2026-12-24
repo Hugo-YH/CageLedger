@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, useRealReleaseAnnouncements } from "./fixtures";
 import { SYSTEM_RELEASE_NOTES } from "../../src/react/releaseNotes";
 import type { Page, Route } from "@playwright/test";
 import { unreadReleaseNotes } from "../../src/react/features/shell/releaseAnnouncementModel";
@@ -6,8 +6,11 @@ import { APP_VERSION } from "../../src/react/version";
 
 const CURRENT_RELEASE_NOTE = SYSTEM_RELEASE_NOTES.find((note) => note.version === APP_VERSION)!;
 
+test.beforeEach(async ({ page }) => {
+  await useRealReleaseAnnouncements(page);
+});
+
 test("ignores a previous account's delayed announcement response after switching accounts", async ({ page }) => {
-  await page.unroute("**/api/release-announcements**");
   const suffix = Date.now();
   const previous = `release-old-${suffix}`;
   const current = `release-read-${suffix}`;
@@ -62,7 +65,6 @@ test("shows each release once for the signed-in account and supports keyboard di
   page,
   browser,
 }, testInfo) => {
-  await page.unroute("**/api/release-announcements**");
   const username = `release-note-${Date.now()}`;
 
   await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
@@ -132,9 +134,18 @@ test("shows each release once for the signed-in account and supports keyboard di
   await acknowledgement;
   await expect(dialog).toBeHidden();
 
+  const historyRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/release-announcements") historyRequests.push(request.url());
+  });
+  const restored = page.waitForResponse((response) =>
+    response.url().endsWith("/api/auth/me?include=workspace&includeAnnouncements=1"),
+  );
   await page.reload();
+  expect((await (await restored).json()).releaseAnnouncements).toEqual({ acknowledgedVersions: [APP_VERSION] });
   await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
   await expect(dialog).toBeHidden();
+  expect(historyRequests).toEqual([]);
 
   const status = await page.request.get("/api/release-announcements");
   expect(await status.json()).toEqual({ acknowledgedVersions: [APP_VERSION] });
@@ -156,7 +167,6 @@ test("shows each release once for the signed-in account and supports keyboard di
 });
 
 async function loginWithBaseline(page: Page, baseline: string) {
-  await page.unroute("**/api/release-announcements**");
   const username = `missed-release-${Date.now()}`;
   await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   const created = await page.request.post("/api/users", {
@@ -269,7 +279,10 @@ test("a long update list exposes every version, supports expansion, and opens th
   await expect(dialog.getByText(notes[0].items[0], { exact: true })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "我知道了", exact: true })).toBeInViewport();
   await testInfo.attach("missed-releases-long", { body: await page.screenshot(), contentType: "image/png" });
-  await dialog.getByRole("button", { name: "查看完整更新记录", exact: true }).click();
+  await Promise.all([
+    page.waitForURL(/\/docs\/releases\//, { waitUntil: "load" }),
+    dialog.getByRole("button", { name: "查看完整更新记录", exact: true }).click(),
+  ]);
   await expect(page).toHaveURL(/\/docs\/releases\//);
   await expect(page.getByRole("heading", { level: 1, name: /更新日志/ })).toBeVisible();
   const history = await (await page.request.get("/api/release-announcements")).json();

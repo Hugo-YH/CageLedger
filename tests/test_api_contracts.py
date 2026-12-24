@@ -317,6 +317,17 @@ class ApiContractTests(unittest.TestCase):
         _, persisted, _ = request_json(self.base_url, f"/api/release-announcements/{version}", opener=self.opener)
         self.assertEqual(persisted, acknowledged)
 
+        _, current, _ = request_json(self.base_url, "/api/release-announcements", opener=self.opener)
+        initial_path = "/api/auth/me?include=workspace&includeAnnouncements=1"
+        _, workspace, _ = request_json(self.base_url, initial_path, opener=self.opener)
+        self.assertEqual(workspace["releaseAnnouncements"], current)
+        self.assertIn(version, current["acknowledgedVersions"])
+        self.assertNotIn("versions", workspace["user"])
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            request_json(self.base_url, initial_path)
+        with error.exception as response:
+            self.assertEqual(response.code, 401)
+
         request_json(
             self.base_url,
             "/api/users",
@@ -339,6 +350,8 @@ class ApiContractTests(unittest.TestCase):
             opener=other_user,
         )
         _, other_status, _ = request_json(self.base_url, f"/api/release-announcements/{version}", opener=other_user)
+        _, other_workspace, _ = request_json(self.base_url, initial_path, opener=other_user)
+        self.assertEqual(other_workspace["releaseAnnouncements"], {"acknowledgedVersions": []})
         self.assertEqual(other_status, {"version": version, "acknowledged": False})
 
     def test_release_announcement_batch_acknowledgements_are_atomic_and_user_scoped(self):

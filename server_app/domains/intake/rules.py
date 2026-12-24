@@ -84,6 +84,13 @@ def decode_cage_card_sequence(qr_id):
     return (((number - CAGE_CARD_QR_OFFSET + CAGE_CARD_QR_CAPACITY) * CAGE_CARD_QR_INVERSE) % CAGE_CARD_QR_CAPACITY) + 1
 
 
+def reservation_code(value):
+    code = clean_text(value).upper()
+    if is_cage_card_qr_id(code):
+        return code, decode_cage_card_sequence(code)
+    return None
+
+
 def collect_cage_card_qr_ids(state, exclude_batch_id=""):
     used = set()
     excluded_task_ids = set()
@@ -119,9 +126,15 @@ def collect_cage_card_qr_ids(state, exclude_batch_id=""):
 class CageCardQrAllocator:
     """Request-local sequence cursor over the caller's current reservation set."""
 
-    def __init__(self, used_qr_ids):
+    def __init__(self, used_qr_ids, *, reservations=None):
         self.used_qr_ids = used_qr_ids
+        self.reservations = reservations
         self.next_sequence = None
+
+    def check_existing(self, cards):
+        if self.reservations is not None:
+            codes = {clean_text(card.get("qrId")).upper() for card in cards if isinstance(card, dict)}
+            self.used_qr_ids.update(self.reservations.matching(codes))
 
     def reserve(self, qr_id):
         self.used_qr_ids.add(qr_id)
@@ -130,14 +143,34 @@ class CageCardQrAllocator:
             if sequence:
                 self.next_sequence = max(self.next_sequence, sequence + 1)
 
-    def next(self):
-        # Existing cards can be retained without ever scanning the global set.
+    def _start(self):
         if self.next_sequence is None:
-            self.next_sequence = 1
+            self.next_sequence = 1 + (self.reservations.highest_sequence() if self.reservations else 0)
             for qr_id in self.used_qr_ids:
                 sequence = decode_cage_card_sequence(qr_id)
                 if sequence:
                     self.next_sequence = max(self.next_sequence, sequence + 1)
+
+    def _load_wraparound(self):
+        # Only a wrap can reuse a sequence below the highest occupied one.
+        if self.reservations is not None:
+            self.used_qr_ids.update(self.reservations.short_codes())
+            self.reservations = None
+
+    def has_capacity(self, count):
+        if count <= 0:
+            return True
+        self._start()
+        if self.next_sequence + count - 1 <= CAGE_CARD_QR_CAPACITY:
+            return True
+        self._load_wraparound()
+        used = sum(len(code) == CAGE_CARD_QR_LENGTH for code in self.used_qr_ids)
+        return count <= CAGE_CARD_QR_CAPACITY - used
+
+    def next(self):
+        self._start()
+        if self.next_sequence > CAGE_CARD_QR_CAPACITY:
+            self._load_wraparound()
         for _ in range(CAGE_CARD_QR_CAPACITY):
             candidate = encode_cage_card_sequence(self.next_sequence)
             self.next_sequence += 1

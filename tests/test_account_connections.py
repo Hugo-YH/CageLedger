@@ -1,0 +1,111 @@
+import sqlite3
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+from server_app import db
+from server_app.domains.administration.auth import hash_token, session_account, user_from_token
+from server_app.web.server import BoundedThreadingHTTPServer
+
+
+class AccountConnectionTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "isolated.sqlite"
+        self.enterContext(patch.object(db, "DB_PATH", self.path))
+        self.enterContext(patch.object(db, "ensure_database_ready"))
+        self.populate()
+        self.owner = db.AccountConnections()
+        self.addCleanup(self.owner.close)
+
+    def populate(self):
+        with db.connect_db() as conn:
+            conn.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE users(id TEXT PRIMARY KEY,username,display_name,phone,role,room_ids,
+                    billing_lock_allowed,active,updated_at);
+                INSERT INTO users VALUES ('a','first','First','','admin','[]',1,1,'now');
+                INSERT INTO users VALUES ('b','second','Second','','room_admin','["one"]',0,1,'now');
+                CREATE TABLE sessions(token_hash TEXT PRIMARY KEY,user_id,expires_at);
+                CREATE TABLE release_announcement_acknowledgements(user_id,version,PRIMARY KEY(user_id,version));
+                INSERT INTO release_announcement_acknowledgements VALUES('a','2'),('a','1'),('b','3');
+            """)
+            conn.executemany("INSERT INTO sessions VALUES(?,?,'2999-01-01')", [(hash_token(x), x) for x in ("a", "b")])
+
+    def test_reuse_revalidates_identity_policy_expiry_and_login_state(self):
+        with self.owner.borrow() as first:
+            first.execute("BEGIN")
+            actor, history = session_account(first, "a", include_announcements=True)
+            self.assertEqual(actor["role"], "admin")
+            self.assertEqual(history, {"acknowledgedVersions": ["1", "2"]})
+            with db.connect_db() as writer:
+                writer.execute("UPDATE users SET role='room_admin',room_ids='[\"new\"]' WHERE id='a'")
+                writer.execute("UPDATE sessions SET expires_at='2000-01-01' WHERE user_id='b'")
+            self.assertEqual(user_from_token(first, "a")["role"], "admin")
+        with self.owner.borrow() as again:
+            self.assertIs(first, again)
+            self.assertFalse(again.in_transaction)
+            self.assertEqual(user_from_token(again, "a")["roomIds"], ["new"])
+            self.assertIsNone(user_from_token(again, "b"))
+            self.assertEqual(session_account(again, "missing", include_announcements=True), (None, None))
+        with db.connect_db() as writer:
+            writer.execute("UPDATE users SET active=0 WHERE id='a'")
+            writer.execute("DELETE FROM sessions WHERE user_id='b'")
+        with self.owner.borrow() as again:
+            self.assertIsNone(user_from_token(again, "a"))
+            self.assertIsNone(user_from_token(again, "b"))
+
+    def test_concurrent_workers_do_not_share_a_transaction_and_only_one_idle_handle_survives(self):
+        def read():
+            with self.owner.borrow() as other:
+                actor, history = session_account(other, "b", include_announcements=True)
+                return other, actor["id"], history
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with self.owner.borrow() as first:
+                first.execute("DELETE FROM sessions")
+                borrowed, identity, history = pool.submit(read).result(timeout=3)
+                self.assertIsNot(first, borrowed)
+                self.assertEqual((identity, history), ("b", {"acknowledgedVersions": ["3"]}))
+            with self.assertRaises(sqlite3.ProgrammingError):
+                first.execute("SELECT 1")
+            with self.owner.borrow() as reused:
+                self.assertIs(reused, borrowed)
+                self.assertEqual(user_from_token(reused, "a")["id"], "a")
+        self.owner.close()
+        with self.assertRaises(sqlite3.ProgrammingError):
+            borrowed.execute("SELECT 1")
+
+    def test_exception_discards_connection_and_rolls_back_incomplete_login(self):
+        with self.assertRaisesRegex(RuntimeError, "audit failure"):
+            with self.owner.borrow() as failed:
+                failed.execute("INSERT INTO sessions VALUES(?,?,?)", (hash_token("bad"), "a", "2999"))
+                raise RuntimeError("audit failure")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            failed.execute("SELECT 1")
+        with self.owner.borrow() as clean:
+            self.assertIsNone(user_from_token(clean, "bad"))
+            self.assertFalse(clean.in_transaction)
+
+    def test_new_database_and_shutdown_discard_old_and_checked_out_handles(self):
+        with self.owner.borrow() as first:
+            self.assertIsNotNone(user_from_token(first, "a"))
+        with patch.object(db, "DB_PATH", self.path.with_name("other.sqlite")):
+            self.populate()
+            with db.connect_db() as writer:
+                writer.execute("DELETE FROM sessions")
+            with self.owner.borrow() as switched:
+                self.assertIsNot(switched, first)
+                self.assertIsNone(user_from_token(switched, "a"))
+            with self.assertRaises(sqlite3.ProgrammingError):
+                first.execute("SELECT 1")
+        server = BoundedThreadingHTTPServer(("127.0.0.1", 0), object)
+        self.addCleanup(server.server_close)
+        with server.account_connections.borrow() as busy:
+            server.server_close()
+            self.assertEqual(busy.execute("SELECT 1").fetchone()[0], 1)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            busy.execute("SELECT 1")

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { IntakeBatch } from "../../../../contracts/intake";
 import type { SessionUser } from "../../../../contracts/session";
 import { intakePeople } from "../../../../domain/intakePeople";
+import { parseIntakeBatchNumbers } from "../../../../domain/intakeIdentifiers";
 import {
   abbreviateSupplier,
   intakeBatchIacucs,
@@ -61,11 +62,14 @@ export function useIntakeMessageRecognition({
     return normalized;
   }
 
-  async function findProject(parsed: Partial<IntakeBatch>, normalized: IntakeBatch): Promise<ProjectMatch> {
+  function projectCode(parsed: Partial<IntakeBatch>, normalized: IntakeBatch) {
     const multipleIacucs = intakeBatchIacucs(normalized.batchNo).length > 1;
-    const normalizedCode = String(multipleIacucs ? "" : parsed.iacuc || "")
+    return String(multipleIacucs ? "" : parsed.iacuc || "")
       .trim()
       .toUpperCase();
+  }
+
+  async function findProject(normalizedCode: string): Promise<ProjectMatch> {
     if (normalizedCode) {
       const result = await queryClient.ensureQueryData({
         queryKey: queryKeys.iacucSearch(normalizedCode, 1),
@@ -84,11 +88,12 @@ export function useIntakeMessageRecognition({
   async function applyParsedMessage(
     parsed: Partial<IntakeBatch>,
     valid: () => boolean,
-    preloaded?: { match: ProjectMatch },
+    preloaded?: { code: string; match: Promise<ProjectMatch> },
   ) {
     const normalized = normalizeParsedMessage(parsed);
     const multipleIacucs = intakeBatchIacucs(normalized.batchNo).length > 1;
-    const match = preloaded ? preloaded.match : await findProject(parsed, normalized);
+    const code = projectCode(parsed, normalized);
+    const match = await (preloaded?.code === code ? preloaded.match : findProject(code));
     if (!valid()) return null;
     const isEditingSavedBatch = editing;
     const item = normalizeIntakeBatch(
@@ -132,15 +137,17 @@ export function useIntakeMessageRecognition({
     try {
       let parsed = parseIntakeMessage(draft.rawMessage, user.displayName, roomNames);
       const normalized = normalizeParsedMessage(parsed);
-      const [strain, match] = await Promise.all([
+      const code = projectCode(parsed, normalized);
+      const match = findProject(code);
+      const [strain] = await Promise.all([
         parsed.strainRaw && parsed.strainStandard === parsed.strainRaw
           ? standardizeIntakeStrain(parsed.strainRaw)
           : undefined,
-        findProject(parsed, normalized),
+        match,
       ]);
       if (!valid()) return;
       if (strain) parsed = { ...parsed, strainStandard: strain.item || parsed.strainStandard };
-      const info = await applyParsedMessage(parsed, valid, { match });
+      const info = await applyParsedMessage(parsed, valid, { code, match });
       if (!info) return;
       if (info.multipleIacucs) {
         const message = "已保留全部编号，但包含不同 IACUC，请按项目拆分预约后保存。";
@@ -184,6 +191,13 @@ export function useIntakeMessageRecognition({
     const valid = () => request.isCurrent() && isCurrentRequest() && startedRevision === revision.current;
     const images = recognition.snapshot();
     try {
+      // A complete text batch number identifies its IACUC before inference
+      // finishes. Images and ambiguous batches must wait for source review.
+      const codes = images.length ? [] : intakeBatchIacucs(parseIntakeBatchNumbers(draft.rawMessage).join("、"));
+      const preloaded = codes.length === 1 ? { code: codes[0], match: findProject(codes[0]) } : undefined;
+      // An unused lookup can reject before inference returns. If its code is
+      // confirmed, applyParsedMessage awaits the original promise and reports the error.
+      void preloaded?.match.catch(() => undefined);
       const response = await aiParseIntakeMessage(draft.rawMessage, roomNames, images, request.signal);
       if (!valid()) return;
       const evidence = response.recognition
@@ -192,6 +206,7 @@ export function useIntakeMessageRecognition({
       const info = await applyParsedMessage(
         { ...response.item, ...(evidence ? { recognition: evidence } : {}) },
         valid,
+        preloaded,
       );
       if (!info) return;
       if (info.multipleIacucs) {

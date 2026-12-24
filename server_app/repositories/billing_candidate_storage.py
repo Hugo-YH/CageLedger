@@ -2,8 +2,9 @@
 
 import json
 
-from .billing_candidate_groups import list_quantity_settlement_groups
+from .billing_candidate_groups import QUANTITY_SETTLEMENT_CALCULATION_VERSION, list_quantity_settlement_groups
 from .billing_candidate_queries import list_billing_candidate_snapshot_keys
+from .billing_read_indexes import OLD_CALCULATION_SQL
 
 
 def sync_billing_candidate_snapshot_registry(conn, source_type, now, *, groups=None):
@@ -127,25 +128,23 @@ def delete_billing_candidate_snapshot(conn, month, pi, source_type):
 
 
 def billing_candidate_snapshot_registry_needs_sync(conn, source_type, fingerprint_fragment=""):
-    row = conn.execute(
-        "SELECT source_fingerprint FROM billing_candidate_snapshots WHERE source_type = ? LIMIT 1",
-        (source_type,),
-    ).fetchone()
-    if row is None:
-        return True
     if not fingerprint_fragment:
-        return False
-    return (
-        conn.execute(
-            """
-            SELECT 1
-            FROM billing_candidate_snapshots
-            WHERE source_type = ? AND source_fingerprint NOT LIKE ?
-            LIMIT 1
-            """,
-            (source_type, f"%{fingerprint_fragment}%"),
+        return not conn.execute(
+            "SELECT 1 FROM billing_candidate_snapshots WHERE source_type=? LIMIT 1", (source_type,)
         ).fetchone()
-        is not None
+    # Only the fixed version can use the partial index. Ad-hoc fragments
+    # retain the original bound LIKE pattern and empty-registry behavior.
+    condition = OLD_CALCULATION_SQL
+    params = [source_type, source_type]
+    if fingerprint_fragment != QUANTITY_SETTLEMENT_CALCULATION_VERSION:
+        condition = "source_fingerprint NOT LIKE ?"
+        params.append(f"%{fingerprint_fragment}%")
+    return bool(
+        conn.execute(
+            f"""SELECT NOT EXISTS(SELECT 1 FROM billing_candidate_snapshots WHERE source_type=?)
+                OR EXISTS(SELECT 1 FROM billing_candidate_snapshots WHERE source_type=? AND {condition})""",
+            params,
+        ).fetchone()[0]
     )
 
 

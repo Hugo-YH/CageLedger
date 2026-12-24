@@ -1,8 +1,7 @@
 import { compatibilityCase } from "./compatibilityCases";
 import { randomUUID } from "node:crypto";
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { ensureTestInfrastructure, expect, mockReleaseAnnouncements, openNavigationEntry, test } from "./fixtures";
 import type { Page } from "@playwright/test";
-import { APP_VERSION } from "../../src/react/version";
 
 async function login(page: Page) {
   await page.goto("/app");
@@ -226,12 +225,7 @@ test("room administrator without assigned rooms can manage quarantine", async ({
   expect(created.ok()).toBe(true);
   const context = await browser.newContext();
   const regular = await context.newPage();
-  await regular.route("**/api/release-announcements**", (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ json: { acknowledgedVersions: [APP_VERSION] } });
-    }
-    return route.fallback();
-  });
+  await mockReleaseAnnouncements(regular);
   await regular.goto("/app");
   await regular.getByLabel("用户名", { exact: true }).fill(username);
   await regular.getByLabel("密码", { exact: true }).fill("Quarantine-test-123");

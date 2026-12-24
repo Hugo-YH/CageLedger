@@ -34,6 +34,7 @@ from server_app.persistence.assistant_settings import ensure_schema as ensure_as
 from server_app.persistence.base_schema import initialize_base_schema
 from server_app.persistence.data_quality import ensure_schema as ensure_data_quality_schema
 from server_app.persistence.indexes import create_performance_indexes
+from server_app.persistence.intake_codes import ensure_schema as ensure_intake_codes
 from server_app.persistence.intake_identifier_backfill import backfill_intake_identifiers
 from server_app.persistence.intake_identifier_groups import ensure_intake_identifier_groups
 from server_app.persistence.intake_identifiers import ensure_intake_identifier_schema
@@ -84,6 +85,7 @@ def initialize_schema(conn):
             SchemaStep("legacy-schema", initialize_legacy_schema),
             SchemaStep("intake-identifier-source-backfill", backfill_intake_identifiers),
             SchemaStep("intake-identifier-groups", ensure_intake_identifier_groups),
+            SchemaStep("intake-card-codes", ensure_intake_codes),
             SchemaStep("system-feature-settings", ensure_system_features),
             SchemaStep("assistant-settings", ensure_assistant_settings),
             SchemaStep("researcher-contacts", ensure_researchers_schema),

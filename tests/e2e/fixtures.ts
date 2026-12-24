@@ -6,20 +6,38 @@ import { isFirefoxScrollAdvisory, type BrowserConsoleRecord } from "../../src/te
 
 export { expect };
 
+const announcementRoute = "**/api/release-announcements**";
+const restoredSessionRoute = "**/api/auth/me?include=workspace&includeAnnouncements=1";
+
+export async function useRealReleaseAnnouncements(page: Page) {
+  await page.unroute(announcementRoute);
+  await page.unroute(restoredSessionRoute);
+}
+
+export async function mockReleaseAnnouncements(page: Page, acknowledgedVersions: string[] = [APP_VERSION]) {
+  await page.route(announcementRoute, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const version = route.request().url().split("/").at(-1) || "";
+    await route.fulfill({
+      json: { version, acknowledged: acknowledgedVersions.includes(version), acknowledgedVersions },
+    });
+  });
+  await page.route(restoredSessionRoute, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const session = await response.json();
+    if (session.releaseAnnouncements) session.releaseAnnouncements = { acknowledgedVersions };
+    await route.fulfill({ response, json: session });
+  });
+}
+
 export const test = base.extend({
   page: async ({ page, browserName }, runPage, testInfo) => {
     const runtimeErrors: string[] = [];
     const browserDiagnostics: BrowserConsoleRecord[] = [];
     const baseUrl = testInfo.project.use.baseURL;
     const appUrl = baseUrl ? new URL("/app", baseUrl).href : "";
-    await page.route("**/api/release-announcements**", async (route) => {
-      if (route.request().method() === "GET") {
-        const version = route.request().url().split("/").at(-1) || "";
-        await route.fulfill({ json: { version, acknowledged: true, acknowledgedVersions: [APP_VERSION] } });
-        return;
-      }
-      await route.fallback();
-    });
+    await mockReleaseAnnouncements(page);
     page.on("console", (message) => {
       if (message.type() !== "error" && message.type() !== "warning") return;
       const text = message.text();
@@ -46,6 +64,21 @@ export const test = base.extend({
 });
 
 export async function ensureTestInfrastructure(page: Page) {
+  await seedTestInfrastructure(page);
+  await page.reload();
+}
+
+/** Arrange rooms before the first workspace read in tests of signed-in business flows. */
+export async function openAdminWorkspaceWithRooms(page: Page) {
+  await expect(
+    await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
+  ).toBeOK();
+  await seedTestInfrastructure(page);
+  await page.goto("/app");
+  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+}
+
+async function seedTestInfrastructure(page: Page) {
   // Every create is idempotent at the API boundary. Running the full sequence
   // avoids observing another worker's partially-created room hierarchy.
   await page.request.post("/api/rooms", {
@@ -76,7 +109,6 @@ export async function ensureTestInfrastructure(page: Page) {
       data: { item: { id, rackId: "rack-e2e-8014-1", row: 1, col, status: "empty" } },
     });
   }
-  await page.reload();
 }
 
 export async function openSettingsView(page: Page, name: string) {

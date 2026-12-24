@@ -3,6 +3,7 @@
 import json
 
 from server_app.cache import cache_build_lock, cache_generation, cache_get, cache_key, cache_set
+from server_app.repositories.read_indexes import PENDING_INDEX, index_hint
 from server_app.runtime_logging import log_stage
 from server_app.shared.intake_batch_number import parse_intake_batch_number
 
@@ -63,15 +64,16 @@ def _page(conn, filters, order, build_where, database, key):
     where, params = build_where()
     clause = f" WHERE {where}" if where else ""
     with log_stage("intake_list", "count", component="intake"):
-        total = conn.execute(f"SELECT COUNT(*) FROM intake_batches{clause}", params).fetchone()[0]
+        hint = index_hint(conn, PENDING_INDEX) if where == "status != 'received'" else ""
+        total = conn.execute(f"SELECT COUNT(*) FROM intake_batches{hint}{clause}", params).fetchone()[0]
     # Apply ordering/pagination to scalar columns first. In particular, a temp
     # sort must not parse every batch's cards/recognition payload to show 20 rows.
     with log_stage("intake_list", "page", component="intake"):
         rows = conn.execute(
             "WITH page AS MATERIALIZED (SELECT rowid page_rowid FROM intake_batches"
-            f"{clause} ORDER BY {order} LIMIT ? OFFSET ?) "
+            f"{hint}{clause} ORDER BY {order} LIMIT ? OFFSET ?) "
             f"SELECT {projection('b.payload')} AS payload FROM page p "
-            "JOIN intake_batches b ON b.rowid=p.page_rowid "
+            "CROSS JOIN intake_batches b ON b.rowid=p.page_rowid "
             f"ORDER BY {order.replace('rowid', 'b.rowid')}",
             (*params, filters["limit"], filters["offset"]),
         ).fetchall()

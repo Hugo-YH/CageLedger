@@ -3,11 +3,14 @@
 import json
 import sqlite3
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
+from server_app import config, runtime_logging
 from server_app.domains.intake.rules import collect_cage_card_qr_ids, encode_cage_card_sequence, is_cage_card_qr_id
 from server_app.domains.state import intake_commands
 from server_app.domains.state.persistence import assemble_state
@@ -76,7 +79,14 @@ class IntakeTransactionScopeTests(unittest.TestCase):
         with self.connect() as conn:
             records = {
                 table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY rowid")]
-                for table in ("intake_batches", "placement_tasks", "occupancies", "intake_identifier_members")
+                for table in (
+                    "intake_batches",
+                    "placement_tasks",
+                    "occupancies",
+                    "intake_identifier_members",
+                    "intake_code_index",
+                    "intake_code_dirty",
+                )
             }
             audits = []
             for row in conn.execute("SELECT id FROM audit_events ORDER BY rowid"):
@@ -142,6 +152,59 @@ class IntakeTransactionScopeTests(unittest.TestCase):
         after = self.snapshot()[0]
         for table in ("placement_tasks", "occupancies"):
             self.assertEqual(before[table], after[table])
+
+    def test_concurrent_saves_recheck_the_last_commit_before_reserving_codes(self):
+        ready = Barrier(4)
+        requested = encode_cage_card_sequence(10)
+        before = self.counts()
+
+        def create(index):
+            item = fixtures.batch(f"parallel-{index}", roomName="a", cards=[{"qrId": requested}], finalCardCount=2)
+            ready.wait(timeout=5)
+            return self.save(item)["cards"]
+
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            codes = [card["qrId"] for cards in workers.map(create, range(4)) for card in cards]
+        self.assertCountEqual(codes, [encode_cage_card_sequence(value) for value in range(10, 18)])
+        self.assertEqual(self.counts(), (before[0] + 4, before[1] + 4))
+        with self.connect() as conn:
+            stored = reserved_card_qr_ids(conn, None)
+            self.assertTrue(all(stored.count(code) == 1 for code in codes))
+
+    def test_slow_save_stages_correlate_to_request_without_contents(self):
+        events = []
+
+        def record(event, **fields):
+            if event in {"intake_save_stage_completed", "intake_codes_stage_completed"}:
+                events.append((runtime_logging.capture_log_context(), fields))
+
+        with (
+            patch.object(config, "SLOW_DATABASE_THRESHOLD_MS", 0),
+            patch.object(runtime_logging, "emit_event", side_effect=record),
+            runtime_logging.log_context(requestId="probe"),
+        ):
+            self.save(
+                fixtures.batch("sample", roomName="a", cards=[{"qrId": encode_cage_card_sequence(6)}], finalCardCount=1)
+            )
+        self.assertEqual(
+            [context["stage"] for context, _ in events],
+            [
+                "prepare_images",
+                "write_lock",
+                "related_records",
+                "refresh",
+                "match",
+                "highest",
+                "audit_diff",
+                "persist_batch",
+                "audit_write",
+                "commit",
+            ],
+        )
+        for context, fields in events:
+            self.assertEqual(context["requestId"], "probe")
+            self.assertEqual(set(context), {"requestId", "component", "operation", "stage"})
+            self.assertEqual(set(fields), {"durationMs"})
 
     def test_task_room_permissions_and_active_task_block_are_preserved(self):
         target = self.target()

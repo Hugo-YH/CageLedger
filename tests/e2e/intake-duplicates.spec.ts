@@ -1,6 +1,7 @@
 import {
   ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openIntakeEntry,
   openNavigationEntry,
   selectAntOptionByKeyboard,
@@ -36,12 +37,7 @@ test("intake save requires an explicit confirmation for a duplicate batch and pr
     return payload.items.filter((item) => item.batchNo === batchNo).map((item) => item.id);
   };
 
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   expect(
     (
       await page.request.post("/api/intake-batches", {
@@ -83,7 +79,10 @@ test("intake save requires an explicit confirmation for a duplicate batch and pr
     const dialog = page.getByRole("dialog", { name: "核对已有预约", exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(batchNo);
-    await expect(dialog).toContainText("需求单号");
+    const comparison = dialog.getByRole("region", { name: "预约字段核对" });
+    await expect(comparison).toContainText(`PO-NEW-${suffix}`);
+    await comparison.getByRole("button", { name: /^显示全部字段/ }).click();
+    await expect(comparison.getByRole("row").filter({ hasText: "需求单号" })).toContainText(batchNo);
     await expect(dialog).not.toHaveClass(/ant-zoom-(appear|enter|leave)/);
     await page.screenshot({ path: testInfo.outputPath("intake-duplicate-batch.png"), animations: "disabled" });
 
@@ -121,11 +120,10 @@ test("intake save requires an explicit confirmation for a duplicate batch and pr
     await dialog.getByRole("button", { name: "确认为另一预约，另行保存", exact: true }).click();
     await expect(dialog.getByRole("alert").filter({ hasText: "重复记录已更新，请重新核对后确认保存。" })).toBeVisible();
     // The current review deliberately leaves multiple related records unselected.
-    await dialog
-      .locator(".ant-card")
-      .filter({ hasText: `PO-LATER-${suffix}` })
-      .getByRole("button", { name: "查看此预约", exact: true })
-      .click();
+    const picker = dialog.getByRole("combobox", { name: "选择核对预约", exact: true });
+    await expect(dialog.getByRole("button", { name: "编辑已保存的预约", exact: true })).toHaveCount(0);
+    await picker.click();
+    await page.getByText(`订单：未填写 · 采购：PO-LATER-${suffix}`, { exact: true }).click();
     await expect(
       dialog.getByRole("row").filter({ has: page.getByRole("cell", { name: "采购单号", exact: true }) }),
     ).toContainText(`PO-LATER-${suffix}`);

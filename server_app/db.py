@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .config import DB_PATH, SLOW_DATABASE_THRESHOLD_MS, SQLITE_CACHE_KIB, SQLITE_MMAP_BYTES
@@ -156,8 +157,12 @@ def configure_database(schema_initializer):
 
 def connect_db():
     ensure_database_ready()
+    return _open_connection()
+
+
+def _open_connection(*, check_same_thread=True):
     started = time.perf_counter()
-    conn = sqlite3.connect(DB_PATH, factory=ObservedConnection)
+    conn = sqlite3.connect(DB_PATH, factory=ObservedConnection, check_same_thread=check_same_thread)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
@@ -173,6 +178,53 @@ def connect_db():
     if elapsed_ms >= SLOW_DATABASE_THRESHOLD_MS:
         emit_event("performance_operation", operation="database.connect", durationMs=round(elapsed_ms, 1))
     return conn
+
+
+class AccountConnections:
+    """Per HTTP server, retain at most one idle handle for short account operations.
+
+    No authentication result is cached. A leased connection belongs to exactly
+    one worker. Concurrent requests open their own handle without queuing.
+    Callers finish all cursors here and explicitly commit any successful login.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._idle = None
+        self._closed = False
+
+    @contextmanager
+    def borrow(self):
+        ensure_database_ready()
+        info = DB_PATH.stat()
+        identity = (DB_PATH, info.st_dev, info.st_ino)
+        with self._lock:
+            idle, self._idle = self._idle, None
+        if idle is not None and idle[0] != identity:
+            idle[1].close()
+            idle = None
+        conn = idle[1] if idle is not None else _open_connection(check_same_thread=False)
+        try:
+            yield conn
+            # End read snapshots as well as any uncommitted writes. Never
+            # retain a transaction, a WAL reader, or a failed handle.
+            if conn.in_transaction:
+                conn.rollback()
+        except BaseException:
+            conn.close()
+            raise
+        with self._lock:
+            if not self._closed and self._idle is None:
+                self._idle = (identity, conn)
+                return
+        conn.close()
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            idle[1].close()
 
 
 def ensure_database_ready():

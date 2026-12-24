@@ -129,7 +129,7 @@ test("real tilted QR freezes, aligns independently of a slow lookup, and survive
   const camera = await installCamera(page);
   const observation = await observeCapture(page);
   await page.getByRole("button", { name: "启动摄像头", exact: true }).click();
-  await expect(page.getByLabel("笼卡识别码")).toHaveValue("AB12");
+  await expect(page.getByLabel("笼卡识别码", { exact: true })).toHaveValue("AB12");
   const stage = page.locator(".scanner-capture");
   await expect(stage).toHaveAttribute("data-phase", "aligned");
   await expect(page.getByLabel("笼卡信息正在加载")).toBeVisible();
@@ -267,7 +267,7 @@ test("changing motion preference during alignment settles without losing the det
   const snapshot = await page.locator(".scanner-qr-plane img").elementHandle();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator(".scanner-capture")).toHaveAttribute("data-phase", "aligned");
-  await expect(page.getByLabel("笼卡识别码")).toHaveValue("AB12");
+  await expect(page.getByLabel("笼卡识别码", { exact: true })).toHaveValue("AB12");
   expect(
     await page.locator(".scanner-qr-plane img").evaluate((element, previous) => element === previous, snapshot),
   ).toBe(true);

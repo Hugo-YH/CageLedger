@@ -1,4 +1,4 @@
-"""Domain-specific GET adapters; connection and permission boundaries unchanged."""
+"""Domain-specific GET adapters."""
 
 from http import HTTPStatus
 from urllib.parse import parse_qs, unquote, urlparse
@@ -48,10 +48,10 @@ class ReadStateActionsMixin:
         return
 
     def get_dashboard_overview(self, path):
-        user = self.require_user()
-        if not user:
-            return
         with connect_db() as conn:
+            user = self.require_user(conn)
+            if not user:
+                return
             query = parse_qs(urlparse(self.path).query)
             month = clean_text(query.get("month", [""])[0])
             if not month:
@@ -96,19 +96,16 @@ class ReadStateActionsMixin:
         return
 
     def get_intake_batches_filter_options(self, path):
-        if not self.require_user():
-            return
-        query = parse_qs(urlparse(self.path).query)
-        column = clean_text(query.get("column", [""])[0])
         with connect_db() as conn:
+            if not self.require_user(conn):
+                return
+            query = parse_qs(urlparse(self.path).query)
+            column = clean_text(query.get("column", [""])[0])
             self.send_json(list_intake_batch_filter_options(conn, self.list_filters(), filtered_where, column))
         return
 
     def get_entity_list(self, path):
-        user = self.require_user()
-        if not user:
-            return
-        self.send_entity_list(ENTITY_ENDPOINTS[path], user)
+        self.send_entity_list(ENTITY_ENDPOINTS[path])
         return
 
     def get_entity(self, path, endpoint, item_id):

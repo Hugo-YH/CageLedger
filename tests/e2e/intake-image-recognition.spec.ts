@@ -66,6 +66,12 @@ async function finish(route: Route, payload: unknown) {
   }
 }
 
+async function confirmDiscardDraft(page: Page) {
+  const discard = page.getByRole("button", { name: "放弃修改并离开", exact: true });
+  await discard.click();
+  await expect(discard).toBeHidden();
+}
+
 test("an approximate IACUC search result never supplies another project's responsible people", async ({ page }) => {
   await login(page);
   await page.route("**/api/iacuc-index?**", (route) =>
@@ -255,6 +261,10 @@ test("a late IACUC lookup cannot overwrite a new draft", async ({ page }) => {
   await login(page);
   let release = () => {};
   let started = () => {};
+  let completed = () => {};
+  const finished = new Promise<void>((resolve) => {
+    completed = resolve;
+  });
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -265,6 +275,7 @@ test("a late IACUC lookup cannot overwrite a new draft", async ({ page }) => {
     started();
     await gate;
     await finish(route, { items: [{ pi: "旧负责人", owner: "旧实验负责人" }] });
+    completed();
   });
   await page.route("**/api/intake/ai-parse", (route) =>
     finish(route, { item: aiItem("STALE-IACUC", "Z9999999"), recognition: evidence }),
@@ -273,7 +284,9 @@ test("a late IACUC lookup cannot overwrite a new draft", async ({ page }) => {
   await page.getByRole("button", { name: "AI识别" }).click();
   await waiting;
   await page.getByRole("button", { name: "新建批次", exact: true }).click();
+  await confirmDiscardDraft(page);
   release();
+  await finished;
   await expect(page.getByLabel("饲养需求批次编号", { exact: true })).not.toHaveValue("STALE-IACUC");
   await expect(page.getByLabel("项目负责人", { exact: true })).not.toHaveValue("旧负责人");
 });
@@ -417,8 +430,9 @@ test("closing the editor invalidates a pending recognition result", async ({ pag
       .getByRole("dialog", { name: "编辑待接收批次" })
       .getByRole("button", { name: "关闭", exact: true })
       .click();
-    release();
+    await confirmDiscardDraft(page);
     await expect(page.getByRole("dialog", { name: "编辑待接收批次" })).toBeHidden();
+    release();
     await page.locator("tr", { hasText: batchNo }).getByRole("button", { name: "编辑", exact: true }).click();
     await expect(page.getByLabel("饲养需求批次编号", { exact: true })).toHaveValue(batchNo);
   } finally {
@@ -452,7 +466,10 @@ for (const change of ["text", "new"] as const) {
     await page.getByRole("button", { name: "AI识别" }).click();
     await waiting;
     if (change === "text") await page.getByLabel("预约消息", { exact: true }).fill("修改后文字");
-    else await page.getByRole("button", { name: "新建批次", exact: true }).click();
+    else {
+      await page.getByRole("button", { name: "新建批次", exact: true }).click();
+      await confirmDiscardDraft(page);
+    }
     release();
     await finished;
     await expect(page.getByLabel("饲养需求批次编号", { exact: true })).not.toHaveValue("STALE-AI");
@@ -511,6 +528,7 @@ test("a delayed local strain lookup cannot overwrite a new draft", async ({ page
   await page.getByRole("button", { name: "本地识别" }).click();
   await waiting;
   await page.getByRole("button", { name: "新建批次", exact: true }).click();
+  await confirmDiscardDraft(page);
   release();
   await finished;
   await expect(page.getByLabel("饲养需求批次编号", { exact: true })).not.toHaveValue("LOCAL-STALE");

@@ -71,10 +71,10 @@ class ReadBillingActionsMixin:
         return
 
     def get_billing_workflows(self, path):
-        user = self.require_user()
-        if not user:
-            return
         with connect_db() as conn:
+            user = self.require_user(conn)
+            if not user:
+                return
             payload = app_ports().list_billing_workflows_page(conn, self.list_filters())
             self.send_json({**payload, "items": with_withdrawal_capabilities(conn, user, payload["items"])})
         return

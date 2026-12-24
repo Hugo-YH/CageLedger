@@ -2,10 +2,11 @@
 
 import json
 
-from server_app.cache import cache_generation, cache_get, cache_key, cache_set
+from server_app.cache import cache_build_lock, cache_generation, cache_get, cache_key, cache_set
 from server_app.repositories.workflow_sources import append_workflow_source_filter
 from server_app.shared import clean_text as clean_filter_text
 
+from .billing_read_indexes import TRACKING_INDEX, TRACKING_WHERE, has_invalid_workflows, workflow_field
 from .billing_workflow_projections import (
     billing_workflow_detail_row,
     billing_workflow_event_row,
@@ -13,6 +14,7 @@ from .billing_workflow_projections import (
     billing_workflow_version_row,
 )
 from .person_names import column_predicate, individual_mode, person_options, prepare_person_filters
+from .read_indexes import index_hint
 from .workflow_documents import checked_billing_version_payload
 
 
@@ -241,12 +243,30 @@ def list_billing_workflows_page(conn, filters, clean_text, workflow_status_finan
     cached = cache_get(key, connection=conn)
     if cached is not None:
         return cached
+    with cache_build_lock(key, conn):
+        cached = cache_get(key, connection=conn)
+        if cached is not None:
+            return cached
+        payload = _workflow_page(conn, filters, where, params, order_by)
+        return cache_set(key, payload, expected_generation=_cache_generation if not conn.in_transaction else -1)
+
+
+def _workflow_page(conn, filters, where, params, order_by):
     where_clause = f" WHERE {where}" if where else ""
-    total = conn.execute(f"SELECT COUNT(*) AS total FROM billing_workflows{where_clause}", tuple(params)).fetchone()[
-        "total"
-    ]
+    hint = index_hint(conn, TRACKING_INDEX) if where == TRACKING_WHERE else ""
+    total = conn.execute(f"SELECT COUNT(*) FROM billing_workflows{hint}{where_clause}", tuple(params)).fetchone()[0]
+    if filters.get("sortKey") == "totalAmount" and not has_invalid_workflows(conn):
+        order_by = order_by.replace("json_extract(payload, '$.totalAmount')", workflow_field("totalAmount"))
+    # Select the page before reading notes, attachment metadata and return
+    # fields. In particular, a non-indexed sort must not expand the entire list.
+    if order_by != "month DESC, rowid DESC":
+        hint = ""
     rows = conn.execute(
         f"""
+        WITH page AS MATERIALIZED (
+            SELECT rowid AS page_rowid FROM billing_workflows{hint}{where_clause}
+            ORDER BY {order_by} LIMIT ? OFFSET ?
+        )
         SELECT
             id,
             business_key,
@@ -286,13 +306,12 @@ def list_billing_workflows_page(conn, filters, clean_text, workflow_status_finan
             json_extract(payload, '$.reimbursementFormNote') AS reimbursement_form_note,
             json_extract(payload, '$.registeredBy') AS registered_by_json,
             json_extract(payload, '$.attachments') AS attachments_json
-        FROM billing_workflows{where_clause}
+        FROM page CROSS JOIN billing_workflows ON billing_workflows.rowid=page.page_rowid
         ORDER BY {order_by}
-        LIMIT ? OFFSET ?
         """,
         (*params, filters["limit"], filters["offset"]),
     ).fetchall()
-    payload = {
+    return {
         "items": [billing_workflow_list_row(row) for row in rows],
         "page": {
             "limit": filters["limit"],
@@ -301,7 +320,6 @@ def list_billing_workflows_page(conn, filters, clean_text, workflow_status_finan
             "hasMore": filters["offset"] + filters["limit"] < total,
         },
     }
-    return cache_set(key, payload, expected_generation=_cache_generation if conn.in_transaction is not True else -1)
 
 
 def _billing_workflow_order_by(filters):
@@ -389,13 +407,17 @@ def list_billing_workflow_filter_options(conn, filters, column):
         expression = expressions.get(column)
         if not expression:
             return []
+        # Corrupt legacy rows keep their old failure behavior. The guarded
+        # expression indexes may be used only when all rows are valid.
+        if column in ("pi", "manager") and not has_invalid_workflows(conn):
+            expression = workflow_field(column)
         limit = "" if column == "month" or individual_mode(filters, column) else "LIMIT 500"
         rows = conn.execute(
             f"""
             SELECT {expression} AS value, {expression} AS label, COUNT(*) AS count
             FROM billing_workflows
             {where_clause + " AND " if where_clause else "WHERE "}{expression} IS NOT NULL AND {expression} != ''
-            GROUP BY value, label
+            GROUP BY value
             ORDER BY value COLLATE NOCASE
             {limit}
             """,
@@ -429,7 +451,7 @@ def _billing_workflow_list_filter_where(filters, clean_text, workflow_status_fin
             params.append(status)
         else:
             # 核销工作台只展示已发起之后的阶段，已生成在按项目负责人结算处理。
-            clauses.append("workflow_status <> 'statement_generated'")
+            clauses.append(TRACKING_WHERE)
     append_workflow_source_filter(clauses, params, clean_text(filters.get("sourceType", "")))
     if clean_text(filters.get("iacuc", "")):
         clauses.append("iacuc = ?")

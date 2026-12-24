@@ -493,23 +493,29 @@ test("service pages use the billing workspace style across desktop and mobile la
         ).toEqual(billingToolbar);
       }
       if (name !== "录入技术服务明细") {
-        await expect(workspace.locator('[data-ui="data-table"]')).toBeVisible();
+        const mobile = width < 768;
+        await expect(
+          workspace.locator(mobile ? '[data-ui="mobile-record-list"]' : '[data-ui="data-table"]'),
+        ).toBeVisible();
         await expect(workspace.getByRole("navigation")).toBeVisible();
         const filterLabel = name === "结算列表" ? "结算月份" : "月份";
         const trigger = page.getByRole("button", { name: `筛选${filterLabel}`, exact: true });
         await trigger.focus();
         await page.keyboard.press("Enter");
-        const panel = page.getByRole("group", { name: `筛选${filterLabel}选项`, exact: true });
-        const popup = page.locator(".ant-popover").filter({ has: panel });
+        const panel = mobile
+          ? page.getByRole("dialog", { name: `筛选${filterLabel}`, exact: true })
+          : page.getByRole("group", { name: `筛选${filterLabel}选项`, exact: true });
+        const popup = mobile ? panel : page.locator(".ant-popover").filter({ has: panel });
         await expect(popup).toHaveCSS("opacity", "1");
-        await expect(panel.getByPlaceholder("搜索当前列")).toBeInViewport();
+        await expect(panel.getByPlaceholder(mobile ? `搜索${filterLabel}` : "搜索当前列")).toBeInViewport();
+        if (mobile) await expect(popup).toBeInViewport({ ratio: 1 });
         const rect = await popup.evaluate((element) => element.getBoundingClientRect().toJSON());
         expect(rect.left).toBeGreaterThanOrEqual(0);
         expect(rect.top).toBeGreaterThanOrEqual(0);
         expect(rect.right).toBeLessThanOrEqual(width + 1);
         expect(rect.bottom).toBeLessThanOrEqual(height + 1);
         await testInfo.attach(`${name}-funnel-${width}`, { body: await page.screenshot(), contentType: "image/png" });
-        await panel.getByRole("button", { name: "完成", exact: true }).click();
+        await panel.getByRole("button", { name: mobile ? "应用" : "完成", exact: true }).click();
         await expect(panel).toBeHidden();
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
@@ -544,7 +550,7 @@ test("service pages use the billing workspace style across desktop and mobile la
   const dialog = page.getByRole("dialog", { name: "技术服务明细预览", exact: true });
   await expect(dialog).toContainText("60.00");
   await expect(dialog.getByRole("button", { name: "保存技术服务明细" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.locator(".ant-modal-footer").getByRole("button", { name: "关闭", exact: true }).click();
 });
 
 test("service column funnels filter all pages, combine selections, clear and reset pagination", async ({
@@ -676,7 +682,8 @@ test("shared menu and settlement list keep same-PI feeding and service bills sep
       })
     ).json()
   ).statement.totalAmount as number;
-  await expect(feeding).toContainText(feedingAmount.toFixed(2));
+  const displayedAmount = feedingAmount.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  await expect(feeding.getByRole("cell", { name: `¥${displayedAmount}`, exact: true })).toBeVisible();
   await technical.getByRole("button", { name: /预览结算单/ }).click();
   await expect(page.frameLocator('iframe[title="结算单预览"]').getByText("服务日数：4 合计：300.00 元")).toBeVisible();
   await verifyCurrentPreviewPrint(page);

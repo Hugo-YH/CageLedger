@@ -47,6 +47,8 @@ TABLE_DISPOSITIONS: dict[str, str] = {
     "inspection_catalog_nodes": "inspection_catalog_nodes",
     "inspection_catalog_versions": "inspection_catalog_versions",
     "intake_batches": "intake_batches, cage_cards, intake_receipts, receptions",
+    "intake_code_dirty": "internal: changed card-code sources",
+    "intake_code_index": "internal: rebuildable card-code reservations",
     "intake_identifier_members": "intake_identifiers",
     "occupancies": "occupancies",
     "placement_tasks": "placement_tasks",

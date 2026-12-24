@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { cpus, release } from "node:os";
 import { resolve } from "node:path";
-import { expect, test, openNavigationEntry } from "./fixtures";
+import { expect, test, openNavigationEntry, useRealReleaseAnnouncements } from "./fixtures";
 import { prepareCoverage } from "./mobileCoverageData";
 import { settled } from "./desktopCoverageProbe";
 import { measureScroll } from "./mobileCoverageProbe";
@@ -41,7 +41,7 @@ if (mode && label)
     } else expect(doc).toContain("/@vite/");
     await prepareCoverage(page, "admin");
     if (!diagnostic) {
-      await page.unroute("**/api/release-announcements**");
+      await useRealReleaseAnnouncements(page);
       for (const v of new Set([APP_VERSION, build?.version ?? APP_VERSION]))
         await expect(await page.request.post("/api/release-announcements/" + v + "/acknowledge")).toBeOK();
     }

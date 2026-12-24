@@ -1,6 +1,7 @@
 import {
   ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openBillingNavigation,
   openIntakeEntry,
   openNavigationEntry,
@@ -62,7 +63,7 @@ test("intake workspace remains operable at the mobile breakpoint", async ({ page
   await page.getByRole("tab", { name: "更多", exact: true }).click();
   await page.locator(".ant-mobile-navigation-sheet").getByText("笼位管理", { exact: true }).last().click();
   await expect(page.getByRole("heading", { name: "笼位管理", exact: true, level: 2 })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "房间", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "房间", exact: true })).toBeVisible();
   await openQuantityEntry(page);
   await expect(page.getByRole("heading", { name: "录入数量统计表", exact: true, level: 2 })).toBeVisible();
   await expect(page.getByRole("button", { name: "保存统计表", exact: true })).toBeVisible();
@@ -191,12 +192,9 @@ test("marking a saved batch as printed keeps its server version", async ({ page 
   await page.setViewportSize({ width: 1163, height: 797 });
   const batchId = `batch-e2e-print-${Date.now()}`;
   const batchNo = `E2E-PRINT-${Date.now()}`;
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await page.request.post("/api/intake-batches", {
+  const created = await page.request.post("/api/intake-batches", {
     data: {
       item: {
         id: batchId,
@@ -219,7 +217,7 @@ test("marking a saved batch as printed keeps its server version", async ({ page 
       },
     },
   });
-  await ensureTestInfrastructure(page);
+  await expect(created).toBeOK();
   const intakeGroup = page.getByRole("button", { name: "笼卡管理", exact: true }).or(
     page
       .locator(".ant-main-menu")
@@ -273,14 +271,10 @@ test("intake printing blocks mixed layouts and uses the temporary page size", as
   const standardId = `batch-e2e-standard-print-${suffix}`;
   const temporaryBatchNo = `E2E-TEMPORARY-${suffix}`;
   const standardBatchNo = `E2E-STANDARD-${suffix}`;
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
   const health = await (await page.request.get("/api/health")).json();
   expect(health.database).toContain("cageledger-e2e-");
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
+  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
   await page.request.post("/api/rooms", {
     data: {
       item: {

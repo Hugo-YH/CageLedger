@@ -62,15 +62,18 @@ from server_app.web.pdf_exports import (
 )
 from server_app.web.ports import app_ports
 from server_app.web.request_body import parse_json_object
+from server_app.web.server import account_database
 
 
 class HandlerSupportMixin:
     def current_user(self):
-        with connect_db() as conn:
+        with account_database(self, connect_db) as conn:
             return user_from_token(conn, self.session_token())
 
-    def require_user(self):
-        user = self.current_user()
+    def require_user(self, conn=None):
+        # An endpoint that already owns a connection can verify its token on
+        # that connection. Never carry an account or grant across requests.
+        user = self.current_user() if conn is None else user_from_token(conn, self.session_token())
         if not user:
             self.send_json({"error": "请先登录"}, HTTPStatus.UNAUTHORIZED)
             return None
@@ -141,8 +144,12 @@ class HandlerSupportMixin:
             "onlyUnpaid": value("onlyUnpaid"),
         }
 
-    def send_entity_list(self, table, actor):
+    def send_entity_list(self, table, actor=None):
         with connect_db() as conn:
+            if actor is None:
+                actor = self.require_user(conn)
+                if not actor:
+                    return
             if table == "audit_events":
                 filters = self.list_filters(default_limit=500, max_limit=1000)
                 payload = list_audit_events_page(conn, filters, filtered_where)

@@ -22,7 +22,7 @@ test("camera video and input stay mounted across breakpoints and release on leav
       value: () => Promise.resolve(stream),
     });
   });
-  const field = page.getByLabel("笼卡识别码");
+  const field = page.getByLabel("笼卡识别码", { exact: true });
   await field.fill("未提交草稿");
   const inputHandle = await field.elementHandle();
   await page.getByRole("button", { name: "启动摄像头", exact: true }).click();
@@ -81,10 +81,10 @@ test("denied camera permission gives feedback and manual malformed codes do not 
   await page.route("**/api/public/cage-card/**", (route) =>
     route.fulfill({ status: 404, json: { error: "识别码不存在" } }),
   );
-  await page.getByLabel("笼卡识别码").fill("%invalid");
+  await page.getByLabel("笼卡识别码", { exact: true }).fill("%invalid");
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.getByText("查询失败", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("笼卡识别码")).toHaveValue("%invalid");
+  await expect(page.getByLabel("笼卡识别码", { exact: true })).toHaveValue("%invalid");
 });
 
 test("real camera frames decode and automatically query the cage card", async ({ page }, testInfo) => {
@@ -124,7 +124,7 @@ test("real camera frames decode and automatically query the cage card", async ({
     return stream.getVideoTracks()[0];
   }, matrix);
   await page.getByRole("button", { name: "启动摄像头", exact: true }).click();
-  await expect(page.getByLabel("笼卡识别码")).toHaveValue("AB12");
+  await expect(page.getByLabel("笼卡识别码", { exact: true })).toHaveValue("AB12");
   await expect(page.getByText("扫码回归批次", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("img", { name: "已识别笼卡的冻结画面" })).toBeVisible();
   expect(await cameraTrack.evaluate((track) => track.readyState)).toBe("ended");

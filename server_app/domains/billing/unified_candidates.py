@@ -10,14 +10,8 @@ from server_app.domains.quantity.paper_attachments import (
 from server_app.domains.technical_services import listing as services_listing
 from server_app.domains.technical_services import repository as services_repo
 from server_app.domains.workflow.permissions import with_withdrawal_capabilities
-from server_app.repositories.billing_candidates import (
-    billing_candidate_snapshot_where,
-    workflow_column_expr,
-    workflow_exists_sql,
-    workflow_id_sql,
-    workflow_status_sql,
-)
 from server_app.repositories.person_names import column_predicate, person_options, prepare_person_filters
+from server_app.repositories.settlement_candidate_page import feeding_source, page_query
 from server_app.shared import now_iso
 
 from .candidates import prepare_settlement_candidate_registry, refresh_settlement_candidate_snapshots
@@ -36,31 +30,16 @@ def prepare(conn, filters, calculate, *, column="", prepare_calculations=None):
     prepare_settlement_candidate_registry(conn, now=now_iso())
 
 
-def base(conn, actor, *, fields=None, validate=True):
-    feeding_where, _ = billing_candidate_snapshot_where(source_type="quantity_sheet")
-    manager = """(SELECT GROUP_CONCAT(manager, '、') FROM
-        (SELECT DISTINCT manager FROM quantity_sheets qs WHERE qs.month=b.month AND qs.pi=b.pi
-         AND TRIM(COALESCE(manager,''))!='' ORDER BY manager))"""
-    manager_json = """(SELECT json_group_array(manager) FROM
-        (SELECT DISTINCT manager FROM quantity_sheets qs WHERE qs.month=b.month AND qs.pi=b.pi
-         AND TRIM(COALESCE(manager,''))!='' ORDER BY manager))"""
-    feeding = f"""SELECT 'feeding' AS feeType, 'quantity_sheet' AS sourceType, b.month, b.pi,
-        b.iacucs_text AS iacuc, b.iacucs_json AS iacuc_json, COALESCE({manager},'') AS manager,
-        {manager_json} AS manager_json, b.total_amount AS amount, b.error_message AS error,
-        {workflow_column_expr("quantity_sheet")} AS workflow,
-        {workflow_id_sql("quantity_sheet")} AS workflow_id,
-        {workflow_status_sql("quantity_sheet")} AS workflow_status,
-        {workflow_exists_sql("quantity_sheet")} AS has_workflow, b.is_stale AS stale
-        FROM billing_candidate_snapshots AS b WHERE {feeding_where.replace("billing_candidate_snapshots.", "b.")}"""
-    # Workflow subqueries use the existing correlated table name.
-    feeding = feeding.replace("billing_candidate_snapshots.", "b.")
-    params = ["quantity_sheet"]
+def base(conn, actor, *, fields, validate=True, page=False):
+    feeding, params = feeding_source(fields)
     if actor.get("role") not in ("admin", "room_admin"):
         return feeding, params
     if validate:
         services_repo.validate_candidate_workflows(conn)
         services_repo.protected_ids(conn)
-    technical, technical_params = services_listing.candidate_base(services_repo.SOURCE_TYPE, fields=fields)
+    technical, technical_params = services_listing.candidate_base(
+        services_repo.SOURCE_TYPE, fields=None if page else fields
+    )
     service = f"""SELECT 'technical_service' AS feeType, '{services_repo.SOURCE_TYPE}' AS sourceType,
         month, pi, iacuc, iacuc_json, manager, manager_json, amount, '' AS error,
         CASE WHEN workflow_id IS NULL THEN '未发起' WHEN workflow_status='statement_generated' THEN '已生成'
@@ -91,7 +70,8 @@ def where(filters, *, exclude=""):
 
 def list_candidates(conn, actor, filters, calculate, *, prepare_calculations=None):
     prepare(conn, filters, calculate, prepare_calculations=prepare_calculations)
-    source, source_params = base(conn, actor)
+    fields = _filter_fields(filters) | {filters.get("sortKey")}
+    source, source_params = base(conn, actor, fields=fields, page=True)
     filters = prepare_person_filters(
         conn,
         filters,
@@ -102,14 +82,14 @@ def list_candidates(conn, actor, filters, calculate, *, prepare_calculations=Non
     params = [*source_params, *filter_values]
     order = services_listing.order(filters, COLUMNS, "month DESC")
     order = ("amount IS NULL ASC, " if filters.get("sortKey") == "amount" else "") + order
-    sql = f"SELECT * FROM ({source}) WHERE {condition} ORDER BY {order}, month DESC, pi COLLATE NOCASE, feeType"
+    sql = page_query(source, condition, f"{order}, month DESC, pi COLLATE NOCASE, feeType", fields)
     limit, offset = services_listing.pagination(filters)
     _refresh_amounts(conn, actor, filters, calculate, prepare_calculations=prepare_calculations)
     count_source, count_values = base(conn, actor, fields=_filter_fields(filters), validate=False)
     total = conn.execute(
         f"SELECT COUNT(*) FROM ({count_source}) WHERE {condition}", [*count_values, *filter_values]
     ).fetchone()[0]
-    rows = conn.execute(sql + " LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
+    rows = conn.execute(sql, [*params, limit, offset]).fetchall()
     stale = [row for row in rows if row["feeType"] == "feeding" and row["stale"]]
     if stale:
         refresh_settlement_candidate_snapshots(
@@ -119,8 +99,7 @@ def list_candidates(conn, actor, filters, calculate, *, prepare_calculations=Non
             now=now_iso(),
             prepare_calculations=prepare_calculations,
         )
-    if stale:
-        rows = conn.execute(sql + " LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
+        rows = conn.execute(sql, [*params, limit, offset]).fetchall()
     items = [
         {
             "id": f"{row['feeType']}::{row['month']}::{row['pi']}",

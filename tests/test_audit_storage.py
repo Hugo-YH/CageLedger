@@ -74,6 +74,27 @@ class AuditStorageTests(unittest.TestCase):
             write_audit_events(self.conn, [other])
         self.assertIsNone(self.conn.execute("SELECT 1 FROM audit_events WHERE id=?", (other["id"],)).fetchone())
 
+    def test_inline_login_skips_compression_and_retains_conflict_and_marker_guards(self):
+        small = {**self.event(), "action": "auth.login", "after": {"role": "admin"}}
+        with patch("server_app.repositories.audit.compact_event", side_effect=AssertionError("small event")):
+            write_audit_events(self.conn, [small])
+        self.assertEqual(json.loads(read_payload(self.conn, small["id"])), small)
+        with self.assertRaises(AuditStorageError):
+            write_audit_events(self.conn, [{**small, "id": "marker", "_auditStorage": "not a block"}])
+        large = self.event()
+        write_audit_events(self.conn, [large])
+        self.conn.commit()
+        self.conn.execute("PRAGMA foreign_keys=OFF")
+        self.conn.execute("UPDATE audit_event_payload_blocks SET event_id='orphan' WHERE event_id=?", (large["id"],))
+        with self.assertRaises(AuditStorageError):
+            write_audit_events(self.conn, [{**small, "id": "first"}, {**small, "id": "orphan"}])
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM audit_events WHERE id IN ('first','orphan','marker')").fetchone()[
+                0
+            ],
+            0,
+        )
+
     def test_historical_json_text_and_rowids_survive_roundtrip_and_small_events_stay_json(self):
         event = self.event()
         event["after"] = {"value": 0}

@@ -95,17 +95,25 @@ def delete_expired_sessions(conn, now_iso):
     conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_iso,))
 
 
-def get_user_by_session_token_hash(conn, token_hash, now_iso, sanitize_user):
-    row = conn.execute(
-        """
-        SELECT users.*
+def get_session_by_token_hash(conn, token_hash, now_iso, *, include_announcements):
+    versions = (
+        """(SELECT json_group_array(version) FROM (
+        SELECT version FROM release_announcement_acknowledgements
+        WHERE user_id = sessions.user_id ORDER BY version
+    ))"""
+        if include_announcements
+        else "NULL"
+    )
+    return conn.execute(
+        f"""
+        SELECT users.id, users.username, users.display_name, users.phone, users.role, users.room_ids,
+               users.billing_lock_allowed, users.active, users.updated_at, {versions} AS versions
         FROM sessions
-        JOIN users ON users.id = sessions.user_id
+        CROSS JOIN users ON users.id = sessions.user_id
         WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.active = 1
         """,
         (token_hash, now_iso),
     ).fetchone()
-    return sanitize_user(row) if row else None
 
 
 def hash_password(password):

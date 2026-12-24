@@ -1,22 +1,20 @@
 import type { Locator, Page } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openNavigationEntry, test } from "./fixtures";
 
 async function openFilter(page: Page, label: string): Promise<Locator> {
-  await page.getByRole("button", { name: `筛选${label}`, exact: true }).click();
+  await page.getByRole("button", { name: `筛选${label}`, exact: true }).press("Enter");
   const filter = page.getByRole("group", { name: `筛选${label}选项`, exact: true });
   await expect(filter).toHaveAttribute("aria-busy", "false");
   return filter;
 }
 
 async function finishFilter(filter: Locator) {
-  await filter.getByRole("button", { name: "完成", exact: true }).click();
+  await filter.getByRole("button", { name: "完成", exact: true }).press("Enter");
 }
 
 test("individual people filters and editing preserve raw intake names", async ({ page }) => {
-  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
-  expect(login.ok()).toBe(true);
-  await page.goto("/app");
-  await ensureTestInfrastructure(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openAdminWorkspaceWithRooms(page);
 
   const prefix = `PERSON-E2E-${Date.now()}`;
   const supplier = `${prefix}-供应商`;

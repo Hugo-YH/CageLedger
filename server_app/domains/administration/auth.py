@@ -10,7 +10,7 @@ from server_app.repositories.users import (
     delete_expired_sessions,
     delete_session_by_token_hash,
     get_active_user_by_username,
-    get_user_by_session_token_hash,
+    get_session_by_token_hash,
     has_any_user,
     insert_session,
     insert_user,
@@ -89,9 +89,17 @@ def hash_token(token):
 
 
 def user_from_token(conn, token):
+    return session_account(conn, token)[0]
+
+
+def session_account(conn, token, *, include_announcements=False):
     if not token or len(token) > 256:
-        return None
-    return get_user_by_session_token_hash(conn, hash_token(token), now_iso(), sanitize_user)
+        return None, None
+    row = get_session_by_token_hash(conn, hash_token(token), now_iso(), include_announcements=include_announcements)
+    if row is None:
+        return None, None
+    history = {"acknowledgedVersions": json.loads(row["versions"])} if include_announcements else None
+    return sanitize_user(row), history
 
 
 def authenticate(conn, username, password):

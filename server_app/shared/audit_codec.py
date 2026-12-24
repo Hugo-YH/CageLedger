@@ -7,6 +7,7 @@ import zlib
 CODEC = "zlib-audit-json-v1"
 MARKER = "_auditStorage"
 MAX_RAW_BYTES = 128 * 1024 * 1024
+MIN_COMPRESSION_BYTES = 2048
 
 
 class AuditStorageError(ValueError):
@@ -30,7 +31,7 @@ def summary_payload(payload):
 def encode_payload(identity, payload):
     summary = summary_payload(payload)
     original_bytes = len(payload.encode())
-    if original_bytes < 2048:
+    if original_bytes < MIN_COMPRESSION_BYTES:
         return None
     raw = json.dumps({"eventId": identity, "payload": payload}, ensure_ascii=False, separators=(",", ":")).encode()
     if len(raw) > MAX_RAW_BYTES:

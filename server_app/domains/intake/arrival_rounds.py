@@ -1,7 +1,7 @@
 """Quantity-based arrivals. Printed IDs belong to an issue, never to a guessed set of used cards."""
 
 from server_app.domains.intake.purpose import is_direct_sampling
-from server_app.domains.intake.rules import CAGE_CARD_QR_CAPACITY, is_cage_card_qr_id
+from server_app.domains.intake.rules import is_cage_card_qr_id
 from server_app.shared import new_id
 
 
@@ -52,7 +52,7 @@ def _issue_remaining(batch, quantity, capacity, allocator):
     cards = batch["cards"]
     offset = len(cards)
     count = (quantity + capacity - 1) // capacity
-    if count > CAGE_CARD_QR_CAPACITY - len(allocator.used_qr_ids):
+    if not allocator.has_capacity(count):
         raise ValueError("笼卡短码不足，请核对剩余数量")
     for index in range(1, count + 1):
         qr_id = allocator.next()

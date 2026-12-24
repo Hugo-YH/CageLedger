@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
-import { APP_VERSION } from "../../src/react/version";
-import { expect, openNavigationEntry, openSettingsView, test } from "./fixtures";
+import { expect, mockReleaseAnnouncements, openNavigationEntry, openSettingsView, test } from "./fixtures";
 
 type FeatureKey =
   "reception" | "intake" | "quarantine" | "cages" | "animal" | "billing" | "technical-services" | "settlement";
@@ -230,11 +229,7 @@ test.describe("global system feature visibility", () => {
       ).toBe(403);
 
       const regular = await context.newPage();
-      await regular.route("**/api/release-announcements**", (route) => {
-        if (route.request().method() !== "GET") return route.fallback();
-        const version = route.request().url().split("/").at(-1) || "";
-        return route.fulfill({ json: { version, acknowledged: true, acknowledgedVersions: [APP_VERSION] } });
-      });
+      await mockReleaseAnnouncements(regular);
       await regular.goto("/app");
       await regular.getByLabel("用户名", { exact: true }).fill(username);
       await regular.getByLabel("密码", { exact: true }).fill("system-features-e2e");
@@ -270,9 +265,7 @@ test.describe("global system feature visibility", () => {
   test("a feature save revalidates a second tab without sharing its session payload", async ({ page }) => {
     const observer = await page.context().newPage();
     try {
-      await observer.route("**/api/release-announcements", (route) =>
-        route.fulfill({ json: { acknowledgedVersions: [APP_VERSION] } }),
-      );
+      await mockReleaseAnnouncements(observer);
       await observer.goto("/app");
       const menu = observer.locator(".ant-main-menu").getByRole("menuitem", { name: /检疫管理$/ });
       await expect(menu).toBeVisible();
@@ -294,7 +287,7 @@ test.describe("global system feature visibility", () => {
   });
 
   test("shows a retryable loading error without treating it as all features enabled", async ({ page }) => {
-    await page.route("**/api/auth/me?include=workspace", async (route) => {
+    await page.route("**/api/auth/me?include=workspace*", async (route) => {
       const response = await route.fetch();
       const session = await response.json();
       delete session.features;

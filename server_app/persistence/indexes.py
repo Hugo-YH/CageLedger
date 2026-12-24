@@ -1,3 +1,6 @@
+from server_app.repositories.billing_read_indexes import BILLING_READ_INDEXES
+from server_app.repositories.read_indexes import PENDING_INDEX, STATISTICS_FIELDS_SQL, STATISTICS_INDEX
+
 from .inspection_schema import finding_list_order
 
 FINDING_DEFAULT_ORDER_INDEX = "idx_animal_findings_default_order"
@@ -45,6 +48,11 @@ INDEX_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_intake_batches_updated ON intake_batches(updated_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_intake_batches_default_order ON intake_batches "
     "((COALESCE(intake_date, '') != '') ASC, COALESCE(intake_date, '') DESC, updated_at DESC)",
+    # A backwards scan also puts the implicit rowid tie-breaker in descending order.
+    f"CREATE INDEX IF NOT EXISTS {PENDING_INDEX} ON intake_batches "
+    "((COALESCE(intake_date, '') != '') DESC, COALESCE(intake_date, '') ASC, updated_at ASC) "
+    "WHERE status != 'received'",
+    f"CREATE INDEX IF NOT EXISTS {STATISTICS_INDEX} ON intake_batches(intake_date, {STATISTICS_FIELDS_SQL})",
     "CREATE INDEX IF NOT EXISTS idx_billing_statements_iacuc_month ON billing_statements(iacuc, month)",
     "CREATE INDEX IF NOT EXISTS idx_billing_statement_lines_statement_id ON billing_statement_lines(statement_id)",
     "CREATE INDEX IF NOT EXISTS idx_billing_candidate_snapshots_month ON billing_candidate_snapshots(month DESC)",
@@ -61,6 +69,7 @@ INDEX_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_billing_workflows_technical_month_pi ON billing_workflows(month, CAST(CASE WHEN json_valid(payload) THEN json_extract(payload,'$.pi') END AS TEXT)) WHERE source_type='pi_merged_technical_service'",
     "CREATE INDEX IF NOT EXISTS idx_billing_workflows_status ON billing_workflows(workflow_status)",
     "CREATE INDEX IF NOT EXISTS idx_billing_versions_workflow_number ON billing_statement_versions(workflow_id, version_no)",
+    *BILLING_READ_INDEXES,
     "CREATE INDEX IF NOT EXISTS idx_billing_version_lines_version_date ON billing_statement_version_lines(version_id, line_date)",
     "CREATE INDEX IF NOT EXISTS idx_billing_events_workflow_at ON billing_workflow_events(workflow_id, at)",
     "CREATE INDEX IF NOT EXISTS idx_reimbursement_records_month ON reimbursement_records(month)",

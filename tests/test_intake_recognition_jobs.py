@@ -89,3 +89,39 @@ class RecognitionJobTests(unittest.TestCase):
                 finally:
                     release.set()
                 self.assertEqual((a.result().status, b.result().status), (200, 200))
+
+    def test_equivalent_text_prompts_share_only_the_active_call(self):
+        jobs = RecognitionJobs(capacity=1)
+        release, started = threading.Event(), threading.Event()
+
+        def parse(*_):
+            started.set()
+            self.assertTrue(release.wait(3))
+            return {"quantity": 18}, {}
+
+        def handler(message, rooms):
+            value = Mock()
+            value.current_user.return_value = {"id": "one"}
+            value.read_json_body.return_value = {"rawMessage": message, "roomNames": rooms}
+            return value
+
+        first = handler("预约\n  18只", ["8014", "8015"])
+        second = handler(" 预约 18只 ", ["8015", "8014"])
+        with (
+            patch.object(intake_ai, "JOBS", jobs),
+            patch.object(intake_ai, "ai_parse_intake_message", side_effect=parse) as model,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            a = pool.submit(intake_ai.intake_ai_parse_handler, first, {})
+            self.assertTrue(started.wait(2))
+            b = pool.submit(intake_ai.intake_ai_parse_handler, second, {})
+            try:
+                wait_until(lambda: jobs.waiters == 1)
+                other = handler("预约 18只", ["8014"])
+                self.assertEqual(intake_ai.intake_ai_parse_handler(other, {}).status, 503)
+            finally:
+                release.set()
+            self.assertEqual(a.result().payload, b.result().payload)
+            self.assertEqual(model.call_count, 1)
+            self.assertEqual(intake_ai.intake_ai_parse_handler(second, {}).status, 200)
+            self.assertEqual(model.call_count, 2)

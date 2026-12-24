@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from server_app.domains import dashboard_overview as overview
 from server_app.repositories.dashboard import intake_statistics_rows
+from server_app.repositories.read_indexes import STATISTICS_FIELDS_SQL, STATISTICS_INDEX
 from server_app.shared import as_int, clean_text
 
 
@@ -46,12 +47,32 @@ class DashboardProjectionTests(unittest.TestCase):
         for n, raw in enumerate(values):
             self.intake(str(n), raw)
         result = list(intake_statistics_rows(self.conn))
+        self.conn.execute(f"CREATE INDEX {STATISTICS_INDEX} ON intake_batches(intake_date, {STATISTICS_FIELDS_SQL})")
+        self.assertEqual(list(intake_statistics_rows(self.conn)), result)
         for actual, raw in zip(result, values, strict=True):
             expected = json.loads(raw)
             for key in ("intakeDate", "quantity", "strainStandard", "strainRaw", "species"):
                 self.assertEqual(actual.get(key), expected.get(key))
             self.assertNotIn("rawText", actual)
         self.assertEqual(len(list(intake_statistics_rows(self.conn, "2026-09-01", "2026-10-01"))), len(values))
+
+    def test_indexed_projection_keeps_tie_order_and_tracks_updates_and_rollbacks(self):
+        self.intake("a", '{"quantity":9,"species":"mouse"}')
+        self.intake("b", '{"quantity":1,"species":"rat"}')
+        self.intake("c", '{"quantity":6,"quantity":null,"species":"rabbit"}')
+        self.conn.execute(f"CREATE INDEX {STATISTICS_INDEX} ON intake_batches(intake_date, {STATISTICS_FIELDS_SQL})")
+        self.conn.commit()
+        for month in ((), ("2026-09-01", "2026-10-01")):
+            logs = []
+            self.conn.set_trace_callback(logs.append)
+            self.assertEqual([r["quantity"] for r in intake_statistics_rows(self.conn, *month)], [9, 1, None])
+            self.conn.set_trace_callback(None)
+            plan = [r[3] for r in self.conn.execute("EXPLAIN QUERY PLAN " + logs[-1])]
+            self.assertTrue(any(STATISTICS_INDEX in row for row in plan), plan)
+        self.conn.execute("UPDATE intake_batches SET payload = ? WHERE id='a'", ('{"quantity":5}',))
+        self.assertEqual(next(intake_statistics_rows(self.conn))["quantity"], 5)
+        self.conn.rollback()
+        self.assertEqual(next(intake_statistics_rows(self.conn))["quantity"], 9)
 
     def test_intake_totals_dates_tied_order_and_one_standardization_per_label(self):
         for n in range(12):

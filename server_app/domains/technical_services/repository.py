@@ -3,7 +3,9 @@
 import json
 
 from server_app.domains.workflow.constants import FROZEN_WORKFLOW_STATUSES
+from server_app.repositories.billing_read_indexes import VERSION_SOURCES_INDEX, version_sources_sql
 from server_app.repositories.person_names import prepare_person_filters
+from server_app.repositories.read_indexes import index_hint
 from server_app.shared.concurrency import StaleWriteError as StaleWriteError
 from server_app.shared.concurrency import require_exact_version
 
@@ -60,22 +62,17 @@ def protected_ids(conn):
     placeholders = ",".join("?" for _ in FROZEN_WORKFLOW_STATUSES)
     # Project the common shape without transferring full issued bill snapshots.
     # Unusual historical shapes retain the original Python decoding/error path.
-    projectable = """CASE WHEN json_valid(v.payload) THEN
-        json_type(v.payload)='object'
-        AND (json_type(v.payload,'$.statement') IS NULL OR json_type(v.payload,'$.statement')='object')
-        AND (json_type(v.payload,'$.statement.sourceIds') IS NULL
-             OR json_type(v.payload,'$.statement.sourceIds')='array')
-        ELSE 0 END"""
+    projection = version_sources_sql("v.payload")
+    hint = index_hint(conn, VERSION_SOURCES_INDEX)
     rows = conn.execute(
-        f"""SELECT length(v.payload)>0 AS present, v.version_status,
-            CASE WHEN {projectable} THEN coalesce(json_extract(v.payload,'$.statement.sourceIds'),'[]') END source_ids,
-            CASE WHEN {projectable} THEN NULL ELSE v.payload END legacy_payload
+        f"""SELECT {projection} AS source_ids,
+            CASE WHEN ({projection}) IS NULL THEN v.payload END legacy_payload
         FROM billing_workflows w
-        LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id
+        LEFT JOIN billing_statement_versions v{hint} ON v.id=w.current_version_id AND v.version_status='active'
         WHERE w.source_type=? AND w.workflow_status IN ({placeholders})""",
         [SOURCE_TYPE, *FROZEN_WORKFLOW_STATUSES],
     ).fetchall()
-    if any(not row["present"] or row["version_status"] != "active" for row in rows):
+    if any(row["source_ids"] is None and not row["legacy_payload"] for row in rows):
         raise ValueError("已发起技术服务结算版本缺失，请核查历史记录")
     result = set()
     for row in rows:
