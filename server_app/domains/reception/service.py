@@ -71,9 +71,12 @@ def record(row, source, *, complete=False, batch=None):
         warnings.append("接收日期采用原记录，尚未确认为实际到货日期，请核对；Excel以黄色标注")
     elif not dates:
         warnings.append("未记录实际接收日期，导出标记待补充，不使用预约日期代替")
-    elif len(dates) > 1:
+    elif len(dates) > 1 and not all(isinstance(entry, dict) and entry.get("actualQuantity") for entry in receipts):
         warnings.append("存在多次接收日期，缺少各次实际只数；不分摊数量，导出接收时间标记待补充")
-    warnings.append("数量、性别、规格来自预约预填，需核对实际到货；合格证资料待补录")
+    if receipts and all(isinstance(entry, dict) and entry.get("actualQuantity") for entry in receipts):
+        warnings.append("数量按各次到货登记预填，性别与规格来自预约，请按合格证核对")
+    else:
+        warnings.append("数量、性别、规格来自预约预填，需核对实际到货；合格证资料待补录")
     item = {
         key: text(application.get(key)) for key in ("pi", "owner", "project", "funding", "fundCode", "projectEndDate")
     }
@@ -103,7 +106,11 @@ def record(row, source, *, complete=False, batch=None):
             "receiptDates": dates,
             "receiptDateSource": date_source,
             "receipts": [
-                {"id": entry["id"], "actualReceiptDate": valid_date(entry.get("actualReceiptDate"))}
+                {
+                    "id": entry["id"],
+                    "actualReceiptDate": valid_date(entry.get("actualReceiptDate")),
+                    **({"actualQuantity": entry["actualQuantity"]} if entry.get("actualQuantity") else {}),
+                }
                 for entry in receipts
                 if isinstance(entry, dict) and entry.get("id")
             ],
@@ -178,8 +185,10 @@ def registration_lines(item, batch):
         item["warnings"].append(
             "供应商全称未在目录中唯一核实，保留原名称并请核对" if supplier else "供应商全称缺失或有歧义，导出标记待补充"
         )
+    receipts = batch.get("receipts") or []
+    split = receipts and all(isinstance(r, dict) and r.get("actualQuantity") and r.get("id") for r in receipts)
     sexes = [(item["sex"], item["quantity"])]
-    if "雌" in item["sex"] and "雄" in item["sex"]:
+    if not split and "雌" in item["sex"] and "雄" in item["sex"]:
         candidates = set()
         evidence = batch.get("recognition")
         for source in evidence.get("sources", []) if isinstance(evidence, dict) else []:
@@ -199,10 +208,15 @@ def registration_lines(item, batch):
             sexes = [(sex, count) for sex, count in (("雄性", male), ("雌性", female)) if count]
         else:
             item["warnings"].append("雌雄数量无法唯一确认，保留原性别与总量，请勿据此视为已拆分明细")
+    rows = (
+        [(item["sex"], r["actualQuantity"], r) for r in receipts]
+        if split
+        else [(sex, count, None) for sex, count in sexes]
+    )
     return [
         {
             "batchId": item["id"],
-            "receiptId": None,
+            "receiptId": receipt["id"] if receipt else None,
             "registrationId": None,
             "project": {
                 key: item[key] for key in ("iacuc", "pi", "owner", "project", "funding", "fundCode", "projectEndDate")
@@ -211,7 +225,9 @@ def registration_lines(item, batch):
             "purchaseOrderNo": item["purchaseOrderNo"],
             "orderNo": item["orderNo"],
             "batchNo": item["batchNo"],
-            "actualReceiptDate": (
+            "actualReceiptDate": valid_date(receipt.get("actualReceiptDate"))
+            if receipt
+            else (
                 item["receiptDates"][0]
                 if item["receiptDateSource"] == "actual" and len(item["receiptDates"]) == 1
                 else ""
@@ -221,7 +237,7 @@ def registration_lines(item, batch):
             "specification": item["specification"],
             "sex": sex,
             "quantity": quantity,
-            "quantitySource": "reservation_prefill",
+            "quantitySource": "arrival_prefill" if receipt else "reservation_prefill",
             "supplier": supplier,
             "roomName": item["roomName"],
             "certificateStrain": "",
@@ -231,7 +247,7 @@ def registration_lines(item, batch):
             "notes": text(batch.get("notes")),
             "warnings": list(item["warnings"]),
         }
-        for sex, quantity in sexes
+        for sex, quantity, receipt in rows
     ]
 
 
@@ -239,7 +255,11 @@ def confirmed_lines(item, batch, saved):
     receipts = {
         entry.get("id"): entry for entry in batch.get("receipts", []) if isinstance(entry, dict) and entry.get("id")
     }
-    warnings = [warning for warning in item["warnings"] if "数量、性别、规格来自预约预填" not in warning]
+    warnings = [
+        warning
+        for warning in item["warnings"]
+        if not warning.startswith(("数量、性别、规格来自预约预填", "数量按各次到货登记预填"))
+    ]
     if all(
         line.get("receiptId") in receipts and valid_date(receipts[line["receiptId"]].get("actualReceiptDate"))
         for line in saved["lines"]

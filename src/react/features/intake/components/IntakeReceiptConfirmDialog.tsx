@@ -1,19 +1,22 @@
-import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
-import { Alert, Flex, Table, Typography } from "antd";
-import { useRef, useState } from "react";
+import { Alert, Flex, Form, Typography } from "antd";
+import { memo, useCallback, useId, useRef, useState } from "react";
 
 import type { IntakeBatchListItem } from "../../../api/contracts";
 import { DateInput, Modal } from "../../../components/ui";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
+import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
+import type { useIntakeBatchActions } from "../hooks/useIntakeBatchActions";
+import { arrivalDraft, reviewArrival, validReceiptDate } from "./intakeReceipt";
 
-function validDate(value: string) {
-  const date = new Date(`${value}T00:00:00Z`);
-  return (
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number(value.slice(0, 4)) > 0 &&
-    Number.isFinite(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
-  );
+function receiptRow(item: IntakeBatchListItem) {
+  return {
+    item,
+    date: validReceiptDate(item.intakeDate) ? item.intakeDate : "",
+    draft: arrivalDraft(item),
+  };
 }
+
+type Row = ReturnType<typeof receiptRow>;
 
 export function IntakeReceiptConfirmDialog({
   items,
@@ -28,18 +31,32 @@ export function IntakeReceiptConfirmDialog({
   error: string;
   blocked: boolean;
   onClose: () => void;
-  onConfirm: (dates: Record<string, string>) => Promise<void>;
+  onConfirm: ReturnType<typeof useIntakeBatchActions>["receive"];
 }) {
-  const [dates, setDates] = useState<Record<string, string>>(() =>
-    Object.fromEntries(items.map((item) => [item.id, validDate(item.intakeDate) ? item.intakeDate : ""])),
-  );
+  const [rows, setRows] = useState(() => items.map(receiptRow));
+  const update = useCallback((row: Row) => {
+    setRows((current) => current.map((old) => (old.item.id === row.item.id ? row : old)));
+  }, []);
   const busy = useRef(false);
-  const ready = !blocked && items.every((item) => dates[item.id] && validDate(dates[item.id]));
+  const ready =
+    !blocked &&
+    rows.every(
+      ({ item, date, draft }) =>
+        validReceiptDate(date) && (draft ? Boolean(reviewArrival(draft).note) : item.receivedQuantity == null),
+    );
   async function confirm() {
-    if (!ready || busy.current) return;
+    if (!ready || pending || busy.current) return;
     busy.current = true;
     try {
-      await onConfirm(dates);
+      const dates = Object.fromEntries(rows.map(({ item, date }) => [item.id, date]));
+      const arrivals = Object.fromEntries(
+        rows.flatMap(({ item, draft }) => {
+          const arrival = draft && reviewArrival(draft).arrival;
+          return arrival ? [[item.id, arrival] as const] : [];
+        }),
+      );
+      if (Object.keys(arrivals).length) await onConfirm(dates, arrivals);
+      else await onConfirm(dates);
     } finally {
       busy.current = false;
     }
@@ -49,7 +66,7 @@ export function IntakeReceiptConfirmDialog({
       open
       title="确认实际接收日期"
       aria-label="确认实际接收日期"
-      width={640}
+      width={680}
       closable={!pending}
       keyboard={!pending}
       mask={{ closable: !pending }}
@@ -71,43 +88,120 @@ export function IntakeReceiptConfirmDialog({
         </Flex>
       }
     >
-      <Flex data-feature="intake" vertical gap={16}>
-        <Typography.Paragraph>
-          共 {items.length} 个批次。日期按原记录预填，请按实际到货情况核对；确认后保存实际接收日期，预约日期保持不变。
-        </Typography.Paragraph>
-        <Table<IntakeBatchListItem>
-          className="intake-receipt-confirm-table"
-          size="small"
-          rowKey="id"
-          pagination={false}
-          dataSource={items}
-          scroll={{ y: 360 }}
-          columns={[
-            { title: "批次号", dataIndex: "batchNo" },
-            {
-              title: "房间",
-              dataIndex: "roomName",
-              width: 80,
-              responsive: ["md"],
-              render: (value: string) => value || "—",
-            },
-            {
-              title: "实际接收日期",
-              width: 180,
-              render: (_, item) => (
-                <DateInput
-                  label={`${item.batchNo} 实际接收日期`}
-                  value={dates[item.id]}
-                  required
-                  disabled={pending}
-                  onChange={(value) => setDates((current) => ({ ...current, [item.id]: value }))}
-                />
-              ),
-            },
-          ]}
-        />
+      <Flex data-feature="intake" vertical gap={12}>
+        <Typography.Text>
+          共 {items.length} 个批次。请核对实际到货日期，原预约日期保持不变。
+          {rows.some(({ draft }) => draft) &&
+            "只数默认全部到货，分次到货请改填本次实收只数。可任取本轮笼卡，无需扫码。"}
+        </Typography.Text>
+        <Form component={false} layout="vertical">
+          <div className="intake-receipt-rows">
+            {rows.map((row) => (
+              <ReceiptRow key={row.item.id} row={row} disabled={pending || blocked} update={update} />
+            ))}
+          </div>
+        </Form>
         {error ? <Alert type="error" showIcon title={error} /> : null}
       </Flex>
     </Modal>
+  );
+}
+
+const ReceiptRow = memo(function ReceiptRow({
+  row,
+  disabled,
+  update,
+}: {
+  row: Row;
+  disabled: boolean;
+  update: (row: Row) => void;
+}) {
+  const { item, draft, date } = row;
+  const result = draft && reviewArrival(draft);
+  const dateId = useId();
+  return (
+    <section className="intake-receipt-row" data-counts={Boolean(draft)} aria-label={item.batchNo}>
+      <Flex vertical className="intake-receipt-batch">
+        <Typography.Text strong>{item.batchNo}</Typography.Text>
+        <Typography.Text type="secondary">{item.roomName || "—"}</Typography.Text>
+        {draft && (
+          <Typography.Text>
+            待收 {draft.quantity} 只 · 本轮 {draft.cards} 张
+          </Typography.Text>
+        )}
+      </Flex>
+      <Form.Item label="实际接收日期" htmlFor={dateId} required>
+        <DateInput
+          id={dateId}
+          label={`${item.batchNo} 实际接收日期`}
+          value={date}
+          required
+          disabled={disabled}
+          onChange={(value) => update({ ...row, date: value })}
+        />
+      </Form.Item>
+      {draft && result ? (
+        <>
+          <QuantityField
+            batch={item.batchNo}
+            value={draft.actual}
+            disabled={disabled}
+            error={result.quantityError}
+            onChange={(actual) => update({ ...row, draft: { ...draft, actual } })}
+          />
+          {result.note && (
+            <Typography.Text className="intake-receipt-note" role="status">
+              {result.note}
+            </Typography.Text>
+          )}
+        </>
+      ) : item.receivedQuantity != null ? (
+        <Alert className="intake-receipt-note" type="error" title="剩余只数或本轮笼卡数异常，请返回列表核对。" />
+      ) : null}
+    </section>
+  );
+});
+
+function QuantityField({
+  batch,
+  value,
+  disabled,
+  error,
+  onChange,
+}: {
+  batch: string;
+  value: string;
+  disabled: boolean;
+  error?: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <Form.Item
+      label="本次实收只数"
+      htmlFor={id}
+      required
+      validateStatus={error ? "error" : undefined}
+      help={
+        error ? (
+          <span id={`${id}-error`} role="alert">
+            {error}
+          </span>
+        ) : undefined
+      }
+    >
+      <Input
+        id={id}
+        aria-label={`${batch} 本次实收只数`}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        required
+        inputMode="numeric"
+        autoComplete="off"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Form.Item>
   );
 }

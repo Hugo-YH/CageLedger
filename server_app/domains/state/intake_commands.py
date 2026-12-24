@@ -13,6 +13,7 @@ from server_app.cache import invalidate_data_cache, invalidate_data_cache_prefix
 from server_app.db import connect_db
 from server_app.domains.administration import audit_event, merge_audit_logs, write_audit_events
 from server_app.domains.husbandry.repository import has_links as has_husbandry_links
+from server_app.domains.intake.arrival_rounds import check_arrival_scope, record_arrival, tracks_arrivals, undo_arrival
 from server_app.domains.intake.duplicates import (
     IntakeDuplicateConfirmationRequired,
     confirm_duplicate_identifiers,
@@ -24,6 +25,7 @@ from server_app.domains.intake.recognition_images import ImageWriteSession
 from server_app.domains.intake.recognition_merge import confirmed_merge
 from server_app.domains.intake.recognition_reconciliation import append_round, confirmed_supplement, preview
 from server_app.domains.intake.recognition_uploads import acknowledge_saved_images, request_images
+from server_app.domains.intake.rules import CageCardQrAllocator, is_cage_card_qr_id
 from server_app.domains.intake.service import intake_receipt_total
 from server_app.domains.quarantine.workflow import intake_links
 from server_app.domains.reception.certificate_repository import registration_summaries
@@ -80,6 +82,10 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
         old_state = read_intake_context(conn, [target_id])
         state = copy.deepcopy(old_state)
         existing = next((entry for entry in old_state.get("intakeBatches", []) if entry.get("id") == item_id), None)
+        if existing and tracks_arrivals(existing):
+            raise ValueError("分次接收批次已关联历史笼卡，不能直接编辑或删除，请核对接收记录")
+        if tracks_arrivals(raw_item) or "printCardOffset" in raw_item:
+            raise ValueError("分次接收进度只能通过确认接收操作更新")
         merge_changes = None
         round_incoming = None
         review_merge = (
@@ -398,7 +404,10 @@ def persist_intake_batch_status_reversal(body, actor):
         for batch_id in batch_ids:
             batch = dict(originals[batch_id])
             name = batch.get("batchNo") or batch_id
-            if batch.get("status") != required_status:
+            split = tracks_arrivals(batch)
+            if split:
+                check_arrival_scope(actor, batch, old_state["rooms"])
+            if batch.get("status") != required_status and not (receipt and split):
                 raise ValueError(f"批次 {name} 当前状态不支持{label}")
             tasks, occupancies = intake_batch_activity(old_state, batch_id)
             try:
@@ -409,12 +418,16 @@ def persist_intake_batch_status_reversal(body, actor):
                         raise ValueError("已有合格证接收登记")
                     if batch_id in quarantine:
                         raise ValueError("已关联检疫批次")
-                    canceled.update(_revert_receipt(batch, tasks, occupancies))
+                    if split:
+                        if tasks or occupancies:
+                            raise ValueError("已有关联进驻或占用记录")
+                        undo_arrival(batch)
+                    else:
+                        canceled.update(_revert_receipt(batch, tasks, occupancies))
                 else:
                     if (
                         is_direct_sampling(batch)
-                        or batch.get("receipts")
-                        or (as_int(batch.get("confirmedCardCount")) or 0) > 0
+                        or (not split and (batch.get("receipts") or (as_int(batch.get("confirmedCardCount")) or 0) > 0))
                         or tasks
                         or occupancies
                     ):
@@ -477,6 +490,10 @@ def persist_intake_batches_mark_printed(body, actor, ports):
         missing_ids = [batch_id for batch_id in batch_ids if batch_id not in batches_by_id]
         if missing_ids:
             raise LookupError("待接收批次不存在")
+        if "expectedVersions" in body or any(tracks_arrivals(item) for item in batches_by_id.values()):
+            require_intake_batch_versions(
+                batch_ids, batches_by_id, body.get("expectedVersions"), "笼卡已更新，请刷新后重新核对打印内容"
+            )
         batches = [
             batches_by_id[batch_id]
             for batch_id in batch_ids
@@ -484,6 +501,8 @@ def persist_intake_batches_mark_printed(body, actor, ports):
             and batches_by_id[batch_id].get("intakePurpose", "housing") != "direct_sampling"
         ]
         for batch in batches:
+            if tracks_arrivals(batch):
+                check_arrival_scope(actor, batch, old_state["rooms"])
             batch["status"] = "printed"
             batch["updatedAt"] = updated_at
         validate_state_write_permission(actor, old_state, state)
@@ -528,12 +547,20 @@ def persist_intake_receipt_confirmations(body, actor, ports):
     started_at = time.perf_counter()
     batch_ids = intake_batch_action_ids(body)
     actual_dates = intake_receipt_dates(body, batch_ids)
+    arrivals = body.get("arrivals", {})
+    if not isinstance(arrivals, dict) or not set(arrivals).issubset(batch_ids):
+        raise ValueError("实收到货信息与所选批次不符")
+    if arrivals and (not actual_dates or "expectedVersions" not in body):
+        raise ValueError("按只数接收须提供实际接收日期及批次版本")
     with connect_db() as conn:
         begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
-        # This action records only the selected batch dates and state. Card and
-        # placement commands retain their own related-record checks.
-        old_state = {"intakeBatches": read_intake_batches_for_write(conn, batch_ids)}
+        # Legacy whole-batch confirmations keep their bounded, dates-only read.
+        old_state = (
+            read_intake_context(conn, batch_ids)
+            if arrivals
+            else {"intakeBatches": read_intake_batches_for_write(conn, batch_ids)}
+        )
         state = copy.deepcopy(old_state)
         batches_by_id = {batch.get("id"): batch for batch in state.get("intakeBatches", [])}
         missing_ids = [batch_id for batch_id in batch_ids if batch_id not in batches_by_id]
@@ -553,8 +580,26 @@ def persist_intake_receipt_confirmations(body, actor, ports):
                 and batches_by_id[batch_id].get("status") == "pending_receipt"
             )
         ]
+        if not set(arrivals).issubset(batch["id"] for batch in batches):
+            raise ValueError("批次状态已变化，请刷新后核对本次到货")
+        if any(tracks_arrivals(b) and b["id"] not in arrivals for b in batches):
+            raise ValueError("分次接收请填写本次实收只数")
+        # One reservation set per transaction, including the earlier cards of all selected batches.
+        if arrivals:
+            allocator = CageCardQrAllocator(
+                {clean_text(value).upper() for value in reserved_card_qr_ids(conn, None) if is_cage_card_qr_id(value)}
+            )
         receipts = []
         for batch in batches:
+            identity = batch["id"]
+            if identity in arrivals:
+                check_arrival_scope(actor, batch, old_state["rooms"])
+                if any(intake_batch_activity(old_state, identity)) or has_husbandry_links(conn, identity):
+                    raise ValueError("批次已有关联任务、占用或饲养记录，不能按只数分次接收")
+                receipts.append(
+                    record_arrival(batch, arrivals[identity], actual_dates[identity], actor, updated_at, allocator)
+                )
+                continue
             if actual_dates is not None:
                 actual_date = actual_dates[batch["id"]]
                 existing_receipts = batch.get("receipts") or []
@@ -574,6 +619,8 @@ def persist_intake_receipt_confirmations(body, actor, ports):
                     receipts.append(receipt)
             batch["status"] = "received"
             batch["updatedAt"] = updated_at
+        if arrivals:
+            validate_state_write_permission(actor, old_state, state)
         events = build_audit_events(
             actor, old_state, state, updated_at, limit=None if actual_dates is not None else 100
         )

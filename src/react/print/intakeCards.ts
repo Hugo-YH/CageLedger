@@ -40,7 +40,8 @@ const UNRESOLVED_PRINT_REASON = "无法确认 8014 饲养间的设施归属，�
 const printCollator = new Intl.Collator("zh-CN", { numeric: true });
 
 export function planIntakeCardPrint(
-  batches: Pick<IntakeBatch, "intakePurpose" | "roomName" | "finalCardCount">[],
+  batches: (Pick<IntakeBatch, "intakePurpose" | "roomName" | "finalCardCount"> &
+    Partial<Pick<IntakeBatch, "receivedQuantity" | "remainingCardCount">>)[],
   rooms: IntakePrintRoom[],
 ): IntakeCardPrintPlan {
   if (batches.some(isDirectSampling)) {
@@ -59,7 +60,8 @@ export function planIntakeCardPrint(
     const kind = intakeCardPrintKind(batch, rooms);
     if (kind === "unresolved") unresolved = true;
     else kinds.add(kind);
-    cardCount += Math.max(Number(batch.finalCardCount) || 0, 0);
+    const count = batch.receivedQuantity == null ? batch.finalCardCount : batch.remainingCardCount;
+    cardCount += Math.max(Number(count) || 0, 0);
   }
   if (unresolved) {
     return { kind: "unresolved", cardCount, pageSize: 0, missing: 0, disabledReason: UNRESOLVED_PRINT_REASON };

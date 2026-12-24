@@ -77,9 +77,10 @@ def read_cage_context(conn, collection, item_id, proposed=None, *, context=None)
     ]
     batch_ids = _ids([item.get("sourceBatchId") for item in occupancy_roots + task_roots])
     batches = [
-        {"id": row[0], "intakePurpose": row[1]}
+        {"id": row[0], "intakePurpose": row[1], "remainingQuantity": row[2]}
         for row in conn.execute(
-            """SELECT json_extract(payload,'$.id'), json_extract(payload,'$.intakePurpose')
+            """SELECT json_extract(payload,'$.id'), json_extract(payload,'$.intakePurpose'),
+            CASE WHEN json_type(payload,'$.receivedQuantity')='integer' THEN json_extract(payload,'$.remainingQuantity') END
            FROM intake_batches WHERE id IN (SELECT value FROM json_each(?))
            ORDER BY updated_at DESC,rowid DESC""",
             (batch_ids,),

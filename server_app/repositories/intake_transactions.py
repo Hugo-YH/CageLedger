@@ -61,10 +61,10 @@ def reserved_card_qr_ids(conn, exclude_batch_id):
     rows = conn.execute(
         """SELECT CASE WHEN card.type='object' THEN json_extract(card.value,'$.qrId') END
            FROM intake_batches b,json_each(b.payload,'$.cards') card
-           WHERE coalesce(json_extract(b.payload,'$.id'),'') != ?
+           WHERE coalesce(json_extract(b.payload,'$.id'),'') IS NOT ?
            UNION ALL
            SELECT json_extract(payload,'$.qrId') FROM placement_tasks
-           WHERE coalesce(json_extract(payload,'$.sourceBatchId'),'') != ?
+           WHERE coalesce(json_extract(payload,'$.sourceBatchId'),'') IS NOT ?
            UNION ALL
            SELECT json_extract(payload,'$.qrId') FROM occupancies
            WHERE coalesce(json_extract(payload,'$.placementTaskId'),'') NOT IN (

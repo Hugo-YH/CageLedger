@@ -8,11 +8,10 @@ from server_app.domains.billing import billing_profile_for_room, occupancy_anima
 from server_app.domains.iacuc import normalize_iacuc_number
 from server_app.domains.intake import (
     animal_age_text,
-    cage_card_qr_id_from_batch_card,
     cage_card_status_label,
-    legacy_cage_card_qr_id,
     species_label,
 )
+from server_app.domains.intake.rules import scan_card_ids
 from server_app.domains.workflow.constants import (
     WORKFLOW_STATUS_FINANCE,
     WORKFLOW_STATUS_GENERATED,
@@ -90,16 +89,9 @@ def public_cage_card_from_state(state, applications_by_iacuc, target):
         )
         for sequence in range(1, card_count + 1):
             task = tasks_by_batch_and_sequence.get((batch.get("id"), sequence))
-            candidate_ids = {
-                cage_card_qr_id_from_batch_card(batch, sequence).upper(),
-                legacy_cage_card_qr_id(batch, sequence).upper(),
-            }
+            candidate_ids = scan_card_ids(batch, sequence)
             cards = batch.get("cards") if isinstance(batch.get("cards"), list) else []
             card_index = sequence - 1
-            if 0 <= card_index < len(cards) and isinstance(cards[card_index], dict):
-                stored_qr_id = clean_text(cards[card_index].get("qrId")).upper()
-                if stored_qr_id:
-                    candidate_ids.add(stored_qr_id)
             if task and clean_text(task.get("qrId")):
                 candidate_ids.add(clean_text(task.get("qrId")).upper())
             if target not in candidate_ids:
@@ -119,7 +111,10 @@ def public_cage_card_from_state(state, applications_by_iacuc, target):
             animal_count = (task or {}).get("animalCount")
             if animal_count in (None, ""):
                 animal_count = (occupancy or {}).get("animalCount")
-            if animal_count in (None, ""):
+            if animal_count in (None, "") and batch.get("receivedQuantity") is not None and card_index < len(cards):
+                # An issue may have a different last cage. Never infer which arbitrary cards were used.
+                animal_count = as_int(cards[card_index].get("suggestedQuantity")) or ""
+            elif animal_count in (None, ""):
                 per_cage = max(as_int(batch.get("suggestedAnimalsPerCage")) or 1, 1)
                 quantity = max(as_int(batch.get("quantity")) or 0, 0)
                 remainder = quantity % per_cage if quantity and per_cage else 0
@@ -162,7 +157,7 @@ def public_cage_card_from_state(state, applications_by_iacuc, target):
                 "startDate": (occupancy or {}).get("startDate") or (task or {}).get("actualMoveInDate", ""),
                 "actualMoveInDate": (task or {}).get("actualMoveInDate", ""),
                 "endDate": (occupancy or {}).get("endDate") or batch.get("endDate", ""),
-                "statusLabel": cage_card_status_label(batch, task, occupancy),
+                "statusLabel": cage_card_status_label(batch, task, occupancy, card_index),
             }
             return {"item": item}
     raise LookupError("该二维码没有匹配到笼卡记录")

@@ -4,6 +4,15 @@ import { intakeCardsPrintHtml, planIntakeCardPrint } from "./intakeCards";
 import { qrCodeMatrix, qrCodeSvg } from "./qrCode";
 
 describe("print templates", () => {
+  it("counts only the current issue when filling a page after a partial delivery", () => {
+    const partial = { roomName: "8101", finalCardCount: 20, receivedQuantity: 37, remainingCardCount: 13 };
+    const rooms = [{ name: "8101", facility: "zhujiang" }];
+    expect(planIntakeCardPrint([partial], rooms)).toMatchObject({ cardCount: 13, pageSize: 14, missing: 1 });
+    expect(planIntakeCardPrint([partial, { roomName: "8101", finalCardCount: 1 }], rooms)).toMatchObject({
+      cardCount: 14,
+      missing: 0,
+    });
+  });
   it("renders the dedicated read-only print projection without original messages, recognition or receipt history", () => {
     const item: IntakePrintBatch = {
       id: "print",

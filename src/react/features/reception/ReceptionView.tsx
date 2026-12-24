@@ -4,7 +4,7 @@ import { ResponsivePagination as Pagination } from "../../components/ui/Responsi
 import { SelectionCheckbox } from "../../components/ui/SelectionCheckbox";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
-import { Alert, Card, Collapse, Flex, Space, Tag, Typography, type TableProps } from "antd";
+import { Alert, Card, Collapse, Flex, Popover, Space, Tag, Typography, type TableProps } from "antd";
 import type { ColumnType } from "antd/es/table";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
@@ -54,7 +54,7 @@ const columnDefinitions = [
   { key: "pi", label: "项目负责人", width: 106, wide: 118 },
   { key: "owner", label: "实验负责人", width: 106, wide: 118 },
   { key: "strain", label: "品系", width: 60, wide: 98 },
-  { key: "quantity", label: "数量", width: 50, wide: 62 },
+  { key: "quantity", label: "数量", width: 86, wide: 94 },
   { key: "supplier", label: "购买单位", width: 94, wide: 108 },
   { key: "registrationStatus", label: "合格证状态", width: 88, wide: 94 },
 ] as const;
@@ -242,7 +242,32 @@ export function ReceptionView() {
         ),
         render: (_: unknown, item: ReceptionRecord) => {
           if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={retained.blocked} />;
-          if (key === "quantity") return item.quantity == null ? "—" : `${item.quantity} 只`;
+          if (key === "quantity") {
+            if (item.receipts?.some((entry) => entry.actualQuantity != null))
+              return (
+                <Space orientation="vertical" size={0}>
+                  {item.quantity} 只
+                  <Popover
+                    trigger="click"
+                    title="分次接收记录"
+                    content={
+                      <Space orientation="vertical" size={4}>
+                        {item.receipts.map((entry, index) => (
+                          <span key={entry.id}>
+                            第 {index + 1} 次 · {entry.actualReceiptDate} · {entry.actualQuantity} 只
+                          </span>
+                        ))}
+                      </Space>
+                    }
+                  >
+                    <Button type="link" size="small" aria-label={`查看 ${item.batchNo} 的分次接收记录`}>
+                      {item.receipts.length} 次到货
+                    </Button>
+                  </Popover>
+                </Space>
+              );
+            return item.quantity == null ? "—" : `${item.quantity} 只`;
+          }
           if (key === "receiptDate")
             return item.receiptDateSource === "original" ? (
               <Space orientation="vertical" size={0}>
@@ -520,7 +545,7 @@ export function ReceptionView() {
         {receiptReversal ? (
           <ConfirmDialog
             title="撤回接收"
-            message={`将 ${receiptReversal.length} 个批次退回待接收批次列表。饲养批次保留已打印状态，直接取材批次恢复为待接收。`}
+            message={`将 ${receiptReversal.length} 个批次退回待接收批次列表。分次接收仅撤回最近一次到货，之前的接收记录保留。饲养批次保留已打印状态，直接取材批次恢复为待接收。`}
             confirmLabel="确认撤回"
             pending={revertStatus.isPending}
             onCancel={() => setReceiptReversal(null)}

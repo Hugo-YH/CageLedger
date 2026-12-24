@@ -62,7 +62,11 @@ def _events(batch):
             if verified
             else (None if split or batch["registered"] else row_count(batch["quantity"]))
         )
-        yield key, day, amount, verified, split and not assigned
+        actual = row_count(receipt.get("actualQuantity"))
+        if not batch["registered"] and actual is not None:
+            # A quantity recorded on arrival is still unverified until certificate registration.
+            amount = actual
+        yield key, day, amount, verified, split and not assigned and actual is None
 
 
 def _location(batch, rooms, by_name, tasks):

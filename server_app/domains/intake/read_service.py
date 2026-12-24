@@ -2,6 +2,7 @@
 
 import json
 
+from server_app.domains.intake.arrival_rounds import current_issue, tracks_arrivals
 from server_app.domains.intake.reporting import project_batches
 from server_app.domains.intake.repository import get_batch_payload
 from server_app.shared.concurrency import StaleWriteError
@@ -42,7 +43,13 @@ STATISTICS_FIELDS = (
 
 def print_projection(item):
     result = {key: item[key] for key in PRINT_FIELDS if key in item}
-    result["cards"] = [{key: card[key] for key in PRINT_CARD_FIELDS if key in card} for card in item.get("cards", [])]
+    cards = item.get("cards", [])
+    if tracks_arrivals(item):
+        if item.get("status") == "received":
+            raise ValueError("该预约已经全部接收，没有剩余笼卡")
+        cards = current_issue(item)
+        result.update(quantity=item["remainingQuantity"], finalCardCount=len(cards))
+    result["cards"] = [{key: card[key] for key in PRINT_CARD_FIELDS if key in card} for card in cards]
     return result
 
 

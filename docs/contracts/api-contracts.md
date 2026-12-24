@@ -363,33 +363,37 @@ Gitea 条件读取缓存仅属于单个串行 Client 的仓库／凭据实例，
 
 批次 POST/PUT 可选携带 `recognitionImages:[{name,dataUrl}]`，提取依据在 `item.recognition`。图片字节不进入业务 payload 或审计，只在权限、版本、重复确认均通过后写入新文件，并随批次与来源图片审计一起提交元数据；失败清理本次新文件，不覆盖旧文件。省略识别依据的旧编辑请求保留原留档，客户端不能指定或替换存储路径，已有图片不会因普通编辑删除。相同内容和名称不重复留档。 `recognition.imageIds` 按本次图片输入顺序绑定原图 ID，`images` 同时保留历史原图；多次编辑后仍能核对每个来源的对应图片。图片识别返回 `inputImages`（名称与SHA-256）；保存按该签名绑定原图，变更后的图片不能冒充旧识别来源，缺少对应原图时明确提示。`GET /api/intake-batches/{batchId}/recognition-images/{imageId}` 要求登录、确认图片归属于该批次后返回原图，沿用批次可见范围，响应 `no-store`；批次不存在、图片不属于批次或文件暂缺返回404。新功能不增加数据库结构迁移。
 
-| 方法     | 路径                                       | 请求或参数                                               | 响应                                    |
-| -------- | ------------------------------------------ | -------------------------------------------------------- | --------------------------------------- |
-| `GET`    | `/api/intake-batches`                      | `limit`、`offset`、`sortKey`、`sortDir`、`columnFilters` | 分页批次                                |
-| `GET`    | `/api/intake-batches/{id}`                 | 批次 ID                                                  | 单个完整批次                            |
-| `POST`   | `/api/intake-batches/print-data`           | `{ ids, expectedVersions? }`                             | 按顺序返回完整打印数据                  |
-| `GET`    | `/api/intake-batches/filter-options`       | `column` + 当前筛选                                      | 筛选候选值                              |
-| `GET`    | `/api/intake-batches/summary.docx`         | `startDate`、`endDate`（`YYYY-MM-DD`）                   | 接收汇总 Word 下载                      |
-| `POST`   | `/api/intake-batches`                      | `{ item }`                                               | `{ item, placementTasks?, auditLogs? }` |
-| `PUT`    | `/api/intake-batches/{id}`                 | `{ item, expectedUpdatedAt }`                            | `{ item, placementTasks?, auditLogs? }` |
-| `DELETE` | `/api/intake-batches/{id}`                 | 空                                                       | 删除结果与受影响任务                    |
-| `POST`   | `/api/intake-batches/{id}/confirm-receipt` | `{ actualReceiptDate, cardCount }`                       | 批次、接收记录、任务和审计              |
-| `POST`   | `/api/intake-batches/mark-printed`         | `{ ids }`                                                | 批量标记为已打印                        |
-| `POST`   | `/api/intake-batches/confirm-receipt`      | `{ ids }`                                                | 批量标记已接收，保留历史明细与任务      |
-| `POST`   | `/api/intake-batches/revert-status`        | `{ action, ids, expectedVersions }`                      | `{ items, updatedAt, auditLogs }`       |
-| `POST`   | `/api/quantity-sheets/print-data`          | `{ ids }`                                                | 批量读取打印所需的完整统计表            |
-| `GET`    | `/api/placement-tasks`                     | 分页和状态筛选                                           | 分页任务                                |
-| `POST`   | `/api/placement-tasks/{id}/reserve`        | `{ slotId }`                                             | `{ task, occupancy, affectedSlots? }`   |
-| `POST`   | `/api/placement-tasks/{id}/move-in`        | `{ actualMoveInDate }`                                   | `{ task, occupancy, affectedSlots? }`   |
-| `POST`   | `/api/placement-tasks/{id}/reassign-room`  | `{ roomId }`                                             | 更新任务和审计                          |
+| 方法     | 路径                                       | 请求或参数                                                   | 响应                                    |
+| -------- | ------------------------------------------ | ------------------------------------------------------------ | --------------------------------------- |
+| `GET`    | `/api/intake-batches`                      | `limit`、`offset`、`sortKey`、`sortDir`、`columnFilters`     | 分页批次                                |
+| `GET`    | `/api/intake-batches/{id}`                 | 批次 ID                                                      | 单个完整批次                            |
+| `POST`   | `/api/intake-batches/print-data`           | `{ ids, expectedVersions? }`                                 | 按顺序返回完整打印数据                  |
+| `GET`    | `/api/intake-batches/filter-options`       | `column` + 当前筛选                                          | 筛选候选值                              |
+| `GET`    | `/api/intake-batches/summary.docx`         | `startDate`、`endDate`（`YYYY-MM-DD`）                       | 接收汇总 Word 下载                      |
+| `POST`   | `/api/intake-batches`                      | `{ item }`                                                   | `{ item, placementTasks?, auditLogs? }` |
+| `PUT`    | `/api/intake-batches/{id}`                 | `{ item, expectedUpdatedAt }`                                | `{ item, placementTasks?, auditLogs? }` |
+| `DELETE` | `/api/intake-batches/{id}`                 | 空                                                           | 删除结果与受影响任务                    |
+| `POST`   | `/api/intake-batches/{id}/confirm-receipt` | `{ actualReceiptDate, cardCount }`                           | 批次、接收记录、任务和审计              |
+| `POST`   | `/api/intake-batches/mark-printed`         | `{ ids, expectedVersions? }`                                 | 批量标记为已打印                        |
+| `POST`   | `/api/intake-batches/confirm-receipt`      | `{ ids, actualReceiptDates?, expectedVersions?, arrivals? }` | 整单或按本次实收只数接收                |
+| `POST`   | `/api/intake-batches/revert-status`        | `{ action, ids, expectedVersions }`                          | `{ items, updatedAt, auditLogs }`       |
+| `POST`   | `/api/quantity-sheets/print-data`          | `{ ids }`                                                    | 批量读取打印所需的完整统计表            |
+| `GET`    | `/api/placement-tasks`                     | 分页和状态筛选                                               | 分页任务                                |
+| `POST`   | `/api/placement-tasks/{id}/reserve`        | `{ slotId }`                                                 | `{ task, occupancy, affectedSlots? }`   |
+| `POST`   | `/api/placement-tasks/{id}/move-in`        | `{ actualMoveInDate }`                                       | `{ task, occupancy, affectedSlots? }`   |
+| `POST`   | `/api/placement-tasks/{id}/reassign-room`  | `{ roomId }`                                                 | 更新任务和审计                          |
 
 Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开扫码之间保持唯一、持久和可追溯。
 
 待接收列表、跨页全选及列头候选统一传入 `status=pending`，在计数、分页及候选统计前排除 `status=received` 的批次。该范围与列筛选叠加。待接收列表的“日期”对应预约接收日期 `intakeDate`，“状态”对应批次的 `status` 字段，按状态筛选时通过 `columnFilters.status` 传入状态值。省略 `status` 或传 `status=all` 可读取全部状态，`status=received` 仍可单独查询已接收批次。日期区间接收汇总独立取数，包含已接收批次。
 
-当前接收页面调用批量标记接口，仅将已打印批次标为已接收并记录审计，不创建分次接收明细或待进驻任务。单条兼容接口仍按实际日期和张数保存接收明细及任务。核查历史数据时区分这两种口径，不要求批量标记的批次具有分次明细，也不将未使用的历史确认／剩余计数字段直接判为接收数据丢失。
+接收页面使用批量接口，支持直接取材、整批确认和入驻饲养按只数分次接收，均不自动生成进驻任务。整批仍兼容仅提交 ID 和仅登记实际日期。单条兼容接口按顺序确认张数并生成任务，与新流程互斥。旧记录没有各次实收只数时不按张数推定。
 
-撤回接口要求提交所选 ID 的完整版本集合。 `action: "receipt"` 将入驻饲养批次退回 `printed`，将直接取材批次退回 `pending_receipt`。撤回移除本次确认新增的日期，保留先前记录。若最后一次分次接收确认可核实且相关任务仍未预留或入驻，则同步撤回该次明细及其待进驻任务。已有合格证接收登记、检疫关联、预留、入驻或占用时拒绝撤回。 `action: "print"` 将尚无接收或关联业务记录的已打印批次恢复为 `pending_print`，保留原笼卡及二维码。任一批次校验未通过时整批拒绝，过期版本返回 409。
+按只数接收时提交所选批次完整的 `expectedVersions` 和 `actualReceiptDates`。另传 `arrivals`，以批次 ID 为键，值为 `{actualQuantity}`，只数须为正整数。可与普通整批混选。仅已打印的饲养批次可以提交此项，一旦启用，每次都要提交。本次只数不超过待收只数。同日多次独立记入 `receipts`，每条保留独立 ID、日期、实收只数、确认人和时间。
+
+预约统计保留原 `quantity` 和 `finalCardCount`。`receivedQuantity` 与 `remainingQuantity` 表示累计和剩余只数。`remainingCardCount` 为剩余只数除以每笼只数向上取整的结果。`issuedCardCount` 仅记录本轮发码张数，用于定位和撤回。分次接收不登记实际用卡数，不更新旧版按张接收字段 `confirmedCardCount`。未收齐时状态回到 `pending_print`，列表显示进度，`print-data` 仅投影本轮新码、本轮张数及剩余只数。重复打印不重新分码，标记时要求精确版本。收齐变成 `received`。按只数撤回仅撤最近一条，恢复其接收前的本轮笼卡和已打印状态。撤回打印只改变当前轮次打印状态。
+
+撤回接口要求提交所选 ID 的完整版本集合。 `action: "receipt"` 将入驻饲养批次退回 `printed`，将直接取材批次退回 `pending_receipt`。撤回移除本次确认新增的日期，保留先前记录。若最后一次分次接收确认可核实且相关任务仍未预留或入驻，则同步撤回该次明细及其待进驻任务。已有合格证接收登记、检疫关联、预留、入驻或占用时拒绝撤回。 `action: "print"` 仅撤回本轮打印，将本轮尚无接收或关联业务记录的已打印批次恢复为 `pending_print`，保留原笼卡及二维码。任一批次校验未通过时整批拒绝，过期版本返回 409。
 
 批次 `POST`／`PUT` 可选携带 `checkDuplicates: true`。新页面的保存、编辑及打印前自动保存均启用该参数；服务端在原写事务及权限、版本校验内分别比较采购单号和批次号，任一非空编号匹配即提醒。比较忽略首尾空白、字母大小写和批次号中英文括号差异，编辑排除当前ID，查询覆盖全部已保存状态，不受列表筛选与分页影响。未带该参数的旧客户端保留原保存行为，不增加唯一约束。
 

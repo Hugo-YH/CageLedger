@@ -271,6 +271,7 @@ export function IntakeView({
               onPrint={(targets) => printer.requestPrint(targets)}
               onMarkPrinted={(targets) => void actions.markPrinted(targets)}
               onReceive={actions.beginReceive}
+              onReceiptHistory={actions.setReceiptHistory}
               onRevertPrint={actions.beginPrintRevert}
               onEdit={(item) => discardThen(() => editor.edit(item))}
               onDelete={actions.setDeleteTarget}

@@ -25,6 +25,8 @@ def confirm_intake_receipt(state, batch_id, payload, actor, deps):
     batch = next((item for item in state.get("intakeBatches", []) if item.get("id") == batch_id), None)
     if not batch:
         raise LookupError("待接收批次不存在")
+    if batch.get("receivedQuantity") is not None:
+        raise ValueError("此批次已按只数接收，不能再按笼卡序号确认")
     if is_direct_sampling(batch):
         if batch.get("status") == "received":
             receipts = batch.get("receipts") or []

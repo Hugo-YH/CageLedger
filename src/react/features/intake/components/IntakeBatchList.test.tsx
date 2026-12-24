@@ -61,6 +61,7 @@ const callbacks = () => ({
   onPrint: () => {},
   onMarkPrinted: () => {},
   onReceive: () => {},
+  onReceiptHistory: () => {},
   onRevertPrint: () => {},
   onEdit: () => {},
   onDelete: () => {},
@@ -204,5 +205,33 @@ describe("IntakeBatchList render isolation", () => {
     view.rerender(<IntakeBatchList {...props} {...callbacks()} selectedItems={targets} onPrint={onPrint} />);
     fireEvent.click(screen.getByRole("button", { name: "打印笼卡" }));
     expect(onPrint).toHaveBeenCalledExactlyOnceWith(targets);
+  });
+
+  it("shows current cards and progress, replacing edit and delete with history after a partial receipt", () => {
+    const onReceiptHistory = vi.fn();
+    const partial = {
+      ...items[0],
+      quantity: 20,
+      receivedQuantity: 7,
+      remainingQuantity: 13,
+      remainingCardCount: 3,
+      status: "pending_print" as const,
+    };
+    const shared = { ...props, ...callbacks(), total: 1, onReceiptHistory };
+    const view = render(<IntakeBatchList {...shared} items={[partial]} selectedItems={[partial]} />);
+    expect(screen.getByText("已收 7 只")).toBeVisible();
+    expect(screen.getByText("剩余 13 只")).toBeVisible();
+    expect(screen.getByText("未打印")).toBeVisible();
+    expect(screen.getByText("本轮 3 张")).toBeVisible();
+    expect(screen.getByText(/确认已打印本轮新码/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /编\s*辑|删\s*除/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "接收记录" }));
+    expect(onReceiptHistory).toHaveBeenCalledExactlyOnceWith(partial);
+    const reverted = { ...partial, receivedQuantity: 0, remainingQuantity: 20, status: "printed" as const };
+    view.rerender(<IntakeBatchList {...shared} items={[reverted]} />);
+    expect(screen.queryByRole("button", { name: "接收记录" })).toBeNull();
+    expect(screen.getByRole("button", { name: /编\s*辑/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /删\s*除/ })).toBeDisabled();
+    expect(screen.getByText("已打印")).toBeVisible();
   });
 });

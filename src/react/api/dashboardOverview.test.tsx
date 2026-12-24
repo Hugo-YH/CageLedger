@@ -90,7 +90,7 @@ it("all intake writes also invalidate inactive dashboard data", async () => {
     () => result.current.save.mutateAsync({ item: { id: "x" } as never, exists: false }),
     () => result.current.remove.mutateAsync("x"),
     () => result.current.confirm.mutateAsync({ id: "x", actualReceiptDate: "2026-09-01", cardCount: 1 }),
-    () => result.current.printed.mutateAsync(["x"]),
+    () => result.current.printed.mutateAsync({ ids: ["x"], expectedVersions: { x: "v1" } }),
     () =>
       result.current.many.mutateAsync({
         ids: ["x"],

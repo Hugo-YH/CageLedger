@@ -23,7 +23,7 @@ export interface ReceptionRecord {
   quantity: number | null;
   receiptDates: string[];
   receiptDateSource?: "actual" | "original" | "missing";
-  receipts?: Array<{ id: string; actualReceiptDate: string }>;
+  receipts?: Array<{ id: string; actualReceiptDate: string; actualQuantity?: number }>;
   registrationUpdatedAt?: string | null;
   registeredQuantity?: number | null;
   certificateCount?: number;
@@ -177,7 +177,7 @@ export interface ReceptionRegistrationLine {
   specification: string;
   sex: string;
   quantity: number | null;
-  quantitySource: "reservation_prefill" | "certificate_confirmed";
+  quantitySource: "reservation_prefill" | "arrival_prefill" | "certificate_confirmed";
   supplier: string;
   roomName: string;
   certificateStrain: string;

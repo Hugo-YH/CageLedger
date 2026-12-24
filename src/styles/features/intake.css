@@ -1,7 +1,56 @@
 /* Ant component composition for intake and scanner workspaces. */
-[data-feature="intake"] .intake-receipt-confirm-table table {
-  /* The date editor must not inherit the legacy mobile table's 640px minimum. */
+[data-feature="intake"] .intake-round-detail {
+  display: block;
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+[data-feature="intake"] .intake-receipt-rows {
+  max-height: 52dvh;
+  overflow: auto;
+  padding: 4px;
+}
+
+[data-feature="intake"] .intake-receipt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 156px;
+  align-items: start;
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="intake"] .intake-receipt-row[data-counts="true"] {
+  grid-template-columns: minmax(0, 1fr) 156px 132px;
+}
+
+[data-feature="intake"] .intake-receipt-row + .intake-receipt-row,
+[data-feature="intake"] .intake-history-entry + .intake-history-entry {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+[data-feature="intake"] .intake-receipt-row .ant-form-item {
+  margin-bottom: 0;
   min-width: 0;
+}
+
+[data-feature="intake"] .intake-receipt-note {
+  grid-column: 1 / -1;
+}
+
+@media (width < 768px) {
+  [data-feature="intake"] .intake-receipt-row,
+  [data-feature="intake"] .intake-receipt-row[data-counts="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-feature="intake"] .intake-receipt-batch {
+    flex-flow: row wrap;
+    gap: 4px 12px;
+  }
 }
 
 [data-feature="intake"] .intake-entry-form,

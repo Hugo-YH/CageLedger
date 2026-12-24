@@ -25,13 +25,14 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
   const [deleteTarget, setDeleteTarget] = useState<IntakeBatchListItem | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<{ items: IntakeBatchListItem[]; skipped: number } | null>(null);
   const [pendingPrintRevert, setPendingPrintRevert] = useState<IntakeBatchListItem[] | null>(null);
+  const [receiptHistory, setReceiptHistory] = useState<IntakeBatchListItem | null>(null);
   const [receiptError, setReceiptError] = useState("");
   const [receiptNeedsReselect, setReceiptNeedsReselect] = useState(false);
   function showBulkNotice(message: string, kind: "success" | "error" | "info" = "info") {
     setBulkNotice(message);
     setBulkNoticeKind(kind);
   }
-  async function markPrinted(targets: Pick<IntakePrintBatch, "id" | "intakePurpose" | "status">[]) {
+  async function markPrinted(targets: Pick<IntakePrintBatch, "id" | "intakePurpose" | "status" | "updatedAt">[]) {
     const printable = targets.filter(
       (item) => !isDirectSampling(item) && (item.status === "pending_print" || item.status === "draft"),
     );
@@ -42,17 +43,24 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     setMarkingPrinted(true);
     setBulkNotice("");
     try {
-      const response = await markBatchesPrinted.mutateAsync(printable.map((item) => item.id));
+      const response = await markBatchesPrinted.mutateAsync({
+        ids: printable.map((item) => item.id),
+        expectedVersions: Object.fromEntries(printable.map((item) => [item.id, item.updatedAt])),
+      });
       selection.update(response.items);
-      const skipped = targets.length - printable.length;
+      const skipped = targets.length - response.items.length;
       setBulkNotice("");
       if (skipped)
         feedback.warning(
           "批次打印标记已完成",
-          `已标记 ${printable.length} 个批次为已打印；${skipped} 个无需打印或非待打印批次跳过。`,
+          `已标记 ${response.items.length} 个批次为已打印，另有 ${skipped} 个批次未标记。`,
         );
-      else feedback.success("批次已标记为已打印", `共 ${printable.length} 个批次。`);
+      else feedback.success("批次已标记为已打印", `共 ${response.items.length} 个批次。`);
     } catch (error) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+        selection.clear();
+        void refresh();
+      }
       showBulkNotice(error instanceof Error ? error.message : "标记已打印失败", "error");
     } finally {
       setMarkingPrinted(false);
@@ -68,7 +76,10 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     setReceiptNeedsReselect(false);
     setPendingReceipt({ items: printable.map((item) => ({ ...item })), skipped: targets.length - printable.length });
   }
-  async function receive(actualReceiptDates: Record<string, string>) {
+  async function receive(
+    actualReceiptDates: Record<string, string>,
+    arrivals?: Record<string, { actualQuantity: number }>,
+  ) {
     if (!pendingReceipt || markingReceived) return;
     const { items, skipped } = pendingReceipt;
     setMarkingReceived(true);
@@ -77,18 +88,24 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
       const response = await confirmBatchesReceipt.mutateAsync({
         ids: items.map((item) => item.id),
         actualReceiptDates,
+        ...(arrivals && { arrivals }),
         expectedVersions: Object.fromEntries(items.map((item) => [item.id, item.updatedAt])),
       });
       selection.remove(response.batches.map((batch) => batch.id));
       setPendingReceipt(null);
       setBulkNotice("");
-      if (skipped)
-        feedback.warning(
-          "批次接收标记已完成",
-          `接收列表新增 ${response.batches.length} 个批次，另有 ${skipped} 个批次不符合接收条件。`,
-        );
-      else
-        feedback.success("批次已标记为已接收", `可在「接收管理 → 接收列表」查看 ${response.batches.length} 个批次。`);
+      const completed = response.batches.filter((batch) => batch.status === "received").length;
+      const partial = response.batches.length - completed;
+      const missed = skipped + items.length - response.batches.length;
+      const summary = [
+        completed && `${completed} 个批次已收齐，可在「接收管理 → 接收列表」查看。`,
+        partial && `${partial} 个批次部分接收。请弃用本轮余卡，下次到货前按剩余只数打印新码。`,
+        missed && `${missed} 个批次未处理，请核对列表。`,
+      ]
+        .filter(Boolean)
+        .join("");
+      if (missed) feedback.warning("部分批次未处理", summary);
+      else feedback.success(partial ? "已记录本次到货" : "批次已标记为已接收", summary);
     } catch (error) {
       const stale = error instanceof ApiError && error.status === 409;
       setReceiptNeedsReselect(stale);
@@ -111,6 +128,26 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
       void refresh();
     }
     setPendingReceipt(null);
+  }
+  async function revertLatestReceipt() {
+    if (!receiptHistory) return;
+    try {
+      const { items } = await revertStatus.mutateAsync({ action: "receipt", items: [receiptHistory] });
+      const restored = items.find((item) => item.id === receiptHistory.id);
+      if (!restored) throw new Error("未收到撤回结果，请返回列表核对批次。");
+      selection.remove([restored.id]);
+      setReceiptHistory(null);
+      feedback.success(
+        "已撤回最近一次接收",
+        `${restored.batchNo} 还剩 ${restored.remainingQuantity} 只待接收，已恢复上次接收时的笼卡。`,
+      );
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+        selection.remove([receiptHistory.id]);
+        void refresh();
+      }
+      throw error;
+    }
   }
   async function confirmPrintRevert() {
     if (!pendingPrintRevert) return;
@@ -139,7 +176,19 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     showBulkNotice,
     markingPrinted,
     markingReceived,
-    revertingPrint: revertStatus.isPending,
+    revertingPrint: revertStatus.isPending && revertStatus.variables?.action === "print",
+    revertingReceipt: revertStatus.isPending && revertStatus.variables?.action === "receipt",
+    receiptHistory,
+    setReceiptHistory,
+    closeReceiptHistory: (stale: boolean) => {
+      if (revertStatus.isPending) return;
+      if (stale && receiptHistory) {
+        selection.remove([receiptHistory.id]);
+        void refresh();
+      }
+      setReceiptHistory(null);
+    },
+    revertLatestReceipt,
     pendingReceipt,
     pendingPrintRevert,
     receiptError,
@@ -156,6 +205,7 @@ export function useIntakeBatchActions(selection: ReturnType<typeof useIntakeSele
     closeReceipt,
     confirmDelete,
     clearScope: () => {
+      setReceiptHistory(null);
       setDeleteTarget(null);
       setPendingReceipt(null);
       setPendingPrintRevert(null);

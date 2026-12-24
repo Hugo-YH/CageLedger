@@ -37,7 +37,7 @@ export function useIntakePrintActions({
   saves: ReturnType<typeof useIntakeSaveFlow>;
   roomNames: string[];
   printRooms: IntakePrintRoom[];
-  markPrinted: (items: Pick<IntakePrintBatch, "id" | "intakePurpose" | "status">[]) => Promise<void>;
+  markPrinted: (items: Pick<IntakePrintBatch, "id" | "intakePurpose" | "status" | "updatedAt">[]) => Promise<void>;
   showBulkNotice: (message: string, kind?: "success" | "error" | "info") => void;
 }) {
   const [pendingPrint, setPendingPrint] = useState<PendingIntakePrintJob | null>(null);

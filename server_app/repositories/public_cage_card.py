@@ -1,6 +1,6 @@
 """Resolve one public card without assembling private state or audit history."""
 
-from server_app.domains.intake.rules import cage_card_qr_id_from_batch_card, legacy_cage_card_qr_id
+from server_app.domains.intake.rules import scan_card_ids
 from server_app.repositories.application_context import applications_for_iacucs
 from server_app.repositories.payload_projection import payloads_by_rowids, projected_rows
 from server_app.shared import as_int, clean_text
@@ -32,12 +32,7 @@ def read_card_context(conn, target):
         count = max(as_int(batch.get("finalCardCount")) or 0, as_int(batch.get("suggestedCardCount")) or 0, len(cards))
         for sequence in range(1, count + 1):
             current_rowid, task = tasks.get((batch.get("id"), sequence), (None, {}))
-            candidates = {
-                cage_card_qr_id_from_batch_card(batch, sequence).upper(),
-                legacy_cage_card_qr_id(batch, sequence).upper(),
-            }
-            if sequence <= len(cards) and isinstance(cards[sequence - 1], dict):
-                candidates.add(clean_text(cards[sequence - 1].get("qrId")).upper())
+            candidates = scan_card_ids(batch, sequence)
             candidates.add(clean_text(task.get("qrId")).upper())
             if target in candidates:
                 batch_rowid, task_rowid = rowid, current_rowid

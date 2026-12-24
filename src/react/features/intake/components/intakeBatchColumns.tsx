@@ -35,6 +35,7 @@ type ColumnOptions = {
   onToggleItem: (item: IntakeBatchListItem, checked: boolean) => void;
   onSort: (key: string) => void;
   onFilter: (key: string, values: string[]) => void;
+  onReceiptHistory: (item: IntakeBatchListItem) => void;
   onEdit: (item: IntakeBatchListItem) => void;
   onDelete: (item: IntakeBatchListItem) => void;
 };
@@ -52,6 +53,7 @@ export function intakeBatchColumns({
   onToggleItem,
   onSort,
   onFilter,
+  onReceiptHistory,
   onEdit,
   onDelete,
 }: ColumnOptions): TableProps<IntakeBatchListItem>["columns"] {
@@ -99,7 +101,24 @@ export function intakeBatchColumns({
           />
         ),
       render: (_: unknown, item: IntakeBatchListItem) => {
-        if (key === "status") return <IntakeStatusTag status={item.status} />;
+        if (key === "status") {
+          return (
+            <>
+              <IntakeStatusTag status={item.status} />
+              {item.receivedQuantity != null && (
+                <span className="intake-round-detail">本轮 {item.remainingCardCount} 张</span>
+              )}
+            </>
+          );
+        }
+        if (key === "quantity" && item.receivedQuantity != null) {
+          return (
+            <>
+              {item.quantity} 只<span className="intake-round-detail">已收 {item.receivedQuantity} 只</span>
+              <span className="intake-round-detail">剩余 {item.remainingQuantity} 只</span>
+            </>
+          );
+        }
         if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={actionBlocked} />;
         const value =
           key === "strainStandard"
@@ -127,16 +146,26 @@ export function intakeBatchColumns({
       minWidth: 102,
       align: "right",
       fixed: "end",
-      render: (_, item) => (
-        <Space className="table-actions" size={8}>
-          <Button size="small" disabled={actionBlocked} onClick={() => onEdit(item)}>
-            编辑
-          </Button>
-          <Button size="small" danger disabled={actionBlocked} onClick={() => onDelete(item)}>
-            删除
-          </Button>
-        </Space>
-      ),
+      render: (_, item) => {
+        if ((item.receivedQuantity ?? 0) > 0) {
+          return (
+            <Button size="small" disabled={actionBlocked} onClick={() => onReceiptHistory(item)}>
+              接收记录
+            </Button>
+          );
+        }
+        const locked = actionBlocked || item.receivedQuantity != null;
+        return (
+          <Space className="table-actions" size={8}>
+            <Button size="small" disabled={locked} onClick={() => onEdit(item)}>
+              编辑
+            </Button>
+            <Button size="small" danger disabled={locked} onClick={() => onDelete(item)}>
+              删除
+            </Button>
+          </Space>
+        );
+      },
     },
   ];
 }

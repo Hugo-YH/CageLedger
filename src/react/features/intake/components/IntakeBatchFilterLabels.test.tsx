@@ -99,6 +99,7 @@ it("searches batch numbers across bracket styles and applies the original comple
         onPrint={vi.fn()}
         onMarkPrinted={vi.fn()}
         onReceive={vi.fn()}
+        onReceiptHistory={vi.fn()}
         onRevertPrint={vi.fn()}
         onEdit={vi.fn()}
         onDelete={vi.fn()}

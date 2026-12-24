@@ -31,7 +31,7 @@ export function CertificateLineEditor({
   entries: Entry[];
   groupIndex: number;
   attachments: Array<{ value: string; label: string }>;
-  receipts: Array<{ id: string; actualReceiptDate: string }>;
+  receipts: Array<{ id: string; actualReceiptDate: string; actualQuantity?: number }>;
   readOnly: boolean;
   onSharedChange: (patch: CertificateSharedPatch) => void;
   onLineChange: (line: ReceptionCertificateLine) => void;
@@ -186,7 +186,13 @@ export function CertificateLineEditor({
                   value={entry.line.receiptId ?? undefined}
                   allowClear
                   placeholder="选择接收日期"
-                  options={receipts.map((receipt) => ({ value: receipt.id, label: receipt.actualReceiptDate }))}
+                  options={receipts.map((receipt, index) => ({
+                    value: receipt.id,
+                    label:
+                      receipt.actualQuantity == null
+                        ? receipt.actualReceiptDate
+                        : `${receipt.actualReceiptDate} · 第 ${index + 1} 次 · ${receipt.actualQuantity} 只`,
+                  }))}
                   onChange={(value: string | undefined) => onLineChange({ ...entry.line, receiptId: value ?? null })}
                 />,
               )

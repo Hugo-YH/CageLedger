@@ -41,6 +41,9 @@ describe("intake selection", () => {
     const full = {
       ...createIntakeDraft("测试"),
       id: "full",
+      receivedQuantity: 6,
+      remainingQuantity: 4,
+      suggestedAnimalsPerCage: 3,
       rawMessage: "large original",
       updatedAt: "v1",
       cards: [{ id: "card", index: 1, label: "1", qrId: "Q001", suggestedQuantity: "5" }],
@@ -56,6 +59,9 @@ describe("intake selection", () => {
       const selected = result.current.selectedItems[0];
       expect(selected).toMatchObject({
         id: "full",
+        receivedQuantity: 6,
+        remainingQuantity: 4,
+        suggestedAnimalsPerCage: 3,
         updatedAt: expect.any(String),
         quarantineStatus: "检疫中",
         quarantineBatches: full.quarantineBatches,

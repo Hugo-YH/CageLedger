@@ -156,6 +156,11 @@ def validate_entity_references(state, collection, item):
             for batch in state.get("intakeBatches", [])
         ):
             raise ValueError("直接取材批次不能创建待进驻任务或笼位占用")
+        if source_batch_id and any(
+            batch.get("id") == source_batch_id and batch.get("remainingQuantity")
+            for batch in state.get("intakeBatches", [])
+        ):
+            raise ValueError("分次接收尚未收齐，不能创建待进驻任务或笼位占用")
     if collection == "racks" and not entity_exists(state, "rooms", item.get("roomId")):
         raise ValueError("关联的饲养间不存在")
     if collection == "slots" and not entity_exists(state, "racks", item.get("rackId")):

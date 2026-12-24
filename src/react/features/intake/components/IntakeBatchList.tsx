@@ -59,6 +59,7 @@ type IntakeBatchListProps = {
   onPrint: (items: IntakeBatchListItem[]) => void;
   onMarkPrinted: (items: IntakeBatchListItem[]) => void;
   onReceive: (items: IntakeBatchListItem[]) => void;
+  onReceiptHistory: (item: IntakeBatchListItem) => void;
   onRevertPrint: (items: IntakeBatchListItem[]) => void;
   onEdit: (item: IntakeBatchListItem) => void;
   onDelete: (item: IntakeBatchListItem) => void;
@@ -85,6 +86,7 @@ export function IntakeBatchList(props: IntakeBatchListProps) {
       onPrint: (items: IntakeBatchListItem[]) => latest.current.onPrint(items),
       onMarkPrinted: (items: IntakeBatchListItem[]) => latest.current.onMarkPrinted(items),
       onReceive: (items: IntakeBatchListItem[]) => latest.current.onReceive(items),
+      onReceiptHistory: (item: IntakeBatchListItem) => latest.current.onReceiptHistory(item),
       onRevertPrint: (items: IntakeBatchListItem[]) => latest.current.onRevertPrint(items),
       onEdit: (item: IntakeBatchListItem) => latest.current.onEdit(item),
       onDelete: (item: IntakeBatchListItem) => latest.current.onDelete(item),
@@ -125,6 +127,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
   onPrint,
   onMarkPrinted,
   onReceive,
+  onReceiptHistory,
   onRevertPrint,
   onEdit,
   onDelete,
@@ -195,6 +198,7 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
     onToggleItem,
     onSort,
     onFilter,
+    onReceiptHistory,
     onEdit,
     onDelete,
   });
@@ -295,6 +299,11 @@ const MemoizedIntakeBatchList = memo(function MemoizedIntakeBatchList({
             {printDisabledReason}
           </Typography.Text>
         ) : null}
+        {selectedItems.some((item) => item.receivedQuantity != null && item.status === "pending_print") && (
+          <Typography.Text type="secondary">
+            分次接收的批次仅打印剩余只数所需的新码笼卡。请确认已打印本轮新码，再标记已打印。
+          </Typography.Text>
+        )}
         <div
           aria-busy={refreshing}
           aria-label="待接收批次列表"

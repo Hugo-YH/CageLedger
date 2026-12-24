@@ -149,6 +149,16 @@ def validate_intake_batch_transition(old_state, old_item, next_item):
 
 def normalize_intake_batches_for_state_write(old_state, state):
     old_batches = {item.get("id"): item for item in old_state.get("intakeBatches", [])}
+
+    def tracked(snapshot):
+        return {
+            item["id"]: item
+            for item in snapshot.get("intakeBatches", [])
+            if item.get("receivedQuantity") is not None or "printCardOffset" in item
+        }
+
+    if tracked(old_state) != tracked(state):
+        raise ValueError("分次接收批次只能通过接收和打印操作更新")
     batches = []
     for raw_batch in state.get("intakeBatches", []):
         old_item = old_batches.get(raw_batch.get("id"))
@@ -171,6 +181,11 @@ def normalize_intake_batches_for_state_write(old_state, state):
         validate_intake_batch_transition(old_state, old_item, batch)
         batches.append(batch)
     state["intakeBatches"] = batches
+    partial = {item["id"] for item in batches if "printCardOffset" in item and item.get("remainingQuantity")}
+    if any(
+        item.get("sourceBatchId") in partial for key in ("placementTasks", "occupancies") for item in state.get(key, [])
+    ):
+        raise ValueError("分次接收尚未收齐，不能创建待进驻任务或笼位占用")
     direct_ids = {batch.get("id") for batch in batches if is_direct_sampling(batch)}
     direct_task_ids = {
         task.get("id")

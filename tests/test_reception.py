@@ -260,6 +260,32 @@ class ReceptionTests(unittest.TestCase):
         self.assertEqual(self.listed(columnFilters=json.dumps({"receiptDate": [""]}))["page"]["total"], 1)
         self.assertEqual(self.listed(columnFilters=json.dumps({"receiptDate": ["", "2026-10-30"]}))["page"]["total"], 2)
 
+    def test_split_receipts_prefill_each_delivery_even_on_same_day(self):
+        self.put(
+            {
+                **self.batch,
+                "receivedQuantity": 20,
+                "remainingQuantity": 0,
+                "receipts": [
+                    {"id": "r1", "actualReceiptDate": "2026-10-30", "actualQuantity": 7},
+                    {"id": "r2", "actualReceiptDate": "2026-10-30", "actualQuantity": 13},
+                ],
+            }
+        )
+        preview = service.preview(self.conn, ACTOR, self.body())
+        self.assertEqual(
+            [(r["receiptId"], r["actualReceiptDate"], r["quantity"], r["sex"]) for r in preview["rows"]],
+            [("r1", "2026-10-30", 7, self.batch["sex"]), ("r2", "2026-10-30", 13, self.batch["sex"])],
+        )
+        self.assertEqual(preview["rowCount"], 2)
+        self.assertEqual(preview["items"][0]["receipts"][0]["actualQuantity"], 7)
+        book = load_workbook(BytesIO(workbook.generate(preview)))
+        self.addCleanup(book.close)
+        sheet = book["接收登记"]
+        self.assertEqual([sheet["P4"].value, sheet["P5"].value], [7, 13])
+        self.assertEqual([sheet[f"H{i}"].value.date().isoformat() for i in (4, 5)], ["2026-10-30"] * 2)
+        self.assertIn("按各次到货预填数量", book["导出说明"]["A3"].value)
+
     def test_preview_splits_only_explicit_consistent_sex_quantities(self):
         document = service.preview(self.conn, ACTOR, self.body())
         self.assertEqual(document["rowCount"], 2)

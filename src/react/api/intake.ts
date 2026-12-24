@@ -234,10 +234,10 @@ export function useConfirmIntakeBatch() {
 export function useMarkIntakeBatchesPrinted() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: string[]) =>
+    mutationFn: (request: { ids: string[]; expectedVersions: Record<string, string> }) =>
       requestJson<{ items: IntakeBatch[] }>("/api/intake-batches/mark-printed", {
         method: "POST",
-        body: JSON.stringify({ ids }),
+        body: JSON.stringify(request),
       }),
     onSuccess: () =>
       Promise.all([
@@ -256,6 +256,7 @@ export function useConfirmIntakeBatchesReceipt() {
     mutationFn: (request: {
       ids: string[];
       actualReceiptDates: Record<string, string>;
+      arrivals?: Record<string, { actualQuantity: number }>;
       expectedVersions: Record<string, string>;
     }) =>
       requestJson<{ batches: IntakeBatch[] }>("/api/intake-batches/confirm-receipt", {

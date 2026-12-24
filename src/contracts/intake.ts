@@ -143,6 +143,10 @@ export interface IntakeReceipt {
   id?: string;
   actualReceiptDate: string;
   cardCount?: number;
+  actualQuantity?: number;
+  issuedCardCount?: number;
+  confirmedBy?: string;
+  confirmedAt?: string;
   createdAt?: string;
 }
 
@@ -182,6 +186,8 @@ export interface IntakeBatch {
   suggestedAnimalsPerCage: number;
   suggestedCardCount: number;
   finalCardCount: number;
+  receivedQuantity?: number;
+  remainingQuantity?: number;
   confirmedCardCount: number;
   remainingCardCount: number;
   receipts: IntakeReceipt[];
@@ -231,10 +237,12 @@ export type IntakeBatchListItem = Pick<
   | "status"
   | "notes"
   | "finalCardCount"
+  | "receivedQuantity"
+  | "remainingQuantity"
   | "confirmedCardCount"
   | "remainingCardCount"
   | "updatedAt"
-> & { batchNumberInfo?: IntakeBatchNumberInfo };
+> & { batchNumberInfo?: IntakeBatchNumberInfo; suggestedAnimalsPerCage?: number };
 
 /** Version-checked read-only print data, never a complete editable batch. */
 export type IntakePrintBatch = Readonly<

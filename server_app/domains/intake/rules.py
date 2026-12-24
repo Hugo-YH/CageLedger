@@ -174,6 +174,21 @@ def legacy_cage_card_qr_id(batch, sequence):
     return "-".join([iacuc, intake_date, card_no])
 
 
+def scan_card_ids(batch, sequence):
+    """Only the original issue may have been printed using an old date-and-sequence code."""
+    cards = batch.get("cards") or []
+    card = cards[sequence - 1] if isinstance(cards, list) and 0 < sequence <= len(cards) else None
+    codes = {cage_card_qr_id_from_batch_card(batch, sequence).upper()}
+    if isinstance(card, dict):
+        stored = clean_text(card.get("qrId")).upper()
+        if stored:
+            codes.add(stored)
+        if card.get("afterReceiptId"):
+            return codes
+    codes.add(legacy_cage_card_qr_id(batch, sequence).upper())
+    return codes
+
+
 def species_label(value):
     return {
         "mouse": "小鼠",
@@ -206,7 +221,7 @@ def infer_species(value):
     return "mouse"
 
 
-def cage_card_status_label(batch, task, occupancy):
+def cage_card_status_label(batch, task, occupancy, card_index=None):
     if occupancy:
         return {"reserved": "已预留", "active": "已入驻", "ended": "已结束"}.get(
             occupancy.get("status"), occupancy.get("status", "")
@@ -215,6 +230,15 @@ def cage_card_status_label(batch, task, occupancy):
         return {"pending": "待进驻", "reserved": "已预留", "active": "已入驻", "cancelled": "已取消"}.get(
             task.get("status"), task.get("status", "")
         )
+    if card_index is not None and "printCardOffset" in batch:
+        start = batch["printCardOffset"]
+        if not start <= card_index < start + batch["remainingCardCount"]:
+            if any(
+                entry["printCardOffset"] <= card_index < entry["printCardOffset"] + entry["issuedCardCount"]
+                for entry in batch["receipts"]
+            ):
+                return "往轮笼卡，未逐张确认使用情况"
+            return "已撤回轮次，请勿使用"
     return {"draft": "草稿", "pending_print": "未打印", "printed": "已打印", "received": "已接收"}.get(
         batch.get("status"), batch.get("status", "")
     )

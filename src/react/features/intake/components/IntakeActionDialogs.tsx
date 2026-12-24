@@ -7,6 +7,7 @@ import type { useIntakeSaveFlow } from "../hooks/useIntakeSaveFlow";
 import { IntakeDuplicateConfirmDialog } from "./IntakeDuplicateConfirmDialog";
 import { IntakePrintConfirmDialog } from "./IntakePrintConfirmDialog";
 import { IntakeReceiptConfirmDialog } from "./IntakeReceiptConfirmDialog";
+import { IntakeReceiptHistoryDialog } from "./IntakeReceiptHistoryDialog";
 import { IntakeReviewDialog } from "./IntakeReviewDialog";
 
 export function IntakeActionDialogs({
@@ -60,11 +61,22 @@ export function IntakeActionDialogs({
         {actions.pendingPrintRevert ? (
           <ConfirmDialog
             title="撤回打印"
-            message={`将 ${actions.pendingPrintRevert.length} 个已打印批次恢复为未打印，原笼卡和二维码保留。`}
+            message={`将 ${actions.pendingPrintRevert.length} 个批次的本轮打印状态恢复为未打印，原笼卡、二维码和接收记录保留。`}
             confirmLabel="确认撤回"
             pending={actions.revertingPrint}
             onCancel={actions.cancelPrintRevert}
             onConfirm={actions.confirmPrintRevert}
+          />
+        ) : null}
+      </ModalPresence>
+      <ModalPresence>
+        {actions.receiptHistory ? (
+          <IntakeReceiptHistoryDialog
+            key={actions.receiptHistory.id}
+            item={actions.receiptHistory}
+            pending={actions.revertingReceipt}
+            onClose={actions.closeReceiptHistory}
+            onRevert={actions.revertLatestReceipt}
           />
         ) : null}
       </ModalPresence>
