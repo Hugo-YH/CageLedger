@@ -1,5 +1,6 @@
 import type { RoomWorkspace } from "../../src/contracts/infrastructure";
 import type { Locator } from "@playwright/test";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 import { chooseCageRoom, expect, openSettingsView, selectAntOptionByKeyboard, test } from "./fixtures";
 import { captureUiAudit } from "./uiAudit";
 
@@ -38,11 +39,7 @@ test("room map keeps project colors across racks and saves the edited floor plan
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
+  await authenticateAuditAdmin(page, { realAnnouncements: true });
   const create = async (path: string, item: object) => {
     const response = await page.request.post(`/api/${path}`, { data: { item } });
     expect(response.ok(), await response.text()).toBe(true);
@@ -77,7 +74,8 @@ test("room map keeps project colors across racks and saves the edited floor plan
       cageCode: `${roomName}-0${rack + 1}-${col === 1 ? "A1" : "B1"}`,
     });
   }
-  await page.reload();
+  await openAuditWorkspace(page);
+  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: /笼位管理/ }).click();
   const workbench = page.locator(".cage-room-workbench");
   const header = workbench.locator(".ant-card-head");

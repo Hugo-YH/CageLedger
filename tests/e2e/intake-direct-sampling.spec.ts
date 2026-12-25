@@ -1,14 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { ensureTestInfrastructure, expect, openIntakeEntry, openNavigationEntry, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openIntakeEntry, openNavigationEntry, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 async function loginAndOpenEntry(page: Page) {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   await openIntakeEntry(page);
 }
 

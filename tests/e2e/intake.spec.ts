@@ -1,5 +1,5 @@
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 import {
-  ensureTestInfrastructure,
   expect,
   openAdminWorkspaceWithRooms,
   openBillingNavigation,
@@ -7,6 +7,7 @@ import {
   openNavigationEntry,
   openQuantityEntry,
   openSettingsNavigation,
+  seedTestInfrastructure,
   test,
 } from "./fixtures";
 
@@ -50,12 +51,10 @@ test("intake filters remain clickable while the list refreshes", async ({ page }
 
 test("intake workspace remains operable at the mobile breakpoint", async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 900 });
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await authenticateAuditAdmin(page, { realAnnouncements: true });
+  await seedTestInfrastructure(page.request);
+  await openAuditWorkspace(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
   await openIntakeEntry(page);
   await expect(page.getByRole("heading", { name: "接收笼卡", exact: true, level: 2 })).toBeVisible();
   await expect(page.getByRole("button", { name: "保存待接收批次", exact: true })).toBeVisible();
@@ -70,12 +69,15 @@ test("intake workspace remains operable at the mobile breakpoint", async ({ page
 });
 
 test("mobile navigation keeps keyboard actions, submenus and account actions reachable", async ({ page }) => {
-  for (const viewport of [
+  // Sign in again from the real logout screen at the second width. Interrupted
+  // transitions in both motion modes are covered in the following scenario.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [index, viewport] of [
     { width: 390, height: 844 },
     { width: 430, height: 932 },
-  ]) {
+  ].entries()) {
     await page.setViewportSize(viewport);
-    await page.goto("/app");
+    if (index === 0) await page.goto("/app");
     await page.getByLabel("用户名", { exact: true }).fill("admin");
     await page.getByLabel("密码", { exact: true }).fill("admin123");
     await page.getByRole("button", { name: "登录", exact: true }).click();

@@ -27,6 +27,13 @@ test(
 
     await page.getByRole("button", { name: "编辑目录" }).click();
     await expect(page.locator(".inspection-editor-panel")).toBeVisible();
+    const tree = page.getByRole("tree", { name: "巡检条目目录" });
+    await expect(tree.getByRole("treeitem").first()).toBeVisible();
+    await captureUiAudit(page, testInfo, "inspection-tree", tree);
+    await tree.press("End");
+    await expect(tree.getByText("幼仔分散", { exact: true })).toBeVisible();
+    await tree.press("Home");
+    await expect(tree.getByText("基础评估", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "新增条目", exact: true }).click();
     const add = page.getByRole("dialog", { name: "新增巡检条目", exact: true });
     await add.getByRole("combobox", { name: "所属分类 / 子分类", exact: true }).fill("环境条件");
@@ -38,6 +45,7 @@ test(
     const newItem = page.getByRole("dialog", { name: /新增条目/ });
     await expect(newItem.getByLabel("条目编号", { exact: true })).toHaveValue(/^basic_01/);
     await newItem.getByRole("button", { name: "取消", exact: true }).click();
+    await page.getByRole("textbox", { name: "查找目录条目" }).fill("呼吸急促");
     const treeNode = page
       .locator(".inspection-editor-tree .ant-tree-treenode:visible")
       .getByText(/^呼吸急促/)

@@ -1,66 +1,71 @@
 import { compatibilityCase } from "./compatibilityCases";
-import { expect, openNavigationEntry, test } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { openAuthenticatedAuditPage } from "./auditSession";
+import { expect, test } from "./fixtures";
+
+async function selectAcrossPages(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const sources = Array.from({ length: 31 }, (_, index) => ({
+    id: `toolbar-source-${index + 1}`,
+    batchNo: `工具栏来源-${index + 1}`,
+    intakeDate: "2026-09-09",
+    supplier: "检疫选择测试供应商",
+    strainStandard: "C57BL/6J",
+    species: "mouse",
+    quantity: 5,
+    pi: "选择范围测试课题组",
+    quarantineStatus: "待检疫",
+  }));
+  await page.route("**/api/quarantine/sources?**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset"));
+    const limit = Number(params.get("limit"));
+    expect(limit).toBe(20);
+    return route.fulfill({
+      json: {
+        items: sources.slice(offset, offset + limit),
+        page: { total: sources.length, offset, limit, hasMore: offset + limit < sources.length },
+      },
+    });
+  });
+  const [firstPage] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/quarantine/sources"),
+    openAuthenticatedAuditPage(page, { initialView: "quarantine-batches" }),
+  ]);
+  expect(firstPage.ok()).toBe(true);
+  const toolbar = page.getByRole("group", { name: "待检疫列表操作", exact: true });
+  const filters = page.getByRole("group", { name: "待检疫列表操作筛选", exact: true });
+  const rows = page.getByRole("region", { name: "待检疫动物列表" }).locator("tbody tr[data-row-key]");
+  await expect(rows).toHaveCount(20);
+  await expect(toolbar).toHaveCount(1);
+  await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
+  await expect(toolbar).toHaveCSS("position", "relative");
+  const firstSource = page.getByRole("checkbox", { name: "选择工具栏来源-1", exact: true });
+  await firstSource.check();
+  await expect(toolbar).toContainText("已选 1 项");
+  await page.locator(".ant-pagination-item-2").click();
+  await expect(rows).toHaveCount(11);
+  await expect(rows.first()).toContainText("工具栏来源-21");
+  await page.getByRole("checkbox", { name: "选择工具栏来源-31", exact: true }).check();
+  await expect(toolbar).toContainText("已选 2 项");
+  await expect(toolbar.locator(".ant-btn-primary")).toHaveCount(1);
+  await expect(toolbar.getByRole("button", { name: "用所选动物新建检疫批次（2）" })).toBeEnabled();
+  return { toolbar, filters, firstSource };
+}
 
 test(
-  "quarantine selection survives pagination and clears when date or status scope changes",
-  compatibilityCase("quarantine-selection"),
+  "selected quarantine toolbar stays visible without overflow across viewports",
+  compatibilityCase("quarantine-toolbar-layout"),
   async ({ page }, testInfo) => {
-    const sources = Array.from({ length: 31 }, (_, index) => ({
-      id: `toolbar-source-${index + 1}`,
-      batchNo: `工具栏来源-${index + 1}`,
-      intakeDate: "2026-09-09",
-      supplier: "检疫选择测试供应商",
-      strainStandard: "C57BL/6J",
-      species: "mouse",
-      quantity: 5,
-      pi: "选择范围测试课题组",
-      quarantineStatus: "待检疫",
-    }));
-    await page.route("**/api/quarantine/sources?**", (route) => {
-      const params = new URL(route.request().url()).searchParams;
-      const offset = Number(params.get("offset"));
-      const limit = Number(params.get("limit"));
-      expect(limit).toBe(20);
-      return route.fulfill({
-        json: {
-          items: sources.slice(offset, offset + limit),
-          page: { total: sources.length, offset, limit, hasMore: offset + limit < sources.length },
-        },
-      });
-    });
-    await page.goto("/app");
-    await page.getByLabel("用户名", { exact: true }).fill("admin");
-    await page.getByLabel("密码", { exact: true }).fill("admin123");
-    await page.getByRole("button", { name: "登录", exact: true }).click();
-    await openNavigationEntry(page, "检疫管理", "检疫批次");
-    const toolbar = page.getByRole("group", { name: "待检疫列表操作", exact: true });
-    const filters = page.getByRole("group", { name: "待检疫列表操作筛选", exact: true });
-    const rows = page.getByRole("region", { name: "待检疫动物列表" }).locator("tbody tr[data-row-key]");
-    await expect(rows).toHaveCount(20);
-    await expect(toolbar).toHaveCount(1);
-    await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
-    await expect(toolbar).toHaveCSS("position", "relative");
-    await page
-      .getByRole("row")
-      .filter({ has: page.getByText("工具栏来源-1", { exact: true }) })
-      .getByRole("checkbox")
-      .check();
-    await expect(toolbar).toContainText("已选 1 项");
-    await page.locator(".ant-pagination-item-2").click();
-    await expect(rows).toHaveCount(11);
-    await expect(rows.first()).toContainText("工具栏来源-21");
-    await page.getByRole("row").filter({ hasText: "工具栏来源-31" }).getByRole("checkbox").check();
-    await expect(toolbar).toContainText("已选 2 项");
-    await expect(toolbar.locator(".ant-btn-primary")).toHaveCount(1);
-    await expect(toolbar.getByRole("button", { name: "用所选动物新建检疫批次（2）" })).toBeEnabled();
-
+    const { toolbar, filters } = await selectAcrossPages(page);
     for (const [width, height] of [
       [1440, 900],
       [1180, 900],
-      [760, 900],
       [844, 390],
+      [760, 900],
     ]) {
       await page.setViewportSize({ width, height });
+      await expect(toolbar).toContainText("已选 2 项");
       await expect(toolbar).toHaveCSS("position", height <= 500 ? "relative" : "sticky");
       await expect(filters).toHaveCSS("position", "static");
       const metrics = await toolbar.evaluate((element) => {
@@ -85,8 +90,16 @@ test(
       });
       await page.screenshot({ path: testInfo.outputPath(`selected-toolbar-${width}.png`) });
     }
+  },
+);
 
+test(
+  "quarantine selection survives pagination and clears when date or status scope changes",
+  compatibilityCase("quarantine-selection"),
+  async ({ page }) => {
+    const { toolbar, firstSource } = await selectAcrossPages(page);
     await page.setViewportSize({ width: 760, height: 900 });
+
     await expect(toolbar.getByRole("button", { name: "新建空白检疫批次", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "本页操作", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "新建空白检疫批次", exact: true })).toBeEnabled();
@@ -114,11 +127,7 @@ test(
       await expect(toolbar.getByText(/^已选 \d+ 项/)).toHaveCount(0);
       await expect(page.getByText("范围已变化，已清空选择", { exact: true }).last()).toBeVisible();
       await expect(toolbar).toHaveCSS("position", "relative");
-      await page
-        .getByRole("row")
-        .filter({ has: page.getByText("工具栏来源-1", { exact: true }) })
-        .getByRole("checkbox")
-        .check();
+      await firstSource.check();
       await expect(toolbar).toContainText("已选 1 项");
     }
     await page.getByRole("combobox", { name: "检疫池范围", exact: true }).click();

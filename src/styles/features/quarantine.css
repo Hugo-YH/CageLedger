@@ -340,7 +340,8 @@
   }
 
   [data-feature="quarantine"] .quarantine-report-metadata {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+    /* Keep the complete date, calendar icon and separate clear target together. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
     gap: 8px;
   }
 

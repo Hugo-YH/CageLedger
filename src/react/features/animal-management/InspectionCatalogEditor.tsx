@@ -2,8 +2,7 @@ import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect
 import { ResponsiveInput } from "../../components/ui/ResponsiveInput";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { ActionIcon } from "../../components/ui/ActionIcon";
-import { useMemo, useState } from "react";
-import type { Key } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Alert, Card, Empty, Form, Segmented, Space, Tag, Tree, TreeSelect, Typography } from "antd";
 import { Modal } from "../../components/ui/Modal";
@@ -20,9 +19,16 @@ import { usePublishInspectionCatalogDraft, useSaveInspectionCatalogDraft } from 
 import { ApiError } from "../../api/client";
 import type { InspectionCatalogDraftResponse, InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { CommandBar, HelpPopover, ModalPresence } from "../../components/ui";
+import { observeViewportResize } from "../../components/ui/mobileViewport";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { InspectionNodeForm } from "./InspectionNodeForm";
 import { InspectionPublishModal } from "./InspectionPublishModal";
+
+// Tree needs a numeric viewport to virtualize the expanded catalog. A CSS
+// max-height alone leaves every off-screen node mounted during theme changes.
+function catalogViewportHeight() {
+  return Math.min(Math.floor(window.innerHeight * 0.64), 680);
+}
 
 interface ParentOption {
   value: string;
@@ -62,6 +68,7 @@ export function InspectionCatalogEditor({
 }) {
   const feedback = useOperationFeedback();
   const mobile = useIsMobileLayout();
+  const treeHeight = useSyncExternalStore(observeViewportResize, catalogViewportHeight);
   const { message } = feedback;
   const [operationError, setOperationError] = useState("");
   const saveDraft = useSaveInspectionCatalogDraft();
@@ -184,7 +191,7 @@ export function InspectionCatalogEditor({
     setWorking((state) =>
       catalogWorkingCopyReducer(state, formState?.isNew ? { type: "addNode", node } : { type: "applyNode", node }),
     );
-    setSelectedCode("");
+    setSelectedCode(node.code);
     setFormState(null);
   }
 
@@ -195,9 +202,7 @@ export function InspectionCatalogEditor({
     message.success("条目已从草稿移除，保存草稿后生效");
   }
 
-  function handleTreeSelect(keys: Key[]) {
-    const code = String(keys[0] || "");
-    if (!code) return;
+  function handleTreeSelect(code: string) {
     const node = working.nodes.find((item) => item.code === code);
     if (!node) return;
     setSelectedCode(code);
@@ -205,7 +210,7 @@ export function InspectionCatalogEditor({
   }
 
   function closeForm() {
-    setSelectedCode("");
+    // Tree uses the selected key to restore focus and scroll after Drawer closes.
     setFormState(null);
   }
 
@@ -293,15 +298,17 @@ export function InspectionCatalogEditor({
         <div className="inspection-editor-body">
           {results.length ? (
             <Tree
-              key={search}
+              key={`${moduleFilter}:${search}`}
+              aria-label="巡检条目目录"
               className="inspection-editor-tree"
+              height={treeHeight}
               treeData={results}
               defaultExpandAll
               showLine
               selectable
               selectedKeys={selectedCode ? [selectedCode] : []}
               titleRender={treeTitle}
-              onSelect={handleTreeSelect}
+              onSelect={(_, { node }) => handleTreeSelect(String(node.key))}
             />
           ) : (
             <Empty description="当前模块没有匹配的条目" />

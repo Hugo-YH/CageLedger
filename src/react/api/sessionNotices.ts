@@ -5,6 +5,8 @@ import { queryKeys } from "./queryKeys";
 
 type Notice = "identity" | "features" | "assistant" | "account";
 
+const listeners = new WeakMap<QueryClient, BroadcastChannel>();
+
 function openChannel() {
   try {
     return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("cageledger:session");
@@ -14,15 +16,18 @@ function openChannel() {
   }
 }
 
-export function notifySessionChange(change: Notice) {
-  const channel = openChannel();
+export function notifySessionChange(change: Notice, sender?: QueryClient) {
+  // BroadcastChannel excludes the sending channel, not the whole document.
+  // Reuse the listener when this client already applied the server response.
+  const listener = sender && listeners.get(sender);
+  const channel = listener ?? openChannel();
   if (!channel) return;
   try {
     channel.postMessage(change);
   } catch {
     // A failed notification must not turn a committed save into a failed mutation.
   } finally {
-    channel.close();
+    if (!listener) channel.close();
   }
 }
 
@@ -34,6 +39,7 @@ export function clearAccountData(client: QueryClient) {
 export function watchSessionChanges(client: QueryClient) {
   const channel = openChannel();
   if (!channel) return;
+  listeners.set(client, channel);
   channel.onmessage = ({ data }) => {
     if (data !== "identity" && data !== "features" && data !== "assistant" && data !== "account") return;
     // Never accept credentials, configuration or permissions from another tab.
@@ -53,5 +59,8 @@ export function watchSessionChanges(client: QueryClient) {
       void client.invalidateQueries({ queryKey: queryKeys.assistantSettings, refetchType });
     }
   };
-  return () => channel.close();
+  return () => {
+    if (listeners.get(client) === channel) listeners.delete(client);
+    channel.close();
+  };
 }

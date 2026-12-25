@@ -392,10 +392,10 @@ export function ServiceEditor({
               }
             />
             <ServiceTotals days={days} quantity={quantity} unit={selected?.unit || ""} amount={amount} />
+            {/* Keep editable rows mounted across rotations. The date table's mobile grid reflows the same cells. */}
             <DataTable
               className="technical-service-date-table"
               resizeKey="technical-service-entry"
-              mobileSummary={["date", "quantity", "amount"]}
               pagination={false}
               rowKey="id"
               dataSource={draft.rows}

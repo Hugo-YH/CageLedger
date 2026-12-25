@@ -111,18 +111,25 @@ test("quantity workspace keeps its desktop and mobile layout contract", async ({
   await expect(page.locator(".quantity-entry-wrap")).toHaveCSS("overflow-x", "auto");
   await attachViewport(page, testInfo, "quantity-760");
 
-  const month = editor.locator('label[for="quantity-sheet-month"]');
-  const registrar = editor.getByText("登记人员", { exact: true });
+  const basic = page.getByRole("form", { name: "统计表基本信息", exact: true });
+  const month = basic.getByRole("button", { name: "月份", exact: true });
+  const room = basic.getByRole("button", { name: "房间号", exact: true });
+  const registrar = basic.getByText(/^登记人员 系统管理员 · 房间管理员/);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await expect(registrar).toBeVisible();
     const monthBox = (await month.boundingBox())!;
+    const roomBox = (await room.boundingBox())!;
     const registrarBox = (await registrar.boundingBox())!;
-    if (width === 390) {
-      expect(monthBox.y).toBeCloseTo(registrarBox.y, 0);
-      expect(monthBox.x + monthBox.width).toBeLessThan(registrarBox.x);
-    } else {
-      expect(monthBox.y + monthBox.height).toBeLessThan(registrarBox.y);
+    // The phone form stacks month, room and the combined staff summary.
+    expect(monthBox.x).toBeCloseTo(roomBox.x, 0);
+    expect(monthBox.y + monthBox.height).toBeLessThan(roomBox.y);
+    expect(roomBox.y + roomBox.height).toBeLessThan(registrarBox.y);
+    for (const box of [monthBox, roomBox, registrarBox]) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
+    expect(await registrar.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await attachViewport(page, testInfo, `quantity-${width}`);
   }
 

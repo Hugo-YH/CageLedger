@@ -1,4 +1,10 @@
-import { ensureTestInfrastructure, expect, openQuantityEntry, selectQuantityPaperAttachment, test } from "./fixtures";
+import {
+  expect,
+  openAdminWorkspaceWithRooms,
+  openQuantityEntry,
+  selectQuantityPaperAttachment,
+  test,
+} from "./fixtures";
 
 test("IACUC validity bubbles follow expiry colors, reject stale hints and allow saving after red reminders", async ({
   page,
@@ -17,12 +23,7 @@ test("IACUC validity bubbles follow expiry colors, reject stale hints and allow 
       ? route.fulfill({ status: 403, json: { error: "暂时无法查询" } })
       : route.fulfill({ json: { items: items.filter((item) => item.iacuc === code) } });
   });
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   await openQuantityEntry(page);
   const input = page.getByRole("combobox", { name: "IACUC 编号", exact: true });
   const bubble = page.locator(".quantity-iacuc-validity .ant-tag");
@@ -65,9 +66,15 @@ test("IACUC validity bubbles follow expiry colors, reject stale hints and allow 
   const response = await saved;
   expect(response.ok()).toBeTruthy();
   const sheet = (await response.json()).item;
-  expect(sheet.iacuc).toBe("E2E-FUTURE");
-  expect((await page.request.get(`/api/quantity-sheets/${sheet.id}`)).ok()).toBeTruthy();
-  await expect(input).toHaveValue("");
-  await expect(bubble).toHaveCount(0);
-  await page.request.delete(`/api/quantity-sheets/${sheet.id}`);
+  const path = `/api/quantity-sheets/${sheet.id}`;
+  try {
+    expect(sheet.iacuc).toBe("E2E-FUTURE");
+    const read = await page.request.get(path);
+    await expect(read).toBeOK();
+    expect((await read.json()).item).toMatchObject({ iacuc: "E2E-FUTURE", updatedAt: sheet.updatedAt });
+    await expect(input).toHaveValue("");
+    await expect(bubble).toHaveCount(0);
+  } finally {
+    await expect(await page.request.delete(path, { data: { expectedUpdatedAt: sheet.updatedAt } })).toBeOK();
+  }
 });

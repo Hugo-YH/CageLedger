@@ -1,6 +1,6 @@
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 import {
   expect,
-  openQuantityEntry,
   openSavedQuantitySheets,
   selectAntOptionByKeyboard,
   selectQuantityPaperAttachment,
@@ -22,8 +22,8 @@ test.afterEach(async ({ page }) => {
 });
 
 test("full-balance custom pricing saves without a fixed count and restores on edit", async ({ page }, testInfo) => {
-  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
-  expect(login.ok()).toBe(true);
+  await authenticateAuditAdmin(page, { realAnnouncements: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const existingRooms = (await (await page.request.get("/api/quantity-sheet-rooms")).json()) as {
     items: Array<{ id: string; name: string }>;
   };
@@ -45,8 +45,7 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
     });
     expect(room.ok(), await room.text()).toBe(true);
   }
-  await page.goto("/app");
-  await openQuantityEntry(page);
+  await openAuditWorkspace(page, "billing-quantity-entry");
   const rooms = (await (await page.request.get("/api/quantity-sheet-rooms")).json()) as {
     items: Array<{ id: string }>;
   };

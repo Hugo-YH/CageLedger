@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, openNavigationEntry, selectAntOptionByKeyboard, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openNavigationEntry, selectAntOptionByKeyboard, test } from "./fixtures";
 
 test("desktop inspection help buttons remain circular at supported widths", async ({ page }) => {
   await page.setViewportSize({ width: 1362, height: 652 });
@@ -100,12 +100,7 @@ test("mobile inspection module selector keeps long labels within its options", a
 });
 
 test("section normal confirmation preserves finding metadata and saves every answer", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   await openNavigationEntry(page, "动物管理", "动物巡检");
   await selectAntOptionByKeyboard(page, page.getByRole("combobox", { name: "设施", exact: true }));
   await page.getByRole("combobox", { name: "饲养间", exact: true }).click();

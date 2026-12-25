@@ -19,7 +19,13 @@ export async function expectWorkspaceTableScroll(page: Page) {
 }
 
 /** Save responsive evidence at the populated/error state exercised by a business test. */
-export async function captureUiAudit(page: Page, testInfo: TestInfo, name: string, target?: Locator) {
+export async function captureUiAudit(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+  target?: Locator,
+  checkAllSizes?: (width: number, height: number) => Promise<void>,
+) {
   const original = page.viewportSize();
   const viewports = [
     [1440, 900],
@@ -27,10 +33,14 @@ export async function captureUiAudit(page: Page, testInfo: TestInfo, name: strin
     [760, 900],
     [844, 390],
   ];
-  for (const [width, height] of viewports.filter(
-    ([width]) => !testInfo.project.metadata.desktopOnly || width >= 1180,
-  )) {
+  for (const [width, height] of viewports) {
+    const capture = !testInfo.project.metadata.desktopOnly || width >= 1180;
+    if (!capture && !checkAllSizes) continue;
     await page.setViewportSize({ width, height });
+    // Some forms also verify the live layout at the smaller sizes in desktop
+    // engines. Measure them in this pass without duplicating the screenshots.
+    if (checkAllSizes) await checkAllSizes(width, height);
+    if (!capture) continue;
     if (target) {
       await expect(target).toBeVisible();
       await expect(target).not.toHaveClass(/ant-zoom-(?:appear|enter)/);

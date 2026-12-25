@@ -364,9 +364,14 @@ for (const viewport of [
     const checkbox = drawer.getByRole("checkbox", { name: "选择工单 #1", exact: true });
     await expect(checkbox).toBeVisible();
     if (viewport.width < 768) {
-      await checkbox.check();
+      const selection = drawer
+        .locator("label")
+        .filter({ has: page.getByRole("checkbox", { name: "选择工单 #1", exact: true }) });
+      await selection.click();
+      await expect(checkbox).toBeChecked();
       await expect(drawer.getByRole("button", { name: "导入所选（1）", exact: true })).toBeEnabled();
-      await checkbox.uncheck();
+      await selection.click();
+      await expect(checkbox).not.toBeChecked();
       await expect(drawer.getByRole("button", { name: "导入所选（0）", exact: true })).toBeDisabled();
     }
     const styles = await drawer.evaluate((node) => {
@@ -511,7 +516,7 @@ for (const viewport of [
       .getByLabel("标题", { exact: true })
       .evaluate((input) => {
         const style = getComputedStyle(input);
-        const control = input.closest(".ant-input-affix-wrapper") ?? input;
+        const control = input.closest('.ant-input-affix-wrapper, [data-ui="mobile-field"]') ?? input;
         return {
           height: control.getBoundingClientRect().height,
           font: style.fontSize,
@@ -519,7 +524,8 @@ for (const viewport of [
           lineHeight: style.lineHeight,
         };
       });
-    expect(styles.height).toBeGreaterThanOrEqual(32);
+    expect(styles.height).toBeGreaterThanOrEqual(viewport.width < 768 ? 40 : 32);
+    expect(styles.font).toBe(viewport.width < 768 ? "16px" : "14px");
     await testInfo.attach("input-styles", { body: JSON.stringify(styles), contentType: "application/json" });
     await page.screenshot({ path: testInfo.outputPath("feedback-create.png"), fullPage: true });
     const box = await page.getByRole("dialog").boundingBox();
@@ -576,7 +582,8 @@ test("confirmed deletion removes the cached detail and refreshes the list", asyn
   await drawer.getByRole("button", { name: "返回列表", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: `查看反馈 #${item.number}：${title}`, exact: true })).toHaveCount(0);
-  await expect(page.getByText("暂无反馈记录", { exact: true })).toBeVisible();
+  await expect(page.getByText("当前筛选无匹配反馈", { exact: true })).toBeVisible();
+  await expect(page.getByText("共 0 条反馈", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("feedback-deleted-list.png") });
 });
 

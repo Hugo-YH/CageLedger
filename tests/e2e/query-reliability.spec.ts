@@ -1,11 +1,9 @@
 import type { Route } from "@playwright/test";
+import { openAuthenticatedAuditPage } from "./auditSession";
 import { expect, openIntakeEntry, openQuantityEntry, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAuthenticatedAuditPage(page);
   await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
 });
 
@@ -70,7 +68,9 @@ test("IACUC lookup errors give feedback and the same field can retry", async ({ 
   await expect(error).toBeVisible();
   await page.getByRole("button", { name: /^计费扩展选项/ }).click();
   await page.getByRole("button", { name: "新增区间", exact: true }).click();
-  await page.getByLabel("收费说明", { exact: true }).fill("特殊饲料与长说明 " + "X".repeat(100));
+  const billingNote = page.getByLabel("收费说明", { exact: true });
+  const note = "特殊饲料与长说明 " + "X".repeat(100);
+  await billingNote.fill(note);
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1200, height: 900 },
@@ -83,35 +83,47 @@ test("IACUC lookup errors give feedback and the same field can retry", async ({ 
   ]) {
     await page.setViewportSize(viewport);
     await expect(error).toBeVisible();
+    const mobile = viewport.width < 768;
+    const fields = page.locator(".quantity-sheet-fields");
+    const basic = page.getByRole("form", { name: "统计表基本信息", exact: true });
+    await expect(mobile ? basic : fields.locator(".quantity-room-select")).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect
       .poll(() =>
-        page.locator(".quantity-sheet-fields").evaluate((form) => {
-          const bounds = form.getBoundingClientRect();
-          return Array.from(
-            form.querySelectorAll<HTMLElement>(
-              "input:not([type=hidden]), .ant-select, .ant-input-number, .quantity-options-toggle",
-            ),
-          )
-            .filter((control) => control.offsetWidth > 0 && getComputedStyle(control).visibility !== "hidden")
-            .filter((control) => {
-              const rect = control.getBoundingClientRect();
-              return rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
-            })
-            .map((control) => control.getAttribute("aria-label") || control.className);
-        }),
+        (mobile ? basic.or(fields) : fields).evaluateAll((forms) =>
+          forms.flatMap((form) => {
+            const bounds = form.getBoundingClientRect();
+            return Array.from(
+              form.querySelectorAll<HTMLElement>(
+                'input:not([type=hidden]), .ant-select, .ant-input-number, .quantity-options-toggle, [data-ui="mobile-field"], [data-ui="mobile-field-trigger"]',
+              ),
+            )
+              .filter((control) => control.offsetWidth > 0 && getComputedStyle(control).visibility !== "hidden")
+              .filter((control) => {
+                const rect = control.getBoundingClientRect();
+                return rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
+              })
+              .map((control) => control.getAttribute("aria-label") || control.className);
+          }),
+        ),
       )
       .toEqual([]);
-    for (const control of [
-      page.locator(".quantity-sheet-fields .ant-picker").first(),
-      page.locator(".quantity-room-select"),
-      code,
-    ]) {
-      await expect(control).toHaveCSS("height", viewport.width < 768 ? "40px" : "32px");
+    const controls = mobile
+      ? [
+          basic.getByRole("button", { name: "月份", exact: true }),
+          basic.getByRole("button", { name: "房间号", exact: true }),
+          basic.locator('[data-ui="mobile-field"]').filter({ has: code }),
+        ]
+      : [fields.locator(".ant-picker").first(), fields.locator(".quantity-room-select"), code];
+    const heights = mobile ? ["44px", "44px", "40px"] : ["32px", "32px", "32px"];
+    for (const [index, control] of controls.entries()) {
+      await expect(control).toHaveCSS("height", heights[index]);
     }
+    await expect(code).toHaveValue("Z2026021");
+    await expect(billingNote).toHaveValue(note);
     for (const [section, target] of [
       ["fields", code],
-      ["billing-options", page.getByLabel("收费说明", { exact: true })],
+      ["billing-options", billingNote],
     ] as const) {
       await target.scrollIntoViewIfNeeded();
       const name = `quantity-error-${section}-${viewport.width}x${viewport.height}`;

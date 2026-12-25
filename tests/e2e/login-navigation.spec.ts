@@ -1,24 +1,23 @@
 import type { Page } from "@playwright/test";
+import { openAuthenticatedAuditPage } from "./auditSession";
 
 import {
   chooseCageRoom,
   expect,
+  mockReleaseAnnouncements,
   openAdminWorkspaceWithRooms,
   openSettlementNavigation,
   openIntakeEntry,
   openQuantityEntry,
   openSettingsView,
   openWorkflowCenter,
-  selectAntOptionByKeyboard,
   test,
 } from "./fixtures";
 
 const workspaceTitle = "实验动物笼位管理与计费系统";
 
-async function openAuthenticatedWorkspace(page: Page) {
-  const session = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
-  expect(session.ok()).toBe(true);
-  await page.goto("/app");
+async function openAuthenticatedWorkspace(page: Page, options?: { realAnnouncements: boolean }) {
+  await openAuthenticatedAuditPage(page, options);
   await expect(page.getByRole("heading", { name: workspaceTitle, exact: true })).toBeVisible();
 }
 
@@ -39,12 +38,17 @@ test("the sign-in card remains reachable on a short viewport", async ({ page }, 
   await page.screenshot({ path: testInfo.outputPath("landscape-login.png"), animations: "disabled" });
 });
 
-test("sign in within the warm workspace budget", async ({ page }) => {
+test("sign in within the warm workspace budget", async ({ page }, info) => {
   // Load the workspace modules before measuring login in the Vite development server.
   await openAuthenticatedWorkspace(page);
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
+  const sessionReads: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === "/api/auth/me" || pathname === "/api/dashboard/overview") sessionReads.push(pathname);
+  });
   if (!process.env.CI) {
     await page.evaluate((title) => {
       document.addEventListener(
@@ -68,13 +72,52 @@ test("sign in within the warm workspace budget", async ({ page }) => {
   await page.getByRole("button", { name: "登录", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: workspaceTitle, exact: true })).toBeVisible();
+  await expect(page.getByLabel("运营总览正在加载")).toHaveCount(0);
+  expect(sessionReads).toEqual(["/api/dashboard/overview"]);
   if (!process.env.CI) {
     const duration = await page.evaluate(() => performance.getEntriesByName("login-to-workspace")[0]?.duration);
+    await info.attach("warm-login", {
+      body: JSON.stringify({ duration, sessionReads }),
+      contentType: "application/json",
+    });
     expect(duration).toBeLessThan(1_500);
   }
 });
 
+test("login and logout refresh the other tab from the server without echoing to the sender", async ({ page }) => {
+  const peer = await page.context().newPage();
+  try {
+    await mockReleaseAnnouncements(peer);
+    await Promise.all([page.goto("/app"), peer.goto("/app")]);
+    for (const tab of [page, peer]) await expect(tab.getByRole("button", { name: "登录", exact: true })).toBeVisible();
+    const checks: string[] = [];
+    for (const tab of [page, peer]) {
+      tab.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/auth/me") checks.push(tab === page ? "sender" : "peer");
+      });
+    }
+    await page.getByLabel("用户名", { exact: true }).fill("admin");
+    await page.getByLabel("密码", { exact: true }).fill("admin123");
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    const logout = page.getByRole("button", { name: "退出登录", exact: true });
+    await expect(logout).toBeVisible();
+    await peer.bringToFront();
+    await expect(peer.getByRole("heading", { name: workspaceTitle, exact: true })).toBeVisible();
+    expect(checks).toEqual(["peer"]);
+
+    await logout.click();
+    await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();
+    await peer.bringToFront();
+    await expect(peer.getByRole("button", { name: "登录", exact: true })).toBeVisible();
+    await expect(peer.getByRole("heading", { name: workspaceTitle, exact: true })).toHaveCount(0);
+    await expect.poll(() => checks).toEqual(["peer", "peer"]);
+  } finally {
+    await peer.close();
+  }
+});
+
 test("open intake, cages, and quantity entry", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: workspaceTitle, exact: true })).toBeVisible();
   await openIntakeEntry(page);
@@ -119,7 +162,8 @@ test("open intake, cages, and quantity entry", async ({ page }) => {
   await expect(page.getByRole("button", { name: "批量编辑", exact: true })).toBeVisible();
   await openQuantityEntry(page);
   await expect(page.getByRole("heading", { name: "录入数量统计表", exact: true, level: 2 })).toBeVisible();
-  await selectAntOptionByKeyboard(page, page.getByRole("combobox", { name: "房间号", exact: true }));
+  await page.getByRole("combobox", { name: "房间号", exact: true }).click();
+  await page.locator(".ant-select-dropdown:visible .ant-select-item-option").getByText("8014", { exact: true }).click();
   await expect(
     page.locator("#quantity-sheet-room").locator("xpath=ancestor::div[contains(@class, 'ant-select')][1]"),
   ).toContainText("8014");
@@ -131,7 +175,8 @@ test("open intake, cages, and quantity entry", async ({ page }) => {
 });
 
 test("open settlement and settings, then return home and sign out", async ({ page }) => {
-  await openAuthenticatedWorkspace(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openAuthenticatedWorkspace(page, { realAnnouncements: true });
   await openWorkflowCenter(page);
   await expect(page.getByRole("heading", { name: "单据跟踪", exact: true, level: 2 })).toBeVisible();
   const billingMenu = await openSettlementNavigation(page);
@@ -169,12 +214,18 @@ test("open settlement and settings, then return home and sign out", async ({ pag
   await expect(page.locator(".ant-shell")).toHaveClass(/ant-shell-collapsed/);
   await expect(page.getByRole("button", { name: "展开导航栏", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "展开导航栏", exact: true }).click();
-  await page.getByRole("menuitem", { name: /主页/ }).click();
+  await Promise.all([
+    page.waitForURL("/", { waitUntil: "load" }),
+    page.getByRole("menuitem", { name: /主页/ }).click(),
+  ]);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await page
-    .getByRole("link", { name: /进入系统/ })
-    .first()
-    .click();
+  await Promise.all([
+    page.waitForURL("/app", { waitUntil: "load" }),
+    page
+      .getByRole("link", { name: /进入系统/ })
+      .first()
+      .click(),
+  ]);
   await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
   await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();

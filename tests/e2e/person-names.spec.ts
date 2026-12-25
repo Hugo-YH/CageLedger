@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, openAdminWorkspaceWithRooms, openNavigationEntry, test } from "./fixtures";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
+import { expect, seedTestInfrastructure, test } from "./fixtures";
 
 async function openFilter(page: Page, label: string): Promise<Locator> {
   await page.getByRole("button", { name: `筛选${label}`, exact: true }).press("Enter");
@@ -14,7 +15,8 @@ async function finishFilter(filter: Locator) {
 
 test("individual people filters and editing preserve raw intake names", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openAdminWorkspaceWithRooms(page);
+  await authenticateAuditAdmin(page, { realAnnouncements: true });
+  await seedTestInfrastructure(page.request);
 
   const prefix = `PERSON-E2E-${Date.now()}`;
   const supplier = `${prefix}-供应商`;
@@ -52,7 +54,7 @@ test("individual people filters and editing preserve raw intake names", async ({
       expect(response.ok(), await response.text()).toBe(true);
       ids.push(id);
     }
-    await openNavigationEntry(page, "笼卡管理", "待接收批次");
+    await openAuditWorkspace(page, "intake-batches");
     let filter = await openFilter(page, "购买单位");
     await filter.getByRole("checkbox", { name: new RegExp(`${prefix}-供应商`) }).click();
     await finishFilter(filter);
@@ -137,7 +139,7 @@ test("individual people filters and editing preserve raw intake names", async ({
     expect(await indexAfter.json()).toEqual(indexBefore);
     await editor.getByRole("button", { name: "关闭", exact: true }).click();
     await page.reload();
-    await openNavigationEntry(page, "笼卡管理", "待接收批次");
+    await expect(page.getByRole("region", { name: "待接收批次列表" })).toBeVisible();
     filter = await openFilter(page, "项目负责人");
     await filter.getByRole("checkbox", { name: /^王小明\s*\d+$/ }).click();
     await finishFilter(filter);
@@ -145,6 +147,6 @@ test("individual people filters and editing preserve raw intake names", async ({
     await expect(page.getByRole("row").filter({ hasText: batchNos[0] })).toHaveCount(0);
     await expect(page.getByRole("row").filter({ hasText: batchNos[1] })).toHaveCount(0);
   } finally {
-    for (const id of ids) await page.request.delete(`/api/intake-batches/${id}`);
+    for (const id of ids) await expect(await page.request.delete(`/api/intake-batches/${id}`)).toBeOK();
   }
 });

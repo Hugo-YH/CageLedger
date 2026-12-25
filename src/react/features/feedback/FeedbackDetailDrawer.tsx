@@ -36,6 +36,7 @@ export function FeedbackDetailPanel({
   isAdmin: boolean;
   onClose: () => void;
   onRemoved?: () => void;
+  onDismissed?: () => void;
 }) {
   const detail = useFeedbackDetail(id, props.open);
   return <FeedbackDetailDrawer detail={detail} {...props} />;
@@ -47,12 +48,14 @@ export function FeedbackDetailDrawer({
   isAdmin,
   onClose,
   onRemoved,
+  onDismissed,
 }: {
   open: boolean;
   detail: ReturnType<typeof useFeedbackDetail>;
   isAdmin: boolean;
   onClose: () => void;
   onRemoved?: () => void;
+  onDismissed?: () => void;
 }) {
   const removed =
     detail.data?.item.status === "deleted" || (detail.error instanceof ApiError && detail.error.status === 404);
@@ -176,6 +179,9 @@ export function FeedbackDetailDrawer({
       size={680}
       title={item ? `#${item.number} ${item.title}` : "反馈详情"}
       loading={detail.isPending}
+      afterOpenChange={(visible) => {
+        if (!visible && onDismissed) requestAnimationFrame(onDismissed);
+      }}
       onClose={() => {
         if (!detailPending) onClose();
       }}

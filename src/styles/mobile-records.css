@@ -1,3 +1,9 @@
+/* PullToRefresh owns the vertical drag at the top. Keep native scrolling,
+   horizontal filter gestures and pinch zoom available over the records. */
+.adm-pull-to-refresh:has([data-ui="mobile-record-list"]) {
+  touch-action: manipulation;
+}
+
 /* One column on phones. Existing domain callbacks still own each cell and action. */
 .mobile-record-list {
   --record-gap: var(--cl-space-3, 12px);
@@ -308,20 +314,12 @@
   color: var(--adm-color-danger);
 }
 
-.mobile-record-list .technical-service-row-field-label {
-  display: none;
-}
-
-.mobile-record-list .technical-service-row-added {
-  animation: technical-service-row-added var(--motion-base) var(--ease-out) both;
-}
-
 .mobile-record-list .technical-service-row-saved {
   animation: technical-service-row-saved var(--motion-slow) var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mobile-record-list :is(.technical-service-row-added, .technical-service-row-saved) {
+  .mobile-record-list .technical-service-row-saved {
     animation: none;
   }
 }

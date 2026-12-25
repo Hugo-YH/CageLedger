@@ -238,7 +238,7 @@ function MobileProjectHome() {
           <img alt="" src="/cageledger-icon.svg" />
           <span>{PROJECT_METADATA.name}</span>
         </a>
-        <MobileTag>v{PROJECT_METADATA.version}</MobileTag>
+        <MobileTag fill="outline">v{PROJECT_METADATA.version}</MobileTag>
       </header>
       <main id="overview">
         <div className="project-hero-copy">
@@ -331,14 +331,13 @@ const sampleRack = [
 ] as const;
 
 function ProductScene({ mobile = false }: { mobile?: boolean }) {
-  const Label = mobile ? MobileTag : Tag;
   return (
     <div className="project-demo" role="img" aria-label="笼架示意图，标明每个笼位的编号和在用、预留或空位状态">
       <div className="project-demo-head">
         <strong>
           <AppstoreOutlined aria-hidden /> 笼位状态
         </strong>
-        <Label>示例笼架</Label>
+        {mobile ? <MobileTag fill="outline">示例笼架</MobileTag> : <Tag>示例笼架</Tag>}
       </div>
       <div className="project-demo-cages">
         {sampleRack.map(([code, status]) => (

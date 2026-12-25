@@ -134,6 +134,25 @@ describe("mobile overlay ownership", () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 
+  it("uses the shell heading and accessible name without a second mobile header", async () => {
+    render(
+      <Modal
+        open
+        aria-label="核查留档详情"
+        title={<span className="app-visually-hidden">核查留档详情</span>}
+        closable={false}
+        footer={null}
+        rootClassName="app-modal-root data-quality-detail-modal"
+      >
+        <h2>核查留档详情</h2>
+      </Modal>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "核查留档详情" });
+    expect(dialog).toHaveAttribute("data-shell", "true");
+    expect(dialog.querySelector(".cl-mobile-panel-header")).toBeNull();
+    expect(screen.getByRole("heading", { name: "核查留档详情" })).toBeVisible();
+  });
+
   it("retains a failed destructive action for retry without allowing duplicate submits", async () => {
     let reject!: (reason: Error) => void;
     const onOk = vi

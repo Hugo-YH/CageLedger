@@ -1,13 +1,15 @@
 import { compatibilityCase } from "./compatibilityCases";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 import type { Page, Request } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 import {
-  ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openNavigationEntry,
   openSavedQuantitySheets,
   openWorkflowCenter,
+  seedTestInfrastructure,
   test,
 } from "./fixtures";
 
@@ -15,13 +17,9 @@ const months = ["2026-10", "2026-09", "2025-10"];
 const timestamps = ["2026-10-27T17:00:00.000Z", "2026-10-28T01:00:00.000Z"];
 test.use({ timezoneId: "Asia/Shanghai" });
 
-async function login(page: Page) {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "选择统计月份", exact: true })).toBeVisible();
+async function prepareIntake(page: Page) {
+  await authenticateAuditAdmin(page, { realAnnouncements: true });
+  await seedTestInfrastructure(page.request);
 }
 
 function columnFilters(request: Request) {
@@ -74,8 +72,8 @@ test(
   compatibilityCase("intake-date-tree"),
   async ({ page }) => {
     test.setTimeout(60_000);
-    await login(page);
-    await ensureTestInfrastructure(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await prepareIntake(page);
     const stamp = Date.now();
     const ids = [`date-tree-${stamp}-a`, `date-tree-${stamp}-b`, `date-tree-${stamp}-c`, `date-tree-${stamp}-pending`];
     const dates = ["2026-10-28", "2026-10-29", "2025-10-28", ""];
@@ -106,7 +104,7 @@ test(
         });
         expect(response.ok()).toBe(true);
       }
-      await openNavigationEntry(page, "笼卡管理", "待接收批次");
+      await openAuditWorkspace(page, "intake-batches");
       const panel = await openTree(page, "日期");
       await expect(panel.getByRole("checkbox", { name: /2026年/ })).toBeVisible();
       await expandYear(panel);
@@ -120,12 +118,12 @@ test(
       await expect(page.locator("tr", { hasText: `DATE-TREE-${stamp}-1` })).toBeVisible();
       await expect(page.locator("tr", { hasText: `DATE-TREE-${stamp}-2` })).toHaveCount(0);
       await expect(panel).toBeVisible();
-      await panel.getByRole("button", { name: "完成", exact: true }).click();
+      await panel.getByRole("button", { name: "完成", exact: true }).press("Enter");
       const trigger = page.getByRole("button", { name: "筛选日期", exact: true });
       await expect(trigger).toBeFocused();
 
       const dayPanel = await openTree(page, "日期");
-      await dayPanel.getByRole("button", { name: "清空", exact: true }).click();
+      await dayPanel.getByRole("button", { name: "清空", exact: true }).press("Enter");
       await expect(dayPanel).toBeVisible();
       await expect(trigger).toHaveAttribute("aria-pressed", "false");
       await expect(dayPanel.getByRole("checkbox", { name: /2026年/ })).not.toBeChecked();
@@ -161,7 +159,7 @@ test(
       await expect(page.locator("tr", { hasText: `DATE-TREE-${stamp}-2` })).toBeVisible();
 
       const pendingPanel = await openTree(page, "日期");
-      await pendingPanel.getByRole("button", { name: "清空", exact: true }).click();
+      await pendingPanel.getByRole("button", { name: "清空", exact: true }).press("Enter");
       const pending = page.waitForRequest(
         (request) =>
           new URL(request.url()).pathname === "/api/intake-batches" && columnFilters(request).intakeDate?.[0] === "",
@@ -182,8 +180,8 @@ test(
   compatibilityCase("date-source-values"),
   async ({ page }) => {
     test.setTimeout(60_000);
-    await login(page);
-    await ensureTestInfrastructure(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openAdminWorkspaceWithRooms(page);
     await installDateOptionMocks(page);
 
     await openSavedQuantitySheets(page);
@@ -265,8 +263,7 @@ test(
   compatibilityCase("date-tree-keyboard"),
   async ({ page }, testInfo) => {
     test.setTimeout(60_000);
-    await login(page);
-    await ensureTestInfrastructure(page);
+    await prepareIntake(page);
     await page.route("**/api/filter-options?*", (route) =>
       route.fulfill({
         json: {
@@ -277,7 +274,7 @@ test(
         },
       }),
     );
-    await openNavigationEntry(page, "笼卡管理", "待接收批次");
+    await openAuditWorkspace(page, "intake-batches");
     for (const [width, height] of [
       [1440, 900],
       [1180, 900],
@@ -289,7 +286,7 @@ test(
       const trigger = page.getByRole("button", { name: "筛选日期", exact: true });
       const mobile = width === 760;
       const panel = await openTree(page, "日期", mobile);
-      await panel.getByRole("button", { name: "清空", exact: true }).click();
+      await panel.getByRole("button", { name: "清空", exact: true }).press("Enter");
       if (mobile) await expect(panel.getByRole("button", { name: "应用", exact: true })).toBeEnabled();
       else await expect(trigger).toHaveAttribute("aria-pressed", "false");
       const tree = panel.getByRole("tree");

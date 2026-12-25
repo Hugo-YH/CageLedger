@@ -138,28 +138,31 @@ test("shows each release once for the signed-in account and supports keyboard di
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/release-announcements") historyRequests.push(request.url());
   });
-  const restored = page.waitForResponse((response) =>
-    response.url().endsWith("/api/auth/me?include=workspace&includeAnnouncements=1"),
-  );
-  await page.reload();
-  expect((await (await restored).json()).releaseAnnouncements).toEqual({ acknowledgedVersions: [APP_VERSION] });
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await expect(dialog).toBeHidden();
-  expect(historyRequests).toEqual([]);
-
-  const status = await page.request.get("/api/release-announcements");
-  expect(await status.json()).toEqual({ acknowledgedVersions: [APP_VERSION] });
-
-  // Confirmation belongs to the account, not cookies or browser-local storage.
+  // The fresh context can load its sign-in form while the original session
+  // restores. Sign in only after checking the first account's persisted receipt.
   const otherContext = await browser.newContext();
   try {
     const otherPage = await otherContext.newPage();
-    await otherPage.goto(new URL("/app", page.url()).toString());
+    const [restored] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().endsWith("/api/auth/me?include=workspace&includeAnnouncements=1"),
+      ),
+      page.reload(),
+      otherPage.goto(new URL("/app", page.url()).toString()),
+    ]);
+    expect((await restored.json()).releaseAnnouncements).toEqual({ acknowledgedVersions: [APP_VERSION] });
+    await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(historyRequests).toEqual([]);
+    const status = await page.request.get("/api/release-announcements");
+    expect(await status.json()).toEqual({ acknowledgedVersions: [APP_VERSION] });
+
     await otherPage.getByLabel("用户名", { exact: true }).fill(username);
     await otherPage.getByLabel("密码", { exact: true }).fill("release-note-password");
     const loaded = otherPage.waitForResponse((response) => response.url().endsWith("/api/release-announcements"));
     await otherPage.getByRole("button", { name: "登录", exact: true }).click();
-    await loaded;
+    expect(await (await loaded).json()).toEqual({ acknowledgedVersions: [APP_VERSION] });
+    await expect(otherPage.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
     await expect(otherPage.getByRole("dialog", { name: "系统更新", exact: true })).toBeHidden();
   } finally {
     await otherContext.close();

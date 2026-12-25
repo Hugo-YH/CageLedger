@@ -26,8 +26,6 @@
   border-radius: 8px;
   background: var(--surface-soft);
   padding: 8px;
-  max-height: min(64vh, 680px);
-  overflow: auto;
 }
 
 .inspection-editor-tree {

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render as renderView, screen, waitFor, within 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../../test/IsolatedAntStyles";
 
 import type { BillingWorkflow, BillingWorkflowAttachment } from "../../../api/workflows";
 import type * as Workflows from "../../../api/workflows";
@@ -13,7 +14,11 @@ import { DialogActivityContext } from "../../../state/dialogActivity";
 function render(node: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return renderView(node, {
-    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    wrapper: ({ children }) => (
+      <IsolatedAntStyles>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </IsolatedAntStyles>
+    ),
   });
 }
 const api = vi.hoisted(() => ({

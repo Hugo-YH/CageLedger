@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import {
-  ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openIntakeEntry,
   openNavigationEntry,
   openSettingsView,
@@ -16,12 +16,7 @@ async function discard(page: Page) {
 test.beforeEach(async ({ page }) => {
   const health = await (await page.request.get("/api/health")).json();
   expect(health.database).toContain("cageledger-e2e-");
-  expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).ok()).toBe(
-    true,
-  );
-  await page.goto("/app");
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
 });
 
 test("appointment drafts require explicit discard and direct-sampling errors focus the quantity", async ({

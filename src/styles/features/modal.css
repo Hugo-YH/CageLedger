@@ -86,6 +86,13 @@
   overflow: auto;
 }
 
+/* Scroll the editor or comparison, keeping the header and actions in view. */
+.modal-shell:is(.intake-review-dialog, .cage-slot-modal) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 32px);
+}
+
 .editor-modal {
   position: fixed;
   top: 56px;

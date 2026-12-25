@@ -77,7 +77,9 @@ export function PublicScanView({ qrId = routeQrId() }: { qrId?: string }) {
                 <h1>{item?.batchNo || item?.qrId || "笼卡详情"}</h1>
               </div>
               {mobile ? (
-                <MobileTag color="primary">{item?.statusLabel || "状态未知"}</MobileTag>
+                <MobileTag color="primary" fill="outline">
+                  {item?.statusLabel || "状态未知"}
+                </MobileTag>
               ) : (
                 <Flex align="center" gap={12} style={{ flexShrink: 0 }}>
                   <Tag role="status" color={item?.statusLabel ? "processing" : undefined}>

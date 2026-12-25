@@ -1,18 +1,20 @@
 import { compatibilityCase } from "./compatibilityCases";
+import { openAuthenticatedAuditPage } from "./auditSession";
 import { writeFile } from "node:fs/promises";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openNavigationEntry, openSettingsView, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openNavigationEntry, openSettingsView, test } from "./fixtures";
 import { captureUiAudit } from "./uiAudit";
 
-test.beforeEach(async ({ page }) => {
+async function login(page: Page) {
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill("admin123");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
-});
+}
 
 test("inspection list refresh feedback stays in the toolbar without a blank grid row", async ({ page }, testInfo) => {
+  await login(page);
   for (const [navigation, toolbarName] of [
     ["巡检记录", "巡检记录操作"],
     ["异常处置", "异常处置筛选"],
@@ -57,41 +59,54 @@ async function reconnectWithStaleData(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
 }
 
-async function captureFormEvidence(page: Page, testInfo: TestInfo, name: string, target: Locator) {
-  await captureUiAudit(page, testInfo, name, target);
-  for (const [width, height] of [
-    [1440, 900],
-    [1180, 900],
-    [760, 900],
-    [844, 390],
-  ]) {
-    await page.setViewportSize({ width, height });
-    if (await target.locator(".inspection-action-form").count()) {
-      const save = target.getByRole("button", { name: "保存处置", exact: true });
-      await expect(save).toBeInViewport();
-      const box = await save.boundingBox();
-      expect(box?.y).toBeGreaterThanOrEqual(0);
-      expect((box?.y || 0) + (box?.height || 0)).toBeLessThanOrEqual(height);
-      await expect(target.locator(".ant-modal-body")).toHaveCSS("overflow-y", "auto");
-      const owner = target.getByLabel("责任人", { exact: true });
-      const controls =
-        width < 768
-          ? [
-              owner.locator("xpath=ancestor::*[@data-ui='mobile-field'][1]"),
-              target.getByLabel("复查日期", { exact: true }),
-              target.getByLabel("处置状态", { exact: true }),
-            ]
-          : [owner, target.locator(".ant-picker"), target.locator(".ant-select")];
-      // Mobile date/status pickers are action buttons (44px). The name field
-      // keeps the 40px text-input contract. Desktop controls share 32px.
-      for (const [index, control] of controls.entries()) {
-        const expectedHeight = width >= 768 ? 32 : index === 0 ? 40 : 44;
-        if (width < 768 && index > 0) await expect(control).toHaveAttribute("data-ui", "mobile-field-trigger");
-        await expect
-          .poll(() => control.evaluate((el) => parseFloat(getComputedStyle(el).height)))
-          .toBeCloseTo(expectedHeight, 1);
-      }
-    }
+async function expectFindingLayout(dialog: Locator, width: number, height: number) {
+  const mobile = width < 768;
+  const owner = dialog.getByLabel("责任人", { exact: true });
+  const fields = mobile
+    ? owner
+        .locator("xpath=ancestor::*[@data-ui='mobile-field'][1]")
+        .or(dialog.getByLabel("复查日期", { exact: true }))
+        .or(dialog.getByLabel("处置状态", { exact: true }))
+    : owner.or(dialog.locator(".ant-picker")).or(dialog.locator(".ant-select"));
+  const save = dialog.getByRole("button", { name: "保存处置", exact: true });
+  // Read the footer and all three fields in one frame. On resize WebKit can
+  // otherwise report the old input and the replacement picker together.
+  await expect
+    .poll(() =>
+      fields.or(save).evaluateAll((elements) => {
+        const controls = elements.filter((element) => element.closest(".inspection-action-form"));
+        const button = elements.find((element) => element.closest(".ant-modal-footer"));
+        const body = button?.closest('[role="dialog"]')?.querySelector(".ant-modal-body");
+        if (!button || !body) return null;
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return {
+          viewport: [innerWidth, innerHeight],
+          inView: rect.top >= 0 && rect.bottom <= innerHeight && button.contains(hit),
+          overflow: getComputedStyle(body).overflowY,
+          heights: controls.map((el) => parseFloat(getComputedStyle(el).height)).sort((a, b) => a - b),
+          triggers: controls.filter((el) => el.matches('[data-ui="mobile-field-trigger"]')).length,
+        };
+      }),
+    )
+    .toEqual({
+      viewport: [width, height],
+      inView: true,
+      overflow: "auto",
+      heights: (mobile ? [40, 44, 44] : [32, 32, 32]).map((value) => expect.closeTo(value, 1)),
+      triggers: mobile ? 2 : 0,
+    });
+}
+
+async function captureFormEvidence(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+  target: Locator,
+  checkLayout?: (target: Locator, width: number, height: number) => Promise<void>,
+) {
+  await captureUiAudit(page, testInfo, name, target, async (width, height) => {
+    await checkLayout?.(target, width, height);
     const styles = await target.evaluate((root) =>
       [
         root,
@@ -116,13 +131,13 @@ async function captureFormEvidence(page: Page, testInfo: TestInfo, name: string,
       path,
       contentType: "application/json",
     });
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
+  });
 }
 
 test("account background refresh failure preserves an expanded editor and retries in place", async ({
   page,
 }, testInfo) => {
+  await login(page);
   const users = [
     {
       id: "resilient-user",
@@ -161,7 +176,7 @@ test("account background refresh failure preserves an expanded editor and retrie
 });
 
 test("room background refresh failure keeps the open dialog and typed values", async ({ page }, testInfo) => {
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   await openSettingsView(page, "房间管理");
   await page.getByRole("button", { name: "新增饲养间", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /^(新增|编辑)饲养间$/ });
@@ -200,22 +215,51 @@ const finding = {
   events: [],
 };
 
+const findingActions = "**/api/animal-inspection-findings/resilient-finding/actions";
+const findingConflict = { status: 409, json: { error: "处置保存冲突，请核对后重试" } };
+
+async function submitFindingDraft(page: Page, refreshFailed = () => false) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/animal-inspection-findings?*", (route) =>
+    refreshFailed()
+      ? route.fulfill({ status: 409, json: { error: "巡检刷新暂不可用" } })
+      : route.fulfill({ json: { items: [finding], page: { limit: 10, offset: 0, total: 1 } } }),
+  );
+  await openAuthenticatedAuditPage(page, { initialView: "animal-inspection-findings" });
+  await page.getByRole("button", { name: "处置", exact: true }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("实际措施", { exact: true }).fill("保留的处置草稿");
+  await dialog.getByLabel("责任人", { exact: true }).fill("巡检人员");
+  await dialog.getByLabel("关闭结论", { exact: true }).fill("复查记录仍需核对");
+  await dialog.getByRole("button", { name: "保存处置", exact: true }).click();
+  return dialog;
+}
+
+test(
+  "inspection save conflicts keep actions visible across viewport changes",
+  compatibilityCase("inspection-action-layout"),
+  async ({ page }, testInfo) => {
+    await page.route(findingActions, (route) => route.fulfill(findingConflict));
+    const dialog = await submitFindingDraft(page);
+    await expect(dialog.getByRole("alert").filter({ hasText: "处置保存冲突" })).toHaveClass(/ant-alert-error/);
+    await captureFormEvidence(page, testInfo, "finding-save-error", dialog, expectFindingLayout);
+    await expect(dialog.getByLabel("实际措施", { exact: true })).toHaveValue("保留的处置草稿");
+    await expect(dialog.getByLabel("责任人", { exact: true })).toHaveValue("巡检人员");
+    await expect(dialog.getByLabel("关闭结论", { exact: true })).toHaveValue("复查记录仍需核对");
+    await expect(dialog.getByRole("button", { name: "保存处置", exact: true })).toBeEnabled();
+  },
+);
+
 test(
   "finding actions serialize requests, keep failed input and announce successful retry",
   compatibilityCase("inspection-action-retry"),
-  async ({ page }, testInfo) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  async ({ page }) => {
     let refreshFailed = false;
-    await page.route("**/api/animal-inspection-findings?*", (route) =>
-      refreshFailed
-        ? route.fulfill({ status: 409, json: { error: "巡检刷新暂不可用" } })
-        : route.fulfill({ json: { items: [finding], page: { limit: 10, offset: 0, total: 1 } } }),
-    );
     let actionRoute: Route | undefined;
     let resolveRoute: Route | undefined;
     let saves = 0;
     let closes = 0;
-    await page.route("**/api/animal-inspection-findings/resilient-finding/actions", (route) => {
+    await page.route(findingActions, (route) => {
       saves += 1;
       actionRoute = route;
     });
@@ -223,13 +267,7 @@ test(
       closes += 1;
       resolveRoute = route;
     });
-    await openNavigationEntry(page, "动物管理", "异常处置");
-    await page.getByRole("button", { name: "处置", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("实际措施", { exact: true }).fill("保留的处置草稿");
-    await dialog.getByLabel("责任人", { exact: true }).fill("巡检人员");
-    await dialog.getByLabel("关闭结论", { exact: true }).fill("复查记录仍需核对");
-    await dialog.getByRole("button", { name: "保存处置", exact: true }).click();
+    const dialog = await submitFindingDraft(page, () => refreshFailed);
     await expect.poll(() => saves).toBe(1);
     await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
@@ -238,10 +276,9 @@ test(
     await expect(dialog.getByLabel("实际措施", { exact: true })).toBeDisabled();
     await expect(dialog.getByLabel("复查日期", { exact: true })).toBeDisabled();
     expect(closes).toBe(0);
-    await actionRoute?.fulfill({ status: 409, json: { error: "处置保存冲突，请核对后重试" } });
+    await actionRoute?.fulfill(findingConflict);
     await expect(dialog.getByRole("alert").filter({ hasText: "处置保存冲突" })).toHaveClass(/ant-alert-error/);
     await expect(dialog.getByLabel("实际措施", { exact: true })).toHaveValue("保留的处置草稿");
-    await captureFormEvidence(page, testInfo, "finding-save-error", dialog);
     // WebKit rounds fractional font metrics to 1/64px; retain the 32px contract
     // without requiring identical CSS serialization across engines.
     await expect
@@ -257,12 +294,12 @@ test(
     await expect(page.getByRole("status").filter({ hasText: "处置记录已保存" })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "巡检信息更新失败" })).toBeAttached();
     await expect(dialog.getByLabel("关闭结论", { exact: true })).toHaveValue("复查记录仍需核对");
-    await dialog.getByRole("button", { name: "确认关闭", exact: true }).click();
+    await dialog.getByRole("button", { name: "确认关闭", exact: true }).press("Enter");
     await expect.poll(() => closes).toBe(1);
     await expect(dialog.getByRole("button", { name: "保存处置", exact: true })).toBeDisabled();
     await resolveRoute?.fulfill({ status: 409, json: { error: "关闭暂未成功，请重试" } });
     await expect(dialog.getByRole("alert").filter({ hasText: "关闭暂未成功" })).toHaveClass(/ant-alert-error/);
-    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await dialog.getByRole("button", { name: "取消", exact: true }).press("Enter");
     refreshFailed = false;
     await page.getByRole("button", { name: "重试", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "巡检信息更新失败" })).toBeHidden();
@@ -273,6 +310,7 @@ test(
   "inspection detail shows loading before an actual error and supports retry",
   compatibilityCase("inspection-detail-retry"),
   async ({ page }) => {
+    await login(page);
     await page.route("**/api/animal-inspections?*", (route) =>
       route.fulfill({
         json: {

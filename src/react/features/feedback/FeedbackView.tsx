@@ -4,7 +4,7 @@ import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Alert, Card, Space, Tag, Tooltip, Typography, type GetRef } from "antd";
 import type { TableColumnsType } from "antd";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import type {
   FeedbackIntegration,
@@ -78,6 +78,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
   const [importOpen, setImportOpen] = useState(false);
   const [createSession, setCreateSession] = useState(0);
   const createButton = useRef<GetRef<typeof Button>>(null);
+  const triggerPrefix = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const filters = useMemo(
     () => ({
@@ -157,6 +158,7 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
         <div className="feedback-title-cell">
           <Tooltip title={item.title}>
             <Button
+              id={`${triggerPrefix}-feedback-${item.id}`}
               aria-label={`查看反馈 #${item.number}：${item.title}`}
               type="link"
               disabled={retained.blocked}
@@ -379,6 +381,12 @@ export function FeedbackView({ user, page }: { user: SessionUser; page: string }
             open
             id={selectedId}
             onRemoved={() => void refreshFeedback()}
+            onDismissed={() => {
+              // Resizing can replace the opener when the table becomes a card list.
+              if (document.activeElement !== document.body) return;
+              const trigger = document.getElementById(`${triggerPrefix}-feedback-${selectedId}`);
+              (trigger ?? createButton.current)?.focus({ preventScroll: true });
+            }}
             onClose={() => {
               setDrawer(null);
               setSelectedId(null);

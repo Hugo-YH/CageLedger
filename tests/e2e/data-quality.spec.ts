@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, openSettingsView, test } from "./fixtures";
-import { captureUiAudit, expectWorkspaceTableScroll } from "./uiAudit";
+import { expectWorkspaceTableScroll } from "./uiAudit";
 import type { DataQualityFinding, DataQualityScan } from "../../src/contracts/dataQuality";
 
 const scan: DataQualityScan = {
@@ -56,6 +56,8 @@ async function checkLayout(page: Page, info: TestInfo, name: string, dialog?: Lo
   ]) {
     await page.setViewportSize({ width, height });
     const target = dialog || page.locator(".data-quality-page");
+    if (dialog) await expect(dialog).not.toHaveClass(/ant-zoom-(?:appear|enter)/);
+    if (!dialog && width === 844) await expectWorkspaceTableScroll(page);
     const touch = width < 768 || height < 500;
     await expect
       .poll(async () =>
@@ -66,7 +68,10 @@ async function checkLayout(page: Page, info: TestInfo, name: string, dialog?: Lo
             const button = [...element.querySelectorAll<HTMLElement>("button")].find(
               (node) => node.textContent?.trim() === label,
             );
-            const bounds = !options.modal || (rect.top >= -1 && rect.bottom <= innerHeight + 1);
+            const bounds =
+              rect.left >= 0 &&
+              rect.right <= innerWidth + 1 &&
+              (!options.modal || (rect.top >= -1 && rect.bottom <= innerHeight + 1));
             const expectedHeight = options.touch ? 44 : options.modal ? 32 : 24;
             const buttonReady = Boolean(
               button && Math.abs(button.getBoundingClientRect().height - expectedHeight) < 0.1,
@@ -107,10 +112,16 @@ async function checkLayout(page: Page, info: TestInfo, name: string, dialog?: Lo
         body: body
           ? { height: body.clientHeight, scrollHeight: body.scrollHeight, overflowY: getComputedStyle(body).overflowY }
           : null,
-        controls: [...element.querySelectorAll<HTMLElement>(".ant-btn,.data-quality-scan-select")]
+        controls: [
+          ...element.querySelectorAll<HTMLElement>(
+            "button,.ant-picker,.ant-input,.ant-select,.ant-switch,.data-quality-scan-select",
+          ),
+        ]
           .filter((node) => node.getBoundingClientRect().height > 0)
           .map((node) => ({
             text: node.getAttribute("aria-label") || node.textContent,
+            rect: node.getBoundingClientRect().toJSON(),
+            radius: getComputedStyle(node).borderRadius,
             height: getComputedStyle(node).height,
             font: getComputedStyle(node).fontSize,
           })),
@@ -225,7 +236,6 @@ test("data quality archive filters, details and older snapshots are read only ac
   await openSettingsView(page, "数据核查");
   await expect(page.getByRole("heading", { name: "数据核查", exact: true })).toBeVisible();
   await expect(page.getByRole("row", { name: /待核对记录 0\s/ })).toBeVisible();
-  await captureUiAudit(page, testInfo, "data-quality-list");
   await checkLayout(page, testInfo, "data-quality-list");
   const pageAxe = await new AxeBuilder({ page }).include(".workspace-view[data-feature='administration']").analyze();
   expect(pageAxe.violations.filter((issue) => issue.impact === "serious" || issue.impact === "critical")).toEqual([]);
@@ -245,7 +255,6 @@ test("data quality archive filters, details and older snapshots are read only ac
   await dialog.getByRole("button", { name: /审计中的接收明细快照/ }).click();
   await expect(dialog.locator("pre").filter({ hasText: "接收历史证据" })).toBeVisible();
   expect(await page.evaluate(() => "untrustedArchive" in window)).toBe(false);
-  await captureUiAudit(page, testInfo, "data-quality-evidence", dialog);
   await checkLayout(page, testInfo, "data-quality-evidence", dialog);
   const axe = await new AxeBuilder({ page }).include(".data-quality-detail-modal").analyze();
   expect(axe.violations.filter((issue) => issue.impact === "serious" || issue.impact === "critical")).toEqual([]);
@@ -341,8 +350,18 @@ test("mobile administrators open the archive from system settings", async ({ pag
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await openSettingsView(page, "数据核查");
   await expect(page.getByRole("heading", { name: "数据核查", exact: true })).toBeVisible();
-  await expectWorkspaceTableScroll(page);
-  await page.getByRole("button", { name: "查看", exact: true }).first().click();
+  const records = page.getByRole("article");
+  await expect(records).toHaveCount(10);
+  const first = records.getByText("待核对记录 0", { exact: true });
+  await expect(first).toBeVisible();
+  expect(
+    await records.evaluateAll(
+      (items) =>
+        items.every((item) => item.scrollWidth <= item.clientWidth + 1) &&
+        document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await records.filter({ hasText: "待核对记录 0" }).getByRole("button", { name: "查看", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "核查留档详情", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("data-quality-dark-mobile.png"), animations: "disabled" });
   const axe = await new AxeBuilder({ page }).include(".data-quality-detail-modal").analyze();

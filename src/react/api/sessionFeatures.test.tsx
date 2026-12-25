@@ -1,8 +1,9 @@
+import { BroadcastChannel } from "node:worker_threads";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useLogin, useSession } from "./session";
+import { useLogin, useLogout, useSession } from "./session";
 import { queryKeys } from "./queryKeys";
 import { useSystemFeatures } from "./systemFeatures";
 import { useAssistantAccess } from "./assistantSettings";
@@ -126,6 +127,52 @@ it("drops protected data on a same-account scope change and stops polling after 
   await act(() => vi.advanceTimersByTimeAsync(300_000));
   expect(client.getQueryData(queryKeys.session)).toEqual({ user: null });
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the login response in the sending tab and clears only peers on identity notices", async () => {
+  vi.stubGlobal("BroadcastChannel", BroadcastChannel);
+  const post = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+  const client = new QueryClient();
+  const peer = new QueryClient();
+  const close = watchSessionChanges(client);
+  const closePeer = watchSessionChanges(peer);
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json(workspace))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
+  const { result } = renderHook(() => ({ login: useLogin(), logout: useLogout() }), {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  try {
+    peer.setQueryData(queryKeys.session, { user: { id: "previous" } });
+    peer.setQueryData(["private"], "previous data");
+    await act(async () => {
+      await result.current.login.mutateAsync({ username: "reader", password: "pw" });
+    });
+    await waitFor(() => expect(peer.getQueryData(queryKeys.session)).toEqual({ user: null }));
+    expect(client.getQueryData(queryKeys.session)).toEqual(workspace);
+    expect(client.getQueryState(queryKeys.session)?.isInvalidated).toBe(false);
+    expect(peer.getQueryState(queryKeys.session)?.isInvalidated).toBe(true);
+    expect(peer.getQueryData(["private"])).toBeUndefined();
+
+    peer.setQueryData(queryKeys.session, workspace);
+    peer.setQueryData(["private"], "current data");
+    await act(async () => {
+      await result.current.logout.mutateAsync();
+    });
+    await waitFor(() => expect(peer.getQueryData(queryKeys.session)).toEqual({ user: null }));
+    expect(client.getQueryData(queryKeys.session)).toEqual({ user: null });
+    expect(client.getQueryState(queryKeys.session)?.isInvalidated).toBe(false);
+    expect(peer.getQueryState(queryKeys.session)?.isInvalidated).toBe(true);
+    expect(peer.getQueryData(["private"])).toBeUndefined();
+    expect(post.mock.calls).toEqual([["identity"], ["identity"]]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/auth/login", "/api/auth/logout"]);
+  } finally {
+    close?.();
+    closePeer?.();
+    client.clear();
+    peer.clear();
+  }
 });
 
 it("revalidates cross-tab signals on the server and never trusts a message as a grant", async () => {

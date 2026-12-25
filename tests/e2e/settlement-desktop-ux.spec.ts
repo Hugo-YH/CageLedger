@@ -1,11 +1,12 @@
 import { compatibilityCase } from "./compatibilityCases";
+import { openAuthenticatedAuditPage } from "./auditSession";
 import { contrastFromLayers } from "./uiAudit";
 import type { Page } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
-import { expect, openBillingNavigation, openWorkflowCenter, test } from "./fixtures";
+import { expect, openNavigationEntry, openWorkflowCenter, test } from "./fixtures";
 
-async function mockCandidates(page: Page) {
-  const items = Array.from({ length: 12 }, (_, index) => ({
+async function mockCandidates(page: Page, count = 12) {
+  const items = Array.from({ length: count }, (_, index) => ({
     id: `safe-candidate-${index}`,
     month: "2026-09",
     pi: `合成结算负责人 ${String(index + 1).padStart(2, "0")}`,
@@ -45,29 +46,25 @@ async function mockCandidates(page: Page) {
 }
 
 async function openSettlement(page: Page) {
-  await openBillingNavigation(page);
-  await page.getByRole("menuitem", { name: /结算列表/ }).click();
+  await openNavigationEntry(page, "结算管理", "结算列表");
   await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
 }
-
-test.beforeEach(async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-});
 
 test(
   "settlement desktop restores context and discards selections across navigation",
   compatibilityCase("settlement-context"),
   async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     const data = await mockCandidates(page);
-    await openSettlement(page);
+    await openAuthenticatedAuditPage(page, { initialView: "billing-settlement" });
+    await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
     const panel = page.getByRole("region", { name: "结算管理列表", exact: true });
-    await page.getByRole("button", { name: /^列设置/ }).click();
-    await page.getByText("紧凑", { exact: true }).click();
-    await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
-    await page.getByRole("button", { name: "项目负责人姓名，点击切换排序", exact: true }).click();
+    await page.getByRole("button", { name: /^列设置/ }).press("Enter");
+    const compact = page.getByRole("radio", { name: "紧凑", exact: true });
+    await compact.press("Space");
+    await expect(compact).toBeChecked();
+    await compact.press("Escape");
+    await page.getByRole("button", { name: "项目负责人姓名，点击切换排序", exact: true }).press("Enter");
     await page.getByLabel("每页显示条数").click();
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
@@ -95,8 +92,10 @@ test(
     expect(data.lastQuery().get("sortDir")).toBe("asc");
     await page.getByRole("button", { name: "筛选项目负责人姓名", exact: true }).click();
     const filter = page.locator(".table-filter-panel:visible");
-    await filter.getByRole("checkbox", { name: /合成结算负责人 12/ }).click();
-    await filter.getByRole("button", { name: "完成", exact: true }).click();
+    const ownerFilter = filter.getByRole("checkbox", { name: /合成结算负责人 12/ });
+    await ownerFilter.press("Space");
+    await expect(ownerFilter).toBeChecked();
+    await filter.getByRole("button", { name: "完成", exact: true }).press("Enter");
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：合成结算负责人 12");
     await page.getByRole("menuitem", { name: /总览/ }).click();
     await openSettlement(page);
@@ -111,7 +110,8 @@ test(
   "settlement desktop partial batch failure retains only failures for confirmed retry",
   compatibilityCase("settlement-partial-retry"),
   async ({ page }) => {
-    const data = await mockCandidates(page);
+    // Include an unselected row alongside one success and one conflict.
+    const data = await mockCandidates(page, 3);
     const writes: string[] = [];
     await page.route("**/api/billing-statements/generate-by-pi", (route) => {
       const body = route.request().postDataJSON() as { pi: string };
@@ -121,7 +121,8 @@ test(
       }
       return route.fulfill({ json: { statement: { pi: body.pi, month: "2026-09", totalAmount: 1234.56 }, lines: [] } });
     });
-    await openSettlement(page);
+    await openAuthenticatedAuditPage(page, { initialView: "billing-settlement" });
+    await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
     const first = page.getByRole("checkbox", { name: `选择 ${data.items[0].pi} 2026-09 结算项`, exact: true });
     const second = page.getByRole("checkbox", { name: `选择 ${data.items[1].pi} 2026-09 结算项`, exact: true });
     await first.check();
@@ -165,6 +166,7 @@ for (const width of [1180, 1440]) {
       `desktop tables expose all columns through horizontal scrolling ${width} ${theme}`,
       compatibilityCase(`settlement-columns-${width}-${theme}`),
       async ({ page }, info) => {
+        await openAuthenticatedAuditPage(page, { realAnnouncements: true });
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
         await mockCandidates(page);
@@ -235,6 +237,7 @@ for (const width of [1180, 1440]) {
 }
 
 test("settlement identifiers wrap at minimum column width and long lists still expand", async ({ page }) => {
+  await openAuthenticatedAuditPage(page, { realAnnouncements: true });
   const data = await mockCandidates(page);
   data.items[0].iacucs = ["WWWWWWWWWW"];
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 import { APP_VERSION } from "../../src/react/version";
 import { SETTINGS_NAVIGATION_GROUPS } from "../../src/react/features/shell/workspaceNavigation";
@@ -64,7 +64,7 @@ export const test = base.extend({
 });
 
 export async function ensureTestInfrastructure(page: Page) {
-  await seedTestInfrastructure(page);
+  await seedTestInfrastructure(page.request);
   await page.reload();
 }
 
@@ -73,15 +73,15 @@ export async function openAdminWorkspaceWithRooms(page: Page) {
   await expect(
     await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
   ).toBeOK();
-  await seedTestInfrastructure(page);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
   await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
 }
 
-async function seedTestInfrastructure(page: Page) {
+export async function seedTestInfrastructure(request: APIRequestContext) {
   // Every create is idempotent at the API boundary. Running the full sequence
   // avoids observing another worker's partially-created room hierarchy.
-  await page.request.post("/api/rooms", {
+  await request.post("/api/rooms", {
     data: {
       item: {
         id: "room-e2e-8014",
@@ -96,7 +96,7 @@ async function seedTestInfrastructure(page: Page) {
       },
     },
   });
-  await page.request.post("/api/racks", {
+  await request.post("/api/racks", {
     data: {
       item: { id: "rack-e2e-8014-1", roomId: "room-e2e-8014", name: "8014 01 号笼架", index: 1, rows: 1, cols: 2 },
     },
@@ -105,7 +105,7 @@ async function seedTestInfrastructure(page: Page) {
     ["slot-e2e-8014-a01", 1],
     ["slot-e2e-8014-a02", 2],
   ] as const) {
-    await page.request.post("/api/cage-slots", {
+    await request.post("/api/cage-slots", {
       data: { item: { id, rackId: "rack-e2e-8014-1", row: 1, col, status: "empty" } },
     });
   }

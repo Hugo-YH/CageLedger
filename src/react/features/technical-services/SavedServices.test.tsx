@@ -1,4 +1,4 @@
-import { StyleProvider } from "@ant-design/cssinjs";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -227,14 +227,10 @@ function workspace(memory: Map<string, unknown>, client: QueryClient) {
 
 function view(memory = new Map<string, unknown>()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Keep the generated component styles out of jsdom's accessibility queries.
-  const styleContainer = document.createElement("div");
   return {
     memory,
     client,
-    ...render(workspace(memory, client), {
-      wrapper: ({ children }) => <StyleProvider container={styleContainer}>{children}</StyleProvider>,
-    }),
+    ...render(workspace(memory, client), { wrapper: IsolatedAntStyles }),
   };
 }
 
@@ -276,11 +272,13 @@ describe("SavedServices", () => {
     const rendered = view();
     const initialTable = api.tableRenders;
     const initialCells = api.cellRenders;
-    fireEvent.click(screen.getAllByRole("button", { name: /预\s*览/ })[0]);
+    expect(screen.getAllByLabelText(/^IACUC-\d+操作$/)).toHaveLength(100);
+    const actions = within(screen.getByLabelText("IACUC-0操作"));
+    fireEvent.click(actions.getByRole("button", { name: /预\s*览/ }));
     api.detailLoading = false;
     rendered.rerender(workspace(rendered.memory, rendered.client));
     fireEvent.click(within(screen.getByText("技术服务明细预览").closest(".ant-modal")!).getByLabelText("关闭弹窗"));
-    fireEvent.click(screen.getAllByRole("button", { name: /删\s*除/ })[0]);
+    fireEvent.click(actions.getByRole("button", { name: /删\s*除/ }));
     fireEvent.click(within(screen.getByText("删除技术服务明细").closest(".ant-modal")!).getByLabelText("关闭弹窗"));
     expect([api.tableRenders - initialTable, api.cellRenders - initialCells]).toEqual([0, 0]);
   });

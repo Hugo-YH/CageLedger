@@ -2,14 +2,8 @@ import { writeFile } from "node:fs/promises";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import type { PlacementWriteResponse, RoomWorkspace } from "../../src/contracts/infrastructure";
 import { captureUiAudit, contrastFromLayers } from "./uiAudit";
-import {
-  chooseCageRoom,
-  ensureTestInfrastructure,
-  expect,
-  openIntakeEntry,
-  openNavigationEntry,
-  test,
-} from "./fixtures";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
+import { chooseCageRoom, expect, openIntakeEntry, openNavigationEntry, seedTestInfrastructure, test } from "./fixtures";
 
 const slotLabels =
   ".slot-code, .slot-iacuc, .slot-person, .slot-state, .slot-animal-type, .slot-animal-count, .slot-animal-meta";
@@ -129,12 +123,8 @@ for (const viewport of [
     test.setTimeout(60_000);
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/app");
-    await page.getByLabel("用户名", { exact: true }).fill("admin");
-    await page.getByLabel("密码", { exact: true }).fill("admin123");
-    await page.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-    await ensureTestInfrastructure(page);
+    await authenticateAuditAdmin(page, { realAnnouncements: true });
+    await seedTestInfrastructure(page.request);
     const mobile = viewport.width < 768;
     const pageActions = page.getByRole("button", { name: "本页操作", exact: true });
     const action = async (toolbar: Locator, name: string | RegExp) => {
@@ -185,7 +175,8 @@ for (const viewport of [
         })
       ).ok(),
     ).toBe(true);
-    await page.reload();
+    await openAuditWorkspace(page);
+    await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
     await openIntakeEntry(page);
     const entry = page.getByRole("group", { name: "笼卡录入操作", exact: true });
     await expect(entry.getByRole("button", { name: "保存待接收批次", exact: true })).toBeEnabled();

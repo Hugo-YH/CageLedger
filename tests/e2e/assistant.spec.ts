@@ -1,5 +1,5 @@
 import type { AssistantAnswer, AssistantContext, AssistantFeeMonth } from "../../src/contracts/assistant";
-import { ensureTestInfrastructure, expect, test } from "./fixtures";
+import { ensureTestInfrastructure, expect, seedTestInfrastructure, test } from "./fixtures";
 
 test("administrator opens the assistant, queries business data and locates a slot", async ({ page }) => {
   const login = await page.request.post("/api/auth/login", {
@@ -325,11 +325,12 @@ test("mobile assistant clarifies the animal data source and keeps the same princ
   await page.route("**/api/assistant/ask", async (route) => {
     const body = route.request().postDataJSON();
     if (!body.action) {
-      expect(body).toEqual({ question, history: [] });
+      expect(body).toEqual({ question, history: [], pageSize: 10 });
       await route.fulfill({ json: clarification });
     } else if (body.action.source === "cage_map") {
       expect(body).toEqual({
         question: "按笼位图",
+        pageSize: 10,
         history: [{ role: "user", content: question }],
         context: scope,
         action: { source: "cage_map" },
@@ -338,6 +339,7 @@ test("mobile assistant clarifies the animal data source and keeps the same princ
     } else {
       expect(body).toEqual({
         question: "按数量统计表",
+        pageSize: 10,
         history: [{ role: "user", content: question }],
         context: cageScope,
         action: { source: "quantity_sheets" },
@@ -413,7 +415,7 @@ test("mobile assistant queries the previous fee period after an empty answer", a
   await page.route(
     "**/api/assistant/ask",
     async (route) => {
-      expect(route.request().postDataJSON()).toEqual({ question, history: [] });
+      expect(route.request().postDataJSON()).toEqual({ question, history: [], pageSize: 10 });
       await route.fulfill({ json: initial });
     },
     { times: 1 },
@@ -437,6 +439,7 @@ test("mobile assistant queries the previous fee period after an empty answer", a
   expect(response.ok()).toBe(true);
   const followUpRequest = {
     question: followUp,
+    pageSize: 10,
     context,
     history: [{ role: "user", content: question }],
   };
@@ -514,8 +517,7 @@ test("mobile assistant queries active cages by experiment owner", async ({ page 
 test("a room administrator can query another room and finish a historical clarification", async ({ page }) => {
   const credentials = { username: "admin", password: "admin123" };
   await expect(await page.request.post("/api/auth/login", { data: credentials })).toBeOK();
-  await page.goto("/app");
-  await ensureTestInfrastructure(page);
+  await seedTestInfrastructure(page.request);
   const username = `assistant-room-user-${Date.now()}`;
   const account = { username, password: "assistant-room-e2e" };
   const created = await page.request.post("/api/users", {
@@ -581,7 +583,9 @@ test("a room administrator can query another room and finish a historical clarif
       },
       { times: 1 },
     );
-    await page.reload();
+    // The first workspace read belongs to the room administrator, after
+    // the separate access, settings and authorized data checks above.
+    await page.goto("/app");
     await page.getByRole("button", { name: "打开 CageLedger 助手" }).click();
     const assistant = page.getByRole("dialog", { name: "CageLedger 助手" });
     const submit = async (text: string) => {

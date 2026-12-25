@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
 import type { SessionUser } from "../../src/contracts/session";
-import { expect, test as base } from "./fixtures";
+import { expect, seedTestInfrastructure, test as base } from "./fixtures";
 
 const accounts = new WeakMap<Page, { username: string; password: string }>();
 
@@ -19,6 +19,7 @@ export const test = base.extend({
       expect(login.ok(), await login.text()).toBe(true);
       const { user: original } = (await login.json()) as { user: SessionUser };
       expect(original.role).toBe("admin");
+      await seedTestInfrastructure(admin);
       const credentials = { username: `intake-e2e-${randomUUID()}`, password: `intake-${randomUUID()}` };
       const fields = {
         displayName: original.displayName,

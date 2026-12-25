@@ -347,8 +347,13 @@ test("quarantine detail actions share one toolbar and remain reachable while scr
   await page.getByRole("tab", { name: "寄生虫检测 · 2026-09-03 · 草稿", exact: true }).click();
   await expect(page.getByRole("button", { name: "新建寄生虫检测记录", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "新建检测记录", exact: true })).toHaveCount(1);
-  await page.getByRole("button", { name: /复检与版本关联/ }).click();
-  await expect(page.getByRole("combobox", { name: "复检供应商" })).toBeVisible();
+  const retestPanel = page.getByRole("button", { name: /复检与版本关联/ });
+  await retestPanel.click();
+  await page.getByRole("combobox", { name: "复检供应商" }).click();
+  await page
+    .locator(".ant-select-dropdown:visible .ant-select-item-option")
+    .getByText("江苏集萃", { exact: true })
+    .click();
   const actions = page.getByRole("group", { name: "检疫批次详情操作", exact: true });
   await expect(page.getByRole("group", { name: "报告操作", exact: true })).toHaveCount(0);
   for (const label of ["返回列表", "新建检测记录", "编辑检测", "下载PDF草稿", "出具报告"]) {
@@ -404,9 +409,15 @@ test("quarantine detail actions share one toolbar and remain reachable while scr
       contentType: "application/json",
     });
     await page.screenshot({ path: testInfo.outputPath(`quarantine-detail-${width}.png`), animations: "disabled" });
-    const retestSupplier = page.getByLabel("复检供应商", { exact: true });
+    await expect(retestPanel).toHaveAttribute("aria-expanded", "true");
+    const retest = page.getByRole("form", { name: "复检操作", exact: true });
+    const retestSupplier = retest.getByRole(width < 768 ? "button" : "combobox", { name: "复检供应商", exact: true });
     await retestSupplier.scrollIntoViewIfNeeded();
     await expect(retestSupplier).toBeVisible();
+    const selected = width < 768 ? retestSupplier : retest.getByTitle("江苏集萃", { exact: true });
+    await expect(selected).toBeVisible();
+    await expect(selected).toHaveText("江苏集萃");
+    await expect(retest.getByRole("button", { name: "按供应商新建复检", exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath(`quarantine-retest-${width}.png`), animations: "disabled" });
   }
   await page.setViewportSize({ width: 1440, height: 900 });

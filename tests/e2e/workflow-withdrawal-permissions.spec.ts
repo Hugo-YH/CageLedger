@@ -1,21 +1,30 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { openAuditWorkspace } from "./auditSession";
 import {
-  ensureTestInfrastructure,
   expect,
-  openBillingNavigation,
+  openNavigationEntry,
   openWorkflowCenter,
+  seedTestInfrastructure,
   test,
   uploadWorkflowSettlementScan,
 } from "./fixtures";
 
-async function login(page: Page, username: string, password = "e2e-password") {
-  await page.request.post("/api/auth/logout");
-  expect((await page.request.post("/api/auth/login", { data: { username, password } })).ok()).toBeTruthy();
+async function authenticate(request: APIRequestContext, username: string, password = "e2e-password") {
+  await request.post("/api/auth/logout");
+  await expect(await request.post("/api/auth/login", { data: { username, password } })).toBeOK();
+}
+
+async function login(page: Page, username: string, password?: string) {
+  await authenticate(page.request, username, password);
   await page.goto("/app");
 }
 
 async function openWorkflowMonth(page: Page, month: string) {
   await openWorkflowCenter(page);
+  await selectWorkflowMonth(page, month);
+}
+
+async function selectWorkflowMonth(page: Page, month: string) {
   await page.getByRole("button", { name: "筛选结算月份", exact: true }).click();
   const filter = page.locator(".table-filter-panel:visible");
   await filter.getByRole("searchbox").fill(month);
@@ -27,13 +36,13 @@ async function openWorkflowMonth(page: Page, month: string) {
   await filter.getByRole("button", { name: "完成", exact: true }).click();
 }
 
-test("房间管理员按账号撤回本人流程，按钮与接口权限一致，原因和台账同步", async ({ page }) => {
+test("房间管理员按账号撤回本人流程，按钮与接口权限一致，原因和台账同步", async ({ page, request: admin }) => {
   test.setTimeout(60_000);
-  await login(page, "admin", "admin123");
-  await ensureTestInfrastructure(page);
+  await authenticate(admin, "admin", "admin123");
+  await seedTestInfrastructure(admin);
   const suffix = Date.now();
   const username = `withdraw-owner-${suffix}`;
-  const created = await page.request.post("/api/users", {
+  const created = await admin.post("/api/users", {
     data: {
       username,
       displayName: "同名登记员",
@@ -48,7 +57,7 @@ test("房间管理员按账号撤回本人流程，按钮与接口权限一致�
   const ownPi = `E2E 本人撤回 ${suffix}`;
   const foreignPi = `E2E 他人撤回 ${suffix}`;
   for (const [index, pi] of [ownPi, foreignPi].entries()) {
-    const response = await page.request.post("/api/quantity-sheets", {
+    const response = await admin.post("/api/quantity-sheets", {
       data: {
         sheet: {
           id: `withdraw-sheet-${suffix}-${index}`,
@@ -72,13 +81,13 @@ test("房间管理员按账号撤回本人流程，按钮与接口权限一致�
     });
     expect(response.ok()).toBeTruthy();
   }
-  const foreignResponse = await page.request.post("/api/billing-statements/generate-by-pi", {
+  const foreignResponse = await admin.post("/api/billing-statements/generate-by-pi", {
     data: { pi: foreignPi, month, sourceType: "quantity_sheet", persist: true, initiate: true },
   });
   expect(foreignResponse.ok()).toBeTruthy();
   const foreignId = (await foreignResponse.json()).workflow.id as string;
 
-  await login(page, username);
+  await authenticate(page.request, username);
   const ownResponse = await page.request.post("/api/billing-statements/generate-by-pi", {
     data: { pi: ownPi, month, sourceType: "quantity_sheet", persist: true, initiate: false },
   });
@@ -91,9 +100,8 @@ test("房间管理员按账号撤回本人流程，按钮与接口权限一致�
   expect(candidateItems.find((item) => item.pi === ownPi)?.canWithdraw).toBe(true);
   expect(candidateItems.find((item) => item.pi === foreignPi)?.canWithdraw).toBe(false);
 
-  await page.reload();
-  await openBillingNavigation(page);
-  await page.getByRole("menuitem", { name: /结算列表/ }).click();
+  await page.goto("/app");
+  await openNavigationEntry(page, "结算管理", "结算列表");
   await page.getByRole("button", { name: "筛选结算月份", exact: true }).click();
   const settlementMonthFilter = page.locator(".table-filter-panel:visible");
   await settlementMonthFilter.getByRole("searchbox").fill(month);
@@ -168,24 +176,24 @@ test("房间管理员按账号撤回本人流程，按钮与接口权限一致�
     ).status(),
   ).toBe(403);
 
-  await login(page, "admin", "admin123");
-  const adminList = await page.request.get(`/api/billing-workflows?month=${month}&limit=100`);
+  const adminList = await admin.get(`/api/billing-workflows?month=${month}&limit=100`);
   expect((await adminList.json()).items.find((item: { id: string }) => item.id === foreignId).canWithdraw).toBe(true);
-  await login(page, username);
   const ownerList = await page.request.get(`/api/billing-workflows?month=${month}&limit=100`);
   expect((await ownerList.json()).items.find((item: { id: string }) => item.id === foreignId).canWithdraw).toBe(false);
 });
 
-test("统计表录入人和交回登记人均可撤回，锁定后先解锁", async ({ page }) => {
+test("统计表录入人和交回登记人均可撤回，锁定后先解锁", async ({ page, request: admin }) => {
   test.setTimeout(60_000);
-  await login(page, "admin", "admin123");
-  await ensureTestInfrastructure(page);
+  // The administrator locks and unlocks in a separate session. The page stays
+  // signed in as the writer while their permissions change on the server.
+  await authenticate(admin, "admin", "admin123");
+  await seedTestInfrastructure(admin);
   const suffix = Date.now();
   const accounts = [`writer-${suffix}`, `registrar-${suffix}`, `stranger-${suffix}`];
   for (const username of accounts) {
     expect(
       (
-        await page.request.post("/api/users", {
+        await admin.post("/api/users", {
           data: {
             username,
             displayName: "同名经手人员",
@@ -199,7 +207,7 @@ test("统计表录入人和交回登记人均可撤回，锁定后先解锁", as
   }
   const month = "2026-07";
   const pi = `E2E 多经手人 ${suffix}`;
-  await login(page, accounts[0]);
+  await authenticate(page.request, accounts[0]);
   expect(
     (
       await page.request.post("/api/quantity-sheets", {
@@ -226,15 +234,14 @@ test("统计表录入人和交回登记人均可撤回，锁定后先解锁", as
       })
     ).ok(),
   ).toBeTruthy();
-  await login(page, "admin", "admin123");
-  const generated = await page.request.post("/api/billing-statements/generate-by-pi", {
+  const generated = await admin.post("/api/billing-statements/generate-by-pi", {
     data: { pi, month, sourceType: "quantity_sheet", persist: true, initiate: true },
   });
   expect(generated.ok()).toBeTruthy();
   const initial = await generated.json();
   const workflowId = initial.workflow.id as string;
   const initiatorId = initial.workflow.sentBy.id as string;
-  await login(page, accounts[1]);
+  await authenticate(page.request, accounts[1]);
   expect(
     (
       await page.request.post("/api/billing-workflows/advance", {
@@ -244,7 +251,7 @@ test("统计表录入人和交回登记人均可撤回，锁定后先解锁", as
   ).toBeTruthy();
   const registrarDetail = await (await page.request.get(`/api/billing-workflows/${workflowId}`)).json();
   expect(registrarDetail.workflow.canWithdraw).toBe(true);
-  await login(page, accounts[2]);
+  await authenticate(page.request, accounts[2]);
   const strangerDetail = await (await page.request.get(`/api/billing-workflows/${workflowId}`)).json();
   expect(strangerDetail.workflow.canWithdraw).toBe(false);
   expect(
@@ -259,15 +266,14 @@ test("统计表录入人和交回登记人均可撤回，锁定后先解锁", as
   const row = page.getByRole("row").filter({ hasText: pi });
   await expect(row.getByText("未归档", { exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "撤回", exact: true })).toBeVisible();
-  await login(page, "admin", "admin123");
   expect(
     (
-      await page.request.post("/api/billing-workflows/advance", {
+      await admin.post("/api/billing-workflows/advance", {
         data: { workflowId, toStatus: "statement_locked", note: "归档核对完成的单据" },
       })
     ).ok(),
   ).toBeTruthy();
-  await login(page, accounts[0]);
+  await page.reload();
   await openWorkflowMonth(page, month);
   await expect(row.getByText("已归档", { exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "撤回", exact: true })).toHaveCount(0);
@@ -278,15 +284,14 @@ test("统计表录入人和交回登记人均可撤回，锁定后先解锁", as
       })
     ).status(),
   ).toBe(403);
-  await login(page, "admin", "admin123");
   expect(
     (
-      await page.request.post("/api/billing-workflows/advance", {
+      await admin.post("/api/billing-workflows/advance", {
         data: { workflowId, toStatus: "statement_archived", note: "解锁以修正单据" },
       })
     ).ok(),
   ).toBeTruthy();
-  await login(page, accounts[0]);
+  await page.reload();
   await openWorkflowMonth(page, month);
   await expect(row.getByText("未归档", { exact: true })).toBeVisible();
   await row.getByRole("button", { name: "撤回", exact: true }).click();
@@ -300,12 +305,12 @@ test("统计表录入人和交回登记人均可撤回，锁定后先解锁", as
   expect(final.events[0].note).toBe("统计表录入人核对后撤回登记");
 });
 
-test("房间管理员可登记他人发起的结算流程，登记信息和台账同步归档", async ({ page }) => {
-  await login(page, "admin", "admin123");
-  await ensureTestInfrastructure(page);
+test("房间管理员可登记他人发起的结算流程，登记信息和台账同步归档", async ({ page, request: admin }) => {
+  await authenticate(admin, "admin", "admin123");
+  await seedTestInfrastructure(admin);
   const suffix = Date.now();
   const username = `register-room-${suffix}`;
-  const account = await page.request.post("/api/users", {
+  const account = await admin.post("/api/users", {
     data: {
       username,
       displayName: "交回登记员",
@@ -318,7 +323,7 @@ test("房间管理员可登记他人发起的结算流程，登记信息和台�
   const registrarId = (await account.json()).user.id as string;
   const month = "2026-07";
   const pi = `E2E 交回登记 ${suffix}`;
-  const sheet = await page.request.post("/api/quantity-sheets", {
+  const sheet = await admin.post("/api/quantity-sheets", {
     data: {
       sheet: {
         id: `registration-sheet-${suffix}`,
@@ -341,7 +346,7 @@ test("房间管理员可登记他人发起的结算流程，登记信息和台�
     },
   });
   expect(sheet.ok()).toBeTruthy();
-  const generated = await page.request.post("/api/billing-statements/generate-by-pi", {
+  const generated = await admin.post("/api/billing-statements/generate-by-pi", {
     data: { pi, month, sourceType: "quantity_sheet", persist: true, initiate: true },
   });
   expect(generated.ok()).toBeTruthy();
@@ -349,12 +354,14 @@ test("房间管理员可登记他人发起的结算流程，登记信息和台�
   const workflowId = generatedData.workflow.id as string;
   const totalAmount = generatedData.workflow.totalAmount as number;
 
-  await login(page, username);
+  await authenticate(page.request, username);
   const invalid = await page.request.post("/api/billing-workflows/advance", {
     data: { workflowId, toStatus: "statement_archived", registration: { signedStatementReturned: false } },
   });
   expect(invalid.status()).toBe(400);
-  await openWorkflowMonth(page, month);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openAuditWorkspace(page, "workflow-center");
+  await selectWorkflowMonth(page, month);
   const row = page.getByRole("row").filter({ hasText: pi });
   await expect(row).toBeVisible();
   await expect(row.getByRole("button", { name: "撤回", exact: true })).toHaveCount(0);

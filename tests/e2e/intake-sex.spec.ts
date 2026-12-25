@@ -1,13 +1,8 @@
 import { recognizeKeepingDraft } from "./intakeRecognitionReview";
-import { ensureTestInfrastructure, expect, openIntakeEntry, test } from "./fixtures";
+import { expect, openAdminWorkspaceWithRooms, openIntakeEntry, test } from "./fixtures";
 
 test("intake sex defaults, recognition and manual choices persist across both purposes", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   await openIntakeEntry(page);
   const sex = page.getByRole("combobox", { name: "性别", exact: true });
   const selection = page.locator(".ant-select").filter({ has: sex });
@@ -91,10 +86,11 @@ test("intake sex defaults, recognition and manual choices persist across both pu
   try {
     expect(item.sex).toBe("雌性");
     const read = await page.request.get(`/api/intake-batches/${item.id}`);
+    await expect(read).toBeOK();
     const data = await read.json();
     expect((data.item ?? data).sex).toBe("雌性");
     await expect(selection).toHaveText("雌性/雄性");
   } finally {
-    await page.request.delete(`/api/intake-batches/${item.id}`);
+    await expect(await page.request.delete(`/api/intake-batches/${item.id}`)).toBeOK();
   }
 });

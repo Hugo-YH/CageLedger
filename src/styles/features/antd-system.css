@@ -41,11 +41,12 @@
   --app-primary-hover-bg: color-mix(in srgb, var(--app-primary) 5%, transparent);
 }
 
+/* A toolbar behind an open dialog must not move notices over its footer. */
+body:has([data-ui="billing-preview-header"]:not([inert] *)) .app-notification-list,
 body:has(
-    [data-ui="billing-preview-header"]:not([inert] *),
     [data-ui="workspace-toolbar"][data-sticky="true"]:not(.mobile-command, [inert] *),
     [data-ui="workspace-toolbar"][data-selection-pending]:not([inert] *)
-  )
+  ):not(:has([data-ui="modal"] .modal-shell-actions:not([inert] *)))
   .app-notification-list {
   top: auto;
   bottom: env(safe-area-inset-bottom, 0);

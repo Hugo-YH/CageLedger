@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Page } from "@playwright/test";
 import type { IntakeBatch, IntakeRecognitionEvidence, IntakeReviewPreview } from "../../src/contracts/intake";
-import { ensureTestInfrastructure, expect, openIntakeEntry } from "./fixtures";
+import { expect, openIntakeEntry } from "./fixtures";
 import { loginIntakeAccount, test } from "./intake-account-fixtures";
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAD0lEQVR4nGP4TwAwjAwFAIS1/wF0QtmAAAAAAElFTkSuQmCC";
@@ -10,7 +10,6 @@ async function setup(page: Page) {
   await loginIntakeAccount(page);
   await expect(page.getByLabel("用户名", { exact: true })).toBeHidden();
   expect((await (await page.request.get("/api/health")).json()).database).toContain("cageledger-e2e-");
-  await ensureTestInfrastructure(page);
   await openIntakeEntry(page);
   await page.route("**/api/intake/standardize-strain", (route) => route.fulfill({ json: { item: "C57BL/6J" } }));
 }
@@ -173,6 +172,13 @@ for (const [incomingImage, originalImage] of [
           });
           const actions = element.querySelector<HTMLElement>(".modal-shell-actions")!;
           return {
+            coveredActions: [...actions.querySelectorAll("button")]
+              .filter((button) => {
+                const rect = button.getBoundingClientRect();
+                const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return !button.contains(target);
+              })
+              .map((button) => button.textContent),
             left: box.left,
             right: box.right,
             viewport: innerWidth,
@@ -199,6 +205,7 @@ for (const [incomingImage, originalImage] of [
         }
         expect(geometry.bodyOverflowY).toBe("auto");
         expect(geometry.footer).toEqual({ display: "flex", position: "sticky" });
+        expect(geometry.coveredActions).toEqual([]);
         await expect(editSaved).toBeFocused();
         await expect(editSaved).toBeInViewport();
         await expect(footer.getByRole("button", { name: "返回本次录入", exact: true })).toBeInViewport();

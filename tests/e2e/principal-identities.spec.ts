@@ -61,11 +61,15 @@ test("principal identities split source names without changing saved personal al
   await page.getByRole("searchbox", { name: "检索项目负责人", exact: true }).fill(prefix);
   const rows = page.getByRole("row").filter({ hasText: prefix });
   await expect(rows).toHaveCount(3);
-  for (const person of people) await expect(rows.getByRole("cell", { name: person, exact: true })).toHaveCount(1);
-  const personalRow = rows.filter({ has: page.getByRole("cell", { name: people[0], exact: true }) });
+  // Long names may be wrapped in a "查看完整内容" button. Check the exact displayed identity.
+  const nameCells = rows.getByRole("cell").filter({ hasText: prefix });
+  await expect(nameCells).toHaveCount(3);
+  const names = await nameCells.allTextContents();
+  expect(names.sort()).toEqual([...people].sort());
+  const personalRow = rows.filter({ hasText: people[0] });
   await expect(personalRow.getByText("PI", { exact: true })).toBeVisible();
   await expect(personalRow.getByRole("cell", { name: "20", exact: true })).toBeVisible();
-  for (const source of sources) await expect(rows.getByRole("cell", { name: source.pi, exact: true })).toHaveCount(0);
+  for (const source of sources) expect(names).not.toContain(source.pi);
   await page.screenshot({ path: testInfo.outputPath("individual-principal-identities.png"), animations: "disabled" });
 
   const readAudits = async () => {

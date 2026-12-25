@@ -361,30 +361,37 @@ it("preserves drafts on failure, reuses unknown requests and saves directly with
   render(view());
   await screen.findByText("识别明细");
   fireEvent.click(screen.getByRole("button", { name: "添加手工明细" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "明细1 合格证编号" }), { target: { value: "KEEP-MY-DRAFT" } });
-  fireEvent.click(screen.getByRole("button", { name: "识别" }));
+  const manualNumber = screen.getByRole("textbox", { name: "明细1 合格证编号" });
+  fireEvent.change(manualNumber, { target: { value: "KEEP-MY-DRAFT" } });
+  const recognize = screen.getByRole("button", { name: "识别" });
+  fireEvent.click(recognize);
   await screen.findAllByText("替换本附件的编辑明细？");
-  fireEvent.click(screen.getByRole("button", { name: "保留当前明细" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "保留当前明细" })).not.toBeInTheDocument());
+  const keep = screen.getByRole("button", { name: "保留当前明细" });
+  fireEvent.click(keep);
+  await waitFor(() => expect(keep).not.toBeInTheDocument());
   expect(recognitionCount).toBe(0);
-  fireEvent.click(screen.getByRole("button", { name: "识别" }));
+  fireEvent.click(recognize);
   await approveReplacement();
   await screen.findByText("network interrupted");
-  expect(screen.getByRole("textbox", { name: "明细1 合格证编号" })).toHaveValue("KEEP-MY-DRAFT");
-  fireEvent.click(screen.getByRole("button", { name: "识别" }));
+  expect(manualNumber).toBeInTheDocument();
+  expect(manualNumber).toHaveValue("KEEP-MY-DRAFT");
+  fireEvent.click(recognize);
   await approveReplacement();
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "明细1 合格证编号" })).toHaveValue("CERT-1"));
+  expect(await screen.findByDisplayValue("CERT-1")).toHaveAccessibleName("明细1 合格证编号");
   const calls = vi.mocked(requestJson).mock.calls.filter(([url]) => String(url).endsWith("/recognize"));
   expect(JSON.parse(String(calls[0][1]?.body)).requestId).toBe(JSON.parse(String(calls[1][1]?.body)).requestId);
   expect(JSON.parse(String(calls[1][1]?.body)).includeAllPages).toBe(false);
+  const amount = screen.getByRole("spinbutton", { name: "明细1 证载数量" });
+  const save = screen.getByRole("button", { name: "核对并保存" });
   for (const quantity of ["", "0", "1.5"]) {
-    fireEvent.change(screen.getByRole("spinbutton", { name: "明细1 证载数量" }), { target: { value: quantity } });
-    fireEvent.click(screen.getByRole("button", { name: "核对并保存" }));
+    fireEvent.change(amount, { target: { value: quantity } });
+    expect(amount).toHaveValue(quantity);
+    fireEvent.click(save);
     expect(await screen.findByText("数量须为正整数；未知数量请核对原图后填写，0 行请删除")).toBeInTheDocument();
     expect(requestJson).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
   }
-  fireEvent.change(screen.getByRole("spinbutton", { name: "明细1 证载数量" }), { target: { value: "5" } });
-  fireEvent.click(screen.getByRole("button", { name: "核对并保存" }));
+  fireEvent.change(amount, { target: { value: "5" } });
+  fireEvent.click(save);
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   const payload = JSON.parse(
     String(vi.mocked(requestJson).mock.calls.find(([, init]) => init?.method === "PUT")?.[1]?.body),
@@ -588,35 +595,45 @@ it("adds an editable sex row within the same certificate without duplicating its
 it("adds a manual certificate and deletes it only after confirmation while preserving another edited draft", async () => {
   saveCurrentLines();
   // Popconfirm hides its retained portal through the generated stylesheet.
-  render(view(undefined, document.head));
-  await screen.findByRole("textbox", { name: "明细1 合格证编号" });
-  fireEvent.change(screen.getByRole("textbox", { name: "明细1 合格证编号" }), { target: { value: "KEEP-EDIT" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "明细1 登记备注" }), { target: { value: "保留核对备注" } });
-  fireEvent.change(screen.getByRole("spinbutton", { name: "明细1 证载数量" }), { target: { value: "5" } });
+  // Attach it to the test's render container so cleanup also removes the CSS.
+  const styles = document.createElement("div");
+  const { container } = render(view(undefined, styles));
+  container.appendChild(styles);
+  const number = await screen.findByRole("textbox", { name: "明细1 合格证编号" });
+  const notes = screen.getByLabelText("明细1 登记备注");
+  const quantity = screen.getByLabelText("明细1 证载数量");
+  fireEvent.change(number, { target: { value: "KEEP-EDIT" } });
+  fireEvent.change(notes, { target: { value: "保留核对备注" } });
+  fireEvent.change(quantity, { target: { value: "5" } });
   fireEvent.click(screen.getByRole("button", { name: "添加手工明细" }));
-  expect(screen.getByRole("textbox", { name: "明细2 合格证编号" })).toHaveValue("");
-  expect(screen.getByRole("spinbutton", { name: "明细2 证载数量" })).toHaveValue("");
+  const addedNumber = screen.getByLabelText("明细2 合格证编号");
+  expect(addedNumber).toHaveValue("");
+  expect(screen.getByLabelText("明细2 证载数量")).toHaveValue("");
   expect(screen.getByText("未知")).toBeVisible();
   expect(screen.getAllByRole("spinbutton", { name: /证载数量/ })).toHaveLength(2);
 
-  const remove = screen.getByRole("button", { name: "删除合格证2" });
+  const remove = screen.getByLabelText("删除合格证2");
+  expect(remove).toHaveRole("button");
   expect(remove).toHaveTextContent("删除合格证");
   fireEvent.click(remove);
   let confirmation = await screen.findByRole("tooltip");
   await waitFor(() => expect(within(confirmation).getByText("删除这张合格证的登记明细？")).toBeVisible());
-  expect(screen.getByRole("textbox", { name: "明细2 合格证编号" })).toBeInTheDocument();
+  expect(addedNumber).toBeVisible();
   fireEvent.click(within(confirmation).getByRole("button", { name: "取消" }));
   await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
-  expect(screen.getByRole("textbox", { name: "明细2 合格证编号" })).toBeInTheDocument();
+  expect(addedNumber).toBeVisible();
   expect(requestJson).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "删除合格证2" }));
+  fireEvent.click(remove);
   confirmation = await screen.findByRole("tooltip");
   fireEvent.click(within(confirmation).getByRole("button", { name: "删除" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "明细2 合格证编号" })).not.toBeInTheDocument());
-  expect(screen.getByRole("textbox", { name: "明细1 合格证编号" })).toHaveValue("KEEP-EDIT");
-  expect(screen.getByRole("textbox", { name: "明细1 登记备注" })).toHaveValue("保留核对备注");
-  expect(screen.getByRole("spinbutton", { name: "明细1 证载数量" })).toHaveValue("5");
+  await waitFor(() => expect(screen.queryByLabelText("明细2 合格证编号")).not.toBeInTheDocument());
+  expect(number).toBeInTheDocument();
+  expect(number).toHaveValue("KEEP-EDIT");
+  expect(notes).toBeInTheDocument();
+  expect(notes).toHaveValue("保留核对备注");
+  expect(quantity).toBeInTheDocument();
+  expect(quantity).toHaveValue("5");
   expect(screen.getAllByRole("button", { name: /^删除合格证\d+$/ })).toHaveLength(1);
   expect(requestJson).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
 
@@ -636,21 +653,28 @@ it("deletes every sex row in the selected certificate group and preserves anothe
   const other = { ...male, id: "other", certificateNo: "OTHER-CERT", quantity: 4, certificateLineIndex: 3 };
   saveCurrentLines([male, other, female]);
   render(view());
-  await screen.findByRole("textbox", { name: "明细1 合格证编号" });
-  expect(screen.getByRole("spinbutton", { name: "明细1 证载数量" })).toHaveValue("13");
-  expect(screen.getByRole("spinbutton", { name: "明细3 证载数量" })).toHaveValue("8");
-  expect(screen.getByRole("textbox", { name: "明细2 合格证编号" })).toHaveValue("OTHER-CERT");
-  fireEvent.change(screen.getByRole("textbox", { name: "明细2 登记规格" }), { target: { value: "保留修改规格" } });
+  // Resolve each row by its label, then verify the role on that control.
+  // Looking up every textbox in the three editors per assertion is expensive.
+  function field(name: string, role = "textbox") {
+    const control = screen.getByLabelText(name);
+    expect(control).toHaveRole(role);
+    return control;
+  }
+  expect(await screen.findByLabelText("明细1 合格证编号")).toHaveRole("textbox");
+  expect(field("明细1 证载数量", "spinbutton")).toHaveValue("13");
+  expect(field("明细3 证载数量", "spinbutton")).toHaveValue("8");
+  expect(field("明细2 合格证编号")).toHaveValue("OTHER-CERT");
+  fireEvent.change(field("明细2 登记规格"), { target: { value: "保留修改规格" } });
 
-  fireEvent.click(screen.getByRole("button", { name: "删除合格证1" }));
+  fireEvent.click(field("删除合格证1", "button"));
   const confirmation = await screen.findByRole("tooltip");
   expect(screen.getByText("合计 21 只")).toBeInTheDocument();
   expect(requestJson).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
   fireEvent.click(within(confirmation).getByRole("button", { name: "删除" }));
-  await waitFor(() => expect(screen.getAllByRole("spinbutton", { name: /证载数量/ })).toHaveLength(1));
-  expect(screen.getByRole("textbox", { name: "明细1 合格证编号" })).toHaveValue("OTHER-CERT");
-  expect(screen.getByRole("textbox", { name: "明细1 登记规格" })).toHaveValue("保留修改规格");
-  expect(screen.getByRole("spinbutton", { name: "明细1 证载数量" })).toHaveValue("4");
+  await waitFor(() => expect(screen.getAllByLabelText(/证载数量/)).toHaveLength(1));
+  expect(field("明细1 合格证编号")).toHaveValue("OTHER-CERT");
+  expect(field("明细1 登记规格")).toHaveValue("保留修改规格");
+  expect(field("明细1 证载数量", "spinbutton")).toHaveValue("4");
   expect(screen.queryByText("合计 21 只")).not.toBeInTheDocument();
   expect(requestJson).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
 
@@ -727,14 +751,17 @@ it("confirms replacing the selected original's draft and keeps another original'
   saveCurrentLines([old, other]);
   detail = { ...detail, attachments: [attachment, { ...attachment, id: "a2" }], runs: [completedRun(5)] };
   render(view());
-  await screen.findByDisplayValue("OLD");
-  fireEvent.change(screen.getByDisplayValue("OLD"), { target: { value: "KEEP-EDIT" } });
-  fireEvent.click(screen.getByRole("button", { name: "载入识别结果" }));
+  const original = await screen.findByDisplayValue("OLD");
+  fireEvent.change(original, { target: { value: "KEEP-EDIT" } });
+  const notice = screen.getByText("识别已完成，明细尚未载入").closest<HTMLElement>('[role="alert"]');
+  if (!notice) throw new Error("缺少识别结果提示");
+  const results = within(notice);
+  fireEvent.click(results.getByRole("button", { name: "载入识别结果" }));
   await screen.findAllByText("载入并替换本原件的明细？");
   fireEvent.click(screen.getByRole("button", { name: "保留当前明细" }));
   expect(screen.getByDisplayValue("KEEP-EDIT")).toBeInTheDocument();
   expect(screen.getByDisplayValue("OTHER")).toBeInTheDocument();
-  const reload = await screen.findByRole("button", { name: /载入识别结果$/ });
+  const reload = await results.findByRole("button", { name: /载入识别结果$/ });
   await waitFor(() => expect(reload).toBeEnabled());
   await waitFor(() => expect(reload).not.toHaveClass(/ant-btn-loading/));
   fireEvent.click(reload);

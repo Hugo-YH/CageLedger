@@ -26,6 +26,7 @@ test("feedback drawer retains draft and focus across viewports and live motion c
   const title = drawer.getByLabel("标题", { exact: true });
   await title.fill("长标题草稿".repeat(20));
   await title.focus();
+  await title.evaluate((node: HTMLInputElement) => node.setSelectionRange(2, 8));
   const original = await title.elementHandle();
   for (const [width, height] of [
     [1440, 900],
@@ -34,12 +35,14 @@ test("feedback drawer retains draft and focus across viewports and live motion c
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
-    await title.focus();
     for (const reducedMotion of ["reduce", "no-preference"] as const) {
       await page.emulateMedia({ reducedMotion });
       await expect(title).toBeFocused();
       await expect(title).toHaveValue("长标题草稿".repeat(20));
       expect(await title.evaluate((element, node) => element === node, original)).toBe(true);
+      expect(await title.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([
+        2, 8,
+      ]);
     }
     const bounds = await drawer.boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);

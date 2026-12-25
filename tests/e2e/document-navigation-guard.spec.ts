@@ -1,5 +1,5 @@
 import { expect, openSettingsView, test } from "./fixtures";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 async function login(page: Page) {
   const health = await (await page.request.get("/api/health")).json();
@@ -8,6 +8,16 @@ async function login(page: Page) {
     true,
   );
   await page.goto("/app");
+}
+
+async function leaveForHome(page: Page, action: Locator) {
+  // Leaving the workspace loads a new document. The URL changes before
+  // its scripts finish loading, so check the rendered portal after load.
+  await Promise.all([page.waitForURL(/:\d+\/$/, { waitUntil: "load" }), action.click()]);
+  await expect(page).toHaveURL(/:\d+\/$/);
+  const home = page.locator('[data-feature="project-home"]');
+  await expect(home).toBeVisible();
+  await expect(home.getByRole("navigation", { name: "项目门户导航" })).toBeVisible();
 }
 
 test("home and refresh confirm dirty drafts without clearing preferences on cancellation", async ({ page }, info) => {
@@ -37,9 +47,7 @@ test("home and refresh confirm dirty drafts without clearing preferences on canc
   });
   await page.getByRole("menuitem", { name: /主页$/ }).click();
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "放弃修改并离开", exact: true }).click();
-  await expect(page).toHaveURL(/:\d+\/$/);
-  await expect(page.locator('[data-feature="project-home"]')).toBeVisible();
+  await leaveForHome(page, dialog.getByRole("button", { name: "放弃修改并离开", exact: true }));
   expect(nativeDialogs).toBe(0);
 });
 
@@ -89,6 +97,5 @@ test("data imports block home and refresh while pending and keep errors availabl
     "合成工作表 C2 金额不合法，请修正后重试",
   );
   await expect(page.getByText("正在处理文件...", { exact: true })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: /主页$/ }).click();
-  await expect(page.locator('[data-feature="project-home"]')).toBeVisible();
+  await leaveForHome(page, page.getByRole("menuitem", { name: /主页$/ }));
 });

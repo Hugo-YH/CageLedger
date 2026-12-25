@@ -110,7 +110,14 @@ export function MobileOverlay(props: MobileProps) {
   }, []);
 
   const footer = modal ? modalFooter(modal) : drawer?.footer;
-  const sheet = display.rootClassName?.split(" ").includes("app-modal-root") && closable === false && !footer;
+  // ModalShell supplies its own visible heading and an explicit accessible
+  // name. Its desktop-only title must not create a second, clipped scrollport.
+  const sheet = Boolean(
+    modal?.["aria-label"] &&
+    display.rootClassName?.split(" ").includes("app-modal-root") &&
+    closable === false &&
+    !footer,
+  );
   const prefix = kind === "drawer" ? "ant-drawer" : "ant-modal";
   const bodyStyle = typeof display.styles === "object" ? display.styles.body : undefined;
   const classNames = typeof display.classNames === "object" ? display.classNames : undefined;
@@ -127,7 +134,7 @@ export function MobileOverlay(props: MobileProps) {
       data-kind={kind}
       data-shell={sheet || undefined}
     >
-      {(title || drawer?.extra || closable !== false) && (
+      {!sheet && (title || drawer?.extra || closable !== false) && (
         <div className={`cl-mobile-panel-header ${prefix}-header`}>
           <div id={titleId} className="cl-mobile-panel-heading">
             {title}

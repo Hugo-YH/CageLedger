@@ -65,7 +65,11 @@ async function receivedBatch(page: Page) {
     await route.fulfill({ status: 503, json: { error: "合成识别失败：原件与草稿应保留" } });
   });
   await page.goto("/app");
+  const received = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/receptions");
   await openNavigationEntry(page, "接收管理", "接收列表");
+  const response = await received;
+  expect(response.ok()).toBe(true);
+  expect((await response.json()).items).toContainEqual(expect.objectContaining({ batchId: id, batchNo: id }));
   const region = page.getByRole("region", { name: "接收批次列表" });
   const row = region.getByRole("row").filter({ has: page.getByText(id, { exact: true }) });
   await expect(row).toBeVisible();

@@ -62,7 +62,7 @@ export function useLogin() {
       await client.cancelQueries({ queryKey: queryKeys.session });
       clearAccountData(client);
       client.setQueryData(queryKeys.session, session);
-      notifySessionChange("identity");
+      notifySessionChange("identity", client);
     },
   });
 }
@@ -75,7 +75,7 @@ export function useLogout() {
       await client.cancelQueries({ queryKey: queryKeys.session });
       clearAccountData(client);
       client.setQueryData<SessionResponse>(queryKeys.session, { user: null });
-      notifySessionChange("identity");
+      notifySessionChange("identity", client);
     },
   });
 }

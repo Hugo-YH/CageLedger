@@ -1,4 +1,5 @@
 import { compatibilityCase } from "./compatibilityCases";
+import { openAuditWorkspace, openAuthenticatedAuditPage } from "./auditSession";
 import type { Page, Route } from "@playwright/test";
 import { expect, openWorkflowCenter, selectAntOptionByKeyboard, test } from "./fixtures";
 
@@ -50,7 +51,10 @@ async function mockPagedWorkflows(page: Page) {
   return workflows;
 }
 
-async function loginLockOperator(page: Page) {
+async function authenticateLockOperator(page: Page) {
+  await expect(
+    await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
+  ).toBeOK();
   const username = `batch-lock-${Date.now()}-${test.info().retry}`;
   const created = await page.request.post("/api/users", {
     data: {
@@ -67,19 +71,17 @@ async function loginLockOperator(page: Page) {
   const login = await page.request.post("/api/auth/login", { data: { username, password: "batch-lock-e2e" } });
   expect(login.ok()).toBeTruthy();
   expect((await login.json()).user).toMatchObject({ role: "room_admin", billingLockAllowed: true });
-  await page.reload();
 }
 
-test.beforeEach(async ({ page }) => {
+async function loginLockOperator(page: Page) {
+  await authenticateLockOperator(page);
   await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
-});
+}
 
 for (const status of ["statement_sent", "statement_archived", "statement_locked"]) {
   test(`${status} lock action shows errors and allows a deliberate retry`, async ({ page }) => {
+    await openAuthenticatedAuditPage(page);
     const action = status === "statement_locked" ? "解锁" : "锁定";
     const workflow = {
       id: "mock-lock",
@@ -147,6 +149,7 @@ for (const status of ["statement_sent", "statement_archived", "statement_locked"
 }
 
 test("revoke keeps the reason on failure and protects the pending retry until success", async ({ page }) => {
+  await openAuthenticatedAuditPage(page);
   const workflow = {
     id: "mock-revoke",
     pi: "撤回负责人",
@@ -291,6 +294,7 @@ test("fee type uses one desktop filter and clears selection without changing the
   page,
 }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await openAuthenticatedAuditPage(page);
   await mockPagedWorkflows(page);
   await openWorkflowCenter(page);
   const month = page.getByRole("columnheader").filter({ hasText: "结算月份" });
@@ -358,6 +362,7 @@ test("fee type uses one desktop filter and clears selection without changing the
 
 test("fee type uses the mobile column filter to apply and clear a selection", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await openAuthenticatedAuditPage(page);
   await mockPagedWorkflows(page);
   await openWorkflowCenter(page);
   const feeFilter = page.getByRole("button", { name: "筛选费用类型", exact: true });
@@ -382,13 +387,18 @@ test(
   "desktop list restores paging sorting density and filters across business navigation without selections",
   compatibilityCase("workflow-context"),
   async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await mockPagedWorkflows(page);
-    await openWorkflowCenter(page);
+    await openAuthenticatedAuditPage(page, { initialView: "workflow-center" });
     const panel = page.getByRole("region", { name: "结算流程列表", exact: true });
-    await page.getByRole("button", { name: /^列设置/ }).click();
-    await page.getByText("紧凑", { exact: true }).click();
-    await page.getByRole("radio", { name: "紧凑", exact: true }).press("Escape");
-    await page.getByRole("button", { name: "项目负责人，点击切换排序", exact: true }).click();
+    await panel.waitFor({ state: "visible" });
+    await expect(panel.getByRole("checkbox", { name: /选择 分页负责人/ })).toHaveCount(20);
+    await page.getByRole("button", { name: /^列设置/ }).press("Enter");
+    const compact = page.getByRole("radio", { name: "紧凑", exact: true });
+    await compact.press("Space");
+    await expect(compact).toBeChecked();
+    await compact.press("Escape");
+    await page.getByRole("button", { name: "项目负责人，点击切换排序", exact: true }).press("Enter");
     await panel.locator(".ant-pagination-next").click();
     await page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true }).check();
     await page.getByRole("menuitem", { name: /总览/ }).click();
@@ -401,8 +411,10 @@ test(
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("2");
     await page.getByRole("button", { name: "筛选项目负责人", exact: true }).click();
     const filter = page.locator(".table-filter-panel:visible");
-    await filter.getByRole("checkbox", { name: /分页负责人 22/ }).click();
-    await filter.getByRole("button", { name: "完成", exact: true }).click();
+    const ownerFilter = filter.getByRole("checkbox", { name: /分页负责人 22/ });
+    await ownerFilter.press("Space");
+    await expect(ownerFilter).toBeChecked();
+    await filter.getByRole("button", { name: "完成", exact: true }).press("Enter");
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 22");
     await page.getByRole("menuitem", { name: /总览/ }).click();
     await openWorkflowCenter(page);
@@ -418,8 +430,11 @@ test(
   "partial batch lock retains only failures and deliberate retry never repeats successful writes",
   compatibilityCase("workflow-partial-retry"),
   async ({ page }) => {
-    await loginLockOperator(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await authenticateLockOperator(page);
     const workflows = await mockPagedWorkflows(page);
+    // Two selected workflows and a third that must never be submitted.
+    workflows.splice(3);
     const writes: string[] = [];
     await page.route("**/api/billing-workflows/advance", (route) => {
       const payload = route.request().postDataJSON() as { workflowId: string };
@@ -430,7 +445,7 @@ test(
       if (workflow) workflow.workflowStatus = "statement_locked";
       return route.fulfill({ json: { ok: true, item: workflow } });
     });
-    await openWorkflowCenter(page);
+    await openAuditWorkspace(page, "workflow-center");
     const toolbar = page.getByRole("group", { name: "结算流程批量操作", exact: true });
     for (const number of ["01", "02"])
       await page.getByRole("checkbox", { name: `选择 分页负责人 ${number} 2026-08 结算流程`, exact: true }).check();
@@ -479,7 +494,7 @@ test(
     await page.route("**/api/billing-workflows/mock-page-01", (route) =>
       route.fulfill({ json: { workflow: workflows[0], events: [] } }),
     );
-    await openWorkflowCenter(page);
+    await openAuthenticatedAuditPage(page, { initialView: "workflow-center" });
     const panel = page.getByRole("region", { name: "结算流程列表", exact: true });
     // Follow the shared Ant virtual-list keyboard contract; DOM option clicks
     // auto-scroll in Firefox and emit a native APZ diagnostic even on the release baseline.
@@ -525,6 +540,7 @@ test(
   "shrinking data corrects an out-of-range remembered page",
   compatibilityCase("workflow-page-shrink"),
   async ({ page }) => {
+    await openAuthenticatedAuditPage(page);
     const workflows = await mockPagedWorkflows(page);
     await openWorkflowCenter(page);
     const panel = page.getByRole("region", { name: "结算流程列表", exact: true });

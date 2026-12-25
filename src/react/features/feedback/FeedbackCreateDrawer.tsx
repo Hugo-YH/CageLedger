@@ -16,6 +16,7 @@ import {
 import { uploadFeedbackAttachment, useCreateFeedback, useRefreshFeedback } from "../../api/feedback";
 import { ApiError } from "../../api/client";
 import { Drawer } from "../../components/ui/Drawer";
+import { useEditingLayout } from "../../components/ui/useEditingLayout";
 import { useLatestRequest } from "../../hooks/useLatestRequest";
 import { captureDiagnostics } from "../../diagnostics/collector";
 import { APP_VERSION } from "../../version";
@@ -82,7 +83,7 @@ export function FeedbackCreateDrawer({
   onDismissed?: () => void;
   onCreated: (id: string) => void;
 }) {
-  const mobile = useIsMobileLayout();
+  const { mobile, ...titleFocus } = useEditingLayout();
   const feedback = useOperationFeedback();
   const [form] = Form.useForm<Draft>();
   const create = useCreateFeedback({ refresh: false });
@@ -269,7 +270,7 @@ export function FeedbackCreateDrawer({
           extra={mobile ? <TitleCount /> : undefined}
           rules={[{ required: true, message: "请填写标题" }]}
         >
-          <Input showCount={mobile ? undefined : true} maxLength={200} />
+          <Input {...titleFocus} showCount={mobile ? undefined : true} maxLength={200} />
         </Form.Item>
         <div className="feedback-classification">
           <Form.Item name="kind" label="类型" rules={[{ required: true }]}>

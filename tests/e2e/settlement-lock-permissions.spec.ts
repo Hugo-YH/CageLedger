@@ -1,18 +1,22 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
-  ensureTestInfrastructure,
   expect,
   openNavigationEntry,
   openSettlementNavigation,
   openWorkflowCenter,
+  seedTestInfrastructure,
   test,
 } from "./fixtures";
 
-async function login(page: Page, username: string, password = "settlement-permissions") {
+async function authenticate(page: Page, username: string, password: string) {
   await page.request.post("/api/auth/logout");
   const response = await page.request.post("/api/auth/login", { data: { username, password } });
-  expect(response.ok()).toBeTruthy();
+  await expect(response).toBeOK();
+}
+
+async function login(page: Page, username: string, password = "settlement-permissions") {
+  await authenticate(page, username, password);
   await page.goto("/app");
   if (await page.evaluate(() => window.matchMedia("(max-width: 767px)").matches))
     await page.getByRole("tab", { name: "总览", exact: true }).click();
@@ -20,8 +24,8 @@ async function login(page: Page, username: string, password = "settlement-permis
 }
 
 async function seed(page: Page) {
-  await login(page, "admin", "admin123");
-  await ensureTestInfrastructure(page);
+  await authenticate(page, "admin", "admin123");
+  await seedTestInfrastructure(page.request);
   const suffix = `${Date.now()}-${test.info().retry}`;
   const operator = `settlement-lock-${suffix}`;
   const ordinary = `settlement-ordinary-${suffix}`;
@@ -153,6 +157,7 @@ for (const [layout, viewport] of [
       localStorage.setItem("cageledger.ui.v2", JSON.stringify({ activeView: "billing-monthly-summary" })),
     );
     await page.reload();
+    await expect(page.getByRole(layout === "mobile" ? "tab" : "menuitem", { name: /总览/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: "汇总导出", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "导出月度汇总 Excel", exact: true })).toHaveCount(0);
   });

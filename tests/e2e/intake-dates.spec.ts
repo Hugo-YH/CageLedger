@@ -1,7 +1,7 @@
 import { recognizeKeepingDraft } from "./intakeRecognitionReview";
 import {
-  ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openIntakeEntry,
   openNavigationEntry,
   selectAntOptionByKeyboard,
@@ -16,12 +16,7 @@ async function setDate(page: Page, label: string, value: string) {
 }
 
 async function openEntry(page: Page) {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  await openAdminWorkspaceWithRooms(page);
   await openIntakeEntry(page);
 }
 

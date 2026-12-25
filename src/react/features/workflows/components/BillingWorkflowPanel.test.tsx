@@ -182,7 +182,10 @@ it("keeps failed batch details without restoring selection after changing the fe
   );
   selectBatch();
   fireEvent.click(screen.getByRole("button", { name: "只看饲养费" }));
-  expect(feedback.message.info).toHaveBeenCalledWith("范围已变化，已清空选择");
+  expect(feedback.message.info).toHaveBeenCalledWith(
+    "范围已变化，已清空选择",
+    expect.stringMatching(/^selection-cleared:/),
+  );
   fireEvent.click(screen.getByRole("button", { name: "全部费用" }));
   finish({ completed: [], failures: [{ item: { workflowId: "two" }, message: "没有锁定权限" }] });
   await screen.findByText("负责人乙（没有锁定权限）");

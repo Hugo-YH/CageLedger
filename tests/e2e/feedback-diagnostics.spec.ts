@@ -48,15 +48,17 @@ test("diagnostics preview matches stored feedback and remains usable at all supp
     await expect(checkbox).toBeVisible();
     expect(await drawer.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy();
     const controls = drawer.locator(
-      'input.ant-input:not(.ant-input-affix-wrapper input), .ant-input-affix-wrapper:has(input.ant-input), .ant-select, [data-ui="mobile-field"]:not([data-kind="multiline"]), [data-ui="mobile-field-trigger"], .feedback-diagnostics .ant-btn',
+      'input.ant-input:not(.ant-input-affix-wrapper input), .ant-input-affix-wrapper:has(input.ant-input), .ant-select, [data-ui="mobile-field"]:not([data-kind="multiline"]), [data-ui="mobile-field-trigger"], .feedback-diagnostics button',
     );
     const expectedHeights = viewport.width < 768 ? ["40px", "40px", "40px", "44px", "44px"] : Array(5).fill("32px");
     // Wait for the shared mobile theme and its height transition to settle.
     await expect
       .poll(() => controls.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).height)))
       .toEqual(expectedHeights);
-    await checkbox.scrollIntoViewIfNeeded();
-    await expect(checkbox).toBeInViewport();
+    const checkboxLabel = drawer.locator("label").filter({ hasText: "提交反馈时附带诊断信息" });
+    await checkboxLabel.scrollIntoViewIfNeeded();
+    await expect(checkboxLabel).toBeInViewport();
+    await expect(checkbox).toBeChecked();
     await testInfo.attach(`feedback-controls-${viewport.width}.json`, {
       body: JSON.stringify({ viewport, heights: expectedHeights }),
       contentType: "application/json",

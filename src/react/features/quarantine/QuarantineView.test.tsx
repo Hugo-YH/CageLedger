@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { App, ConfigProvider } from "antd";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 import type { QuarantineOverview, QuarantineTestDetail } from "../../../contracts/quarantine";
 import { ApiError, requestJson } from "../../api/client";
 import { queryKeys } from "../../api/queryKeys";
@@ -95,6 +96,7 @@ function renderWorkspace(content: ReactNode) {
         </ConfigProvider>
       </UiProvider>
     </QueryClientProvider>,
+    { wrapper: IsolatedAntStyles },
   );
   return client;
 }

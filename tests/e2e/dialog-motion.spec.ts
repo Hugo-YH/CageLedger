@@ -1,8 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import settlementFixture from "../../src/react/print/fixtures/settlement-parity.json" with { type: "json" };
 import { compatibilityCase } from "./compatibilityCases";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
+import type { WorkspaceView } from "../../src/react/state/uiTypes";
 import {
-  ensureTestInfrastructure,
+  seedTestInfrastructure,
   expect,
   openNavigationEntry,
   openSavedQuantitySheets,
@@ -18,11 +20,14 @@ type MotionEvent = {
   bodyLength: number;
   inert: boolean;
 };
-type AuditWindow = Window & { dialogMotion?: MotionEvent[] };
+type MotionName = "antZoomIn" | "antZoomOut" | "transform";
+type AuditWindow = Window & { dialogMotion?: MotionEvent[] } & Partial<
+    Record<`reduceDuring${MotionName}`, () => Promise<void>>
+  >;
 let quantitySheetId: string | undefined;
 
 async function seedQuantitySheet(page: Page) {
-  await ensureTestInfrastructure(page);
+  await seedTestInfrastructure(page.request);
   quantitySheetId = `motion-quantity-${Date.now()}`;
   const response = await page.request.post("/api/quantity-sheets", {
     data: {
@@ -47,7 +52,7 @@ async function seedQuantitySheet(page: Page) {
     },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
-  await auditMotion(page);
+  await openMotionWorkspace(page);
 }
 
 test.afterEach(async ({ page }) => {
@@ -97,18 +102,92 @@ async function finished(page: Page, suffix: string) {
     .toBe(true);
 }
 
-async function inProgress(page: Page, suffix: string) {
-  await page.waitForFunction(
-    (name) => {
-      const recorded = (window as AuditWindow).dialogMotion || [];
-      return recorded.some((event) => event.type === "animationstart" && event.name.endsWith(name));
+async function interruptMotion(page: Page, trigger: Locator, name: MotionName) {
+  await clearMotion(page);
+  // A remote polling round trip can take longer than the motion itself.
+  // Switch at the first live browser animation, before Ant's exit deadline.
+  const signal = `reduceDuring${name}` as const;
+  await page.exposeFunction(signal, () => page.emulateMedia({ reducedMotion: "reduce" }));
+  const frame = await trigger.evaluateHandle(
+    (button, { name, signal }) => {
+      const reduce = (window as AuditWindow)[signal];
+      if (!reduce) throw new Error(`Missing motion control for ${name}`);
+      const media = matchMedia("(prefers-reduced-motion: reduce)");
+      if (media.matches) throw new Error("Expected motion before the preference change");
+      const result = new Promise<{ elapsed: number; inert: boolean; motion: string }>((resolve, reject) => {
+        const interrupt = (target: HTMLElement, motion: string) => {
+          const inert = Boolean(target.querySelector("[inert]"));
+          const start = performance.now();
+          // WebKit updates a fresh query before notifying existing subscribers.
+          // Observe the browser's current preference independently of those events.
+          const sample = () => {
+            if (!target.isConnected) {
+              clearInterval(timer);
+              reject(new Error(`Preference change missed ${motion} after ${performance.now() - start}ms`));
+              return;
+            }
+            if (!matchMedia(media.media).matches) return;
+            clearInterval(timer);
+            const changed = performance.now();
+            if (name !== "transform") {
+              resolve({ elapsed: 0, inert, motion });
+              return;
+            }
+            const observer = new MutationObserver(() => {
+              if (target.isConnected) return;
+              observer.disconnect();
+              resolve({ elapsed: performance.now() - changed, inert, motion });
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+          };
+          const timer = window.setInterval(sample, 10);
+          void reduce().catch((error: unknown) => {
+            clearInterval(timer);
+            reject(error instanceof Error ? error : new Error(String(error)));
+          });
+        };
+        if (name === "transform") {
+          // WebKit may deliver transitionstart well after the browser has created
+          // the running transition. Inspect it as soon as the exit class changes.
+          const panel = button.closest<HTMLElement>(".ant-drawer-content-wrapper")!;
+          const observer = new MutationObserver(() => {
+            if (!panel.querySelector("[inert]")) return;
+            const slide = panel
+              .getAnimations()
+              .find(
+                (item): item is CSSTransition =>
+                  item instanceof CSSTransition &&
+                  item.transitionProperty === "transform" &&
+                  item.playState === "running",
+              );
+            if (!slide) return;
+            observer.disconnect();
+            interrupt(panel, slide.transitionProperty);
+          });
+          observer.observe(panel, { attributeFilter: ["class"] });
+        } else {
+          function start(event: AnimationEvent) {
+            if (
+              !(event.target instanceof HTMLElement) ||
+              !event.target.matches(".ant-modal") ||
+              !event.animationName.endsWith(name)
+            )
+              return;
+            document.removeEventListener("animationstart", start);
+            interrupt(event.target, event.animationName);
+          }
+          document.addEventListener("animationstart", start);
+        }
+      });
+      return { media, result };
     },
-    suffix,
-    { polling: "raf" },
+    { name, signal },
   );
-  const recorded = await events(page);
-  expect(recorded.some((event) => event.type === "animationstart" && event.name.endsWith(suffix))).toBe(true);
-  expect(recorded.some((event) => event.type === "animationend" && event.name.endsWith(suffix))).toBe(false);
+  await trigger.click();
+  const result = await frame.evaluate(({ result }) => result);
+  await frame.dispose();
+  expect(result.motion.endsWith(name)).toBe(true);
+  return result;
 }
 
 async function closeWithMotion(page: Page, close: Locator) {
@@ -124,13 +203,14 @@ async function closeWithMotion(page: Page, close: Locator) {
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await auditMotion(page);
+  await authenticateAuditAdmin(page, { realAnnouncements: true });
 });
+
+async function openMotionWorkspace(page: Page, initialView?: WorkspaceView) {
+  await openAuditWorkspace(page, initialView);
+  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+  await auditMotion(page);
+}
 
 test("quantity preview, edit and delete retain exit content and restore keyboard focus", async ({ page }, info) => {
   await seedQuantitySheet(page);
@@ -172,26 +252,19 @@ test("early Escape and a reduced-motion change during entry or exit release the 
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toBeFocused();
   }
-  await clearMotion(page);
-  await trigger.click();
-  await inProgress(page, "antZoomIn");
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await interruptMotion(page, trigger, "antZoomIn");
   await expect(dialog).not.toHaveClass(/ant-zoom-(?:appear|enter)(?:[-\s]|$)/);
   await expect(dialog).toHaveCSS("opacity", "1");
   await expect(dialog).toHaveCSS("transform", "none");
   await dialog.locator(".ant-modal-close").click();
   await expect(dialog).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await clearMotion(page);
   await trigger.focus();
   await trigger.press("Enter");
   await finished(page, "antZoomIn");
-  await clearMotion(page);
-  await dialog.locator(".ant-modal-close").click();
-  await inProgress(page, "antZoomOut");
-  expect(
-    (await events(page)).find((event) => event.type === "animationstart" && event.name.endsWith("antZoomOut"))?.inert,
-  ).toBe(true);
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  const exit = await interruptMotion(page, dialog.locator(".ant-modal-close"), "antZoomOut");
+  expect(exit.inert).toBe(true);
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(page.locator(".ant-modal-mask:visible")).toHaveCount(0);
@@ -201,6 +274,7 @@ test("early Escape and a reduced-motion change during entry or exit release the 
 test("preview and notice replace each other and ignore a late clipboard result after closing", async ({
   page,
 }, info) => {
+  await openMotionWorkspace(page);
   const candidate = {
     id: "motion-candidate",
     pi: "动效负责人",
@@ -271,6 +345,7 @@ test("preview and notice replace each other and ignore a late clipboard result a
 test("workflow detail switches to recording; revoke retains input through live motion and theme changes", async ({
   page,
 }, info) => {
+  await openMotionWorkspace(page);
   const workflow = {
     id: "motion-workflow",
     pi: "动效流程负责人",
@@ -310,6 +385,7 @@ test("workflow detail switches to recording; revoke retains input through live m
   const dialog = page.getByRole("dialog", { name: "撤回结算流程", exact: true });
   const reason = dialog.getByLabel("撤回原因");
   await reason.fill("保留正在填写的撤回原因");
+  await reason.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 6));
   const input = await reason.elementHandle();
   const geometry = [];
   for (const [width, height] of [
@@ -319,11 +395,13 @@ test("workflow detail switches to recording; revoke retains input through live m
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
-    await reason.focus();
     for (const reducedMotion of ["reduce", "no-preference"] as const) {
       await page.emulateMedia({ reducedMotion, colorScheme: reducedMotion === "reduce" ? "dark" : "light" });
       await expect(reason).toBeFocused();
       expect(await reason.evaluate((node, original) => node === original, input)).toBe(true);
+      expect(await reason.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])).toEqual([
+        2, 6,
+      ]);
       await expect(reason).toHaveValue("保留正在填写的撤回原因");
     }
     const box = await dialog.boundingBox();
@@ -365,6 +443,7 @@ test("workflow detail switches to recording; revoke retains input through live m
 test("unsaved batch confirmation preserves the draft on cancel and releases its guard after discard", async ({
   page,
 }) => {
+  await openMotionWorkspace(page);
   await openNavigationEntry(page, "检疫管理", "检疫批次");
   await page.getByRole("button", { name: "新建检疫批次", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "新建检疫批次", exact: true });
@@ -400,17 +479,23 @@ test(
   "inspection side editor keeps its native slide exit and reopens with a fresh draft",
   compatibilityCase("drawer-motion"),
   async ({ page }, info) => {
-    await openNavigationEntry(page, "动物管理", "巡检标准");
+    await openMotionWorkspace(page, "animal-inspection-standards");
     await page.getByRole("button", { name: "编辑目录", exact: true }).click();
-    const item = page
-      .locator(".inspection-editor-tree .ant-tree-treenode:visible")
-      .getByText(/^呼吸急促/)
-      .first();
+    const tree = page.getByRole("tree", { name: "巡检条目目录" });
+    const item = tree.getByText("幼仔分散", { exact: true });
+    await expect(tree.getByRole("treeitem").first()).toBeVisible();
+    await expect(item).toHaveCount(0);
+    await tree.press("End");
+    await expect(item).toBeVisible();
     await item.click();
     const drawer = page.locator(".inspection-node-drawer");
+    const panel = page.locator(".ant-drawer-content-wrapper").filter({ has: drawer });
     const input = drawer.locator("#name");
     const initialName = await input.inputValue();
     await input.fill(initialName + "（未保存）");
+    // The first close must start from a fully open drawer, just like the
+    // interrupted close below. Reversing an unfinished entry can skip a slide.
+    await expect(panel).toHaveCSS("transform", "none");
     await page.evaluate(() => {
       document.addEventListener("transitionstart", (event) => {
         if (!(event.target instanceof HTMLElement) || !event.target.matches(".ant-drawer-content-wrapper")) return;
@@ -433,14 +518,20 @@ test(
     const slide = exit.find((event) => event.name === "transform");
     expect(slide?.bodyLength).toBeGreaterThan(0);
     expect(slide?.inert).toBe(true);
+    await expect(tree.getByRole("treeitem", { name: "幼仔分散", selected: true })).toBeInViewport();
     await item.click();
     await expect(input).toHaveValue(initialName);
-    await expect(page.locator(".ant-drawer-content-wrapper").filter({ has: drawer })).toHaveCSS("transform", "none");
-    await clearMotion(page);
-    await drawer.getByRole("button", { name: "取消", exact: true }).click();
-    await expect.poll(async () => (await events(page)).some((event) => event.name === "transform")).toBe(true);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(drawer).toHaveCount(0, { timeout: 350 });
+    await expect(panel).toHaveCSS("transform", "none");
+    const { elapsed, inert } = await interruptMotion(
+      page,
+      drawer.getByRole("button", { name: "取消", exact: true }),
+      "transform",
+    );
+    await expect(drawer).toHaveCount(0);
+    await info.attach("inspection-drawer-release-ms", { body: String(elapsed), contentType: "text/plain" });
+    expect(inert).toBe(true);
+    expect(elapsed).toBeGreaterThanOrEqual(0);
+    expect(elapsed).toBeLessThan(350);
     await item.click();
     await expect(input).toHaveValue(initialName);
     await drawer.getByRole("button", { name: "取消", exact: true }).click();

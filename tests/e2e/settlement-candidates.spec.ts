@@ -294,12 +294,8 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
 });
 
 test("settlement list shows 结算状态 column and filters by initiated workflow", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   for (const [index, id] of workflowStatusSheetIds.entries()) {
     const pi = index === 0 ? "E2E 已发起负责人" : "E2E 未发起负责人";
@@ -332,7 +328,6 @@ test("settlement list shows 结算状态 column and filters by initiated workflo
   });
   expect(generated.ok(), await generated.text()).toBe(true);
 
-  await page.reload();
   await openBillingNavigation(page);
   await page.getByRole("menuitem", { name: /结算列表/ }).click();
   await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
@@ -406,15 +401,11 @@ test.afterEach(async ({ page }) => {
 });
 
 test("项目负责人结算列表可撤回已发起流程退回已生成", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   const pi = "E2E 撤回已发起负责人";
-  await page.request.post("/api/quantity-sheets", {
+  const saved = await page.request.post("/api/quantity-sheets", {
     data: {
       sheet: {
         id: revertSheetId,
@@ -436,12 +427,12 @@ test("项目负责人结算列表可撤回已发起流程退回已生成", async
       },
     },
   });
+  await expect(saved).toBeOK();
   const generated = await page.request.post("/api/billing-statements/generate-by-pi", {
     data: { pi, month, sourceType: "quantity_sheet", status: "draft", persist: true, initiate: true },
   });
   expect(generated.ok()).toBeTruthy();
 
-  await page.reload();
   await openBillingNavigation(page);
   await page.getByRole("menuitem", { name: /结算列表/ }).click();
   await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();

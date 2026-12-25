@@ -169,10 +169,14 @@ test("statistics includes cross-page selection and copies a next-week housing br
   await prepare(page, rows);
   const trigger = page.getByRole("button", { name: "统计", exact: true });
   await expect(trigger).toHaveCount(0);
-  for (const index of [0, 1, 2, 3, 4, 5])
-    await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
+  const select = (index: number) =>
+    page
+      .locator(`tr[data-row-key="${rows[index].id}"]`)
+      .getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true })
+      .check();
+  for (const index of [0, 1, 2, 3, 4, 5]) await select(index);
   await page.locator(".ant-pagination-next").click();
-  for (const index of [20, 21]) await page.getByRole("checkbox", { name: `选择 STAT-${index}`, exact: true }).check();
+  for (const index of [20, 21]) await select(index);
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "接收批次统计", exact: true });
   await expect(dialog).toBeVisible();
@@ -184,11 +188,18 @@ test("statistics includes cross-page selection and copies a next-week housing br
   await comparison.click();
   const roomCages = dialog.getByRole("list", { name: "各饲养间饲养笼数" });
   await expect(roomCages.getByRole("listitem").filter({ hasText: "8014" })).toContainText("20 笼");
-  await expect(dialog.locator(".intake-room-comparison-chart canvas")).toBeVisible();
+  // The totals and metric selector are usable while the chart loads on demand.
+  const chart = dialog.locator(".intake-room-comparison-chart");
+  await expect(chart).toBeVisible();
   await dialog.getByText("动物数", { exact: true }).click();
   const roomAnimals = dialog.getByRole("list", { name: "各饲养间饲养动物数" });
   await expect(roomAnimals.getByRole("listitem").filter({ hasText: "8014" })).toContainText("32 只");
   await expect(roomAnimals).not.toContainText("直接取材");
+  const canvas = chart.locator("canvas");
+  await expect(canvas).toBeVisible();
+  await dialog.getByText("笼数", { exact: true }).click();
+  await expect(roomCages.getByRole("listitem").filter({ hasText: "8014" })).toContainText("20 笼");
+  await expect(canvas).toBeVisible();
   await comparison.click();
   const firstRoom = dialog.getByRole("region", { name: "2026年10月10日 8014", exact: true });
   await expect(firstRoom).toContainText("17 笼");

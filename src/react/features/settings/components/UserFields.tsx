@@ -163,6 +163,7 @@ export function UserFields({
       >
         <Input
           id={`${id}-username`}
+          aria-label="登录名"
           aria-invalid={Boolean(errors.username)}
           aria-required
           aria-describedby={errors.username ? `${id}-username_help` : undefined}

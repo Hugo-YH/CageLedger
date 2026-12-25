@@ -8,7 +8,7 @@ import { Input as MobileInput, TextArea as MobileTextArea } from "antd-mobile";
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, ChangeEventHandler, Ref } from "react";
 
-import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { useEditingLayout } from "./useEditingLayout";
 import { mobileFieldProps, syncNativeField } from "./mobileFieldAttributes";
 
 type TextElement = HTMLInputElement | HTMLTextAreaElement;
@@ -74,10 +74,10 @@ function supportsMobile(props: object, supported: Set<string>) {
 }
 
 export function ResponsiveInput({ ref, ...props }: InputProps & { ref?: Ref<InputRef> }) {
-  const mobile = useIsMobileLayout();
+  const { mobile, ...focus } = useEditingLayout(props.onFocus, props.onBlur);
   if (!mobile || props.type === "number" || !supportsMobile(props, supportedInputProps))
-    return <Input {...props} ref={ref} />;
-  return <MobileTextField {...props} ref={ref} />;
+    return <Input {...props} {...focus} ref={ref} />;
+  return <MobileTextField {...props} {...focus} ref={ref} />;
 }
 
 function MobileTextField({ ref, ...props }: InputProps & { ref?: Ref<InputRef> }) {
@@ -131,16 +131,16 @@ function MobileTextField({ ref, ...props }: InputProps & { ref?: Ref<InputRef> }
 const supportedTextAreaProps = new Set([...supportedInputProps, "rows", "autoSize", "showCount"]);
 
 function ResponsiveTextArea({ ref, ...props }: TextAreaProps & { ref?: Ref<TextAreaRef> }) {
-  const mobile = useIsMobileLayout();
+  const { mobile, ...focus } = useEditingLayout(props.onFocus, props.onBlur);
   if (
     !mobile ||
     props.onPaste ||
     typeof props.showCount === "object" ||
     !supportsMobile(props, supportedTextAreaProps)
   ) {
-    return <Input.TextArea {...props} ref={ref} />;
+    return <Input.TextArea {...props} {...focus} ref={ref} />;
   }
-  return <MobileTextAreaField {...props} ref={ref} />;
+  return <MobileTextAreaField {...props} {...focus} ref={ref} />;
 }
 
 function MobileTextAreaField({ ref, ...props }: TextAreaProps & { ref?: Ref<TextAreaRef> }) {
@@ -192,13 +192,13 @@ function MobileTextAreaField({ ref, ...props }: TextAreaProps & { ref?: Ref<Text
 }
 
 function ResponsivePassword({ ref, ...props }: PasswordProps & { ref?: Ref<InputRef> }) {
-  const mobile = useIsMobileLayout();
+  const { mobile, ...focus } = useEditingLayout(props.onFocus, props.onBlur);
   const [visible, setVisible] = useState(false);
   const { componentDisabled } = ConfigProvider.useConfig();
-  if (!mobile || !supportsMobile(props, supportedInputProps)) return <Input.Password {...props} ref={ref} />;
+  if (!mobile || !supportsMobile(props, supportedInputProps)) return <Input.Password {...props} {...focus} ref={ref} />;
   return (
     <div data-ui="mobile-input-action">
-      <MobileTextField {...props} type={visible ? "text" : "password"} ref={ref} />
+      <MobileTextField {...props} {...focus} type={visible ? "text" : "password"} ref={ref} />
       <Button
         variant="text"
         color="default"

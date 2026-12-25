@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openIntakeEntry, openNavigationEntry } from "./fixtures";
+import { expect, openIntakeEntry, openNavigationEntry } from "./fixtures";
 import { loginIntakeAccount, test } from "./intake-account-fixtures";
 import { recognizeKeepingDraft } from "./intakeRecognitionReview";
 
@@ -17,7 +17,6 @@ const evidence = {
 async function login(page: Page) {
   await loginIntakeAccount(page);
   await expect(page.getByLabel("用户名", { exact: true })).toBeHidden();
-  await ensureTestInfrastructure(page);
   await openIntakeEntry(page);
 }
 

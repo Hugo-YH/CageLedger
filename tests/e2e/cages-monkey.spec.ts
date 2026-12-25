@@ -12,11 +12,8 @@ test.afterEach(async ({ page }) => {
 });
 
 test("monkey rooms preserve sex, birth date, and calculated age", async ({ page }, testInfo) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
+  const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
+  expect(login.ok()).toBe(true);
 
   await page.request.post("/api/rooms", {
     data: {
@@ -43,7 +40,25 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
   await page.request.post("/api/cage-slots", {
     data: { item: { id: "slot-e2e-monkey-a02", rackId: "rack-e2e-monkey-1", row: 1, col: 2, status: "empty" } },
   });
-  await page.reload();
+  // Seed the second slot before opening the workspace so the batch edit
+  // also verifies that different individual birth dates are preserved.
+  const secondBirthDate = "2024-02-17";
+  const created = await page.request.post("/api/occupancies", {
+    data: {
+      item: {
+        id: "occupancy-e2e-monkey-second",
+        slotId: "slot-e2e-monkey-a02",
+        cageCode: "E2E 猴房-01-B1",
+        status: "active",
+        species: "monkey",
+        animalSex: "female",
+        birthDate: secondBirthDate,
+        startDate: "2025-01-01",
+      },
+    },
+  });
+  await expect(created).toBeOK();
+  await page.goto("/app");
 
   await page.getByRole("menuitem", { name: /笼位管理/ }).click();
   await page.locator("#cages-room-select").click();
@@ -84,17 +99,24 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
       restoreBirthDate = false;
     }
     await expect(page.getByRole("dialog")).toHaveCSS("transform", "none");
-    await expect(age).toHaveCSS("height", `${controlHeight}px`);
+    await expect(page.getByRole("button", { name: "保存笼位", exact: true })).toBeInViewport({ ratio: 1 });
+    const ageField = mobile ? details.locator('[data-ui="mobile-field"]:has(#monkey-age)') : age;
+    await expect(ageField).toHaveCSS("height", `${controlHeight}px`);
+    await expect(age).toHaveAttribute("readonly", "");
+    await expect(age).toHaveCSS("font-size", mobile ? "16px" : "14px");
     await expect(
       mobile ? details.getByRole("button", { name: "性别", exact: true }) : details.locator(".ant-select"),
-    ).toHaveCSS("height", `${controlHeight}px`);
+    ).toHaveCSS("height", mobile ? "44px" : "32px");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     const geometry = await details.evaluate((root, isMobile) => {
+      const form = root.closest("form")!;
+      const save = form.closest(".modal-shell")!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       const birth = root.querySelector('[aria-label="出生日期"]')!;
       const picker = isMobile ? birth : birth.closest(".ant-picker")!;
       const sexInput = root.querySelector("#cage-slot-sex")!;
       const sex = isMobile ? sexInput : sexInput.closest(".ant-select")!;
-      const age = root.querySelector("#monkey-age")!;
+      const ageInput = root.querySelector("#monkey-age")!;
+      const age = isMobile ? ageInput.closest('[data-ui="mobile-field"]')! : ageInput;
       const clear = isMobile
         ? root.querySelector('[aria-label="清除出生日期"]')!
         : picker.querySelector(".ant-picker-clear")!;
@@ -119,6 +141,12 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
       for (const sheet of document.styleSheets) collect(sheet.cssRules);
       return {
         controls,
+        editor: {
+          submittedBySave: save.form === form,
+          scroll: getComputedStyle(form).overflowY,
+          bottom: form.getBoundingClientRect().bottom,
+          actionTop: save.getBoundingClientRect().top,
+        },
         inputHeight: birth.getBoundingClientRect().height,
         clear: {
           height: clear.getBoundingClientRect().height,
@@ -138,9 +166,12 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
       contentType: "application/json",
     });
     await page.screenshot({ path: testInfo.outputPath(`cage-editor-${width}.png`), animations: "disabled" });
-    expect(geometry.controls.map((control) => control.height)).toEqual(Array(3).fill(controlHeight));
+    expect(geometry.controls.map((control) => control.height)).toEqual(mobile ? [44, 44, 40] : [32, 32, 32]);
     expect(geometry.clear.height).toBe(geometry.clear.width);
     expect(geometry.pageOverflow).toBe(false);
+    expect(geometry.editor.submittedBySave).toBe(true);
+    expect(geometry.editor.scroll).toBe("auto");
+    expect(geometry.editor.bottom).toBeLessThanOrEqual(geometry.editor.actionTop);
     if (mobile) {
       expect(geometry.clear.height).toBe(44);
       await expect(details.getByRole("button", { name: "性别", exact: true })).toHaveText("雌");
@@ -177,21 +208,7 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
   const full = await (await page.request.get("/api/infrastructure/rooms/room-e2e-monkey")).json();
   const original = full.occupancies.find((item: { slotId: string }) => item.slotId === "slot-e2e-monkey-a01");
   expect(original.updatedAt).toContain("T");
-  const created = await page.request.post("/api/occupancies", {
-    data: {
-      item: {
-        ...original,
-        id: "occupancy-e2e-monkey-second",
-        slotId: "slot-e2e-monkey-a02",
-        cageCode: "E2E 猴房-01-B1",
-      },
-    },
-  });
-  expect(created.ok()).toBe(true);
-  await page.reload();
-  await page.locator("#cages-room-select").click();
-  await page.locator(".ant-select-dropdown").filter({ visible: true }).getByText("E2E 猴房", { exact: true }).click();
-  await rack.click();
+  expect(original).toMatchObject({ animalSex: "female", birthDate });
   await expect(page.getByRole("button", { name: /E2E 猴房-01-B1/ })).toContainText("雌");
   const beforeBatch = await (await page.request.get("/api/infrastructure/rooms/room-e2e-monkey?view=cages")).json();
   const versions = new Map(
@@ -222,6 +239,7 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
   await selectAll.click();
   await toolbar.getByRole("button", { name: "批量编辑", exact: true }).click();
   const batch = page.getByRole("dialog", { name: "批量编辑 2 个笼位", exact: true });
+  await expect(batch.getByRole("button", { name: "批量保存", exact: true })).toBeInViewport({ ratio: 1 });
   await batch.getByLabel("备注", { exact: true }).fill("E2E 批量版本验证");
   await batch.getByRole("button", { name: "批量保存", exact: true }).click();
   await expect(batch).toBeHidden();
@@ -236,7 +254,7 @@ test("monkey rooms preserve sex, birth date, and calculated age", async ({ page 
   for (const item of afterBatch.occupancies) {
     expect(item.notes).toBe("E2E 批量版本验证");
     expect(item.animalSex).toBe("female");
-    expect(item.birthDate).toBe("2024-01-15");
+    expect(item.birthDate).toBe(item.id === original.id ? birthDate : secondBirthDate);
     expect(item.updatedAt).not.toBe(versions.get(item.id));
   }
 });

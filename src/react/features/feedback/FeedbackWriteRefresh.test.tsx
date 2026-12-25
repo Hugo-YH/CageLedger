@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 
 import { useFeedbackImportPreview, useFeedbackIntegration, useFeedbackList } from "../../api/feedback";
 import type { FeedbackDetail, FeedbackItem } from "../../../contracts/feedback";
@@ -98,6 +99,7 @@ function mount(drawer: React.ReactNode, observers = true) {
         </AntdProvider>
       </UiProvider>
     </QueryClientProvider>,
+    { wrapper: IsolatedAntStyles },
   );
 }
 function fillDraft() {
@@ -223,14 +225,15 @@ it("creation refreshes after a partial upload chain and retries only the failed 
     firstUpload.resolve(json({ item: { id: "first-file" } }));
     await firstUpload.promise;
   });
-  await waitFor(() => expect(screen.getByRole("button", { name: "重试上传" })).toBeEnabled());
+  const retry = await screen.findByRole("button", { name: "重试上传" });
+  await waitFor(() => expect(retry).toBeEnabled());
   expect(reads.get("/api/feedback")).toBe(2);
   expect(reads.get("/api/feedback/integration")).toBe(2);
   expect(reads.get("/api/feedback/import/preview")).toBe(1);
   expect(created).not.toHaveBeenCalled();
   const uploadWrites = writes.filter((write) => write.path.includes("/attachments?"));
   expect(uploadWrites).toHaveLength(2);
-  fireEvent.click(screen.getByRole("button", { name: "重试上传" }));
+  fireEvent.click(retry);
   await waitFor(() => expect(created).toHaveBeenCalledWith(item.id));
   const retried = writes.filter((write) => write.path.includes("/attachments?"));
   expect(retried).toHaveLength(3);

@@ -114,7 +114,11 @@ test("room arrival totals and reception evidence stay connected on desktop and m
     const newRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/assistant/ask");
     await input.fill("8103 这周会到多少动物？");
     await input.press("Enter");
-    expect((await newRequest).postDataJSON()).toEqual({ question: "8103 这周会到多少动物？", history: [] });
+    expect((await newRequest).postDataJSON()).toEqual({
+      question: "8103 这周会到多少动物？",
+      history: [],
+      pageSize: 10,
+    });
     await expect(answer).toHaveCount(3);
     await expect(answer.last()).toContainText(/8103.*已核实\s*1\s*笼/);
     await expect(chat.getByRole("button", { name: "新话题" })).toHaveAttribute("aria-pressed", "false");

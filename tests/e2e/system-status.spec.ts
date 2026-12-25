@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { APP_VERSION } from "../../src/react/version";
 import type { SystemUpdateStatus } from "../../src/contracts/administration";
+import { openAuthenticatedAuditPage } from "./auditSession";
 
 import { expect, openSettingsView, test } from "./fixtures";
 
@@ -12,28 +13,39 @@ async function login(page: Page, username = "admin", password = "admin123") {
   await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
 }
 
-test("system documentation actions load the local docs and release history", async ({ page }, testInfo) => {
-  await login(page);
-  for (const [label, path, heading] of [
-    ["项目文档", "/docs/", "CageLedger"],
-    ["更新记录", "/docs/releases/", "更新日志"],
-  ]) {
-    await openSettingsView(page, "关于系统");
+for (const [scenario, label, path, heading] of [
+  ["system documentation actions load the local docs and release history", "项目文档", "/docs/", "CageLedger"],
+  [
+    "system release history opens from settings and returns to the same session",
+    "更新记录",
+    "/docs/releases/",
+    "更新日志",
+  ],
+] as const) {
+  test(scenario, async ({ page }, testInfo) => {
+    await openAuthenticatedAuditPage(page, { realAnnouncements: true, initialView: "system" });
     await page.getByRole("group", { name: "系统信息操作", exact: true }).getByRole("button", { name: /更多/ }).click();
     for (const title of ["项目文档", "更新记录"]) {
       await expect(
         page.getByRole("menuitem", { name: title, exact: true }).locator(".ant-dropdown-menu-item-icon svg"),
       ).toBeVisible();
     }
-    await page.getByRole("menuitem", { name: label, exact: true }).click();
-    await expect(page).toHaveURL(new URL(path, testInfo.project.use.baseURL).href);
+    const destination = new URL(path, testInfo.project.use.baseURL).href;
+    await Promise.all([
+      page.waitForURL(destination, { waitUntil: "load" }),
+      page.getByRole("menuitem", { name: label, exact: true }).click(),
+    ]);
+    await expect(page).toHaveURL(destination);
     await expect(page.getByRole("heading", { name: new RegExp(`^${heading}`), level: 1 })).toBeVisible();
     await expect(page.locator("#VPContent")).not.toBeEmpty();
     await testInfo.attach(label, { body: await page.screenshot(), contentType: "image/png" });
-    await page.getByRole("link", { name: "进入系统", exact: true }).click();
+    await Promise.all([
+      page.waitForURL(new URL("/app", testInfo.project.use.baseURL).href, { waitUntil: "load" }),
+      page.getByRole("link", { name: "进入系统", exact: true }).click(),
+    ]);
     await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
-  }
-});
+  });
+}
 
 test("administrator can inspect and refresh process metrics", async ({ page }, info) => {
   await page.setViewportSize({ width: 1218, height: 644 });

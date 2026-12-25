@@ -1,7 +1,7 @@
 import { ResponsiveInput as Input } from "../../../components/ui/ResponsiveInput";
 import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Alert } from "antd";
 import type { CageRack, CageSlot, Occupancy, OccupancyIntakeDetails } from "../../../api/contracts";
 import { useSaveOccupancy } from "../../../api/cages";
@@ -46,6 +46,7 @@ export function SlotEditor({
   beginOperation: () => () => boolean;
 }) {
   const feedback = useOperationFeedback();
+  const formId = useId();
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(
     () =>
@@ -148,7 +149,7 @@ export function SlotEditor({
           关闭
         </ActionButton>
       </div>
-      <form className="modal-shell-body form compact-slot-form" onSubmit={submit}>
+      <form id={formId} className="modal-shell-body form compact-slot-form" onSubmit={submit}>
         {error ? <Alert showIcon type="error" title={error} /> : null}
         <div className="compact-form-row third">
           <SlotStatusSelect
@@ -290,33 +291,33 @@ export function SlotEditor({
             onChange={(event) => update("notes", event.target.value)}
           />
         </label>
-        <div className="modal-shell-actions">
-          {onMove ? (
-            <ActionButton
-              disabled={save.isPending}
-              onClick={() => {
-                if (writing.current) return;
-                const isCurrent = beginOperation();
-                void confirmLeave().then((leave) => {
-                  if (leave && isCurrent() && !writing.current) onMove();
-                });
-              }}
-            >
-              移动笼位
-            </ActionButton>
-          ) : null}
+      </form>
+      <div className="modal-shell-actions">
+        {onMove ? (
           <ActionButton
             disabled={save.isPending}
-            tone="destructive"
-            onClick={() => (confirmClear ? void clear() : setConfirmClear(true))}
+            onClick={() => {
+              if (writing.current) return;
+              const isCurrent = beginOperation();
+              void confirmLeave().then((leave) => {
+                if (leave && isCurrent() && !writing.current) onMove();
+              });
+            }}
           >
-            {confirmClear ? "再次点击确认设为空" : "设为空"}
+            移动笼位
           </ActionButton>
-          <ActionButton disabled={save.isPending} loading={save.isPending} tone="primary" type="submit">
-            保存笼位
-          </ActionButton>
-        </div>
-      </form>
+        ) : null}
+        <ActionButton
+          disabled={save.isPending}
+          tone="destructive"
+          onClick={() => (confirmClear ? void clear() : setConfirmClear(true))}
+        >
+          {confirmClear ? "再次点击确认设为空" : "设为空"}
+        </ActionButton>
+        <ActionButton form={formId} disabled={save.isPending} loading={save.isPending} tone="primary" type="submit">
+          保存笼位
+        </ActionButton>
+      </div>
     </ModalShell>
   );
 }

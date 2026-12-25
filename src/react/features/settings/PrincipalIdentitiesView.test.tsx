@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { TableColumnsType } from "antd";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 import { ApiError } from "../../api/client";
 import type { PrincipalIdentity, SessionUser } from "../../api/contracts";
 import { UiProvider } from "../../state/ui";
@@ -100,7 +101,7 @@ function renderIdentities() {
       </UiProvider>
     </QueryClientProvider>
   );
-  const view = render(tree());
+  const view = render(tree(), { wrapper: IsolatedAntStyles });
   return () => view.rerender(tree());
 }
 

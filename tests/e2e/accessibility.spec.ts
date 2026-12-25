@@ -1,16 +1,30 @@
 import { compatibilityCase } from "./compatibilityCases";
+import { openAuthenticatedAuditPage } from "./auditSession";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import type axe from "axe-core";
 
-import { expect, openIntakeEntry, openQuantityEntry, openSettingsView, openWorkflowCenter, test } from "./fixtures";
+import { expect, openQuantityEntry, openSettingsView, openWorkflowCenter, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
 });
 
 async function expectNoSeriousViolations(page: Page) {
-  const result = await new AxeBuilder({ page }).analyze();
-  const violations = result.violations.filter((item) => item.impact === "critical" || item.impact === "serious");
+  // Re-scan the current DOM on every navigation, but inject axe only on the
+  // first scan of a document. AxeBuilder handles any cross-origin frames.
+  const singleDocument = page.frames().length === 1;
+  const options = { resultTypes: ["violations"] } satisfies axe.RunOptions;
+  const inPage = singleDocument
+    ? await page.evaluate(async (options) => {
+        const engine = (window as Window & { axe?: typeof axe }).axe;
+        return engine ? (await engine.run(document, options)).violations : null;
+      }, options)
+    : null;
+  const findings =
+    inPage ?? (await new AxeBuilder({ page }).setLegacyMode(singleDocument).options(options).analyze()).violations;
+  if (singleDocument) expect(page.frames()).toHaveLength(1);
+  const violations = findings.filter((item) => item.impact === "critical" || item.impact === "serious");
   expect(violations, violations.map((item) => `${item.id}: ${item.help}`).join("\n")).toEqual([]);
 }
 
@@ -31,20 +45,24 @@ test("login and dashboard have no serious accessibility violations", async ({ pa
 });
 
 test(
-  "core workspaces and dialogs retain accessible semantics",
-  compatibilityCase("core-accessibility"),
+  "intake and quantity entry forms retain accessible semantics",
+  compatibilityCase("entry-accessibility"),
   async ({ page }) => {
-    await login(page);
-
-    await openIntakeEntry(page);
+    await openAuthenticatedAuditPage(page, { realAnnouncements: true, initialView: "intake-entry" });
     await expect(page.getByRole("heading", { name: "接收笼卡", exact: true, level: 2 })).toBeVisible();
     await expectNoSeriousViolations(page);
 
     await openQuantityEntry(page);
     await expect(page.getByRole("heading", { name: "录入数量统计表", exact: true, level: 2 })).toBeVisible();
     await expectNoSeriousViolations(page);
+  },
+);
 
-    await openWorkflowCenter(page);
+test(
+  "core workspaces and dialogs retain accessible semantics",
+  compatibilityCase("core-accessibility"),
+  async ({ page }) => {
+    await openAuthenticatedAuditPage(page, { realAnnouncements: true, initialView: "workflow-center" });
     await expect(page.getByRole("heading", { name: "单据跟踪", exact: true, level: 2 })).toBeVisible();
     await expectNoSeriousViolations(page);
 
@@ -109,16 +127,19 @@ test("public surfaces remain readable on phones in light and dark themes", async
       json: { item: { qrId: "THEME", batchNo: "笼卡主题检查", statusLabel: "已入驻", pi: "张三", animalCount: 5 } },
     }),
   );
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    for (const [path, name] of [
-      ["/", "portal"],
-      ["/app", "login"],
-      ["/c/THEME", "public-scan"],
-    ]) {
-      await page.goto(path);
+  for (const [path, name] of [
+    ["/", "portal"],
+    ["/app", "login"],
+    ["/c/THEME", "public-scan"],
+  ] as const) {
+    await page.goto(path);
+    // Each surface must also react to a system theme change without a reload.
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
-      if (name === "public-scan") await expect(page.getByText("5 只", { exact: true })).toBeVisible();
+      if (name === "portal") await expect(page.getByRole("link", { name: "进入系统" }).first()).toBeVisible();
+      if (name === "login") await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();
+      if (name === "public-scan") await expect(page.getByText(/^数量\s*5 只$/)).toBeVisible();
       await expectNoSeriousViolations(page);
       await page.screenshot({ path: testInfo.outputPath(`${name}-${colorScheme}.png`), animations: "disabled" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);

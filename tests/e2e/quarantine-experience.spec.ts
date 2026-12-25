@@ -1,4 +1,5 @@
 import { compatibilityCase } from "./compatibilityCases";
+import { openAuthenticatedAuditPage } from "./auditSession";
 import { randomUUID } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 import { expect, openNavigationEntry, test } from "./fixtures";
@@ -133,7 +134,8 @@ for (const viewport of [
       buttonHeights: viewport.width < 768 ? ["44px", "44px", "44px"] : ["32px", "32px", "32px"],
     });
     await expect(dialog.getByText("实验动物检疫检测报告", { exact: true })).toBeVisible();
-    await dialog.getByRole("radio", { name: "实验动物自检检测报告", exact: true }).check();
+    await dialog.getByText("实验动物自检检测报告", { exact: true }).click();
+    await expect(dialog.getByRole("radio", { name: "实验动物自检检测报告", exact: true })).toBeChecked();
     const before = await page.request.get(`/api/quarantine/batches/${batchId}`);
     const original = await before.json();
     let failOnce = true;
@@ -156,7 +158,7 @@ for (const viewport of [
     expect(await after.json()).toEqual(original);
     const invalid = await page.request.get(`/api/quarantine/batches/${batchId}/summary?kind=invalid`);
     expect(invalid.status()).toBe(400);
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.getByRole("button", { name: "关闭", exact: true }).filter({ hasText: "关闭" }).click();
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
   });
@@ -358,7 +360,7 @@ test("supplier history retains populated results while filtering and can retry a
     return route.fulfill({ status: 500, json: { error: "供应商历史暂时不可用" } });
   });
   await page.getByRole("tab", { name: "供应商历史", exact: true }).click();
-  const supplier = page.getByRole("cell", { name: "体验测试供应商", exact: true });
+  const supplier = page.getByRole("cell").filter({ hasText: /^体验测试供应商$/ });
   await expect(supplier.first()).toBeVisible();
   failHistory = true;
   const search = page.getByRole("searchbox", { name: "查询供应商", exact: true });
@@ -428,11 +430,11 @@ test("supplier history retains populated results while filtering and can retry a
 
 test("quarantine large record input and four viewport evidence", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
-  await login(page);
+  await openAuthenticatedAuditPage(page);
   const { batchId, batchName, record } = await seed(page, "elisa_mouse", 24, 8);
   await openRecord(page, batchName, "elisa_mouse");
   await page.getByRole("button", { name: "编辑检测", exact: true }).click();
-  const material = page.getByRole("textbox", { name: "样品名称", exact: true });
+  const material = page.locator(".quarantine-report-metadata").getByRole("textbox", { name: "样品名称", exact: true });
   await expect(material).toHaveValue("血清");
   const inputMs: number[] = [];
   for (const value of ["血清A", "血清AB", "血清ABC", "血清ABCD", "血清ABCDE"]) {
@@ -450,10 +452,12 @@ test("quarantine large record input and four viewport evidence", async ({ page }
     [1440, 900],
     [1180, 900],
     [760, 900],
+    [390, 844],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
     await expect(material).toHaveValue("血清ABCDE");
+    await expect(material).toBeFocused();
     const metrics = await page.locator(".quarantine-record-workspace").evaluate((element) => {
       const style = getComputedStyle(element);
       return {
@@ -468,6 +472,9 @@ test("quarantine large record input and four viewport evidence", async ({ page }
           element.querySelector(".quarantine-sample-table .ant-table-content")!.scrollWidth >
           element.querySelector(".quarantine-sample-table .ant-table-content")!.clientWidth,
         sampleInputs: element.querySelectorAll('[aria-label^="样本编号 "]').length,
+        dates: [...element.querySelectorAll<HTMLElement>(".quarantine-report-metadata .mobile-field-value")].map(
+          (field) => ({ text: field.textContent, clipped: field.scrollWidth > field.clientWidth + 1 }),
+        ),
         controls: ['.ant-picker, [data-ui="mobile-field-trigger"]', ".ant-input, .adm-input", ".ant-select"].map(
           (selector) => {
             const control = element.querySelector(selector)!;
@@ -478,6 +485,12 @@ test("quarantine large record input and four viewport evidence", async ({ page }
     });
     expect(metrics.pageOverflow).toBe(false);
     expect(metrics.sampleInputs).toBe(24);
+    if (width < 768) {
+      expect(metrics.dates).toEqual([
+        { text: record.samplingDate, clipped: false },
+        { text: record.testDate, clipped: false },
+      ]);
+    }
     await testInfo.attach(`large-record-${width}-style`, {
       body: JSON.stringify(metrics),
       contentType: "application/json",
@@ -503,6 +516,7 @@ test("quarantine large record input and four viewport evidence", async ({ page }
   await expect(page.getByText("当前内容已保存", { exact: true })).toBeVisible();
   const detail = await (await page.request.get(`/api/quarantine/batches/${batchId}`)).json();
   const saved: QuarantineTest = detail.tests.find((item: QuarantineTest) => item.id === record.id);
+  expect(saved.reportMaterial).toBe("血清ABCDE");
   expect(saved.samples).toHaveLength(24);
   expect(saved.projects).toHaveLength(8);
   expect(saved.samples[0].number).toBe("重新编号1");

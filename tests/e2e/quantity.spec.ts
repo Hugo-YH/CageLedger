@@ -1,8 +1,11 @@
 import { compatibilityCase } from "./compatibilityCases";
+import type { Page } from "@playwright/test";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 import { captureUiAudit } from "./uiAudit";
 import {
   ensureTestInfrastructure,
   expect,
+  seedTestInfrastructure,
   openQuantityEntry,
   openSavedQuantitySheets,
   quantityPaperPhoto,
@@ -243,68 +246,41 @@ test.afterEach(async ({ page }) => {
   for (const id of bulkSheetIds) await page.request.delete(`/api/quantity-sheets/${id}`);
 });
 
+async function prepareQuantityForm(page: Page) {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  const iacucCandidates = [
+    { iacuc: "Z2025063", project: "E2E IACUC 候选项目", pi: "E2E负责人" },
+    { iacuc: "E2E-IACUC-001", project: "E2E 保存测试项目", pi: "E2E负责人" },
+  ];
+  await page.route("**/api/iacuc-index?*", (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q")?.toUpperCase() || "";
+    const items = iacucCandidates.filter((item) => item.iacuc.includes(query));
+    return route.fulfill({ json: { items, count: items.length } });
+  });
+  await authenticateAuditAdmin(page);
+  await seedTestInfrastructure(page.request);
+}
+
+async function selectQuantityRoom(page: Page) {
+  const room = page.getByRole("combobox", { name: "房间号", exact: true });
+  await room.click();
+  await page.locator(".ant-select-dropdown").getByText("8014", { exact: true }).click();
+  return room;
+}
+
 test(
-  "save and delete a quantity sheet in the ephemeral database",
-  compatibilityCase("quantity-write"),
+  "quantity field variants preserve keyboard order and values across themes and viewport changes",
+  compatibilityCase("quantity-field-variants"),
   async ({ page }, testInfo) => {
-    test.setTimeout(60_000);
-    await page.setViewportSize({ width: 1180, height: 900 });
-    const iacucCandidates = [
-      { iacuc: "Z2025063", project: "E2E IACUC 候选项目", pi: "E2E负责人" },
-      { iacuc: "E2E-IACUC-001", project: "E2E 保存测试项目", pi: "E2E负责人" },
-    ];
-    await page.route("**/api/iacuc-index?*", (route) => {
-      const query = new URL(route.request().url()).searchParams.get("q")?.toUpperCase() || "";
-      const items = iacucCandidates.filter((item) => item.iacuc.includes(query));
-      return route.fulfill({ json: { items, count: items.length } });
-    });
-    await page.goto("/app");
-    await page.getByLabel("用户名", { exact: true }).fill("admin");
-    await page.getByLabel("密码", { exact: true }).fill("admin123");
-    await page.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-    await ensureTestInfrastructure(page);
-    const existingSheets = await page.request.get("/api/quantity-sheets?limit=100&offset=0");
-    const existingPayload = (await existingSheets.json()) as { items: Array<{ id: string; iacuc: string }> };
-    await Promise.all(
-      existingPayload.items
-        .filter((sheet) => sheet.iacuc === "E2E-IACUC-001")
-        .map((sheet) => page.request.delete(`/api/quantity-sheets/${sheet.id}`)),
-    );
-    await openQuantityEntry(page);
-    const savedMonth = await page.locator("#quantity-sheet-month").inputValue();
-    expect(savedMonth).toMatch(/^\d{4}-\d{2}$/);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await prepareQuantityForm(page);
+    await openAuditWorkspace(page, "billing-quantity-entry");
     const iacucInput = page.getByRole("combobox", { name: "IACUC 编号", exact: true });
     const project = page.getByRole("textbox", { name: "项目名称", exact: true });
-    await expect(project).toHaveAttribute("placeholder", "待匹配");
-    await expect(page.getByText("待匹配", { exact: true })).toHaveCount(0);
-    await expect(project).toBeEditable();
-    await expect(page.getByRole("textbox", { name: "房间管理员", exact: true })).toHaveAttribute(
-      "placeholder",
-      "请先选择房间",
-    );
-    await page.getByRole("button", { name: "保存统计表", exact: true }).click();
-    await expect(page.getByRole("combobox", { name: "房间号", exact: true })).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("combobox", { name: "房间号", exact: true })).toBeFocused();
-    await page.locator(".quantity-field-group-basic").screenshot({
-      path: testInfo.outputPath("quantity-field-errors.png"),
-      animations: "disabled",
-    });
-    await iacucInput.fill("Z202506");
-    await expect(page.locator('#quantity-iacuc-options option[value="Z2025063"]')).toHaveCount(1);
     await iacucInput.fill("Z2025063");
     await iacucInput.press("Tab");
     await expect(project).toHaveValue("E2E IACUC 候选项目");
-    await expect(project).toHaveAccessibleDescription("自动带入");
-    await project.fill("人工修订项目");
-    await expect(project).toHaveAccessibleDescription("已手动调整");
-    await page.getByRole("button", { name: "恢复项目名称来源值", exact: true }).click();
-    await expect(project).toHaveValue("E2E IACUC 候选项目");
-    await expect(project).toBeFocused();
-    await expect(page.getByRole("dialog", { name: "确认保存数量统计表", exact: true })).toHaveCount(0);
-    const room = page.getByRole("combobox", { name: "房间号", exact: true });
-    await room.click();
-    await page.locator(".ant-select-dropdown").getByText("8014", { exact: true }).click();
+    const room = await selectQuantityRoom(page);
     const registrar = page.getByRole("textbox", { name: "登记人员", exact: true });
     const roomManager = page.getByRole("textbox", { name: "房间管理员", exact: true });
     await expect(registrar).toHaveValue("系统管理员");
@@ -343,6 +319,58 @@ test(
       animations: "disabled",
     });
     await page.setViewportSize({ width: 1180, height: 900 });
+    await expect(iacucInput).toHaveValue("Z2025063");
+    await expect(project).toHaveValue("E2E IACUC 候选项目");
+    await expect(registrar).toHaveValue("系统管理员");
+    await expect(roomManager).toHaveValue("E2E 房间管理员");
+  },
+);
+
+test(
+  "save and delete a quantity sheet in the ephemeral database",
+  compatibilityCase("quantity-write"),
+  async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
+    await prepareQuantityForm(page);
+    const existingSheets = await page.request.get("/api/quantity-sheets?limit=100&offset=0");
+    const existingPayload = (await existingSheets.json()) as { items: Array<{ id: string; iacuc: string }> };
+    await Promise.all(
+      existingPayload.items
+        .filter((sheet) => sheet.iacuc === "E2E-IACUC-001")
+        .map((sheet) => page.request.delete(`/api/quantity-sheets/${sheet.id}`)),
+    );
+    await openAuditWorkspace(page, "billing-quantity-entry");
+    const savedMonth = await page.locator("#quantity-sheet-month").inputValue();
+    expect(savedMonth).toMatch(/^\d{4}-\d{2}$/);
+    const iacucInput = page.getByRole("combobox", { name: "IACUC 编号", exact: true });
+    const project = page.getByRole("textbox", { name: "项目名称", exact: true });
+    await expect(project).toHaveAttribute("placeholder", "待匹配");
+    await expect(page.getByText("待匹配", { exact: true })).toHaveCount(0);
+    await expect(project).toBeEditable();
+    await expect(page.getByRole("textbox", { name: "房间管理员", exact: true })).toHaveAttribute(
+      "placeholder",
+      "请先选择房间",
+    );
+    await page.getByRole("button", { name: "保存统计表", exact: true }).press("Enter");
+    await expect(page.getByRole("combobox", { name: "房间号", exact: true })).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("combobox", { name: "房间号", exact: true })).toBeFocused();
+    await page.locator(".quantity-field-group-basic").screenshot({
+      path: testInfo.outputPath("quantity-field-errors.png"),
+      animations: "disabled",
+    });
+    await iacucInput.fill("Z202506");
+    await expect(page.locator('#quantity-iacuc-options option[value="Z2025063"]')).toHaveCount(1);
+    await iacucInput.fill("Z2025063");
+    await iacucInput.press("Tab");
+    await expect(project).toHaveValue("E2E IACUC 候选项目");
+    await expect(project).toHaveAccessibleDescription("自动带入");
+    await project.fill("人工修订项目");
+    await expect(project).toHaveAccessibleDescription("已手动调整");
+    await page.getByRole("button", { name: "恢复项目名称来源值", exact: true }).press("Enter");
+    await expect(project).toHaveValue("E2E IACUC 候选项目");
+    await expect(project).toBeFocused();
+    await expect(page.getByRole("dialog", { name: "确认保存数量统计表", exact: true })).toHaveCount(0);
+    await selectQuantityRoom(page);
     await page.getByRole("button", { name: /计费扩展选项/ }).click();
     await page.getByRole("switch", { name: "全额减免", exact: true }).check();
     await iacucInput.fill("E2E-IACUC-001");
@@ -353,7 +381,7 @@ test(
     const confirmDialog = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
     await expect(confirmDialog).toBeVisible();
     await captureUiAudit(page, testInfo, "quantity-save-confirm", confirmDialog);
-    await confirmDialog.getByRole("button", { name: "确认保存", exact: true }).click();
+    await confirmDialog.getByRole("button", { name: "确认保存", exact: true }).press("Enter");
     const successNotice = page.getByRole("status").filter({ hasText: "统计表已保存" });
     await expect(successNotice).toBeVisible();
     const receipt = page.getByRole("status", { name: "上次成功保存的数量统计表" });
@@ -440,16 +468,13 @@ test(
   "selects every saved quantity sheet across result pages",
   compatibilityCase("quantity-select-all"),
   async ({ page }) => {
-    await page.goto("/app");
-    await page.getByLabel("用户名", { exact: true }).fill("admin");
-    await page.getByLabel("密码", { exact: true }).fill("admin123");
-    await page.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-    await ensureTestInfrastructure(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await authenticateAuditAdmin(page, { realAnnouncements: true });
+    await seedTestInfrastructure(page.request);
 
     const month = new Date().toISOString().slice(0, 7);
     for (const [index, id] of bulkSheetIds.entries()) {
-      await page.request.post("/api/quantity-sheets", {
+      const created = await page.request.post("/api/quantity-sheets", {
         data: {
           sheet: {
             id,
@@ -471,10 +496,10 @@ test(
           },
         },
       });
+      await expect(created).toBeOK();
     }
 
-    await page.reload();
-    await openSavedQuantitySheets(page);
+    await openAuditWorkspace(page, "billing-quantity-saved");
     await page.getByLabel("每页显示条数").click();
     await page.getByRole("option", { name: "5 条/页", exact: true }).click();
     await page.locator(".quantity-saved-table thead").getByLabel("全选当前筛选结果统计表").check();

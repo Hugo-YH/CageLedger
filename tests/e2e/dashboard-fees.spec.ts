@@ -63,22 +63,29 @@ test("feeding fee shortcut shows the full selected-month amount and opens settle
 });
 
 test("feeding fee shortcut distinguishes real zero, unavailable totals and old responses", async ({ page }) => {
-  let total: { amount: number | null; amountState: "ready" | "pending" | "error" } | undefined = {
-    amount: 0,
-    amountState: "ready",
+  const totals: Record<string, { amount: number | null; amountState: "ready" | "pending" | "error" } | undefined> = {
+    "2026-09": { amount: 0, amountState: "ready" },
+    "2026-08": { amount: null, amountState: "pending" },
+    "2026-07": { amount: null, amountState: "error" },
+    "2026-06": undefined,
   };
-  await page.route("**/api/dashboard/overview*", (route) =>
-    route.fulfill({ json: { ...overview("2026-09", []), feedingFeeTotal: total } }),
-  );
+  await page.route("**/api/dashboard/overview*", (route) => {
+    const month = new URL(route.request().url()).searchParams.get("month") || "2026-09";
+    const availableMonths = Object.keys(totals);
+    expect(availableMonths).toContain(month);
+    return route.fulfill({
+      json: { ...overview(month, []), availableMonths, feedingFeeTotal: totals[month] },
+    });
+  });
   await login(page);
   await expect(page.getByRole("button", { name: /查看饲养费金额，.*0\.00/ })).toBeVisible();
-  for (const [state, label] of [
-    ["pending", "待核算"],
-    ["error", "待核查"],
-    [undefined, "—"],
+  for (const [month, label] of [
+    ["08", "待核算"],
+    ["07", "待核查"],
+    ["06", "—"],
   ] as const) {
-    total = state ? { amount: null, amountState: state } : undefined;
-    await page.reload();
+    await page.getByRole("combobox", { name: "选择统计月份", exact: true }).click();
+    await page.getByTitle(`2026 年 ${month} 月`, { exact: true }).click();
     const shortcut = page.getByRole("button", { name: `查看饲养费金额，${label}`, exact: true });
     await expect(shortcut).toBeVisible();
     await expect(shortcut).not.toContainText("0.00");

@@ -1,3 +1,4 @@
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -57,11 +58,13 @@ const person: Researcher = {
 
 function host(children: React.ReactNode) {
   return (
-    <QueryClientProvider client={new QueryClient()}>
-      <UiProvider>
-        <AntdProvider>{children}</AntdProvider>
-      </UiProvider>
-    </QueryClientProvider>
+    <IsolatedAntStyles>
+      <QueryClientProvider client={new QueryClient()}>
+        <UiProvider>
+          <AntdProvider>{children}</AntdProvider>
+        </UiProvider>
+      </QueryClientProvider>
+    </IsolatedAntStyles>
   );
 }
 
@@ -99,8 +102,9 @@ afterEach(() => {
 it("lets a room administrator search and view the independent directory without write actions", async () => {
   render(host(<ResearchersView user={{ role: "room_admin" } as SessionUser} />));
   expect(screen.queryByRole("button", { name: "导入 Excel" })).toBeNull();
-  fireEvent.change(screen.getByRole("searchbox", { name: "搜索实验人员" }), { target: { value: "source-account" } });
-  fireEvent.keyDown(screen.getByRole("searchbox", { name: "搜索实验人员" }), { key: "Enter", code: "Enter" });
+  const search = screen.getByRole("searchbox", { name: "搜索实验人员" });
+  fireEvent.change(search, { target: { value: "source-account" } });
+  fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
   await waitFor(() =>
     expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: "source-account", offset: 0 })),
   );
@@ -108,9 +112,10 @@ it("lets a room administrator search and view the independent directory without 
   expect(screen.getByRole("searchbox", { name: "搜索实验人员" })).toHaveValue("");
   expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: "", offset: 0 }));
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
-  expect(await screen.findByRole("dialog")).toHaveTextContent("source-account");
+  const detail = await screen.findByRole("dialog");
+  expect(detail).toHaveTextContent("source-account");
   expect(screen.queryByRole("button", { name: "保存资料" })).toBeNull();
-  expect(screen.getByRole("dialog")).toHaveTextContent("Zhang San");
+  expect(detail).toHaveTextContent("Zhang San");
 });
 
 it("preserves source fields and sends stable ID and original version while editing contact information", async () => {

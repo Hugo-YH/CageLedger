@@ -241,6 +241,10 @@
     border-bottom: 0;
   }
 
+  .technical-service-date-table {
+    container: service-dates / inline-size;
+  }
+
   .technical-service-date-table .ant-table-content {
     overflow-x: visible !important;
   }
@@ -276,7 +280,7 @@
 
   .technical-service-date-table .ant-table-tbody > .ant-table-row {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) minmax(104px, 0.7fr);
+    grid-template-columns: minmax(0, 1fr) minmax(132px, 0.7fr);
     align-items: end;
     gap: var(--space-2);
     border: 1px solid var(--line);
@@ -310,7 +314,7 @@
   .technical-service-date-table .technical-service-date-action {
     grid-column: 2;
     grid-row: 2;
-    justify-self: end;
+    place-self: center end;
     box-shadow: none !important;
     position: static !important;
   }
@@ -333,6 +337,22 @@
   .technical-service-row-field-label,
   .technical-service-row-amount > span {
     display: inline-block;
+  }
+
+  @container service-dates (width < 324px) {
+    .technical-service-date-table .technical-service-date-cell,
+    .technical-service-date-table .technical-service-quantity-cell {
+      grid-column: 1 / -1;
+    }
+
+    .technical-service-date-table .technical-service-quantity-cell {
+      grid-row: 2;
+    }
+
+    .technical-service-date-table .technical-service-amount-cell,
+    .technical-service-date-table .technical-service-date-action {
+      grid-row: 3;
+    }
   }
 }
 

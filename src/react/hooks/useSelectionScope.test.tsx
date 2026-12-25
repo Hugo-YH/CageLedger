@@ -15,7 +15,7 @@ const LocalScope = memo(function LocalScope() {
   return (
     <>
       <button onClick={() => selection.toggle("sheet-1", true)}>选择</button>
-      <button onClick={() => setScope("filtered")}>筛选</button>
+      <button onClick={() => setScope((current) => (current === "all" ? "filtered" : "all"))}>筛选</button>
       <span data-testid="count">{selection.selected.length}</span>
     </>
   );
@@ -36,10 +36,15 @@ it("uses the current locally selected state when a local filter clears selection
   expect(info).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("筛选"));
   expect(screen.getByTestId("count")).toHaveTextContent("0");
-  expect(info).toHaveBeenCalledExactlyOnceWith("范围已变化，已清空选择");
+  expect(info).toHaveBeenCalledExactlyOnceWith("范围已变化，已清空选择", expect.stringMatching(/^selection-cleared:/));
   fireEvent.click(screen.getByText("选择"));
   expect(screen.getByTestId("count")).toHaveTextContent("1");
   expect(info).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("筛选"));
+  expect(screen.getByTestId("count")).toHaveTextContent("0");
+  expect(info).toHaveBeenCalledTimes(2);
+  expect(info).toHaveBeenLastCalledWith("范围已变化，已清空选择", expect.stringMatching(/^selection-cleared:/));
+  expect(info.mock.calls[1][1]).not.toBe(info.mock.calls[0][1]);
 });
 
 it("does not announce a scope change when there was no selection", () => {

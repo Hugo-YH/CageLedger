@@ -1,7 +1,7 @@
 import { ConfigProvider, InputNumber } from "antd";
 import { Stepper, type StepperRef } from "antd-mobile";
 import { useLayoutEffect, useRef } from "react";
-import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
+import { useEditingLayout } from "../../components/ui/useEditingLayout";
 import { syncNativeField } from "../../components/ui/mobileFieldAttributes";
 
 export function ServiceQuantity({
@@ -17,7 +17,7 @@ export function ServiceQuantity({
   value: number;
   onChange: (value: number) => void;
 }) {
-  const mobile = useIsMobileLayout();
+  const { mobile, ...focus } = useEditingLayout();
   const ref = useRef<StepperRef>(null);
   const { componentDisabled } = ConfigProvider.useConfig();
   const label = `计费数量 ${index + 1}`;
@@ -31,6 +31,7 @@ export function ServiceQuantity({
   return mobile ? (
     <Stepper
       {...limits}
+      {...focus}
       ref={ref}
       disabled={componentDisabled}
       onChange={onChange}
@@ -39,6 +40,7 @@ export function ServiceQuantity({
   ) : (
     <InputNumber
       {...limits}
+      {...focus}
       aria-label={label}
       status={error ? "error" : undefined}
       aria-invalid={Boolean(error)}

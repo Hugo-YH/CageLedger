@@ -18,15 +18,15 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
         test.setTimeout(60_000);
         await page.setViewportSize(viewport);
         await page.emulateMedia({ reducedMotion });
-        await openAuthenticatedAuditPage(page);
+        await openAuthenticatedAuditPage(page, { realAnnouncements: true, initialView: "intake-batches" });
         const mobile = viewport.width < 768;
         for (const [group, label, filter] of [
-          ["笼卡管理", "待接收批次", "批次编号"],
+          ["", "待接收批次", "批次编号"],
           ["饲养费管理", "已保存数量统计表", "IACUC"],
           ["结算管理", "结算列表", "项目负责人姓名"],
           ["结算管理", "单据跟踪", "状态"],
         ]) {
-          await openNavigationEntry(page, group, label);
+          if (group) await openNavigationEntry(page, group, label);
           const trigger = page.getByRole("button", { name: `筛选${filter}`, exact: true });
           await trigger.click();
           const input = page.getByLabel(`搜索${filter}筛选选项`, { exact: true });
@@ -62,7 +62,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
           await page.keyboard.press("Enter");
           await expect(input).toBeInViewport();
           await expect(input).toHaveValue("");
-          await done.click();
+          await done.press("Enter");
           await expect(input).toBeHidden();
         }
       },

@@ -41,6 +41,8 @@ export function TestDetail({
   const write = useQuarantineWrite();
   const [error, setError] = useState("");
   const [supplier, setSupplier] = useState<string>();
+  const [section, setSection] = useState(showReports && !reportId ? "reports" : "overview");
+  const [expanded, setExpanded] = useState<string[]>([]);
   const [issuing, setIssuing] = useState(false);
   const [downloading, setDownloading] = useState("");
   const [failedDownload, setFailedDownload] = useState("");
@@ -190,7 +192,8 @@ export function TestDetail({
           primaryContainer,
         )}
       <Tabs
-        defaultActiveKey={showReports && !reportId ? "reports" : "overview"}
+        activeKey={section}
+        onChange={setSection}
         aria-label="检测记录内容"
         items={[
           {
@@ -220,6 +223,8 @@ export function TestDetail({
                   }
                 />
                 <Collapse
+                  activeKey={expanded}
+                  onChange={setExpanded}
                   items={[
                     {
                       key: "retest",
