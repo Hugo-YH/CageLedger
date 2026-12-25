@@ -18,10 +18,24 @@ def _read(paths, column):
     return f"coalesce({_fields(paths, column)},json_extract({column},{paths}))"
 
 
-def menu_expression(column):
+def menu_counts(column, hint, where):
+    # LIMIT -1 keeps SQLite from flattening the projection into the aggregate.
+    # The sorter sees small indexed fields instead of a full payload per row.
+    fields = _read(_MENU, "payload")
+    source = f"FROM intake_batches{hint}{where} LIMIT -1"
     if column == "intakePurpose":
-        return f"coalesce(json_extract({_read(_MENU, 'payload')},'$[1]'),'housing')"
-    return f"coalesce(json_extract({_read(_MENU, 'payload')},'$[0]'),0) || ' / ' || coalesce(card_count,0) || ' 张'"
+        return f"""WITH options AS (
+            SELECT coalesce(json_extract({fields},'$[1]'),'housing') AS value {source}
+        ) SELECT value,count(*) AS count FROM options"""
+    # Many batches share the same projected counts. Format each combination
+    # once, then merge identical labels (missing vs zero, different purposes).
+    return f"""WITH options AS (
+        SELECT {fields} AS fields, CAST(coalesce(card_count,0) AS TEXT) AS cards {source}
+    ), counts AS (
+        SELECT fields,cards,count(*) AS n FROM options GROUP BY fields,cards
+    )
+    SELECT coalesce(json_extract(fields,'$[0]'),0) || ' / ' || cards || ' 张' AS value,
+           sum(n) AS count FROM counts"""
 
 
 def received_source(conn):

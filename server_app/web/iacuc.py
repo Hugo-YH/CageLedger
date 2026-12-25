@@ -6,9 +6,9 @@ from server_app.db import connect_db
 from server_app.repositories.iacuc import (
     IACUC_INDEX_CLIENT_KEYS,
     filter_iacuc_index,
-    first_iacuc_match,
-    lookup_iacuc_principals,
+    indexed_iacuc_matches,
     read_iacuc_expiry_index,
+    read_iacuc_principals,
     read_iacuc_search_index,
 )
 from server_app.runtime_logging import log_stage
@@ -27,7 +27,7 @@ def iacuc_index_handler(handler, _params):
         log_stage("iacuc_index", "load", component="iacuc", slow_only=True),
         list_database(handler, connect_db) as conn,
     ):
-        result = first_iacuc_match(conn, q) if limit == 1 else None
+        result = indexed_iacuc_matches(conn, q, limit)
         if result is None:
             payload = read_iacuc_search_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
     if result is None:
@@ -67,8 +67,7 @@ def iacuc_lookup_handler(handler, _params):
             list_database(handler, connect_db) as conn,
         ):
             conn.execute("PRAGMA query_only=ON")
-            payload = read_iacuc_search_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
-        return JsonResponse(lookup_iacuc_principals(payload, codes))
+            return JsonResponse(read_iacuc_principals(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH, codes))
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 

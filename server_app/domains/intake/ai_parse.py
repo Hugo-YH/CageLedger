@@ -5,7 +5,6 @@ extract and normalize the same fields the local parser understands, so the
 frontend can keep the identical review-and-save flow afterwards.
 """
 
-import hashlib
 import re
 from datetime import date, timedelta
 from typing import Any
@@ -328,9 +327,7 @@ def ai_parse_intake_images(raw_message, room_names, images, *, decoded=False):
         raise ValueError("图片未识别出预约字段，请更换清晰截图或补充文字后重试。")
     with log_stage("intake_recognition", "normalize", component="intake", slow_only=True):
         item, evidence = normalize_image_recognition(payload, DEEPSEEK_VISION_MODEL, _normalize_payload)
-    evidence["inputImages"] = [
-        {"name": image.name, "sha256": hashlib.sha256(image.body).hexdigest()} for image in decoded_images
-    ]
+    evidence["inputImages"] = [{"name": image.name, "sha256": image.sha256} for image in decoded_images]
     if processing:
         evidence["imageProcessing"] = processing
     if not any(

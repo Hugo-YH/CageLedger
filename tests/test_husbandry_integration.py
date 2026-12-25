@@ -2,23 +2,27 @@
 
 import json
 import sqlite3
+import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from copy import deepcopy
 from io import BytesIO
+from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 from openpyxl import load_workbook
 
 from server_app.cache import invalidate_data_cache_prefixes
-from server_app.domains.husbandry import arrivals, links, repository, routes, service
+from server_app.domains.husbandry import arrivals, links, page_cache, projection, repository, routes, service
 from server_app.domains.husbandry.projection import ReportVersion, digest
-from server_app.domains.quantity.application import delete_quantity_sheet, save_quantity_sheet
+from server_app.domains.quantity.application import delete_quantity_sheet, quantity_sheet_db_values, save_quantity_sheet
 from server_app.domains.reception.certificate_repository import save_registration
 from server_app.domains.state import intake_commands
 from server_app.legacy import initialize_schema
 from server_app.repositories.entities import upsert_intake_batch, upsert_placement_task
-from server_app.repositories.quantity_sheets import get_quantity_sheet_for_write
+from server_app.repositories.quantity_sheets import get_quantity_sheet_for_write, insert_quantity_sheet
 from server_app.shared.concurrency import StaleWriteError
 from tests.test_intake_summary import reservation
 
@@ -156,19 +160,57 @@ class HusbandryIntegrationTests(unittest.TestCase):
                     version.finish(items, ["v1", "v2"]), digest(["husbandry-report-v3", *header, items, ["v1", "v2"]])
                 )
 
-    def test_page_reuse_uses_all_sources_even_when_registration_and_batch_stamps_are_unchanged(self):
+    def test_receipt_positions_decode_only_selected_ranges_and_keep_a_private_copy(self):
         invalidate_data_cache_prefixes("husbandry_arrivals::")
         self.addCleanup(invalidate_data_cache_prefixes, "husbandry_arrivals::")
+        header = [MONTH, "2027-01-27", {}, {}]
+        blocks = [[(i,) for i in range(512)], [(512,)], [(i,) for i in range(513, 546)], []]
+
+        def project(rows):
+            return [{"批次": i, "分次": n} for (i,) in rows for n in range(i % 4)]
+
+        expected = [item for rows in blocks for item in project(rows)]
+
+        def read(build):
+            cursor = Mock()
+            cursor.fetchmany.side_effect = blocks
+            version = ReportVersion(*header)
+            result = projection.report_blocks(cursor, "test-positions", build, version)
+            self.assertEqual(version.finish([], []), digest(["husbandry-report-v3", *header, expected, []]))
+            return result
+
+        self.assertEqual(list(read(project)), expected)
+        cached = Mock(side_effect=AssertionError("unexpected projection rebuild"))
+        values = read(cached)
+        with patch.object(json, "loads", wraps=json.loads) as decode:
+            self.assertEqual(values[0], expected[0])
+            self.assertEqual(values[1], expected[1])
+            self.assertEqual(values[len(expected) - 1], expected[-1])
+            self.assertEqual(decode.call_count, 2)
+        self.assertEqual(list(values), expected)
+        values[0]["批次"] = "临时编辑"
+        self.assertEqual(list(read(cached)), expected)
+        with self.assertRaises(IndexError):
+            _ = values[len(expected)]
+
+    def read_snapshot(self, **params):
+        with closing(sqlite3.connect(":memory:")) as reader:
+            reader.row_factory = sqlite3.Row
+            self.conn.backup(reader)
+            reader.execute("PRAGMA query_only=ON")
+            reader.execute("BEGIN")
+            result = service.snapshot(reader, {"period": MONTH, **params})
+            self.assertEqual(reader.total_changes, 0)
+            return result
+
+    def test_page_reuse_uses_all_sources_even_when_registration_and_batch_stamps_are_unchanged(self):
+        invalidate_data_cache_prefixes("husbandry_arrivals::", "husbandry_page::")
+        self.addCleanup(invalidate_data_cache_prefixes, "husbandry_arrivals::", "husbandry_page::")
         batch = self.batch()
         self.register(batch, actual=27)
 
         def snapshot(page=1):
-            with closing(sqlite3.connect(":memory:")) as reader:
-                reader.row_factory = sqlite3.Row
-                self.conn.backup(reader)
-                reader.execute("PRAGMA query_only=ON")
-                reader.execute("BEGIN")
-                return service.snapshot(reader, {"period": MONTH, "page": page})
+            return self.read_snapshot(page=page)
 
         first = snapshot()
         with patch.object(arrivals, "_events", side_effect=AssertionError("recomputed unchanged block")):
@@ -194,6 +236,185 @@ class HusbandryIntegrationTests(unittest.TestCase):
             self.assertNotEqual(service.snapshot(self.conn, {"period": MONTH})["version"], moved["version"])
             self.conn.rollback()
         self.assertEqual(snapshot(), service.snapshot(self.conn, {"period": MONTH}))
+
+    def test_read_only_pages_reuse_the_overview_and_only_expand_requested_days(self):
+        invalidate_data_cache_prefixes("husbandry_page::")
+        self.addCleanup(invalidate_data_cache_prefixes, "husbandry_page::")
+        rabbit = self.batch(roomName="兔一室", species="rabbit")
+        self.register(rabbit, actual=8)
+        with self.conn:
+            for i in range(56):
+                sheet = draft(str(i), opening=i, cages=i % 6, iacuc=f"Z{i // 2}", updatedAt="same")
+                insert_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+            for i in range(3):
+                sheet = draft(f"feb-{i}", month="2027-02", updatedAt="same", iacuc=f"Z{i}")
+                sheet["rows"] = [{"date": "2027-02-01", "animalCount": 4, "cageCount": 2}]
+                insert_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+        for period in (MONTH, "2027"):
+
+            def baseline(period=period, **params):
+                return service.snapshot(self.conn, {"period": period, **params})
+
+            expected = baseline()
+            with patch(
+                "server_app.domains.husbandry.report_daily._day_record", side_effect=AssertionError("eager days")
+            ):
+                first = self.read_snapshot(period=period)
+            self.assertEqual(first, expected)
+            first["options"].clear()
+            first["sections"][0]["rows"].clear()
+            for name, page in [
+                ("overview", 1),
+                ("rooms", 1),
+                ("species", 1),
+                ("projects", 2),
+                ("daily", 1),
+                ("daily", 2),
+                ("daily", 18),
+                ("fridays", 2),
+                ("arrivals", 1),
+                ("issues", 1),
+                ("daily", 1000),
+            ]:
+                with self.subTest(period=period, section=name, page=page):
+                    params = {"section": name, "page": page}
+                    expected = baseline(**params)
+                    with patch.object(service, "build_report", side_effect=AssertionError("rebuilt aggregate")):
+                        actual = self.read_snapshot(period=period, **params)
+                    self.assertEqual(actual, expected)
+            self.assertEqual(self.read_snapshot(period=period, iacuc="Z2"), baseline(iacuc="Z2"))
+            for invalid in (
+                {"page": True},
+                {"page": 0},
+                {"section": "unknown"},
+                {"section": []},
+                {"section": "\ud800"},
+            ):
+                with self.assertRaisesRegex(ValueError, "分表和页码"):
+                    self.read_snapshot(period=period, **invalid)
+
+    def test_concurrent_pages_share_one_calculation_but_each_reads_its_own_snapshot(self):
+        invalidate_data_cache_prefixes("husbandry_page::")
+        self.addCleanup(invalidate_data_cache_prefixes, "husbandry_page::")
+        self.register(self.batch(), actual=17)
+        sheet = draft("reader", updatedAt="same")
+        with self.conn:
+            insert_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "readers.sqlite"
+        with closing(sqlite3.connect(path)) as dest:
+            self.conn.backup(dest)
+        sections = ("arrivals", "overview", "daily", "arrivals")
+        gate = Barrier(len(sections))
+
+        def fetch(name):
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as reader:
+                reader.row_factory = sqlite3.Row
+                reader.execute("PRAGMA query_only=ON")
+                reader.execute("BEGIN")
+                gate.wait(timeout=10)
+                return service.snapshot(reader, {"period": MONTH, "section": name})
+
+        with (
+            patch.object(service, "build_report", wraps=service.build_report) as build,
+            patch.object(repository, "batches", wraps=repository.batches) as batches,
+            ThreadPoolExecutor(max_workers=len(sections)) as pool,
+        ):
+            results = list(pool.map(fetch, sections))
+        self.assertEqual(batches.call_count, len(sections))
+        self.assertEqual(build.call_count, 1)
+        for name, result in zip(sections, results, strict=True):
+            self.assertEqual(result, service.snapshot(self.conn, {"period": MONTH, "section": name}))
+        section(results[0], "arrivals")["rows"].clear()
+        self.assertTrue(section(results[-1], "arrivals")["rows"])
+
+    def test_page_key_includes_sheet_contents_comparison_month_and_today_with_unchanged_timestamps(self):
+        prior = draft("previous", month="2026-12", updatedAt="same")
+        prior["rows"] = [{"date": "2026-12-01", "animalCount": 5, "cageCount": 1}]
+        current = draft("current", opening=4, cages=1, updatedAt="same")
+        with self.conn:
+            for sheet in (prior, current):
+                insert_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+        first = self.read_snapshot()
+        for identity in ("previous", "current"):
+            with self.conn:
+                self.conn.execute(
+                    "UPDATE quantity_sheets SET payload=json_set(payload,'$.rows[0].cageCount',5) WHERE id=?",
+                    (identity,),
+                )
+            changed = self.read_snapshot()
+            self.assertNotEqual(changed["version"], first["version"])
+            self.assertEqual(changed, service.snapshot(self.conn, {"period": MONTH}))
+            first = changed
+        self.as_of = "2027-02-16"
+        self.assertEqual(self.read_snapshot()["today"], self.as_of)
+        with self.conn:
+            self.conn.execute("UPDATE quantity_sheets SET payload=CAST(payload AS BLOB) WHERE id='current'")
+        with patch.object(page_cache, "cache_get", side_effect=AssertionError("legacy page cache")):
+            self.assertEqual(self.read_snapshot(), service.snapshot(self.conn, {"period": MONTH}))
+
+    def test_deep_receipt_pages_preserve_duplicate_ids_month_boundaries_and_review_metadata(self):
+        invalidate_data_cache_prefixes("husbandry_page::")
+        self.addCleanup(invalidate_data_cache_prefixes, "husbandry_page::")
+        for index in range(1, 56):
+            # Legacy split deliveries can share a receipt id. Position still distinguishes their quantities.
+            self.batch(
+                index,
+                quantity=100,
+                receipts=[
+                    {"id": "repeat", "actualReceiptDate": "2027-01-06", "actualQuantity": 37},
+                    {"id": "repeat", "actualReceiptDate": "2027-01-07", "actualQuantity": 50},
+                    {"id": "last", "actualReceiptDate": "2027-02-03", "actualQuantity": 13},
+                ],
+            )
+        rabbit = self.batch(56, roomName="兔一室", species="rabbit")
+        self.register(rabbit, actual=7)
+        self.batch(57, receipts=[])
+        sheet = draft("project-issue", updatedAt="v1")
+        with self.conn:
+            insert_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+
+        report = self.read_snapshot(period="2027")
+        self.assertEqual(report["undatedReceipts"], 1)
+        for key in ("arrivals", "issues"):
+            rows = []
+            for page in range(1, section(report, key)["total"] // report["pageSize"] + 3):
+                params = {"period": "2027", "section": key, "page": page}
+                expected = service.snapshot(self.conn, params)
+                with (
+                    patch.object(service, "build_report", side_effect=AssertionError("rebuilt the entire year")),
+                    patch.object(projection._SourceBlocks, "__iter__", side_effect=AssertionError("read all receipts")),
+                ):
+                    actual = self.read_snapshot(**params)
+                self.assertEqual(actual, expected)
+                rows.extend(section(actual, key)["rows"])
+            self.assertEqual(len(rows), section(report, key)["total"])
+            self.assertTrue(any(row.get("revision") and row["remaining"] == 7 for row in rows))
+            if key == "arrivals":
+                self.assertEqual(sum(row["quantity"] or 0 for row in rows), 5507)
+            else:
+                self.assertEqual(rows[-1]["period"], "日期待核")
+
+    def test_unpacked_issue_pages_are_independent_and_large_inputs_bypass_reuse(self):
+        for i in range(55):
+            self.batch(i + 1, receipts=[])
+        self.read_snapshot()
+        for page in (1, 2):
+            body = {"period": MONTH, "section": "issues", "page": page}
+            current = self.read_snapshot(**body)
+            expected = service.snapshot(self.conn, body)
+            self.assertEqual(current, expected)
+            section(current, "issues")["rows"].clear()
+            with patch.object(service, "build_report", side_effect=AssertionError("repeat page")):
+                self.assertEqual(self.read_snapshot(**body), expected)
+        with patch.object(page_cache, "CACHE_MAX_ITEM_BYTES", 95):
+            records = [json.dumps({"k": "a" * n}) for n in (1, 80, 2)]
+            key, payloads = page_cache.sheet_inputs(records)
+            self.assertIsNone(key)
+            self.assertEqual(list(payloads), records)
+            invalidate_data_cache_prefixes("husbandry_page::")
+            with patch.object(service, "build_report", wraps=service.build_report) as build:
+                self.assertEqual(self.read_snapshot(), self.read_snapshot())
+                self.assertEqual(build.call_count, 2)
 
     def call(self, action, body=None, actor=STAFF):
         handler = Mock(path="/api/husbandry/" + action)

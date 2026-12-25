@@ -311,6 +311,37 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 projected(period=period)
 
+    def test_split_arrival_totals_count_each_delivery_once_and_keep_only_closing_issues(self):
+        deliveries = [
+            source(
+                f"r{i}",
+                quantity=quantity,
+                receiptDate=f"2026-0{i}-06",
+                remaining=quantity,
+                isolated=quantity,
+                expectedDate="2026-05-01",
+            )
+            for i, quantity in enumerate((37, 50, 13), 1)
+        ]
+        pending = source("other", facility="zhujiang", species="小鼠", verified=False, isolated=None, issue="待核对")
+        report = projected(sources=[*deliveries, pending], period="2026", today="2026-03-20")
+        annual = total(report, "2026")
+        self.assertEqual((annual["receiptCount"], annual["received"], annual["isolated"]), (4, 100, 100))
+        self.assertEqual((annual["missingIsolation"], annual["arrivalIssues"]), (0, 1))
+        other = total(report, "2026", "zhujiang")
+        self.assertEqual((other["received"], other["isolated"], other["missingIsolation"]), (None, None, None))
+        self.assertEqual(other["moved"], 0)
+        for month, amount in enumerate((37, 50, 13), 1):
+            part = total(report, f"2026-0{month}", "bioisland")
+            self.assertEqual((part["receiptCount"], part["received"]), (1, amount))
+        arrivals = report["arrivals"]
+        self.assertEqual(len(arrivals), 9)
+        self.assertEqual(arrivals[:3] + arrivals[3:], list(arrivals))
+        self.assertEqual([r["received"] for r in arrivals if r["sourceId"] == "r1"], [37, None, None])
+        self.assertEqual([r["sourceId"] for r in report["issues"]], ["other"])
+        arrivals[-1].clear()
+        self.assertTrue(arrivals[-1]["batchId"])
+
     def test_event_dates_isolation_and_unverified_receipts(self):
         rabbit = source(
             "rabbit",

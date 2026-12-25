@@ -299,6 +299,24 @@ class IntakeSummaryTests(unittest.TestCase):
         for removed in ("项目名称", "示例项目", "接收人", "示例接收人", "兽医电话", "020-12345678", "饲养房间"):
             self.assertNotIn(removed, document_text(document))
 
+    def test_batch_layout_is_built_once_per_export_and_never_carries_record_values(self):
+        first = reservation(1, purchaseOrderNo="仅第一批", owner="实验甲", status="printed")
+        second = reservation(2, purchaseOrderNo="", owner="实验乙", status="received", quantity=0)
+        with patch.object(summary, "_batch_layout", wraps=summary._batch_layout) as layout:
+            combined = self.word([first, second])
+            self.assertEqual(layout.call_count, 1)
+            single = self.word([second])
+            self.assertEqual(layout.call_count, 2)
+        self.assertIn("仅第一批", combined.tables[0].cell(0, 0).text)
+        self.assertEqual(combined.tables[1].cell(0, 0).text, "采购单号：未填写")
+        self.assertEqual(combined.tables[1].cell(1, 5).text, "数量：0只")
+        self.assertEqual(combined.tables[1]._tbl.xml, single.tables[0]._tbl.xml)
+        self.assertNotIn("仅第一批", document_text(single))
+        self.assertNotIn("实验甲", document_text(single))
+        self.assertIn("实验乙", document_text(single))
+        self.assertNotIn("已打印", document_text(single))
+        self.assertIn("已接收", document_text(single))
+
     def test_template_contains_only_blank_layout_and_all_status_tags_are_exported(self):
         template = Document(summary.TEMPLATE)
         self.assertFalse(template.paragraphs)
@@ -415,7 +433,7 @@ class IntakeSummaryTests(unittest.TestCase):
             self.conn.backup(writer)
             writer.execute("PRAGMA journal_mode=WAL")
             reader.row_factory = sqlite3.Row
-            lookup = reporting.read_iacuc_index
+            lookup = reporting.read_principal_candidates
 
             def commit_before_index_read(*args):
                 with writer:
@@ -432,7 +450,7 @@ class IntakeSummaryTests(unittest.TestCase):
                 "expectedVersions": {item["id"]: item["updatedAt"]},
             }
             with patch.object(intake_reads, "connect_db", return_value=reader):
-                with patch.object(reporting, "read_iacuc_index", side_effect=commit_before_index_read):
+                with patch.object(reporting, "read_principal_candidates", side_effect=commit_before_index_read):
                     original = intake_reads.intake_statistics_data_handler(handler, {}).payload
                 fresh = intake_reads.intake_statistics_data_handler(handler, {}).payload
             self.assertEqual(original["items"][0]["reporting"]["pi"], "索引项目负责人")

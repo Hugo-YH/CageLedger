@@ -3,7 +3,7 @@ import re
 
 from server_app.cache import cache_generation, cache_get, cache_set
 from server_app.repositories.intake_identifiers import member_filter, member_options, members_available, sync_members
-from server_app.repositories.intake_read_indexes import MENU_INDEX, menu_expression
+from server_app.repositories.intake_read_indexes import MENU_INDEX, menu_counts
 from server_app.repositories.person_names import (
     column_predicate,
     individual_mode,
@@ -250,14 +250,10 @@ def _intake_options(conn, filters, filtered_where, column):
             ]
         }
     hint = index_hint(conn, MENU_INDEX) if column in ("intakePurpose", "cardCount", "supplier", "quantity") else ""
-    expression = menu_expression(column) if hint and column in ("intakePurpose", "cardCount") else spec["expr"]
-    # GROUP BY can copy the original multi-KiB payload into its sorter for
-    # every row, even when the computed field is served by an expression index.
-    source = f"SELECT COALESCE({expression}, '') AS value FROM intake_batches{hint}{where_clause}"
     if hint and column in ("intakePurpose", "cardCount"):
-        sql = f"WITH options AS MATERIALIZED ({source}) SELECT value, COUNT(*) AS count FROM options"
+        sql = menu_counts(column, hint, where_clause)
     else:
-        sql = f"SELECT COALESCE({expression}, '') AS value, COUNT(*) AS count FROM intake_batches{hint}{where_clause}"
+        sql = f"SELECT COALESCE({spec['expr']}, '') AS value, COUNT(*) AS count FROM intake_batches{hint}{where_clause}"
     rows = conn.execute(sql + f" GROUP BY value ORDER BY value COLLATE NOCASE {limit}", params).fetchall()
     result = {
         "items": [

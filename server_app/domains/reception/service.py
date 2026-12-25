@@ -1,6 +1,7 @@
 import json
 
 from server_app.domains.intake.strain_standard import standardize_strain, supplier_full_name
+from server_app.performance import measure_stage
 from server_app.runtime_logging import log_stage
 from server_app.shared.concurrency import StaleWriteError
 from server_app.shared.intake_identifiers import intake_identifier_key
@@ -129,8 +130,7 @@ def record(row, source, *, complete=False, batch=None):
 def list_records(conn, actor, query):
     authorize(actor)
     params = parameters(query)
-    with log_stage("reception_read", "applications", component="reception"):
-        source = repository.context(conn)
+    source = repository.context(conn, purpose="list")
     rows, total = repository.page(conn, source, params)
     with log_stage("reception_read", "certificates", component="reception"):
         registrations = certificate_repo.registration_summaries(conn, [row["id"] for row in rows])
@@ -308,6 +308,7 @@ def confirmed_lines(item, batch, saved):
     return output
 
 
+@measure_stage("reception_read.preview")
 def preview(conn, actor, body, *, summary=False):
     authorize(actor)
     ids = body.get("ids") if isinstance(body, dict) else None

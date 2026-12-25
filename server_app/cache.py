@@ -20,6 +20,7 @@ _GENERATION = 0
 _INVALIDATIONS = deque(maxlen=512)
 _BUILD_LOCKS = {}
 _BUILD_LOCKS_LOCK = threading.Lock()
+_SEQUENCE_TYPES = list | tuple | set | frozenset
 
 
 def cache_generation():
@@ -52,7 +53,7 @@ def cache_build_lock(key, conn):
                     _BUILD_LOCKS[key] = (lock, users - 1)
 
 
-def cache_get(key, default=None, *, connection=None):
+def cache_get(key, default=None, *, connection=None, accept=None):
     if connection is not None and connection.in_transaction is True:
         # A transaction must see its own writes, not another connection's
         # committed projection. Such reads are never published to the cache.
@@ -67,8 +68,14 @@ def cache_get(key, default=None, *, connection=None):
             DATA_CACHE.pop(key, None)
             record_cache("expired")
             return default
-        record_cache("hit")
-        return entry["value"]
+        value = entry["value"]
+    # A bounded slot can hold a different query. Count only usable values
+    # as hits and keep caller checks outside the shared cache lock.
+    if accept is not None and not accept(value):
+        record_cache("miss")
+        return default
+    record_cache("hit")
+    return value
 
 
 def cache_set(key, value, ttl_seconds=CACHE_TTL_SECONDS, *, expected_generation=None):
@@ -125,16 +132,17 @@ def _value_size(value):
     total, pending, seen = 0, [value], set()
     while pending:
         item = pending.pop()
-        if id(item) in seen:
+        identity = id(item)
+        if identity in seen:
             continue
-        seen.add(id(item))
+        seen.add(identity)
         total += sys.getsizeof(item)
         if total > CACHE_MAX_ITEM_BYTES:
             break
         if isinstance(item, dict):
             pending.extend(item.keys())
             pending.extend(item.values())
-        elif isinstance(item, list | tuple | set | frozenset):
+        elif isinstance(item, _SEQUENCE_TYPES):
             pending.extend(item)
     return total
 

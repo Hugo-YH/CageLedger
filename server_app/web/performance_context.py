@@ -15,6 +15,13 @@ _ACTIONS = {
     ("POST", "/api/intake/recognition-uploads"): "intake.upload",
     ("POST", "/api/intake/ai-parse"): "intake.recognize",
     ("POST", "/api/intake-batches/recognition-preview"): "intake.review",
+    ("GET", "/api/intake-batches"): "intake.list",
+    ("POST", "/api/intake-batches"): "intake.create",
+    ("GET", "/api/intake-batches/summary.docx"): "intake.summary",
+    ("POST", "/api/intake-batches/statistics-data"): "intake.statistics",
+    ("POST", "/api/intake-batches/print-data"): "intake.print",
+    ("POST", "/api/intake-batches/mark-printed"): "intake.mark_printed",
+    ("POST", "/api/intake-batches/confirm-receipt"): "intake.receive_many",
     ("GET", "/api/filter-options"): "filters.list",
     ("GET", "/api/intake-batches/filter-options"): "filters.intake",
     ("GET", "/api/husbandry/purchases"): "husbandry.purchases",
@@ -24,6 +31,8 @@ _ACTIONS = {
     ("POST", "/api/husbandry/isolation"): "husbandry.isolation",
     ("GET", "/api/receptions"): "reception.list",
     ("GET", "/api/receptions/filter-options"): "reception.filters",
+    ("POST", "/api/receptions/preview"): "reception.preview",
+    ("POST", "/api/receptions/export"): "reception.export",
 }
 _FLOW_ACTIONS = {"intake.upload", "intake.recognize", "iacuc.search", "intake.review"}
 _LAST_REQUEST = {}
@@ -44,10 +53,20 @@ def api_activity(method, path):
         return "resuming" if now - _LAST_REQUEST["_burst"] < 15 else "active"
 
 
+def _item_action(method, path):
+    if re.fullmatch(r"/api/occupancies/[^/]+", path):
+        return {"PUT": "occupancy.update", "DELETE": "occupancy.delete"}.get(method)
+    if re.fullmatch(r"/api/receptions/[^/]+/registration", path):
+        return {"GET": "reception.registration", "PUT": "reception.confirm"}.get(method)
+    if method == "PUT" and re.fullmatch(r"/api/intake-batches/[^/]+", path):
+        return "intake.update"
+    if method == "POST" and re.fullmatch(r"/api/intake-batches/[^/]+/confirm-receipt", path):
+        return "intake.receive"
+    return None
+
+
 def request_fields(method, path, headers):
-    action = _ACTIONS.get((method, path))
-    if not action and re.fullmatch(r"/api/occupancies/[^/]+", path):
-        action = {"PUT": "occupancy.update", "DELETE": "occupancy.delete"}.get(method)
+    action = _ACTIONS.get((method, path)) or _item_action(method, path)
     if not action:
         return {}
     with _LOCK:

@@ -63,6 +63,36 @@ def exact_first(conn, query):
     return row if row is not None and (not row[1] or row[2] is not None) else None
 
 
+def ranked_matches(conn, query, limit):
+    """Bound the returned data while preserving the original Python ranking.
+
+    A plain code is ASCII, so SQLite's upper and binary order agree with
+    Python. Keep the import order on ties and for an empty search. Any
+    exceptional code or ambiguous returned field takes the legacy path.
+    """
+    if not query.isascii() or not _indexed(conn):
+        return None
+    table = f"experiment_applications INDEXED BY {APPLICATION_INDEX}"
+    position = f"instr(upper({PLAIN_CODE}),:q)" if query else "1"
+    order = f"{position}<>1, upper({PLAIN_CODE}) COLLATE BINARY, rowid" if query else "rowid"
+    rows = conn.execute(
+        f"""WITH summary AS (
+            SELECT max(imported_at) stamp, count(*) total, count({PLAIN_CODE}) plain,
+                   count(*) FILTER (WHERE {position}>0) matches FROM {table}
+        ), page AS (
+            SELECT rowid AS rid, {_SEARCH} fields, {position}<>1 AS partial,
+                   upper({PLAIN_CODE}) AS code FROM {table}
+            WHERE {position}>0 ORDER BY {order} LIMIT :n
+        )
+        SELECT stamp, matches, fields FROM summary LEFT JOIN page ON true
+            WHERE total>0 AND total=plain ORDER BY {"partial,code COLLATE BINARY," if query else ""}rid""",
+        {"q": query, "n": limit},
+    ).fetchall()
+    if not rows or any(count and fields is None for _, count, fields in rows):
+        return None
+    return rows
+
+
 def search_rows(conn, *, expiry=False):
     # Minimal or unmigrated databases still support the single ordered scan.
     if not _indexed(conn):
@@ -72,6 +102,31 @@ def search_rows(conn, *, expiry=False):
         f"""SELECT {fields},imported_at, CASE WHEN {_SEARCH} IS NULL THEN payload END
             FROM experiment_applications INDEXED BY {APPLICATION_INDEX} ORDER BY rowid"""
     )
+
+
+def _candidate_query(hint, *, principals=False):
+    # Preserve import order for duplicate keys. Annotated and exceptional codes
+    # are resolved by each caller's original Python normalization.
+    fields = f"json_extract({_SEARCH},'$[0]','$[{SEARCH_FIELDS.index('pi')}]')" if principals else _SEARCH
+    query = f"""SELECT rowid AS rid, {fields} AS fields, CASE WHEN {_SEARCH} IS NULL THEN payload END AS raw
+        FROM experiment_applications{hint} WHERE {PLAIN_CODE}"""
+    return f"{query} IS NULL UNION ALL {query} IN (SELECT value FROM json_each(?)) ORDER BY 1"
+
+
+def principal_rows(conn, wanted):
+    """Keep the global import stamp and all matching projects in one statement.
+
+    No matching code in a nonempty import is distinct from an empty import,
+    which still falls back to the historical file.
+    """
+    hint = index_hint(conn, APPLICATION_INDEX)
+    if not hint:
+        return None
+    sql = f"""WITH summary AS (
+        SELECT max(imported_at) AS stamp,count(*) AS total FROM experiment_applications{hint}
+    ), candidates AS ({_candidate_query(hint, principals=True)})
+    SELECT stamp,rid,fields,raw FROM summary LEFT JOIN candidates ON true WHERE total>0 ORDER BY rid"""
+    return conn.execute(sql, (json.dumps(sorted(wanted)),)).fetchall()
 
 
 def candidate_codes(conn, wanted):
@@ -84,10 +139,7 @@ def candidate_codes(conn, wanted):
 
     # Read the small projection even for annotated codes. Raw JSON is required
     # only when SQLite cannot preserve the original Python interpretation.
-    query = f"""SELECT rowid, {_SEARCH}, CASE WHEN {_SEARCH} IS NULL THEN payload END
-        FROM experiment_applications{hint} WHERE {PLAIN_CODE}"""
-    sql = f"{query} IS NULL UNION ALL {query} IN (SELECT value FROM json_each(?)) ORDER BY 1"
-    with closing(conn.execute(sql, (json.dumps(sorted(wanted)),))) as cursor:
+    with closing(conn.execute(_candidate_query(hint), (json.dumps(sorted(wanted)),))) as cursor:
         for rowid, fields, raw in cursor:
             yield rowid, json.loads(fields)[0] if fields is not None else json.loads(raw).get("iacuc", "")
 

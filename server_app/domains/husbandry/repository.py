@@ -35,11 +35,15 @@ def rooms(conn):
     }
 
 
-def sheets(conn, start, end):
-    for r in conn.execute(
+def sheet_payloads(conn, start, end):
+    for row in conn.execute(
         "SELECT payload FROM quantity_sheets WHERE month BETWEEN ? AND ? ORDER BY month,room_id,iacuc,id", (start, end)
     ):
-        yield json.loads(r[0])
+        yield row[0]
+
+
+def sheets(conn, start, end):
+    return map(json.loads, sheet_payloads(conn, start, end))
 
 
 def matches(conn, month, room_id):

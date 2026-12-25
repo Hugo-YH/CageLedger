@@ -1,6 +1,5 @@
 """Lossless AI-only white-margin copies; every nonwhite original pixel is retained."""
 
-import hashlib
 from io import BytesIO
 
 from PIL import Image, ImageChops
@@ -41,14 +40,15 @@ def prepare(image):
         content = output.getvalue()
         if len(content) >= len(image.body):
             return image, None
-    return RecognitionImage(image.name, image.mime, content), {
+    processed = RecognitionImage(image.name, image.mime, content)
+    return processed, {
         "version": VERSION,
         "applied": True,
         "sourceSize": [width, height],
         "imageSize": [cropped_width, cropped_height],
         "cropBox": list(crop),
-        "sourceSha256": hashlib.sha256(image.body).hexdigest(),
-        "imageSha256": hashlib.sha256(content).hexdigest(),
+        "sourceSha256": image.sha256,
+        "imageSha256": processed.sha256,
     }
 
 

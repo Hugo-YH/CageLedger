@@ -1,4 +1,5 @@
 from server_app.config import IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH
+from server_app.performance import measure_stage
 from server_app.repositories.application_index import PROJECT_FIELDS as PROJECT_FIELDS
 from server_app.repositories.application_index import reception_rows
 from server_app.repositories.iacuc import read_iacuc_index
@@ -7,7 +8,15 @@ from server_app.repositories.intake_read_indexes import received_source
 from server_app.repositories.person_names import person_options
 from server_app.runtime_logging import log_stage
 
-from .application_projection import encode_items, encode_rows
+from .application_projection import (
+    ProjectionPurpose,
+    application_json,
+    encode_items,
+    encode_rows,
+    project_options,
+    project_predicate,
+    project_sort_values,
+)
 from .dates import sql_valid_date
 
 FIELDS = {
@@ -31,25 +40,33 @@ WITH application_rows AS (
  FROM application_rows WHERE code IS NOT NULL AND code!='' GROUP BY code
 )
 """
+_SORT_PROJECTS = """
+WITH applications AS MATERIALIZED (
+    SELECT CAST(key AS TEXT) code, value sort_value FROM json_each(?)
+)
+"""
 _ACTUAL_DAY = "trim(json_extract(r.value,'$.actualReceiptDate'))"
 _VALID_RECEIPT = sql_valid_date(_ACTUAL_DAY)
 _VALID_ORIGINAL = sql_valid_date("trim(b.intake_date)")
 
 
-def _date_source(table, receipts):
+def _date_source(table, receipts, base=APPLICATIONS_BASE):
+    # Extract the date text once per delivery. The group decides whether the
+    # planned date is eligible, even if the actual date is earlier. Consumers
+    # test membership or count distinct batch ids, and sort by the explicit max.
     return (
-        APPLICATIONS_BASE
-        + f""", batch_actual_dates AS MATERIALIZED (
-        SELECT b.id,b.intake_date,
-            (SELECT json_group_array(value) FROM (
-               SELECT DISTINCT {_ACTUAL_DAY} value
-               FROM json_each({receipts}) r WHERE {_VALID_RECEIPT} ORDER BY value
-            )) actual_dates
-        FROM {table} WHERE b.status='received'
+        base
+        + f""", expanded AS MATERIALIZED (
+        SELECT b.id,trim(b.intake_date) original, {_ACTUAL_DAY} actual_day
+        FROM {table} LEFT JOIN json_each({receipts}) r WHERE b.status='received'
+    ), clean AS MATERIALIZED (
+        SELECT id,original,CASE WHEN {sql_valid_date("actual_day")} THEN actual_day END actual
+        FROM expanded
     ), reception_dates AS MATERIALIZED (
-        SELECT b.id, CASE WHEN json_array_length(b.actual_dates)>0 THEN b.actual_dates
-            WHEN {_VALID_ORIGINAL} THEN json_array(trim(b.intake_date)) ELSE '[]' END dates
-        FROM batch_actual_dates b
+        SELECT id,coalesce(max(actual),CASE WHEN {sql_valid_date("original")} THEN original END) latest,
+               CASE WHEN max(actual) IS NOT NULL THEN json_group_array(actual) FILTER (WHERE actual IS NOT NULL)
+               WHEN {sql_valid_date("original")} THEN json_array(original) ELSE '[]' END dates
+        FROM clean GROUP BY id
     )"""
     )
 
@@ -59,11 +76,10 @@ APPLICATION_JOIN = " LEFT JOIN applications a ON a.code=upper(trim(b.iacuc))"
 JOIN = " FROM intake_batches b" + APPLICATION_JOIN + " JOIN reception_dates d ON d.id=b.id"
 
 
-def query_source(conn, *, dates, projects=True):
-    base = APPLICATIONS_BASE
+def query_source(conn, *, dates, projects=True, base=APPLICATIONS_BASE):
     if dates:
         table, fields = received_source(conn)
-        base = _date_source(table, f"{fields},'$[0]'")
+        base = _date_source(table, f"{fields},'$[0]'", base)
     join = " FROM intake_batches b" + (APPLICATION_JOIN if projects else "")
     if dates:
         join += " JOIN reception_dates d ON d.id=b.id"
@@ -74,17 +90,25 @@ def project_filters(filters):
     return any(filters.get(key) for key in ("pi", "owner", "projectMatched"))
 
 
-def context(conn):
+def context(conn, *, purpose: ProjectionPurpose = "selected"):
     # Keep the same import order/version, without decoding the full application
     # objects on each snapshot read. Legacy file-backed indexes retain their path.
-    rows = reception_rows(conn)
-    if rows:
-        content, version = encode_rows(tuple(row["fields"] for row in rows))
-        index = {"updatedAt": max(row["imported_at"] for row in rows), "source": "database"}
-    else:
-        index = read_iacuc_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
-        content, version = encode_items(index.get("items", []))
-    return {"json": content, "version": version, "updatedAt": index.get("updatedAt"), "source": index.get("source")}
+    with log_stage("reception_read", "applications", component="reception", slow_only=purpose != "list"):
+        rows = reception_rows(conn)
+        if rows:
+            content, version, lookup = encode_rows(tuple(row["fields"] for row in rows), purpose=purpose)
+            index = {"updatedAt": max(row["imported_at"] for row in rows), "source": "database"}
+        else:
+            index = read_iacuc_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
+            content, version = encode_items(index.get("items", []))
+            lookup = None
+        return {
+            "json": content,
+            "lookup": lookup,
+            "version": version,
+            "updatedAt": index.get("updatedAt"),
+            "source": index.get("source"),
+        }
 
 
 def clause(filters, *, exclude="", conn=None):
@@ -124,63 +148,111 @@ def clause(filters, *, exclude="", conn=None):
     return " AND ".join(parts), values
 
 
+_PROJECT_COLUMNS = frozenset(("pi", "owner", "projectMatched"))
+
+
+def _where(conn, filters, lookup, exclude=""):
+    if lookup is None:
+        return clause(filters, exclude=exclude, conn=conn)
+    ordinary = {key: value for key, value in filters.items() if key not in _PROJECT_COLUMNS}
+    where, values = clause(ordinary, exclude=exclude, conn=conn)
+    predicate, extra = project_predicate(lookup, filters, exclude)
+    if predicate:
+        where += " AND " + predicate
+        values.extend(extra)
+    return where, values
+
+
+def _with_project(row, lookup):
+    item = dict(row)
+    item["application"] = application_json(lookup.get(item.pop("code")))
+    return item
+
+
 def page(conn, source, params):
     filters = params["columnFilters"]
-    where, values = clause(filters, conn=conn)
-    base, join = query_source(conn, dates=bool(filters.get("receiptDate")), projects=project_filters(filters))
-    with log_stage("reception_read", "count", component="reception"):
-        count = conn.execute(base + "SELECT count(*)" + join + " WHERE " + where, [source["json"], *values]).fetchone()[
-            0
-        ]
+    lookup = source.get("lookup")
+    where, values = _where(conn, filters, lookup)
+    joined_filter = lookup is None and project_filters(filters)
+    together = bool(filters.get("receiptDate")) or project_filters(filters)
+    if not together:
+        with log_stage("reception_read", "count", component="reception"):
+            count = conn.execute("SELECT count(*) FROM intake_batches b WHERE " + where, values).fetchone()[0]
     order = FIELDS.get(params["sortKey"], "b.intake_date")
     if params["sortKey"] == "receiptDate":
-        # Each batch's canonical dates are already distinct and sorted.
-        order = "json_extract(d.dates,'$[#-1]')"
+        order = "d.latest"
     direction = "ASC" if params["sortDir"] == "asc" else "DESC"
-    projection = ",".join(f"'{key}',{expr}" for key, expr in FIELDS.items())
+    projection = ",".join(f"'{key}',{expr}" for key, expr in FIELDS.items() if key not in _PROJECT_COLUMNS)
     extra = ",".join(
         f"'{key}',json_extract(b.payload,'$.{key}')"
         for key in ("strainRaw", "strainStandard", "specification", "receipts", "species", "intakeDate")
     )
-    by_project = project_filters(filters) or params["sortKey"] in ("pi", "owner", "projectMatched")
+    by_project = joined_filter or params["sortKey"] in _PROJECT_COLUMNS
+    base = APPLICATIONS_BASE
+    data = source["json"] if lookup is None else "[]"
+    if by_project and lookup is not None:
+        base = _SORT_PROJECTS
+        data = project_sort_values(lookup, params["sortKey"])
+        order = "coalesce(a.sort_value,'false')" if params["sortKey"] == "projectMatched" else "a.sort_value"
     # Default order only needs the latest valid delivery per batch. An earlier
     # actual date still takes precedence over a later planned intake date.
-    if params["sortKey"] == "receiptDate" and not any(filters.values()):
-        base = APPLICATIONS_BASE
+    if params["sortKey"] == "receiptDate" and not filters.get("receiptDate"):
         table, fields = received_source(conn)
+        if by_project:
+            table += APPLICATION_JOIN
         candidates = f"""SELECT b.id,coalesce(
             (SELECT max({_ACTUAL_DAY}) FROM json_each({fields},'$[0]') r WHERE {_VALID_RECEIPT}),
             CASE WHEN {_VALID_ORIGINAL} THEN trim(b.intake_date) END
-        ) sort_value FROM {table} WHERE b.status='received'"""
+        ) sort_value FROM {table} WHERE {where}"""
     else:
-        base, join = query_source(
-            conn, dates=params["sortKey"] == "receiptDate" or bool(filters.get("receiptDate")), projects=by_project
-        )
+        base, join = query_source(conn, dates=bool(filters.get("receiptDate")), projects=by_project, base=base)
         candidates = f"SELECT b.id,{order} sort_value" + join + " WHERE " + where
     # Filter and sort globally; only construct summaries for the actual page.
+    project = "upper(trim(b.iacuc)) AS code" if lookup is not None else "a.application"
+    expand = "" if lookup is not None else APPLICATION_JOIN
+    # A date or project filter can make the count as expensive as the page.
+    # Read the matching set once and retain its total even past the last page.
+    if together:
+        base += f", matching AS MATERIALIZED ({candidates})"
+        candidates = "SELECT id, sort_value FROM matching"
+        total = ", totals.n total"
+        selected = "(SELECT count(*) n FROM matching) totals LEFT JOIN selected s ON true LEFT JOIN"
+    else:
+        total = ""
+        selected = "selected s CROSS JOIN"
     sql = (
         base
         + f""", selected AS MATERIALIZED (
         {candidates} ORDER BY sort_value {direction}, 1 ASC LIMIT ? OFFSET ?
     )
-    SELECT b.id,b.updated_at,a.application,json_object({projection},{extra}) summary
-    FROM selected s CROSS JOIN intake_batches b ON b.id=s.id {APPLICATION_JOIN}
+    SELECT b.id,b.updated_at,{project},json_object({projection},{extra}) summary{total}
+    FROM {selected} intake_batches b ON b.id=s.id {expand}
     ORDER BY s.sort_value {direction},s.id ASC"""
     )
     with log_stage("reception_read", "page", component="reception"):
-        rows = conn.execute(sql, [source["json"], *values, params["limit"], params["offset"]]).fetchall()
+        rows = conn.execute(sql, [data, *values, params["limit"], params["offset"]]).fetchall()
+        if together:
+            count = rows[0]["total"]
+            rows = [row for row in rows if row["id"] is not None]
+        if lookup is not None:
+            rows = [_with_project(row, lookup) for row in rows]
     return rows, count
 
 
 def filter_options(conn, column, filters):
-    where, values = clause(filters, exclude=column, conn=conn)
-    projects = column in ("pi", "owner", "projectMatched") or project_filters(filters)
-    applications = context(conn)["json"] if projects else "[]"
+    projects = column in _PROJECT_COLUMNS or project_filters(filters)
+    source = context(conn, purpose="options") if projects else {}
+    lookup = source.get("lookup")
+    where, values = _where(conn, filters, lookup, exclude=column)
+    applications = source["json"] if projects and lookup is None else "[]"
     base, join = query_source(
         conn,
         dates=column == "receiptDate" or bool(filters.get("receiptDate")),
-        projects=projects,
+        projects=projects and lookup is None,
     )
+    if column in _PROJECT_COLUMNS and lookup is not None:
+        sql = base + "SELECT upper(trim(b.iacuc)),count(*)" + join + f" WHERE {where} GROUP BY 1"
+        return project_options(lookup, column, conn.execute(sql, ["[]", *values]))
     if column == "receiptDate":
         sql = base + "SELECT r.value value,count(DISTINCT b.id) count" + join
         sql += " LEFT JOIN json_each(d.dates) r"
@@ -200,8 +272,13 @@ def filter_options(conn, column, filters):
     return person_options({"personFilterMode": "individual"}, column, items)
 
 
+@measure_stage("reception_read.selected")
 def selected(conn, source, ids):
+    where = " WHERE b.status='received' AND b.id IN (" + ",".join("?" for _ in ids) + ")"
+    lookup = source.get("lookup")
+    if lookup is not None:
+        sql = "SELECT b.id,b.updated_at,b.payload,upper(trim(b.iacuc)) AS code FROM intake_batches b"
+        return [_with_project(row, lookup) for row in conn.execute(sql + where, ids)]
     base, join = query_source(conn, dates=False)
     sql = base + "SELECT b.id,b.updated_at,b.payload,a.application" + join
-    sql += " WHERE b.status='received' AND b.id IN (" + ",".join("?" for _ in ids) + ")"
-    return conn.execute(sql, [source["json"], *ids]).fetchall()
+    return conn.execute(sql + where, [source["json"], *ids]).fetchall()

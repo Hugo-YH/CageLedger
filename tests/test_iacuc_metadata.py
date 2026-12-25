@@ -9,12 +9,16 @@ from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache
 from server_app.domains.iacuc.metadata import read_index_status
+from server_app.performance import request_stages, request_timings
 from server_app.repositories.application_context import applications_for_iacucs
 from server_app.repositories.application_index import APPLICATION_DDL, APPLICATION_INDEX
 from server_app.repositories.iacuc import (
     IACUC_INDEX_CACHE_KEYS,
+    filter_iacuc_index,
+    lookup_iacuc_principals,
     read_iacuc_expiry_index,
     read_iacuc_index,
+    read_iacuc_principals,
     replace_experiment_applications,
 )
 from server_app.web import iacuc
@@ -152,6 +156,115 @@ class IacucMetadataTests(unittest.TestCase):
         self.assertEqual(self.search("q=Z&limit=1")["count"], 5)
         self.assertEqual(self.search("q=1&limit=1")["items"][0]["iacuc"], "AZ1")
 
+    def test_ranked_page_matches_python_on_prefix_substring_empty_and_mixed_case_ties(self):
+        self.conn.execute(APPLICATION_DDL)
+        codes = ["AZ1", "z1_Z", "Z1-09", "Z1-X", "z1-x", "z10", "AZ1-X", "Z1", "z1", "Z10A", "Z1_A", "Z9"]
+        rows = [{"iacuc": code, "project": str(i), "owner": ["A", i]} for i, code in enumerate(codes)]
+        self.conn.executemany(
+            "INSERT INTO experiment_applications VALUES (?,?)",
+            [(json.dumps(row), f"{i:04d}") for i, row in enumerate(rows)],
+        )
+        self.conn.commit()
+        full = read_iacuc_index(self.conn, self.data, self.legacy)
+        with patch("server_app.repositories.iacuc._load_iacuc_index", side_effect=AssertionError("full load")):
+            for q in ("z1", "1", "z1-", "_", "%", "1-x", "absent", ""):
+                for size in (1, 3, 11, 80):
+                    with self.subTest(q=q, size=size):
+                        expected = filter_iacuc_index(full, q, size)
+                        expected["items"] = [
+                            {key: row.get(key) for key in iacuc.IACUC_INDEX_CLIENT_KEYS} for row in expected["items"]
+                        ]
+                        self.assertEqual(self.search(f"q={q}&limit={size}"), expected)
+
+    def test_last_page_is_immutable_checked_for_limit_and_bypassed_inside_transactions(self):
+        self.conn.execute(APPLICATION_DDL)
+        self.conn.executemany(
+            "INSERT INTO experiment_applications VALUES (?, 'same')",
+            [(json.dumps({"iacuc": code, "owner": ["A"]}),) for code in ("Z1", "Z2", "Z3")],
+        )
+        self.conn.commit()
+        page = self.search("q=z&limit=2")
+        page["items"][0]["owner"].append("mutated")
+        with (
+            request_stages(),
+            patch("server_app.repositories.iacuc.ranked_matches", side_effect=AssertionError("repeat SQL")),
+        ):
+            self.assertEqual(self.search("q=Z&limit=2")["items"][0]["owner"], ["A"])
+            self.assertEqual(request_timings()["cacheHits"], 1)
+            self.assertIn("iacuc_index.page", request_timings()["stageMs"])
+        with request_stages():
+            self.assertEqual(len(self.search("q=Z&limit=3")["items"]), 3)
+            self.assertEqual(request_timings()["cacheHits"], 0)
+        with request_stages():
+            self.assertEqual(len(self.search("q=Z1&limit=3")["items"]), 1)
+            self.assertEqual(request_timings()["cacheHits"], 0)
+        self.assertEqual(len(self.search("q=Z&limit=3")["items"]), 3)
+        self.conn.execute("DELETE FROM experiment_applications WHERE rowid=1")
+        self.assertEqual(self.search("q=Z&limit=3")["count"], 2)
+        self.conn.rollback()
+        self.assertEqual(self.search("q=Z&limit=3")["count"], 3)
+
+    def test_repeated_field_in_ranked_page_uses_the_final_imported_value(self):
+        self.conn.execute(APPLICATION_DDL)
+        self.conn.execute("""INSERT INTO experiment_applications VALUES ('{"iacuc":"Z1","pi":"A","pi":"B"}','now')""")
+        self.conn.commit()
+        self.assertEqual(self.search("q=z&limit=2")["items"][0]["pi"], "B")
+        with request_stages():
+            self.assertEqual(self.search("q=z&limit=2")["items"][0]["pi"], "B")
+            self.assertIn("iacuc_index.filter", request_timings()["stageMs"])
+
+    def test_principals_keep_exact_python_matches_order_caps_and_global_stamp_without_full_load(self):
+        self.conn.execute("ALTER TABLE experiment_applications ADD COLUMN iacuc TEXT DEFAULT 'ignored'")
+        self.conn.execute(APPLICATION_DDL)
+        raw = [
+            '{"iacuc":"z1","pi":"first"}',
+            '{"iacuc":"Z1（历史）","pi":"annotated"}',
+            '{"iacuc":"old","iacuc":"Z1","pi":"old","pi":"last"}',
+            '{"iacuc":" Z1 ","pi":"spaced"}'.encode("utf-16"),
+            '{"iacuc":"zß","pi":"unicode"}',
+            '{"iacuc":null,"pi":"missing"}',
+            '{"iacuc":23,"pi":"numeric"}',
+            *[json.dumps({"iacuc": "Z1", "pi": n}) for n in range(85)],
+            '{"iacuc":"AZ1","pi":"unrelated","notes":"skip large payload"}',
+        ]
+        self.conn.executemany(
+            "INSERT INTO experiment_applications(payload,imported_at) VALUES (?,?)",
+            [(record, f"{idx:04d}") for idx, record in enumerate(raw)],
+        )
+        self.conn.commit()
+        codes = [" z1", "Z1", "ZSS", "none", "23"]
+        expected = lookup_iacuc_principals(read_iacuc_index(self.conn, self.data, self.legacy), codes)
+        self.assertEqual(expected["counts"], {"Z1": 88, "ZSS": 1, "NONE": 0, "23": 1})
+        self.assertEqual(len(expected["items"]), 82)
+        with patch("server_app.repositories.iacuc._load_iacuc_index", side_effect=AssertionError("full load")):
+            self.assertEqual(read_iacuc_principals(self.conn, self.data, self.legacy, codes), expected)
+            self.conn.execute("UPDATE experiment_applications SET imported_at='new' WHERE rowid=?", (len(raw),))
+            self.assertEqual(
+                read_iacuc_principals(self.conn, self.data, self.legacy, ["absent"]),
+                {"counts": {"ABSENT": 0}, "items": [], "updatedAt": "new"},
+            )
+            self.conn.execute("DELETE FROM experiment_applications WHERE rowid=1")
+            changed = read_iacuc_principals(self.conn, self.data, self.legacy, codes)
+            self.assertEqual(changed["items"][0]["pi"], "last")
+            self.conn.rollback()
+            self.assertEqual(read_iacuc_principals(self.conn, self.data, self.legacy, codes), expected)
+
+    def test_indexed_principals_use_legacy_file_only_for_empty_database(self):
+        self.conn.execute(APPLICATION_DDL)
+        self.legacy.write_text('[{"iacuc":"Z1","pi":"legacy"}]', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            read_iacuc_principals(self.conn, self.data, self.legacy, ["Z1"] * 201)
+        self.assertEqual(
+            read_iacuc_principals(self.conn, self.data, self.legacy, ["z1"])["items"],
+            [{"iacuc": "Z1", "pi": "legacy"}],
+        )
+        self.conn.execute("""INSERT INTO experiment_applications VALUES ('{"iacuc":"Z2"}','today')""")
+        self.conn.commit()
+        self.assertEqual(
+            read_iacuc_principals(self.conn, self.data, self.legacy, ["Z1"]),
+            {"counts": {"Z1": 0}, "items": [], "updatedAt": "today"},
+        )
+
     def test_annotated_candidates_only_decode_full_payload_on_a_match(self):
         self.conn.execute(APPLICATION_DDL)
         rows = [
@@ -206,6 +319,7 @@ class IacucMetadataTests(unittest.TestCase):
             expiry = read_iacuc_expiry_index(self.conn, self.data, self.legacy)
             self.assertEqual(expiry["items"], [{"iacuc": "Z1", "projectEndDate": date}])
             self.assertEqual(self.search("q=Z1&limit=1")["items"][0]["project"], source["project"])
+            self.assertEqual(self.search("q=Z1&limit=1")["items"][0]["projectEndDate"], date)
 
     def test_search_preserves_file_fallback_precedence_and_full_records(self):
         self.legacy.write_text(json.dumps([{"iacuc": "Z1", "notes": "legacy"}]), encoding="utf-8")

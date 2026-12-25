@@ -71,7 +71,7 @@ def matches(row, filters):
 class Sheet:
     """One row per saved sheet; daily entries are references to the original snapshot."""
 
-    __slots__ = ("animals", "cages", "days", "issues", "month", "place", "row")
+    __slots__ = ("active", "animals", "cages", "days", "issues", "month", "place", "row")
 
     def __init__(self, row, place, dates):
         self.row = row
@@ -79,6 +79,7 @@ class Sheet:
         self.month = row["month"]
         indexed = {item["date"]: item for item in row["days"]}
         self.days = tuple(indexed.get(day, {}) for day in dates)
+        self.active = any(_present(item) for item in self.days)
         self.issues = list(row.get("issues") or [])
         # A partial month is cut off today, never at a scheduled future entry.
         source = self.days[-1] if any(day > dates[-1] for day in indexed) else row
@@ -141,6 +142,15 @@ def _day_record(group, entry, weekly):
     return {**base, "date": day, "dateType": label, **totals, "status": "；".join(missing)}
 
 
+def _entry(blocks, index):
+    for entries, groups in blocks:
+        day, group = divmod(index, len(groups))
+        if day < len(entries):
+            return groups[group], entries[day]
+        index -= len(entries) * len(groups)
+    raise IndexError(index)
+
+
 class DailyRows(Sequence):
     """Slice by date and project without building a year of expanded dictionaries."""
 
@@ -177,13 +187,30 @@ class DailyRows(Sequence):
         if isinstance(key, slice):
             return [self[index] for index in range(*key.indices(self.count))]
         index = key + self.count if key < 0 else key
-        if 0 <= index < self.count:
-            for entries, groups in self.blocks:
-                day, group = divmod(index, len(groups))
-                if day < len(entries):
-                    return _day_record(groups[group], entries[day], self.weekly)
-                index -= len(entries) * len(groups)
-        raise IndexError(key)
+        if not 0 <= index < self.count:
+            raise IndexError(key)
+        return _day_record(*_entry(self.blocks, index), self.weekly)
+
+    def plan(self, positions):
+        """Persist group membership, not a calendar multiplied by all sheets."""
+        return self.weekly, [
+            (entries, [[positions[id(sheet.row)] for sheet in sheets] for _, sheets in buckets])
+            for entries, buckets in self.blocks
+        ]
+
+    @staticmethod
+    def read_page(plan, start, stop, load):
+        weekly, blocks = plan
+        groups = {}
+        records = []
+        for index in range(start, stop):
+            positions, entry = _entry(blocks, index)
+            # The same group may appear on multiple dates within the page.
+            key = tuple(positions)
+            if key not in groups:
+                groups[key] = _group([load(position) for position in positions])
+            records.append(_day_record(groups[key], entry, weekly))
+        return records
 
 
 def _present(item):
@@ -206,7 +233,7 @@ def operations(sheets, calendars):
                 gaps.add(day)
             else:
                 totals[day] += item["cages"]
-        if any(_present(item) for item in sheet.days):
+        if sheet.active:
             active.append(sheet)
         if sheet.month == end:
             closing.append(sheet)

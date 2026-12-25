@@ -4,12 +4,15 @@ from contextlib import closing
 
 from server_app.db import ObservedConnection
 from server_app.performance import (
+    SPARSE_STAGE_NAMES,
     performance_snapshot,
     record_cache,
     record_database_operation,
     record_request,
     record_stage,
     request_observability,
+    request_stages,
+    request_timings,
     reset_performance_metrics,
 )
 from server_app.repositories.application_context import applications_for_iacucs
@@ -93,6 +96,32 @@ class PerformanceMetricsTests(unittest.TestCase):
                 "maxMs": 2.0,
             },
         )
+
+    def test_page_and_image_stages_are_sparse_and_reject_dynamic_suffixes(self):
+        names = {
+            "iacuc_index.page",
+            "husbandry.page",
+            "intake_upload.read",
+            "intake_upload.verify",
+            "intake_list.quarantine",
+            "reception_read.registration_detail",
+            "reception_read.selected",
+            "reception_read.preview",
+            "intake_list.projects",
+        }
+        self.assertTrue(names <= SPARSE_STAGE_NAMES)
+        with request_stages():
+            for name in names:
+                record_stage(name, 1.25)
+                record_stage(name, 2.25)
+                record_stage(f"{name}.private", 999)
+            self.assertEqual(request_timings(), {"stageMs": dict.fromkeys(names, 3.5)})
+        self.assertEqual(request_timings(), {})
+        stages = performance_snapshot()["stages"]
+        self.assertEqual(set(stages), names)
+        for stage in stages.values():
+            self.assertEqual(stage["operations"], 2)
+            self.assertEqual(stage["sampleCount"], 2)
 
     def test_fetchall_iteration_and_explicit_cursor_report_rows_separately(self):
         with closing(sqlite3.connect(":memory:", factory=ObservedConnection)) as conn:

@@ -150,6 +150,16 @@ test("administrator can inspect and refresh process metrics", async ({ page }, i
 });
 
 test("stage diagnostics rank slow work, page on both layouts and hide unknown keys", async ({ page }) => {
+  const added = {
+    "iacuc_index.page": "伦理 · 检索结果分页",
+    "intake_list.quarantine": "预约列表 · 关联检疫批次",
+    "intake_upload.read": "预约图片 · 读取暂存原图",
+    "intake_upload.verify": "预约图片 · 核对原图摘要",
+    "husbandry.page": "饲养 · 报表分页",
+    "reception_read.registration_detail": "接收管理 · 登记详情",
+    "reception_read.selected": "接收管理 · 所选批次",
+    "reception_read.preview": "接收管理 · 导出预览",
+  };
   const keys = [
     "cache.wait",
     "quantity_read.locks",
@@ -159,8 +169,10 @@ test("stage diagnostics rank slow work, page on both layouts and hide unknown ke
     "intake_recognition.model",
     "intake_filter.cards",
     "reception_read.page",
+    "intake_list.projects",
     "husbandry.check",
     "husbandry.report",
+    ...Object.keys(added),
     "document.send",
     "infrastructure.staff",
     "untrusted-user-value",
@@ -181,14 +193,21 @@ test("stage diagnostics rank slow work, page on both layouts and hide unknown ke
   const table = page.locator(".mobile-stages-table");
   await expect(table.locator("tbody > tr").first()).toContainText("设施 · 人员回填");
   await expect(table.locator("tbody > tr").nth(1)).toContainText("下载 · 发送正文");
+  for (const label of Object.values(added)) await expect(table).toContainText(label);
   await expect(table).not.toContainText("untrusted-user-value");
   await expect(table).not.toContainText("缓存构建等待");
-  await page.locator(".mobile-stages-table + .ant-pagination .ant-pagination-next button").click();
+  const next = page.locator(".mobile-stages-table + .ant-pagination .ant-pagination-next button");
+  await next.click();
+  await expect(table).toContainText("预约统计 · 匹配项目");
+  await next.click();
   await expect(table).toContainText("缓存构建等待");
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobile = page.locator(".mobile-stages-table + .mobile-pager");
-  await mobile.getByRole("button", { name: "上一页" }).click();
+  const back = page.locator(".mobile-stages-table + .mobile-pager").getByRole("button", { name: "上一页" });
+  await back.click();
+  await expect(table).toContainText("预约统计 · 匹配项目");
+  await back.click();
   await expect(table).toContainText("设施 · 人员回填");
+  for (const label of Object.values(added)) await expect(table).toContainText(label);
   await expect(table).not.toContainText("untrusted-user-value");
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   keys.length = 0;

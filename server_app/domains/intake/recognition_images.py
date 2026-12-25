@@ -7,6 +7,7 @@ import os
 import re
 import warnings
 from dataclasses import dataclass
+from functools import cached_property
 from io import BytesIO
 from urllib.parse import quote
 from uuid import uuid4
@@ -28,6 +29,12 @@ class RecognitionImage:
     name: str
     mime: str
     body: bytes
+
+    @cached_property
+    def sha256(self):
+        # Bound to this immutable body only. Every disk read creates a new
+        # instance and verifies it before recognition or the SQLite write.
+        return hashlib.sha256(self.body).hexdigest()
 
     @property
     def data_url(self):
@@ -86,9 +93,12 @@ def validate_image(name, content, mime=None):
         Image.DecompressionBombWarning,
     ) as exc:
         raise ValueError("预约图片损坏或无法读取") from exc
+    return RecognitionImage(image_name(name), mime, content)
+
+
+def image_name(name):
     name = str(name or "预约图片").replace("\\", "/").rsplit("/", 1)[-1]
-    name = "".join(char for char in name if char.isprintable())[:160].strip() or "预约图片"
-    return RecognitionImage(name, mime, content)
+    return "".join(char for char in name if char.isprintable())[:160].strip() or "预约图片"
 
 
 class ImageWriteSession:
@@ -111,7 +121,7 @@ class ImageWriteSession:
     def prepare(self, images):
         """Write/fsync owned originals before SQLite's write lock; __exit__ removes unused files."""
         for image in images:
-            key = (hashlib.sha256(image.body).hexdigest(), image.name)
+            key = (image.sha256, image.name)
             if key in self.prepared:
                 continue
             identity = uuid4().hex
@@ -130,7 +140,7 @@ class ImageWriteSession:
         identities = {(item.get("sha256"), item.get("name")) for item in result}
         added = []
         for image in images:
-            digest = hashlib.sha256(image.body).hexdigest()
+            digest = image.sha256
             if any(key[0] == digest for key in identities) if by_content else (digest, image.name) in identities:
                 continue
             if len(result) >= 20:

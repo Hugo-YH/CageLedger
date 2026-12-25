@@ -6,8 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from server_app import db
+from server_app.cache import invalidate_data_cache_prefixes
 from server_app.domains.administration.auth import hash_token, session_account, user_from_token
 from server_app.performance import request_stages, request_timings
+from server_app.web.handler_support import HandlerSupportMixin
 from server_app.web.server import BoundedThreadingHTTPServer, list_database
 
 
@@ -65,6 +67,50 @@ class AccountConnectionTests(unittest.TestCase):
         server.server_close()
         with self.assertRaises(sqlite3.ProgrammingError):
             first.execute("SELECT 1")
+
+    def test_reused_intake_list_rechecks_session_and_refreshes_quarantine_on_a_summary_hit(self):
+        class Handler(HandlerSupportMixin):
+            path = "/api/intake-batches?view=summary"
+
+            def list_filters(self):
+                return {"limit": 20, "offset": 0}
+
+            def session_token(self):
+                return "a"
+
+            def send_json(self, response, status=200):
+                self.result, self.status = response, status
+
+        self.addCleanup(invalidate_data_cache_prefixes, "intake_batches::")
+        handler = Handler()
+        handler.server = BoundedThreadingHTTPServer(("127.0.0.1", 0), object)
+        self.addCleanup(handler.server.server_close)
+        with db.connect_db() as writer:
+            writer.executescript("""
+                CREATE TABLE intake_batches (id, batch_no, intake_date, updated_at, payload);
+                INSERT INTO intake_batches VALUES ('i','1','2026-11-01','v1','{"id":"i","status":"received"}');
+                CREATE TABLE quarantine_batches (id, payload, updated_at);
+            """)
+        with request_stages():
+            handler.send_entity_list("intake_batches")
+            self.assertEqual(handler.result["items"][0]["quarantineStatus"], "待检疫")
+            self.assertIn("database.connect", request_timings()["stageMs"])
+        with db.connect_db() as writer:
+            writer.execute("""INSERT INTO quarantine_batches VALUES
+                ('q','{"id":"q","name":"Q","sources":[{"intakeId":"i"}]}','v2')""")
+        with request_stages():
+            handler.send_entity_list("intake_batches")
+            self.assertEqual(handler.result["items"][0]["quarantineStatus"], "检疫中")
+            self.assertNotIn("database.connect", request_timings()["stageMs"])
+            self.assertIn("intake_list.quarantine", request_timings()["stageMs"])
+            self.assertGreater(request_timings()["cacheHits"], 0)
+        with db.connect_db() as writer:
+            writer.execute("DELETE FROM sessions WHERE user_id='a'")
+        with request_stages():
+            handler.send_entity_list("intake_batches")
+            self.assertEqual(handler.status, 401)
+            self.assertNotIn("items", handler.result)
+            self.assertNotIn("intake_list.quarantine", request_timings().get("stageMs", {}))
 
     def test_overlapping_list_requests_use_distinct_handles_and_discard_errors(self):
         owner = db.ListReadConnections()

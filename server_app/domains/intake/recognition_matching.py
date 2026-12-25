@@ -146,14 +146,12 @@ def text_facts(raw):
 
 def source_issues(incoming, images):
     """Recompute source comparisons; don't use Chinese warning text as a protocol."""
-    import hashlib
-
     from .recognition_pipeline import prepare_image_sources
     from .recognition_quantity import calculate_purchase_quantity
 
     evidence = incoming.get("recognition") or {}
     issues = []
-    actual = [hashlib.sha256(image.body).hexdigest() for image in images]
+    actual = [image.sha256 for image in images]
     inputs = [entry["sha256"] for entry in evidence.get("inputImages", [])]
     if actual and actual != inputs:
         issues.append(

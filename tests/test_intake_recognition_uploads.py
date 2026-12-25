@@ -14,6 +14,7 @@ from PIL import Image
 from server_app.domains.intake import recognition_uploads as uploads
 from server_app.domains.intake.recognition_uploads import RecognitionBusy, RecognitionUploads, UploadExpired
 from server_app.domains.state import intake_commands
+from server_app.performance import request_stages, request_timings
 from server_app.web import intake_ai
 from tests import test_intake_recognition_images as image_fixtures
 from tests.test_intake_recognition_images import ACTOR, batch, image_input, sample_result
@@ -38,8 +39,15 @@ class RecognitionUploadTests(unittest.TestCase):
         a, b = original("../红色.png"), original("蓝色.png", "blue")
         receipts = self.store.add(ACTOR["id"], [a, b])
         refs = [reference(item) for item in receipts]
-        with patch.object(uploads, "validate_image", side_effect=AssertionError("already validated")):
+        with (
+            request_stages(),
+            patch.object(uploads, "validate_image", side_effect=AssertionError("already validated")),
+        ):
             decoded = self.store.resolve(ACTOR["id"], refs[::-1])
+            stages = request_timings()["stageMs"]
+            self.assertIn("intake_upload.read", stages)
+            self.assertIn("intake_upload.verify", stages)
+            self.assertNotIn("intake_upload.validate", stages)
         self.assertEqual([(item.name, item.body) for item in decoded], [(b[0], b[1]), ("红色.png", a[1])])
         self.assertEqual(receipts[0]["sha256"], hashlib.sha256(a[1]).hexdigest())
         with self.assertRaisesRegex(ValueError, "当前账号"):
@@ -118,6 +126,78 @@ class RecognitionUploadTests(unittest.TestCase):
             closing.result(timeout=3)
         self.assertEqual(store.records, {})
         self.assertIsNone(store.directory)
+
+    def test_identical_inputs_share_decoding_but_keep_separate_names_files_and_full_quota(self):
+        store = RecognitionUploads(max_files=2)
+        self.addCleanup(store.close)
+        first = original("a.png")
+        second = ("../b.jpg", bytes(bytearray(first[1])))
+        with patch.object(uploads, "validate_image", wraps=uploads.validate_image) as decode:
+            receipts = store.add("A", [first, second])
+            self.assertEqual(decode.call_count, 1)
+        self.assertEqual([(r["name"], r["mime"]) for r in receipts], [("a.png", "image/png"), ("b.jpg", "image/png")])
+        self.assertNotEqual(receipts[0]["uploadId"], receipts[1]["uploadId"])
+        self.assertEqual(len(list(Path(store.directory.name).iterdir())), 2)
+        with self.assertRaises(RecognitionBusy):
+            store.add("B", [first])
+        with self.assertRaises(ValueError):
+            self.store.add("A", [first, ("bad.png", bytearray(first[1]))])
+
+    def test_slow_original_read_does_not_block_other_accounts_or_allow_reclamation(self):
+        store = RecognitionUploads(max_files=3, ttl=30, clock=lambda: self.now)
+        self.addCleanup(store.close)
+        first = store.add("A", [original()])[0]
+        second = store.add("B", [original("other.png", "blue")])[0]
+        path = store.records[first["uploadId"]].path
+        reading, resume = Event(), Event()
+        actual_open = Path.open
+
+        def delayed(candidate, mode, *args, **kwargs):
+            if candidate == path and mode == "rb":
+                reading.set()
+                self.assertTrue(resume.wait(10))
+            return actual_open(candidate, mode, *args, **kwargs)
+
+        with ThreadPoolExecutor(max_workers=4) as pool, patch.object(Path, "open", delayed):
+            inflight = pool.submit(store.resolve, "A", [reference(first)])
+            try:
+                self.assertTrue(reading.wait(5))
+                other = pool.submit(store.resolve, "B", [reference(second)])
+                self.assertEqual(other.result(timeout=2)[0].name, "other.png")
+                store.mark_saved("A", [reference(first)])
+                added = pool.submit(store.add, "C", [original("new.png")])
+                self.assertEqual(added.result(timeout=2)[0]["name"], "new.png")
+                self.assertTrue(path.exists())
+                with self.assertRaises(RecognitionBusy):
+                    store.add("D", [original()])
+                self.now += 31
+                with self.assertRaises(UploadExpired):
+                    store.resolve("A", [reference(first)])
+                closing = pool.submit(store.close)
+                self.assertTrue(path.is_file())
+                self.assertFalse(closing.done())
+            finally:
+                resume.set()
+            self.assertEqual(inflight.result(timeout=3)[0].body, original()[1])
+            closing.result(timeout=3)
+        self.assertFalse(path.exists())
+        self.assertFalse(store._readers)
+
+    def test_invalid_batch_never_reads_any_file_and_io_errors_release_readers(self):
+        a = self.store.add("A", [original()])[0]
+        b = self.store.add("B", [original()])[0]
+        with patch.object(Path, "open", side_effect=AssertionError("read before authorization")):
+            with self.assertRaisesRegex(ValueError, "当前账号"):
+                self.store.resolve("A", [reference(a), reference(b)])
+        path = self.store.records[a["uploadId"]].path
+        with patch.object(Path, "open", side_effect=OSError("disk busy")), self.assertRaises(OSError):
+            self.store.resolve("A", [reference(a)])
+        self.assertFalse(self.store._readers)
+        path.unlink()
+        with self.assertRaises(UploadExpired):
+            self.store.resolve("A", [reference(a)])
+        self.assertFalse(self.store._readers)
+        self.assertNotIn(a["uploadId"], self.store.records)
 
     def test_failed_later_original_releases_both_files_and_the_entire_reservation(self):
         store = RecognitionUploads(max_files=2)
@@ -203,6 +283,35 @@ class ReferencedImagePersistenceTests(unittest.TestCase):
         self.assertEqual(self.stored_files()[0].read_bytes(), original()[1])
         self.assertNotIn("recognitionImageRefs", saved)
         self.assertNotIn("recognitionImages", saved)
+
+    def test_file_digest_is_verified_once_per_save_and_before_taking_the_database_lock(self):
+        store = RecognitionUploads()
+        self.addCleanup(store.close)
+        name, body = original()
+        receipt = store.add(ACTOR["id"], [(name, body)])[0]
+        digest = hashlib.sha256
+        begin = intake_commands.begin_write
+        calls = []
+
+        def observe(value=b"", *args, **kwargs):
+            if value == body:
+                calls.append("hash")
+            return digest(value, *args, **kwargs)
+
+        def lock(*args, **kwargs):
+            calls.append("lock")
+            return begin(*args, **kwargs)
+
+        with (
+            patch.object(uploads, "UPLOADS", store),
+            patch.object(hashlib, "sha256", observe),
+            patch.object(intake_commands, "begin_write", lock),
+        ):
+            saved = self.save(batch(), recognitionImageRefs=[reference(receipt)])
+            self.assertEqual(calls, ["hash", "lock"])
+            self.assertEqual(saved["recognition"]["images"][0]["sha256"], receipt["sha256"])
+            store.resolve(ACTOR["id"], [reference(receipt)])
+            self.assertEqual(calls, ["hash", "lock", "hash"])
 
     def test_file_fsync_occurs_before_sqlite_write_lock_and_later_failure_removes_owned_files(self):
         from server_app.domains.intake import recognition_images

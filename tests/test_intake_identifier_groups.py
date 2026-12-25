@@ -206,15 +206,49 @@ class IntakeIdentifierGroupTests(unittest.TestCase):
         self.conn.set_trace_callback(traces.append)
         self.assertEqual(options(), expected)
         self.conn.set_trace_callback(None)
-        sql = next(s for s in traces if "WITH options AS MATERIALIZED" in s)
-        plan = " ".join(row[-1] for row in self.conn.execute("EXPLAIN QUERY PLAN " + sql))
-        self.assertIn(MENU_INDEX, plan)
+        menus = [s for s in traces if "WITH options AS" in s]
+        self.assertEqual(len(menus), 6)
+        for sql in menus:
+            plan = " ".join(row[-1] for row in self.conn.execute("EXPLAIN QUERY PLAN " + sql))
+            self.assertIn(MENU_INDEX, plan)
+            self.assertNotIn("MATERIALIZE options", plan)
         self.conn.execute(
             "UPDATE intake_batches SET payload=json_set(payload,'$.confirmedCardCount',19) WHERE id='received'"
         )
         self.assertNotEqual(options()["cardCount", 0], expected["cardCount", 0])
         self.conn.rollback()
         self.assertEqual(options(), expected)
+
+    def test_projected_card_options_coalesce_equal_labels_before_applying_the_limit(self):
+        def options(**filters):
+            return list_intake_batch_filter_options(self.conn, filters, filtered_where, "cardCount")["items"]
+
+        with self.conn:
+            for i, confirmed in enumerate([None, 0, "0", False, 8, "8", 13]):
+                upsert_intake_batch(
+                    self.conn,
+                    batch(
+                        f"split-{i}",
+                        finalCardCount=20,
+                        confirmedCardCount=confirmed,
+                        intakePurpose="housing" if i % 2 else "direct_sampling",
+                        status="received",
+                    ),
+                )
+            self.conn.execute("UPDATE intake_batches SET card_count=NULL WHERE id='split-6'")
+            for i in range(502):
+                upsert_intake_batch(self.conn, batch(f"other-{i}", finalCardCount=i, status="printed"))
+        expected = options()
+        self.assertEqual(len(expected), 500)
+        received = options(status="received")
+        self.assertEqual(
+            {item["value"]: item["count"] for item in received},
+            {"0 / 20 张": 4, "8 / 20 张": 2, "13 / 0 张": 1},
+        )
+        for statement in INTAKE_READ_INDEXES:
+            self.conn.execute(statement)
+        self.assertEqual(options(), expected)
+        self.assertEqual(options(status="received", columnFilters={"cardCount": ["0 / 20 张"]}), received)
 
     def test_edit_and_delete_remove_old_members_without_erasing_other_records(self):
         with self.conn:

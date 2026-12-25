@@ -1,10 +1,10 @@
 """Bounded, account-owned original uploads; receipts live only for this server process."""
 
-import hashlib
 import re
 import tempfile
 import threading
 import time
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from server_app.runtime_logging import log_stage
 
-from .recognition_images import MAX_IMAGES, MAX_TOTAL_BYTES, RecognitionImage, decode_images, validate_image
+from .recognition_images import MAX_IMAGES, MAX_TOTAL_BYTES, RecognitionImage, decode_images, image_name, validate_image
 
 
 class UploadExpired(ValueError):
@@ -41,6 +41,20 @@ def _upload_stage(stage):
     return log_stage("intake_upload", stage, component="intake", slow_only=True)
 
 
+def _validate_files(files):
+    # Byte-identical originals can share decoding and hashing within a single
+    # multipart request. Names, quota, files and receipts are still per input.
+    images = []
+    for name, body in files:
+        previous = next((image for _, image in images if isinstance(body, bytes) and body == image.body), None)
+        if previous is None:
+            image = validate_image(name, body)
+            images.append((image.name, image))
+        else:
+            images.append((image_name(name), previous))
+    return images
+
+
 class RecognitionUploads:
     def __init__(self, *, ttl=1800, max_bytes=128 * 1024**2, max_files=64, clock=time.monotonic):
         self.ttl, self.max_bytes, self.max_files, self.clock = ttl, max_bytes, max_files, clock
@@ -49,10 +63,13 @@ class RecognitionUploads:
         self.lock = threading.RLock()
         self._idle = threading.Condition(self.lock)
         self._pending = {}
+        self._readers = Counter()
         self.directory = None
 
     def _prune(self, *, reclaim_saved=False):
         for identity, record in list(self.records.items()):
+            if identity in self._readers:
+                continue
             if record.deadline <= self.clock() or (reclaim_saved and identity in self.saved):
                 record.path.unlink(missing_ok=True)
                 del self.records[identity]
@@ -60,7 +77,7 @@ class RecognitionUploads:
 
     def close(self):
         with self._idle:
-            self._idle.wait_for(lambda: not self._pending)
+            self._idle.wait_for(lambda: not self._pending and not self._readers)
             self.records.clear()
             self.saved.clear()
             if self.directory is not None:
@@ -99,7 +116,7 @@ class RecognitionUploads:
         if size > MAX_TOTAL_BYTES:
             raise ValueError("预约图片合计不能超过 15 MiB")
         with _upload_stage("validate"):
-            images = [validate_image(name, body) for name, body in files]
+            images = _validate_files(files)
         token, staged, result = object(), {}, []
         with self._locked(), _upload_stage("reserve"):
             directory = self._reserve(token, owner, len(images), size)
@@ -107,14 +124,14 @@ class RecognitionUploads:
         # until the whole batch is closed. Other requests can resolve meanwhile.
         try:
             with _upload_stage("hash"):
-                hashes = [hashlib.sha256(image.body).hexdigest() for image in images]
+                hashes = [image.sha256 for _, image in images]
             with _upload_stage("store"):
-                for image, checksum in zip(images, hashes, strict=True):
+                for (name, image), checksum in zip(images, hashes, strict=True):
                     identity = uuid4().hex
                     path = directory / identity
                     record = Upload(
                         owner,
-                        image.name,
+                        name,
                         image.mime,
                         len(image.body),
                         checksum,
@@ -161,11 +178,13 @@ class RecognitionUploads:
                 if record is not None and record.owner == owner:
                     self.saved.add(identity)
 
-    def resolve(self, owner, refs):
+    @contextmanager
+    def _originals(self, owner, refs):
+        """Protect the selected files while unrelated accounts read or write."""
         if not isinstance(refs, list) or len(refs) > MAX_IMAGES:
             raise ValueError("一次最多识别或新增 4 张预约图片")
-        result = []
-        with self.lock:
+        selected = []
+        with self._locked():
             self._prune()
             for ref in refs:
                 if (
@@ -176,23 +195,46 @@ class RecognitionUploads:
                 ):
                     raise ValueError("预约图片引用格式无效")
                 record = self.records.get(ref["uploadId"])
-                if record is None:
+                if record is None or record.deadline <= self.clock():
                     raise UploadExpired()
                 if not owner or record.owner != owner:
                     raise ValueError("预约图片引用不属于当前账号")
+                selected.append((ref["uploadId"], record))
+            if sum(record.size for _, record in selected) > MAX_TOTAL_BYTES:
+                raise ValueError("预约图片合计不能超过 15 MiB")
+            identities = {identity for identity, _ in selected}
+            self._readers.update(identities)
+        try:
+            yield selected
+        finally:
+            with self._locked():
+                for identity in identities:
+                    self._readers[identity] -= 1
+                    if not self._readers[identity]:
+                        del self._readers[identity]
+                self._idle.notify_all()
+
+    def resolve(self, owner, refs):
+        with self._originals(owner, refs) as selected:
+            images = {}
+            for identity, record in selected:
+                if identity in images:
+                    continue
                 try:
-                    with record.path.open("rb") as source:
+                    with _upload_stage("read"), record.path.open("rb") as source:
                         body = source.read(record.size + 1)
                 except FileNotFoundError:
-                    self.records.pop(ref["uploadId"], None)
-                    self.saved.discard(ref["uploadId"])
+                    with self._locked():
+                        if self.records.get(identity) is record:
+                            del self.records[identity]
+                            self.saved.discard(identity)
                     raise UploadExpired() from None
-                if len(body) != record.size or hashlib.sha256(body).hexdigest() != record.sha256:
-                    raise ValueError("预约原图校验失败，请重新上传")
-                result.append(RecognitionImage(record.name, record.mime, body))
-            if sum(len(image.body) for image in result) > MAX_TOTAL_BYTES:
-                raise ValueError("预约图片合计不能超过 15 MiB")
-        return result
+                with _upload_stage("verify"):
+                    image = RecognitionImage(record.name, record.mime, body)
+                    if len(body) != record.size or image.sha256 != record.sha256:
+                        raise ValueError("预约原图校验失败，请重新上传")
+                    images[identity] = image
+            return [images[identity] for identity, _ in selected]
 
 
 UPLOADS = RecognitionUploads()

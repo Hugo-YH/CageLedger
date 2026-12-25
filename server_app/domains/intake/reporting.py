@@ -4,7 +4,8 @@ import re
 from collections import defaultdict
 
 from server_app.config import IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH
-from server_app.repositories.iacuc import read_iacuc_index
+from server_app.performance import measure_stage
+from server_app.repositories.iacuc import read_principal_candidates
 
 
 def known_text(value):
@@ -29,12 +30,13 @@ def principal(names, code):
     return {"pi": next(iter(names))}
 
 
+@measure_stage("intake_list.projects")
 def project_batches(conn, batches):
     """Resolve exact matches from one index read within the caller's batch snapshot."""
     codes = {iacuc_code(batch) for batch in batches} - {""}
     principal_names = defaultdict(set)
     if codes:
-        index = read_iacuc_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
+        index = read_principal_candidates(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH, codes)
         for item in index["items"]:
             code = iacuc_code(item)
             if code in codes:

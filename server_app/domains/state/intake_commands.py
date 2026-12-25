@@ -1,7 +1,6 @@
 """Intake batch application transactions."""
 
 import copy
-import hashlib
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -177,7 +176,7 @@ def write_intake_batch_entity_state(method, item_id, payload, actor, spec, ports
             candidate = next(entry for entry in state["intakeBatches"] if entry.get("id") == item["id"])
             metadata, added_images = image_writer.save(candidate["id"], images, old_images, updated_at)
             inputs = (evidence or {}).get("inputImages") or [
-                {"name": image.name, "sha256": hashlib.sha256(image.body).hexdigest()} for image in images
+                {"name": image.name, "sha256": image.sha256} for image in images
             ]
             ordered_ids = [
                 next(

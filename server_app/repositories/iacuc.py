@@ -13,16 +13,18 @@ from server_app.cache import (
     invalidate_data_cache,
     invalidate_data_cache_prefixes,
 )
+from server_app.performance import measure_stage
 
 from .application_index import SEARCH_FIELDS as IACUC_INDEX_CLIENT_KEYS
-from .application_index import exact_first, search_rows
+from .application_index import exact_first, principal_rows, ranked_matches, search_rows
 from .payload import dump_json
 
 _INDEX_CACHE_KEY = "iacuc_index"
 _SEARCH_INDEX_CACHE_KEY = "iacuc_search_index"
+_PAGE_CACHE_KEY = "iacuc_search_page"
 _EXPIRY_CACHE_KEY = "iacuc_expiry_index"
 _EXPIRY_KEYS = ("iacuc", "projectEndDate")
-IACUC_INDEX_CACHE_KEYS = (_INDEX_CACHE_KEY, _SEARCH_INDEX_CACHE_KEY, _EXPIRY_CACHE_KEY)
+IACUC_INDEX_CACHE_KEYS = (_INDEX_CACHE_KEY, _SEARCH_INDEX_CACHE_KEY, _EXPIRY_CACHE_KEY, _PAGE_CACHE_KEY)
 
 
 def list_experiment_application_payloads(conn):
@@ -35,18 +37,41 @@ def read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path):
     return _read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, _INDEX_CACHE_KEY)
 
 
-def first_iacuc_match(conn, q):
+@measure_stage("iacuc_index.page")
+def _indexed_page(conn, query, limit):
+    # One bounded last-page slot. Different searches never wait on each
+    # other's SQL, and new keystrokes cannot grow the cache's key count.
+    identity = (query, limit)
+
+    def current_page():
+        return cache_get(_PAGE_CACHE_KEY, connection=conn, accept=lambda page: page[0] == identity)
+
+    if (page := current_page()) is not None:
+        return page
+    with cache_build_lock((_PAGE_CACHE_KEY, identity), conn):
+        generation = cache_generation()
+        if (page := current_page()) is not None:
+            return page
+        first = exact_first(conn, query) if query and limit == 1 else None
+        rows = [first] if first is not None else ranked_matches(conn, query, limit)
+        if rows is None:
+            return None
+        stamp, count, _ = rows[0]
+        page = identity, stamp, count, tuple(fields for _, _, fields in rows if fields is not None)
+        return cache_set(_PAGE_CACHE_KEY, page, expected_generation=-1 if conn.in_transaction else generation)
+
+
+def indexed_iacuc_matches(conn, q, limit):
     query = (q or "").strip().upper()
-    if not query:
-        return None
     cached = cache_get(_SEARCH_INDEX_CACHE_KEY, connection=conn)
     if cached is not None:
-        return filter_iacuc_index(cached, query, 1)
-    row = exact_first(conn, query)
-    if row is None:
+        with measure_stage("iacuc_index.filter"):
+            return filter_iacuc_index(cached, query, limit)
+    page = _indexed_page(conn, query, limit)
+    if page is None:
         return None
-    stamp, count, fields = row
-    items = [dict(zip(IACUC_INDEX_CLIENT_KEYS, json.loads(fields), strict=True))] if count else []
+    _, stamp, count, rows = page
+    items = [dict(zip(IACUC_INDEX_CLIENT_KEYS, json.loads(fields), strict=True)) for fields in rows]
     return {"items": items, "count": count, "updatedAt": stamp, "source": "database"}
 
 
@@ -87,6 +112,20 @@ def _read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, cache_key
         )
 
 
+def _project_rows(rows, keys):
+    # Each indexed value is a complete JSON array. Decode a small page in one
+    # pass, retaining the original Python handling for historical payloads.
+    packed = ",".join(row[0] or "null" for row in rows)
+    for (_, _, raw), values in zip(rows, json.loads(f"[{packed}]"), strict=True):
+        if values is None:
+            yield _project_search_item(json.loads(raw), keys)
+        elif keys == _EXPIRY_KEYS:
+            code, end = values
+            yield {"iacuc": code, "projectEndDate": end}
+        else:
+            yield dict(zip(keys, values, strict=True))
+
+
 def _load_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, project):
     if project is None:
         rows = conn.execute("SELECT payload, imported_at FROM experiment_applications ORDER BY rowid").fetchall()
@@ -95,14 +134,9 @@ def _load_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, project):
     else:
         items, imported_at = [], []
         with closing(search_rows(conn, expiry=project == _EXPIRY_KEYS)) as cursor:
-            for fields, stamp, raw in cursor:
-                item = (
-                    _project_search_item(json.loads(raw), project)
-                    if fields is None
-                    else dict(zip(project, json.loads(fields), strict=True))
-                )
-                items.append(item)
-                imported_at.append(stamp)
+            while rows := cursor.fetchmany(128):
+                items.extend(_project_rows(rows, project))
+                imported_at.append(max(row[1] for row in rows))
     if items:
         return {"items": items, "count": len(items), "updatedAt": max(imported_at), "source": "database"}
 
@@ -137,15 +171,46 @@ def filter_iacuc_index(payload, q, limit=80):
     return {**payload, "items": matched[:limit], "count": len(matched)}
 
 
-def lookup_iacuc_principals(payload, codes):
-    """Exact, bounded statistics reads, retaining missing and ambiguous projects."""
+def read_principal_candidates(conn, index_path, legacy_path, wanted):
+    """Fetch only candidate codes and names. Each caller must check its exact code."""
+    rows = principal_rows(conn, wanted)
+    if not rows:
+        return read_iacuc_search_index(conn, index_path, legacy_path)
+    items = []
+    for _, rid, fields, raw in rows:
+        if rid is None:
+            continue
+        if fields is None:
+            item = json.loads(raw)
+            items.append({"iacuc": item.get("iacuc"), "pi": item.get("pi")})
+        else:
+            code, pi = json.loads(fields)
+            items.append({"iacuc": code, "pi": pi})
+    return {"items": items, "updatedAt": rows[0][0]}
+
+
+def _principal_counts(codes):
     if (
         not isinstance(codes, list)
         or not 1 <= len(codes) <= 200
         or any(not isinstance(code, str) or not code.strip() or len(code) > 200 for code in codes)
     ):
         raise ValueError("请提供1至200个有效的 IACUC 编号")
-    counts = dict.fromkeys((code.strip().upper() for code in codes), 0)
+    return dict.fromkeys((code.strip().upper() for code in codes), 0)
+
+
+def read_iacuc_principals(conn, index_path, legacy_path, codes):
+    counts = _principal_counts(codes)
+    payload = read_principal_candidates(conn, index_path, legacy_path, counts)
+    return _principal_result(payload, counts)
+
+
+def lookup_iacuc_principals(payload, codes):
+    """Exact, bounded statistics reads, retaining missing and ambiguous projects."""
+    return _principal_result(payload, _principal_counts(codes))
+
+
+def _principal_result(payload, counts):
     items = []
     for item in payload.get("items", []):
         code = str(item.get("iacuc") or "").strip().upper()

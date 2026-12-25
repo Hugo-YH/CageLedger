@@ -299,6 +299,7 @@ class IacucAutoImportTests(unittest.TestCase):
             "iacuc_index",
             "iacuc_search_index",
             "iacuc_expiry_index",
+            "iacuc_search_page",
             "principal_identities",
             "principal_types_by_pi",
             "applications_by_iacuc",

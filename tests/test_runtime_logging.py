@@ -354,6 +354,36 @@ class RuntimeLoggingTests(unittest.TestCase):
             self.assertEqual(activity("POST", "/api/intake-batches"), "after_idle")
             self.assertEqual(activity("GET", "/api/receptions"), "resuming")
 
+    def test_intake_and_reception_action_names_never_contain_batch_ids_or_accept_recognition_tokens(self):
+        headers = {"X-CageLedger-Flow": "a" * 32, "X-CageLedger-Elapsed-Ms": "100", "Content-Length": "40"}
+        paths = {
+            ("GET", "/api/intake-batches"): "intake.list",
+            ("POST", "/api/intake-batches"): "intake.create",
+            ("PUT", "/api/intake-batches/private"): "intake.update",
+            ("GET", "/api/intake-batches/summary.docx"): "intake.summary",
+            ("POST", "/api/intake-batches/statistics-data"): "intake.statistics",
+            ("POST", "/api/intake-batches/print-data"): "intake.print",
+            ("POST", "/api/intake-batches/mark-printed"): "intake.mark_printed",
+            ("POST", "/api/intake-batches/confirm-receipt"): "intake.receive_many",
+            ("POST", "/api/intake-batches/private/confirm-receipt"): "intake.receive",
+            ("GET", "/api/receptions/private/registration"): "reception.registration",
+            ("PUT", "/api/receptions/private/registration"): "reception.confirm",
+            ("POST", "/api/receptions/preview"): "reception.preview",
+            ("POST", "/api/receptions/export"): "reception.export",
+        }
+        with patch.object(performance_context, "_LAST_REQUEST", {}) as seen:
+            for (method, path), action in paths.items():
+                for word, activity in (("first-id", "first"), ("second-id", "active")):
+                    fields = performance_context.request_fields(method, path.replace("private", word), headers)
+                    self.assertEqual(fields, {"action": action, "activity": activity, "requestBytes": 40})
+            for path in (
+                "/api/receptions/id/registration/other",
+                "/api/receptions//registration",
+                "/api/receptions/preview",
+            ):
+                self.assertEqual(performance_context.request_fields("GET", path, headers), {})
+            self.assertEqual(set(seen), set(paths.values()))
+
     def test_activity_and_unsupported_flow_headers_stay_bounded(self):
         with (
             patch.object(performance_context, "_LAST_REQUEST", {}),

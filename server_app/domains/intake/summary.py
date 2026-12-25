@@ -2,6 +2,7 @@
 
 import re
 from collections import defaultdict
+from copy import deepcopy
 from datetime import date
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +14,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
+from docx.text.paragraph import Paragraph
 
 from server_app.performance import measure_stage
 from server_app.repositories.person_names import split_person_names
@@ -87,11 +89,10 @@ def paragraph(document, value, *, bold=False, size=12, after=0, keep_next=False)
     return p
 
 
-def detail_table(document, batch):
-    """One six-column grid yields halves on the first row and thirds on the second."""
-    section = document.sections[0]
+def _detail_layout(document, content_width):
+    """Build one blank grid per export. No reservation values enter the layout."""
     indent = Mm(5)
-    width = section.page_width - section.left_margin - section.right_margin - indent
+    width = content_width - indent
     table = document.add_table(rows=2, cols=6)
     table.autofit = False
     for column in table.columns:
@@ -117,22 +118,15 @@ def detail_table(document, batch):
         margin.set(qn("w:type"), "dxa")
         margins.append(margin)
     properties.append(margins)
-    quantity = f"{text(batch['quantity'])}只" if batch.get("quantity") is not None else "未填写"
-    rows = (
-        [("采购单号", field(batch.get("purchaseOrderNo"))), ("批次号", field(batch.get("batchNo")))],
-        [
-            ("供应商", field(batch.get("supplier"))),
-            ("品系", text(batch["reporting"]["strain"]) or "待确认"),
-            ("数量", quantity),
-        ],
-    )
+    rows = (("采购单号", "批次号"), ("供应商", "品系", "数量"))
     for row_index, (row, fields) in enumerate(zip(table.rows, rows, strict=True)):
         row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
         cells = list(row.cells)
-        span = 6 // len(fields)
-        for index, (label, value) in enumerate(fields):
-            first = index * span
-            cell = cells[first].merge(cells[first + span - 1])
+        # The grid is still empty, so define its half/third spans before writing runs.
+        for unused in cells[len(fields) :]:
+            row._tr.remove(unused._tc)
+        for cell, label in zip(cells[: len(fields)], fields, strict=True):
+            cell._tc.grid_span = 6 // len(fields)
             cell.width = width // len(fields)
             cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
             p = cell.paragraphs[0]
@@ -143,7 +137,28 @@ def detail_table(document, batch):
             p.paragraph_format.keep_together = True
             p.paragraph_format.keep_with_next = row_index == 0
             p.add_run(label).bold = True
-            p.add_run(f"：{text(value)}").bold = False
+            p.add_run().bold = False
+    grid = table._tbl
+    grid.getparent().remove(grid)
+    return grid
+
+
+def _detail_table(document, layout, batch):
+    quantity = f"{text(batch['quantity'])}只" if batch.get("quantity") is not None else "未填写"
+    values = (
+        field(batch.get("purchaseOrderNo")),
+        field(batch.get("batchNo")),
+        field(batch.get("supplier")),
+        text(batch["reporting"]["strain"]) or "待确认",
+        quantity,
+    )
+    grid = deepcopy(layout)
+    # Walk physical cells once. The public row.cells repeats merged cells.
+    cells = (cell for row in grid.tr_lst for cell in row.tc_lst)
+    for cell, value in zip(cells, values, strict=True):
+        # CT_R.text preserves formatting and converts tabs and breaks just like Run.text.
+        cell.p_lst[0].r_lst[1].text = f"：{value}"
+    document.element.body.insert_element_before(grid, "w:sectPr")
 
 
 def shade_paragraph(p, fill):
@@ -154,31 +169,39 @@ def shade_paragraph(p, fill):
     p._p.get_or_add_pPr().append(shading)
 
 
-def batch_block(document, batch):
+def _batch_layout(document, content_width):
+    heading = paragraph(document, "", bold=True, keep_next=True)
+    shade_paragraph(heading, BATCH_FILL)
+    heading.paragraph_format.tab_stops.add_tab_stop(content_width, WD_TAB_ALIGNMENT.RIGHT)
+    tag = heading.add_run()
+    tag.bold = True
+    tag.font.size = Pt(10.5)
+    document.element.body.remove(heading._p)
+    return heading._p, _detail_layout(document, content_width)
+
+
+def batch_block(document, batch, layout):
     owner = "、".join(split_person_names(known_text(batch.get("owner"))))
     pi = "、".join(split_person_names(batch["reporting"]["pi"]))
     person = f"项目负责人：{pi or '待确认'}"
     if owner and owner != pi:
         person += f" · 实验负责人：{owner}"
-    heading = paragraph(document, f"□ {person}", bold=True, keep_next=True)
-    shade_paragraph(heading, BATCH_FILL)
-    section = document.sections[0]
-    heading.paragraph_format.tab_stops.add_tab_stop(
-        section.page_width - section.left_margin - section.right_margin, WD_TAB_ALIGNMENT.RIGHT
-    )
+    heading, details = layout
+    title = deepcopy(heading)
+    document.element.body.insert_element_before(title, "w:sectPr")
+    label, tag = Paragraph(title, document).runs
+    label.text = text(f"□ {person}")
     status = text(batch.get("status"))
     status_label = STATUS_LABELS.get(status, status or "状态未填写")
     if batch.get("intakePurpose") == "direct_sampling":
         status_label = f"直接取材·无需笼卡·{status_label}"
-    tag = heading.add_run(f"\t｜{status_label}｜")
-    tag.bold = True
-    tag.font.size = Pt(10.5)
+    tag.text = f"\t｜{status_label}｜"
     tag.font.color.rgb = RGBColor.from_string(
         {"printed": "0958D9", "received": "237804", "draft": "595959", "pending_print": "595959"}.get(status, "595959")
     )
     if issue := batch["reporting"].get("issue"):
         paragraph(document, issue, size=10, keep_next=True)
-    detail_table(document, batch)
+    _detail_table(document, details, batch)
 
 
 @measure_stage("document.docx")
@@ -220,6 +243,8 @@ def generate(document_snapshot):
         after=8,
         keep_next=True,
     )
+    content_width = section.page_width - section.left_margin - section.right_margin
+    layout = _batch_layout(document, content_width)
     grouped = defaultdict(lambda: defaultdict(list))
     for batch in document_snapshot["batches"]:
         direct_sampling = batch.get("intakePurpose") == "direct_sampling"
@@ -233,7 +258,7 @@ def generate(document_snapshot):
             p = paragraph(document, group_title, bold=True, after=4, keep_next=True)
             shade_paragraph(p, ROOM_FILL)
             for batch in sorted(batches, key=supplier_sort_key):
-                batch_block(document, batch)
+                batch_block(document, batch, layout)
     footer = section.footer.paragraphs[0]
     footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     footer.add_run("第 ")

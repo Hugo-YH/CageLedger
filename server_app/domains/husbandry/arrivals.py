@@ -44,6 +44,9 @@ def _records(raw):
 def _events(batch):
     receipts = _records(batch["receipts"])
     lines = _records(batch["entries"]) if batch["source_batch_version"] == batch["updated_at"] else []
+    if not receipts:
+        yield "legacy-0", "", None if batch["registered"] else row_count(batch["quantity"]), False, False
+        return
     ids = [r.get("id") for r in receipts]
     # A partially attributed split must never get a batch total on every delivery.
     split = len(receipts) > 1
@@ -51,7 +54,7 @@ def _events(batch):
     assigned = (
         valid and all(ids) and len(set(ids)) == len(ids) and set(ids) == {line.get("receiptId") for line in lines}
     )
-    for i, receipt in enumerate(receipts or [{}]):
+    for i, receipt in enumerate(receipts):
         key = receipt.get("id") or f"legacy-{i}"
         day = valid_date(receipt.get("actualReceiptDate"))
         verified = valid and (not split or assigned) and bool(day)
@@ -68,16 +71,17 @@ def _events(batch):
 
 
 def _location(batch, rooms, by_name, tasks):
-    targets = {t[0] for t in tasks}
-    names = by_name[batch["room_name"].strip() if batch["room_name"] else ""]
-    choices = targets if tasks else names
+    if not tasks:
+        names = by_name[batch["room_name"].strip() if batch["room_name"] else ""]
+        return rooms.get(next(iter(names)), {}) if len(names) == 1 else {}, "", False
+    choices = {t[0] for t in tasks}
     room = rooms.get(next(iter(choices)), {}) if len(choices) == 1 else {}
     days = {valid_date(t[1]) if t[2] == "active" else "" for t in tasks}
     moved = next(iter(days)) if len(days) == 1 else ""
-    return room, moved, len(days) > 1 or len(targets) > 1
+    return room, moved, len(days) > 1 or len(choices) > 1
 
 
-def _balance(source, events, start, cutoff):
+def _receipt_status(source, events, start, cutoff):
     amount = source["quantity"]
     problems = []
     if not source["receiptDate"]:
@@ -88,10 +92,12 @@ def _balance(source, events, start, cutoff):
         problems.append("分次接收或入驻归属待核")
     if not source["verified"]:
         problems.append("实收数量待核")
-    if any(m["version"] != source["version"] for m in events):
-        problems.append("已登记后来源变更")
-    moved = sum(m["quantity"] for m in events if m["kind"] == "购入")
-    used = sum(m["quantity"] for m in events if m["kind"] != "继续隔离")
+    moved = used = 0
+    if events:
+        if any(m["version"] != source["version"] for m in events):
+            problems.append("已登记后来源变更")
+        moved = sum(m["quantity"] for m in events if m["kind"] == "购入")
+        used = sum(m["quantity"] for m in events if m["kind"] != "继续隔离")
     left = amount - used if amount is not None else None
     if left is not None and left < 0:
         problems.append("已分配数量超过来源数量")
@@ -112,15 +118,21 @@ def _balance(source, events, start, cutoff):
     if not rabbit and left and left > 0 and source["expectedDate"] and source["expectedDate"] <= cutoff:
         problems.append("待入驻或数量有差异")
     return dict(
-        source,
-        trackingStart=start,
         remaining=left,
         moved=moved,
         isolated=isolated,
         issue="、".join(problems),
+        canReview=tracked and bool(left and left > 0),
+    )
+
+
+def _balance(source, events, start, cutoff):
+    return dict(
+        source,
+        trackingStart=start,
+        **_receipt_status(source, events, start, cutoff),
         movements=events,
         revision=digest([source["version"], events]),
-        canReview=tracked and bool(left and left > 0),
     )
 
 
@@ -135,16 +147,21 @@ def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=N
     project = partial(_project, rooms, names, tasks, movements, start, cutoff, iacuc)
     cursor = repo.batches(conn, iacuc)
     # Purchase checks, exports and write transactions always compute directly.
-    if report_version is not None and not conn.total_changes and conn.execute("PRAGMA query_only").fetchone()[0]:
+    if (
+        report_version is not None
+        and conn.in_transaction
+        and not conn.total_changes
+        and conn.execute("PRAGMA query_only").fetchone()[0]
+    ):
         context = (rooms, list(tasks.items()), movements, start, cutoff, iacuc, exclude)
-        yield from report_blocks(cursor, context, project, report_version)
-    else:
-        yield from project(cursor)
+        return report_blocks(cursor, context, project, report_version)
+    return project(cursor)
 
 
 def _project(rooms, names, tasks, movements, start, cutoff, iacuc, batches):
     normalize = lru_cache(maxsize=256)(norm)
     species_code = lru_cache(maxsize=128)(canonical_species)
+    label = lru_cache(maxsize=128)(animal_label)
     for b in batches:
         ethics = normalize(b["iacuc"] or "")
         if iacuc and ethics != iacuc:
@@ -163,7 +180,7 @@ def _project(rooms, names, tasks, movements, start, cutoff, iacuc, batches):
                 roomId=room.get("id", ""),
                 roomName=room.get("name") or b["room_name"] or "",
                 facility=facility,
-                species=animal_label(species) or "",
+                species=label(species) or "",
                 iacuc=ethics,
                 pi=b["pi"] or "",
                 receiptDate=day,

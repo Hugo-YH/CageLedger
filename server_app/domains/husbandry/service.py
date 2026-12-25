@@ -1,12 +1,16 @@
 """Generate one consistent source snapshot for both the paged view and streamed export."""
 
+import json
 from collections import Counter
 from datetime import date, timedelta
+from functools import partial
+from itertools import chain
 
 from server_app.runtime_logging import log_stage
 from server_app.shared import clean_text
 from server_app.shared.concurrency import require_exact_version
 
+from . import page_cache
 from . import repository as repo
 from .arrivals import arrivals, digest, today
 from .ledger import last_date, ledger
@@ -31,12 +35,31 @@ def snapshot(conn, body, export=False):
     rooms = repo.rooms(conn)
     fingerprint = ReportVersion(period, end, filters, rooms)
     with _stage("batches"):
-        sources = list(arrivals(conn, end, rooms=rooms, report_version=None if export else fingerprint))
+        sources = arrivals(conn, end, rooms=rooms, report_version=None if export else fingerprint)
+    compute = partial(_report, fingerprint, as_of, body, export, sources)
+    if not fingerprint.cacheable:
+        result = compute(repo.sheets(conn, start, end[:7]))
+        if export:
+            return result
+        report, _, inputs = result
+        return page_cache.render(report, inputs, body)
+    with _stage("sheets"):
+        sheet_key, payloads = page_cache.sheet_inputs(repo.sheet_payloads(conn, start, end[:7]))
+    return page_cache.page(
+        fingerprint, sheet_key, payloads, as_of, body, sources, partial(compute, map(json.loads, payloads))
+    )
+
+
+def _report(fingerprint, as_of, body, export, sources, sheets):
+    period, end = fingerprint.period, fingerprint.end
+    rooms, filters = fingerprint.rooms, fingerprint.filters
+    with _stage("batches"):
+        sources = list(sources)
     rows = []
     versions = []
     identities = Counter()
     with _stage("sheets"):
-        for sheet in repo.sheets(conn, start, end[:7]):
+        for sheet in sheets:
             versions.append(digest(sheet))
             row = ledger(sheet, rooms.get(sheet.get("roomId"), {}), end)
             identities[row["month"], row["roomId"], row["iacuc"]] += 1
@@ -63,12 +86,8 @@ def snapshot(conn, body, export=False):
     report["filters"] = filters
     if export:
         return report
-    selected = body.get("section", "overview")
-    index = body.get("page", 1)
-    if type(index) is not int or index < 1 or selected not in {s["key"] for s in report["sections"]}:
-        raise ValueError("请检查报表分表和页码")
     options = {k: {} for k in ("roomId", "species", "pi", "iacuc")}
-    for r in [*rows, *sources]:
+    for r in chain(rows, sources):
         for key, values in options.items():
             if r[key]:
                 values[r[key]] = r["roomName"] if key == "roomId" else r[key]
@@ -76,21 +95,6 @@ def snapshot(conn, body, export=False):
         k: [{"label": v, "value": id_} for id_, v in sorted(values.items(), key=lambda pair: pair[1])]
         for k, values in options.items()
     }
-    reviewable = {s["sourceId"]: s for s in sources if s["canReview"]}
-    report["pageSize"] = 50
+    report["pageSize"] = page_cache.PAGE_SIZE
     report["today"] = as_of
-    for section in report["sections"]:
-        records = section["rows"]
-        section["total"] = len(records)
-        if section["key"] == "overview":
-            continue
-        if section["key"] != selected:
-            section["rows"] = []
-            continue
-        section["rows"] = records[(index - 1) * 50 : index * 50]
-        for r in section["rows"]:
-            if (src := reviewable.get(r.get("sourceId"))) and r.get("period") == end[:7]:
-                r["revision"] = src["revision"]
-                r["remaining"] = src["remaining"]
-                r["earliest"] = max([src["receiptDate"], *(e["date"] for e in src["movements"])])
-    return report
+    return report, rows, sources

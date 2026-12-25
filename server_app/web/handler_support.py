@@ -11,11 +11,7 @@ except ImportError:
     openpyxl = None
 
 
-from server_app.cache import (
-    invalidate_data_cache,
-    invalidate_data_cache_prefixes,
-    log_perf,
-)
+from server_app.cache import invalidate_data_cache, invalidate_data_cache_prefixes, log_perf
 from server_app.config import (
     SESSION_COOKIE,
 )
@@ -43,6 +39,7 @@ from server_app.domains.state.infrastructure_commands import (
 from server_app.domains.state.query import (
     filter_entity_payloads_for_actor,
 )
+from server_app.performance import measure_stage
 from server_app.repositories.entities import (
     list_audit_events_page,
     list_intake_batches_page,
@@ -62,7 +59,7 @@ from server_app.web.pdf_exports import (
 )
 from server_app.web.ports import app_ports
 from server_app.web.request_body import parse_json_object
-from server_app.web.server import account_database
+from server_app.web.server import account_database, list_database
 
 
 class HandlerSupportMixin:
@@ -145,7 +142,7 @@ class HandlerSupportMixin:
         }
 
     def send_entity_list(self, table, actor=None):
-        with connect_db() as conn:
+        with list_database(self, connect_db) if table == "intake_batches" else connect_db() as conn:
             if actor is None:
                 actor = self.require_user(conn)
                 if not actor:
@@ -163,7 +160,8 @@ class HandlerSupportMixin:
 
                 items = [item.copy() for item in payload["items"]]
                 started = time.perf_counter()
-                decorate_intakes(conn, items)
+                with measure_stage("intake_list.quarantine"):
+                    decorate_intakes(conn, items)
                 log_perf("intake.quarantine_links", started, rows=len(items))
                 page = payload["page"]
             elif table == "placement_tasks":

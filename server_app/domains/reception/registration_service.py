@@ -127,7 +127,7 @@ def save(conn, actor, batch_id, body):
         existing["updatedAt"] if existing else None
     ):
         raise StaleWriteError("接收登记已被其他人更新，请刷新后重新核对，当前输入不会自动覆盖")
-    source = repository.context(conn)
+    source = repository.context(conn, purpose="version")
     if body.get("expectedApplicationVersion") != source["version"]:
         raise StaleWriteError("实验申请汇总资料已更新，请刷新后重新核对")
     batch["updatedAt"] = row["updated_at"]

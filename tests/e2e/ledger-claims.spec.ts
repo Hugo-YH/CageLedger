@@ -5,6 +5,7 @@ import {
   expect,
   openBillingNavigation,
   quantityPaperPhoto,
+  seedTestInfrastructure,
   test,
   uploadWorkflowSettlementScan,
 } from "./fixtures";
@@ -103,11 +104,12 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
   await page.getByLabel("密码", { exact: true }).fill("admin123");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
+  // The page is reloaded once below, after both workflows have been created.
+  await seedTestInfrastructure(page.request);
 
   for (const [index, id] of revertSheetIds.entries()) {
     const pi = `E2E 台账负责人 ${index + 1}`;
-    await page.request.post("/api/quantity-sheets", {
+    const saved = await page.request.post("/api/quantity-sheets", {
       data: {
         sheet: {
           id,
@@ -129,6 +131,7 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
         },
       },
     });
+    await expect(saved).toBeOK();
     const generated = await page.request.post("/api/billing-statements/generate-by-pi", {
       data: { pi, month, sourceType: "quantity_sheet", status: "draft", persist: true, initiate: true },
     });

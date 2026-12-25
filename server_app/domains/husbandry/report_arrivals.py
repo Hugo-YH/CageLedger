@@ -1,7 +1,13 @@
 """Reconcile physical receipts, linked purchases and isolation movements by event month."""
 
 from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from itertools import groupby
+from typing import NamedTuple
 
+from .arrivals import _receipt_status
+from .ledger import last_date
 from .report_daily import known_sum, location, matches
 
 KINDS = {"购入": "moved", "死亡": "isolationDeaths", "退回": "returned", "取材": "isolationSampled", "其他": "other"}
@@ -12,9 +18,7 @@ def _snapshot(source, events, day, last):
     if last:
         return source
     if source.get("trackingStart"):
-        from .arrivals import _balance
-
-        return _balance(source, events, source["trackingStart"], day)
+        return _receipt_status(source, events, source["trackingStart"], day)
     # A historical source may lack activation metadata. Do not backfill an unverified opening.
     quantity = source.get("quantity")
     used = sum(e["quantity"] for e in events if e["kind"] in KINDS)
@@ -34,10 +38,94 @@ def _snapshot(source, events, day, last):
     return {"isolated": isolated, "remaining": remaining, "issue": ""}
 
 
+class _Changes(NamedTuple):
+    counts: dict
+    purchased_dates: str
+    continued: int | None
+
+
+def _changes(events):
+    counts = dict.fromkeys(KINDS.values(), 0)
+    dates = set()
+    continued = None
+    for event in events:
+        kind = event["kind"]
+        if key := KINDS.get(kind):
+            counts[key] += event["quantity"]
+        if kind == "购入":
+            dates.add(event["date"])
+        elif kind == "继续隔离":
+            continued = event["quantity"]
+    return _Changes(counts, "、".join(sorted(dates)), continued)
+
+
+_NO_CHANGES = _changes(())
+
+
+@dataclass(slots=True)
+class _Arrival:
+    """One monthly balance. Keep the original source and place shared across months."""
+
+    source: dict
+    place: dict
+    period: str
+    arrived: bool
+    remaining: int | None
+    isolated: int | None
+    issue: str
+    changes: _Changes
+
+    @property
+    def received(self):
+        return self.source.get("quantity") if self.arrived and self.source.get("verified") else None
+
+    def detail(self):
+        counts, dates, continued = self.changes
+        return {
+            **self.place,
+            **counts,
+            "period": self.period,
+            "batchId": self.source["batchId"],
+            "sourceId": self.source["sourceId"],
+            "batchNo": self.source["batchNo"],
+            "receiptDate": self.source["receiptDate"],
+            "expectedDate": self.source["expectedDate"],
+            "quantity": self.source.get("quantity") if self.arrived else None,
+            "verified": "已核实" if self.source.get("verified") else "待核对",
+            "received": self.received,
+            "purchasedDates": dates,
+            "remaining": self.remaining,
+            "continued": continued,
+            "isolated": self.isolated,
+            "issue": self.issue,
+        }
+
+
+class ArrivalRows(Sequence):
+    """Expand only the rows used by the requested page or workbook iterator."""
+
+    def __init__(self, records):
+        self.records = records
+
+    def plan(self, positions):
+        return 0, [
+            (month, [positions[id(item.source)] for item in group])
+            for month, group in groupby(self.records, key=lambda entry: entry.period)
+        ]
+
+    def __len__(self):
+        return len(self.records)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [item.detail() for item in self.records[index]]
+        return self.records[index].detail()
+
+
 def _period_row(place, source, events, day, last):
     month = day[:7]
     receipt = source["receiptDate"]
-    this_month = [e for e in events if e["date"][:7] == month]
+    this_month = [e for e in events if e["date"][:7] == month] if events else ()
     received = bool(receipt and receipt[:7] == month)
     snapshot = _snapshot(source, events, day, last)
     pending = snapshot.get("remaining")
@@ -49,71 +137,167 @@ def _period_row(place, source, events, day, last):
     # Carry open cases at every month end, not just the last month of the requested range.
     if not received and not this_month and pending == 0 and not issue and not snapshot.get("isolated"):
         return None
-    counts = dict.fromkeys(KINDS.values(), 0)
-    for event in this_month:
-        if key := KINDS.get(event["kind"]):
-            counts[key] += event["quantity"]
-    # The purchase total may predate the report. It cannot be assigned to the receipt month.
-    checks = [e for e in this_month if e["kind"] == "继续隔离"]
+    # The purchase total may predate the report. Only include this month's movements.
+    changes = _changes(this_month) if this_month else _NO_CHANGES
+    return _Arrival(source, place, month, received, pending, snapshot.get("isolated"), issue, changes)
+
+
+class IssueRows(Sequence):
+    """Keep source references and expand receipt issues only on the requested page."""
+
+    def __init__(self, projects, closing, undated):
+        self.projects = projects
+        self.closing = [record for record in closing if record.issue]
+        self.undated = undated
+
+    def plan(self, positions):
+        return len(self.projects), [
+            (self.closing[0].period if self.closing else "", [positions[id(case.source)] for case in self.closing]),
+            ("", [positions[id(source)] for source in self.undated]),
+        ]
+
+    def __len__(self):
+        return len(self.projects) + len(self.closing) + len(self.undated)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[n] for n in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self)
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        if index < len(self.projects):
+            return self.projects[index]
+        index -= len(self.projects)
+        if index < len(self.closing):
+            item = self.closing[index].detail()
+            period = item["period"]
+        else:
+            item = self.undated[index - len(self.closing)]
+            period = "日期待核"
+        return _receipt_issue(item, period)
+
+
+def _receipt_issue(item, period):
     return {
-        **place,
-        **counts,
-        "period": month,
-        "batchId": source["batchId"],
-        "sourceId": source["sourceId"],
-        "batchNo": source["batchNo"],
-        "receiptDate": receipt,
-        "expectedDate": source["expectedDate"],
-        "quantity": source.get("quantity") if received else None,
-        "verified": "已核实" if source.get("verified") else "待核对",
-        "received": source.get("quantity") if received and source.get("verified") else None,
-        "purchasedDates": "、".join(sorted({e["date"] for e in this_month if e["kind"] == "购入"})),
-        "remaining": pending,
-        "continued": checks[-1]["quantity"] if checks else None,
-        "isolated": snapshot.get("isolated"),
-        "issue": issue,
+        **location(item),
+        "period": period,
+        "batchId": item["batchId"],
+        "sourceId": item["sourceId"],
+        "batchNo": item["batchNo"],
+        "source": "接收登记",
+        "issue": item.get("issue") or "缺实际接收日期",
     }
+
+
+def _movements(source, end):
+    return sorted(
+        (e for e in source.get("movements", []) if e.get("date") and e["date"] <= end), key=lambda e: e["date"]
+    )
+
+
+def receipt_page(groups, start, size, sources, cutoff, *, issues):
+    """Load a selected slice by its source positions, preserving duplicate receipt IDs."""
+    page = []
+    for month, positions in groups:
+        if start >= len(positions):
+            start -= len(positions)
+            continue
+        stop = start + size - len(page)
+        if month:
+            end = min(last_date(month), cutoff)
+        for pos in positions[start:stop]:
+            source = sources[pos]
+            if not month:
+                page.append(_receipt_issue(source, "日期待核"))
+                continue
+            row = _period_row(location(source), source, _movements(source, end), end, end == cutoff).detail()
+            page.append(_receipt_issue(row, month) if issues else row)
+        if len(page) == size:
+            break
+        start = 0
+    return page
+
+
+@dataclass(slots=True)
+class _MonthlyReceipts:
+    """Accumulate once, before sorting. A carried balance is never a new receipt."""
+
+    period: str
+    facility: str
+    species: str
+    receipts: int = 0
+    received: int | None = None
+    moved: int = 0
+    isolated: int | None = None
+    missing: int | None = None
+    issues: set = field(default_factory=set)
+
+    def add(self, row):
+        self.receipts += row.arrived
+        self.moved += row.changes.counts["moved"]
+        received = row.received
+        if received is not None:
+            self.received = (self.received or 0) + received
+        if not row.source["receiptDate"]:
+            return
+        if row.issue:
+            self.issues.add(row.source["sourceId"])
+        if self.facility == "bioisland" and self.species == "兔":
+            self.missing = (self.missing or 0) + (row.isolated is None)
+            if row.isolated is not None:
+                self.isolated = (self.isolated or 0) + row.isolated
 
 
 def monthly_arrivals(sources, filters, calendars):
     output = defaultdict(list)
+    totals = defaultdict(dict)
     undated = []
     cutoff = max(calendars)
     end = calendars[cutoff][-1]
+    filtered = any(filters.values())
     for source in sources:
-        place = location(source)
-        if not matches(place, filters) or source["receiptDate"] > end:
+        if source["receiptDate"] > end:
             continue
+        if not source["receiptDate"] and not source.get("movements"):
+            if not filtered or matches(location(source), filters):
+                undated.append(source)
+            continue
+        place = location(source)
+        if not matches(place, filters):
+            continue
+        key = place["facility"], place["species"]
         if not source["receiptDate"]:
             # Without an actual receipt date the source has no statistical month. Keep
             # the issue visible once, even when it has no dated purchase or disposition.
-            undated.append({**source, "period": "日期待核", "issue": source.get("issue") or "缺实际接收日期"})
-        events = sorted(
-            (e for e in source.get("movements", []) if e.get("date") and e["date"] <= end), key=lambda e: e["date"]
-        )
+            undated.append(source)
+        events = _movements(source, end)
         for month, dates in calendars.items():
             if source["receiptDate"] > dates[-1]:
                 continue
-            active = [e for e in events if e["date"] <= dates[-1]]
+            active = [e for e in events if e["date"] <= dates[-1]] if events else ()
             if not source["receiptDate"] and not any(e["date"][:7] == month for e in active):
                 continue
             record = _period_row(place, source, active, dates[-1], month == cutoff)
             if record:
                 output[month].append(record)
+                buckets = totals[month]
+                if key not in buckets:
+                    buckets[key] = _MonthlyReceipts(month, *key)
+                buckets[key].add(record)
     for cases in output.values():
-        cases.sort(key=lambda r: (r["receiptDate"], r["batchNo"], r["sourceId"]))
-    return output, undated
+        cases.sort(key=lambda r: (r.source["receiptDate"], r.source["batchNo"], r.source["sourceId"]))
+    return output, undated, totals
 
 
-def receipt_totals(records, end):
-    """A receipt contributes its quantity once. Isolation and purchases stay separate from housing stock."""
-    closing = [row for row in records if row["period"] == end and row["receiptDate"]]
-    housing = [row for row in closing if row["facility"] == "bioisland" and row["species"] == "兔"]
+def receipt_totals(groups, end):
+    """Sum flows across the period. Isolation and unresolved issues use only the closing month."""
+    closing = [group for group in groups if group.period == end]
     return {
-        "receiptCount": sum(row["receiptDate"][:7] == row["period"] for row in records),
-        "received": known_sum(item["received"] for item in records),
-        "moved": known_sum(item["moved"] for item in records),
-        "isolated": known_sum(item["isolated"] for item in housing),
-        "missingIsolation": sum(item["isolated"] is None for item in housing) if housing else None,
-        "arrivalIssues": len({item["sourceId"] for item in closing if item["issue"]}),
+        "receiptCount": sum(group.receipts for group in groups),
+        "received": known_sum(group.received for group in groups),
+        "moved": known_sum(group.moved for group in groups),
+        "isolated": known_sum(group.isolated for group in closing),
+        "missingIsolation": known_sum(group.missing for group in closing),
+        "arrivalIssues": len(set().union(*(group.issues for group in closing))),
     }

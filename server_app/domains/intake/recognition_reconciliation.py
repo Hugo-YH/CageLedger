@@ -14,7 +14,7 @@ from .recognition_resolutions import field_resolutions, read_resolutions
 
 
 def image_inputs(images):
-    return [{"name": image.name, "sha256": hashlib.sha256(image.body).hexdigest()} for image in images]
+    return [{"name": image.name, "sha256": image.sha256} for image in images]
 
 
 def _identifier_row(row):

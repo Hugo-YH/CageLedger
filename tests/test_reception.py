@@ -13,7 +13,14 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 
 from server_app.domains.intake.strain_standard import standardize_strain, supplier_full_name
-from server_app.domains.reception import application_projection, repository, routes, service, workbook
+from server_app.domains.reception import (
+    application_projection,
+    certificate_service,
+    repository,
+    routes,
+    service,
+    workbook,
+)
 from server_app.legacy import initialize_schema
 from server_app.repositories.audit_storage import read_payload
 from server_app.repositories.entities import upsert_intake_batch
@@ -216,6 +223,151 @@ class ReceptionTests(unittest.TestCase):
             self.assertEqual(repository.page(self.conn, source, service.parameters({"sortKey": ["batchNo"]}))[1], 14)
         finally:
             self.conn.set_authorizer(None)
+
+    def test_indexed_people_and_dates_match_the_full_project_join_for_each_page(self):
+        projects = [
+            {"iacuc": " Z2026001 ", "pi": "甲/甲、乙", "owner": "一，二"},
+            {"iacuc": "z2", "pi": "重复甲", "owner": "一"},
+            {"iacuc": "Z2 ", "pi": "重复乙", "owner": "二"},
+            {"iacuc": "é3", "pi": "乙；丙", "owner": "二｜三"},
+            {"iacuc": "É3", "pi": "丁", "owner": "四"},
+            {"iacuc": "项目5", "pi": None, "owner": "三"},
+            {"iacuc": "\tZ6", "pi": "不去掉制表符"},
+            {"iacuc": "", "pi": "空编号"},
+        ]
+        self.conn.executemany(
+            "INSERT INTO experiment_applications(id,iacuc,imported_at,payload) VALUES (?,'ignored','same',?)",
+            [(str(i), json.dumps(item)) for i, item in enumerate(projects)],
+        )
+        for i, code in enumerate(("Z2", " é3 ", "É3", "项目5", "空缺", "", "Z6", "z2026001"), 2):
+            receipts = [
+                {"actualReceiptDate": date}
+                for date in (["2024-02-29", "2026-02-29", "2024-02-28", "2024-02-29"] if i % 2 else ["2026-02-29"])
+            ]
+            self.put(reservation(i, iacuc=code, status="received", receipts=receipts))
+        source = repository.context(self.conn)
+        self.assertIsNotNone(source["lookup"])
+        with self.assertRaises(TypeError):
+            source["lookup"]["Z2"] = None
+        legacy = {**source, "lookup": None}
+        self.put(reservation(10, status="printed"))
+        body = self.body()
+        ids = [*reversed(body["ids"]), "summary-10", "unknown"]
+
+        def selected(projection):
+            rows = repository.selected(self.conn, projection, ids)
+            return {row["id"]: dict(row) for row in rows}
+
+        expected_rows = selected(legacy)
+        self.assertEqual(set(expected_rows), set(body["ids"]))
+        with patch.object(repository, "context", return_value=legacy):
+            expected_preview = service.preview(self.conn, ACTOR, body)
+            expected_detail = certificate_service.detail(self.conn, ACTOR, self.batch["id"])
+        with patch.object(repository, "query_source", side_effect=AssertionError("unexpected full project join")):
+            self.assertEqual(selected(source), expected_rows)
+            self.assertEqual(service.preview(self.conn, ACTOR, body), expected_preview)
+            self.assertEqual(certificate_service.detail(self.conn, ACTOR, self.batch["id"]), expected_detail)
+        for filters in (
+            {},
+            {"pi": ["乙"]},
+            {"owner": ["三"], "pi": ["甲", "乙"]},
+            {"projectMatched": ["true"]},
+            {"projectMatched": ["false"]},
+            {"projectMatched": ["true", "false"]},
+            {"projectMatched": ["false"], "owner": ["二"]},
+            {"pi": [""]},
+            {"receiptDate": ["2024-02-28", "2024-02-29"]},
+            {"receiptDate": ["2026-10-12"], "owner": ["二"]},
+        ):
+            for column in ("pi", "owner", "projectMatched", "receiptDate", "supplier"):
+                with self.subTest(column=column, filters=filters):
+                    with patch.object(repository, "context", return_value=legacy):
+                        expected = repository.filter_options(self.conn, column, filters)
+                    self.assertEqual(repository.filter_options(self.conn, column, filters), expected)
+            for sort in ("receiptDate", "pi", "owner", "projectMatched", "batchNo"):
+                for offset in (0, 2, 100):
+                    with self.subTest(sort=sort, offset=offset, filters=filters):
+                        query = dict(
+                            limit="3",
+                            offset=str(offset),
+                            columnFilters=json.dumps(filters),
+                            sortKey=sort,
+                            sortDir="asc" if offset else "desc",
+                        )
+                        with patch.object(repository, "context", return_value=legacy):
+                            expected = self.listed(**query)
+                        self.assertEqual(self.listed(**query), expected)
+                        if offset == 100:
+                            self.assertEqual(expected["items"], [])
+                            self.assertEqual(
+                                expected["page"]["total"], self.listed(**{**query, "offset": "0"})["page"]["total"]
+                            )
+        full = self.listed(limit="30", sortKey="receiptDate")
+        self.assertEqual(
+            [row["receiptDates"][-1] for row in full["items"]], ["2026-10-30"] + ["2026-10-12"] * 4 + ["2024-02-29"] * 4
+        )
+        self.assertNotIn("重复", json.dumps(full, ensure_ascii=False))
+        self.assertEqual(len(repository.filter_options(self.conn, "pi", {})), 4)
+        with self.conn:
+            self.conn.execute(
+                """UPDATE experiment_applications SET payload=json_set(payload,'$.pi','新负责人') WHERE id='0'"""
+            )
+        self.assertNotEqual(self.listed()["applicationVersion"], source["version"])
+        with self.assertRaises(StaleWriteError):
+            service.preview(self.conn, ACTOR, body)
+        self.assertEqual(self.listed(columnFilters=json.dumps({"pi": ["新负责人"]}))["page"]["total"], 2)
+
+    def test_non_text_project_codes_keep_sqlite_scalar_matching(self):
+        self.conn.execute("""INSERT INTO experiment_applications(id,iacuc,imported_at,payload)
+                           VALUES ('n','ignored','now','{"iacuc":123,"pi":"旧编号"}')""")
+        self.put(reservation(2, status="received", iacuc="123"))
+        self.assertIsNone(repository.context(self.conn)["lookup"])
+        result = self.listed(columnFilters=json.dumps({"pi": ["旧编号"]}))
+        self.assertEqual([row["iacuc"] for row in result["items"]], ["123"])
+
+    def test_person_options_skip_export_encoding_and_do_not_hide_changes_with_the_same_stamp(self):
+        application_projection._cached_rows.cache_clear()
+        self.addCleanup(application_projection._cached_rows.cache_clear)
+        item = self.index["items"][0]
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO experiment_applications(id,iacuc,imported_at,payload) VALUES (?,?,?,?)",
+                ("app", item["iacuc"], "same", json.dumps(item)),
+            )
+
+        def names():
+            return {row["value"] for row in repository.filter_options(self.conn, "pi", {})}
+
+        with patch.object(application_projection, "_encode_rows", wraps=application_projection._encode_rows) as encode:
+            self.assertEqual(names(), {"申请负责人", "共同负责人"})
+            self.assertEqual(repository.filter_options(self.conn, "projectMatched", {})[0]["value"], "true")
+            encode.assert_not_called()
+            first = self.listed()
+            self.assertEqual(encode.call_count, 1)
+            self.conn.execute("UPDATE experiment_applications SET payload=json_set(payload,'$.pi','新负责人')")
+            self.assertEqual(names(), {"新负责人"})
+            self.assertEqual(encode.call_count, 1)
+            changed = self.listed()
+            self.assertNotEqual(changed["applicationVersion"], first["applicationVersion"])
+            self.conn.rollback()
+            self.assertEqual(names(), {"申请负责人", "共同负责人"})
+            self.assertEqual(self.listed(), first)
+            self.assertEqual(encode.call_count, 2)
+
+    def test_registration_version_check_skips_the_read_side_lookup(self):
+        application_projection._cached_rows.cache_clear()
+        self.addCleanup(application_projection._cached_rows.cache_clear)
+        item = self.index["items"][0]
+        self.conn.execute(
+            "INSERT INTO experiment_applications(id,iacuc,imported_at,payload) VALUES (?,?,?,?)",
+            ("app", item["iacuc"], "same", json.dumps(item)),
+        )
+        with patch.object(application_projection, "_unique_projects", side_effect=AssertionError("unneeded lookup")):
+            version = repository.context(self.conn, purpose="version")["version"]
+            self.conn.execute("UPDATE experiment_applications SET payload=json_set(payload,'$.pi','更新')")
+            self.assertNotEqual(repository.context(self.conn, purpose="version")["version"], version)
+        self.assertEqual(version, application_projection.encode_items([item])[1])
+        self.assertEqual(self.listed()["items"][0]["pi"], "更新")
 
     def test_authoritative_individual_people_filters_and_scoped_options(self):
         filters = json.dumps({"pi": ["共同负责人"]})

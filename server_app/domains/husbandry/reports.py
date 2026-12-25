@@ -2,8 +2,9 @@
 
 from collections import defaultdict
 from datetime import date, timedelta
+from functools import partial
 
-from .report_arrivals import monthly_arrivals, receipt_totals
+from .report_arrivals import ArrivalRows, IssueRows, monthly_arrivals, receipt_totals
 from .report_daily import FACILITIES, DailyRows, Sheet, calendar_days, known_sum, location, matches, operations
 from .report_sections import CHANGES, sections
 from .visualization import chart_data
@@ -114,17 +115,22 @@ def _status(result, sheets, records, months, current):
     if result["arrivalIssues"]:
         notes.append("期末接收待核")
     if any(s.place["facility"] == "bioisland" and s.place["species"] == "兔" for s in sheets) or any(
-        r["facility"] == "bioisland" and r["species"] == "兔" for r in records
+        r.facility == "bioisland" and r.species == "兔" for r in records
     ):
         notes.append("生物岛兔隔离期初未盘点，仅列已知小计")
     return "；".join(notes)
 
 
-def _summary(period, scope, sheets, records, months, today, *, species=False):
+def _summary(period, months, today, measures, scope, sheets, records, *, species=False):
+    # Facility, room and species may select exactly the same sheet instances.
+    # This memo belongs to one calendar period within a single report.
+    group = tuple(sheets)
+    if group not in measures:
+        measures[group] = operations(sheets, months)
     result = {
         "period": period,
         **scope,
-        **operations(sheets, months),
+        **measures[group],
         **receipt_totals(records, max(months)),
     }
     if species:
@@ -152,14 +158,14 @@ def _facility(code):
     return {"facility": code, "facilityName": FACILITIES.get(code, code)}
 
 
-def _breakdowns(period, sheets, arrivals, months, today):
+def _breakdowns(summarize, sheets, arrivals):
     rooms, species, intake = defaultdict(list), defaultdict(list), defaultdict(list)
     for sheet in sheets:
         p = sheet.place
         rooms[(p["facility"], p["roomId"] or p["roomName"])].append(sheet)
         species[(p["facility"], p["species"])].append(sheet)
     for record in arrivals:
-        intake[(record["facility"], record["species"])].append(record)
+        intake[(record.facility, record.species)].append(record)
     room_rows = []
     for key in sorted(rooms):
         group = rooms[key]
@@ -169,15 +175,15 @@ def _breakdowns(period, sheets, arrivals, months, today):
             "roomName": group[-1].place["roomName"],
             "species": "、".join(sorted({s.place["species"] for s in group if s.place["species"]})),
         }
-        room_rows.append(_summary(period, scope, group, [], months, today))
+        room_rows.append(summarize(scope, group, []))
     species_rows = []
     for key in sorted(species.keys() | intake.keys()):
         scope = {**_facility(key[0]), "species": key[1] or "种类待核对"}
-        species_rows.append(_summary(period, scope, species[key], intake[key], months, today, species=True))
+        species_rows.append(summarize(scope, species[key], intake[key], species=True))
     return room_rows, species_rows
 
 
-def _details(sheets, records):
+def _details(sheets):
     projects, issues = [], []
     for sheet in sheets:
         item = _project(sheet)
@@ -190,19 +196,6 @@ def _details(sheets, records):
                     "sheetId": sheet.row["id"],
                     "source": "数量统计表",
                     "issue": item["status"],
-                }
-            )
-    for item in records:
-        if item["issue"]:
-            issues.append(
-                {
-                    **location(item),
-                    "period": item["period"],
-                    "batchId": item["batchId"],
-                    "sourceId": item["sourceId"],
-                    "batchNo": item["batchNo"],
-                    "source": "接收登记",
-                    "issue": item["issue"],
                 }
             )
     return projects, issues
@@ -226,26 +219,28 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
         group.sort(
             key=lambda s: (s.place["facility"], s.place["roomName"], s.place["roomId"], s.place["iacuc"], s.row["id"])
         )
-    intake, undated = monthly_arrivals(arrivals, filters, calendars)
-    facilities.update(item["facility"] for records in intake.values() for item in records)
+    intake, undated, totals = monthly_arrivals(arrivals, filters, calendars)
+    facilities.update(facility for groups in totals.values() for facility, _ in groups)
     scopes = [filters["facility"]] if filters.get("facility") else ["all", *sorted(facilities)]
     active_sheets = [s for month in selected for s in by_month[month]]
     active_records = [r for month in selected for r in intake[month]]
     overview, rooms, species = [], [], []
-    periods = [(m, by_month[m], intake[m], {m: days}) for m, days in calendars.items()]
+    periods = [(m, by_month[m], {m: days}) for m, days in calendars.items()]
     if len(period) == 4:
-        periods.append((period, active_sheets, active_records, selected))
-    for key, sheets, records, days in periods:
+        periods.append((period, active_sheets, selected))
+    for key, sheets, days in periods:
+        records = [group for month in days for group in totals[month].values()]
+        summarize = partial(_summary, key, days, today, {})
         for facility in scopes:
-            records_here = records if facility == "all" else [r for r in records if r["facility"] == facility]
+            records_here = records if facility == "all" else [r for r in records if r.facility == facility]
             sheets_here = sheets if facility == "all" else [s for s in sheets if s.place["facility"] == facility]
-            overview.append(_summary(key, _facility(facility), sheets_here, records_here, days, today))
+            overview.append(summarize(_facility(facility), sheets_here, records_here))
         if key.startswith(period):
-            per_room, per_species = _breakdowns(key, sheets, records, days, today)
+            per_room, per_species = _breakdowns(summarize, sheets, records)
             rooms.extend(per_room)
             species.extend(per_species)
-    closing = [r for r in intake[max(selected)] if r["receiptDate"]]
-    projects, issues = _details(active_sheets, [*closing, *undated])
+    closing = [r for r in intake[max(selected)] if r.source["receiptDate"]]
+    projects, issues = _details(active_sheets)
     return {
         "period": period,
         "asOf": selected[max(selected)][-1],
@@ -258,7 +253,7 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
             DailyRows(by_month, selected, weekly=True),
             DailyRows(by_month, selected),
             projects,
-            active_records,
-            issues,
+            ArrivalRows(active_records),
+            IssueRows(issues, closing, undated),
         ),
     }

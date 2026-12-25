@@ -33,6 +33,17 @@ class DataCacheTests(unittest.TestCase):
         self.assertIs(cache.cache_get(first, cache.CACHE_MISS), cache.CACHE_MISS)
         self.assertEqual(cache.cache_get(second), 2)
 
+    def test_slot_acceptance_runs_outside_lock_and_does_not_evict_on_mismatch(self):
+        def accept(value):
+            self.assertFalse(cache.DATA_CACHE_LOCK.locked())
+            return value is None
+
+        cache.cache_set("entry", 1)
+        self.assertIs(cache.cache_get("entry", cache.CACHE_MISS, accept=accept), cache.CACHE_MISS)
+        self.assertEqual(cache.cache_get("entry"), 1)
+        cache.cache_set("entry", None)
+        self.assertIsNone(cache.cache_get("entry", cache.CACHE_MISS, accept=accept))
+
     def test_actor_room_scope_cannot_collide_on_commas(self):
         first = actor_cache_scope({"role": "manager", "roomIds": ["a,b", "c"]})
         second = actor_cache_scope({"role": "manager", "roomIds": ["a", "b,c"]})

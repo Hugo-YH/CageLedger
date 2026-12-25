@@ -2,6 +2,7 @@
 
 import calendar
 from collections import defaultdict
+from functools import lru_cache
 
 from server_app.domains.billing.profiles import BILLING_RULES
 from server_app.domains.intake.animal_species import animal_label, canonical_species
@@ -19,6 +20,12 @@ def last_date(month):
         raise ValueError("请提供有效月份")
     year, m = map(int, month.split("-"))
     return f"{month}-{calendar.monthrange(year, m)[1]}"
+
+
+@lru_cache(maxsize=48)
+def _days(end):
+    # Only validated calendar dates are shared, never sheet or room values.
+    return tuple(f"{end[:7]}-{n:02d}" for n in range(1, int(end[-2:]) + 1))
 
 
 def _species(room, *, strict=False):
@@ -73,13 +80,12 @@ def _ledger(sheet, room, as_of, *, for_report):
     days = []
     delta = 0
     activity = False
-    for n in range(1, int(end[-2:]) + 1):
-        day = f"{month}-{n:02d}"
+    for n, day in enumerate(_days(end), 1):
         if day > as_of:
             break
         added = removed = 0
         conflict = False
-        for r in by_date[day]:
+        for r in by_date.get(day, ()):
             incoming, outgoing = 0, 0
             for side, mapping in (("added", INCOMING), ("removed", OUTGOING)):
                 raw = r.get(side + "Count")
