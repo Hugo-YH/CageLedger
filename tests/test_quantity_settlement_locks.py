@@ -81,6 +81,44 @@ class QuantitySettlementLockTests(unittest.TestCase):
         page = quantity_sheet_presentation(self.conn, [{"id": identity} for identity in ids])
         self.assertEqual({sheet["id"] for sheet in page if sheet["lockedForSettlement"]}, expected)
 
+    def test_current_version_replacement_status_and_rollback_preserve_batch_membership(self):
+        ids = ["previous", "replacement", "old", "different", "0", "1", "7"]
+        for n, identity in enumerate(ids):
+            seed_quantity_sheet(self.conn, identity, "2026-10", "history" if identity == "old" else "PI", f"Z{n}")
+        self.workflow("main", "history", source={"sourceIds": ["previous", "previous", 7, False]})
+        self.workflow("other", "other", source={"sourceId": "different"})
+        self.conn.commit()
+
+        def compare():
+            batch = self.locks(ids)
+            self.assertEqual(batch, set().union(*(self.locks([key]) for key in ids)))
+            return batch
+
+        self.assertEqual(compare(), {"previous", "different"})
+        self.conn.execute(
+            """INSERT INTO billing_statement_versions VALUES
+           ('v2','main',2,'active','statement_sent','v2',NULL,NULL,?)""",
+            (json.dumps({"statement": {"sourceIds": ["replacement"], "sourceId": "previous"}}),),
+        )
+        self.conn.execute("UPDATE billing_workflows SET current_version_id='v2' WHERE id='main'")
+        self.assertEqual(compare(), {"previous", "replacement", "different"})
+        self.conn.execute(
+            "UPDATE billing_statement_versions SET payload=? WHERE id='v2'",
+            (json.dumps({"statement": {"sourceId": "replacement"}}),),
+        )
+        self.assertEqual(compare(), {"replacement", "different"})
+        self.conn.execute("UPDATE billing_workflows SET workflow_status='statement_generated' WHERE id='main'")
+        self.assertEqual(compare(), {"different"})
+        self.conn.execute(
+            "UPDATE billing_workflows SET workflow_status='statement_sent',current_version_id='version-other' WHERE id='main'"
+        )
+        self.assertEqual(compare(), {"old", "different"})
+        self.conn.rollback()
+        self.assertEqual(compare(), {"previous", "different"})
+        self.conn.execute("UPDATE billing_statement_versions SET payload='invalid-json' WHERE workflow_id='main'")
+        with self.assertRaises(sqlite3.OperationalError):
+            self.locks(ids)
+
     def test_batch_uses_less_sqlite_work_than_repeated_single_sheet_reads(self):
         ids = [f"sheet-{index}" for index in range(20)]
         for index, identity in enumerate(ids):

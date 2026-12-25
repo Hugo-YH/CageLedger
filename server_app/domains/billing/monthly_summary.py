@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover - deployment dependency validation
     Workbook = None
 
 from server_app.domains.iacuc import normalize_application_date, normalize_iacuc_number
+from server_app.performance import measure_stage
 from server_app.shared import clean_text
 from server_app.shared.money_fields import MAX_EXACT_CENTS
 from server_app.shared.xlsx import set_literal_cell
@@ -293,6 +294,7 @@ def apply_pi_reimbursement_fields(rows, reimbursement_by_pi):
     return ordered
 
 
+@measure_stage("document.xlsx")
 def build_monthly_summary_xlsx(month, rows):
     if Workbook is None:
         raise ValueError("当前运行环境缺少 Excel 导出依赖 openpyxl")

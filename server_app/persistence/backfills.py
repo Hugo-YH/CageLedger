@@ -1,6 +1,7 @@
 import json
 
 from server_app.repositories.payload import dump_json
+from server_app.repositories.read_indexes import STAFF_INDEX, STAFF_PENDING, STAFF_WHITESPACE, index_hint
 from server_app.shared import clean_text
 
 
@@ -45,13 +46,6 @@ def backfill_billing_candidate_snapshot_iacucs(conn):
         )
 
 
-# Match Python str.strip used by clean_text, including old non-ASCII whitespace.
-_STAFF_WHITESPACE = "".join(
-    chr(code)
-    for code in [*range(9, 14), *range(28, 33), 133, 160, 5760, *range(8192, 8203), 8232, 8233, 8239, 8287, 12288]
-)
-
-
 def _staff_scope(conn, column, keys):
     encoded = json.dumps(sorted(keys))
     # A normalized identifier without spaces cannot contain inner whitespace.
@@ -59,16 +53,20 @@ def _staff_scope(conn, column, keys):
     if any(" " in key for key in keys):
         conn.create_function("cageledger_staff_text", 1, clean_text, deterministic=True)
         return f"cageledger_staff_text({column}) IN (SELECT value FROM json_each(?))", (encoded,)
-    return f"trim(COALESCE({column},''),?) IN (SELECT value FROM json_each(?))", (_STAFF_WHITESPACE, encoded)
+    return f"trim(COALESCE({column},''),?) IN (SELECT value FROM json_each(?))", (STAFF_WHITESPACE, encoded)
 
 
 def backfill_quantity_sheet_staff(conn, room_ids=None):
     ensure_animal_inspection_finding_location_schema(conn)
     room_filter = {clean_text(item) for item in (room_ids or []) if clean_text(item)}
     clause, values = _staff_scope(conn, "room_id", room_filter) if room_filter else ("", ())
+    hint = index_hint(conn, STAFF_INDEX)
+    if hint:
+        clause = f"({STAFF_PENDING})" + (f" AND {clause}" if clause else "")
     where = " WHERE " + clause if clause else ""
     rows = conn.execute(
-        "SELECT id, room_id, room_name, manager, payload FROM quantity_sheets" + where + " ORDER BY rowid", values
+        "SELECT id, room_id, room_name, manager, payload FROM quantity_sheets" + hint + where + " ORDER BY rowid",
+        values,
     ).fetchall()
     if not rows:
         return 0

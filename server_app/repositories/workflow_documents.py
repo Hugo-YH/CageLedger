@@ -2,6 +2,9 @@
 
 import json
 
+from .billing_read_indexes import LOCK_SOURCES_INDEX, QUANTITY_TYPES, lock_sources_read
+from .read_indexes import index_hint
+
 
 def checked_billing_version_payload(row, *, fill_identity=False):
     """Validate redundant identities against the relational version and workflow."""
@@ -145,30 +148,29 @@ def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
 
 def _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids):
     placeholders = ",".join("?" for _ in statuses)
-    # Expand a current version's source IDs once per selected month, instead of
-    # repeating the expansion for every quantity sheet on a page.
+    hint = index_hint(conn, LOCK_SOURCES_INDEX)
+    # Keep full documents out of the monthly join. Only a legacy workflow
+    # without either form of explicit membership needs its PI/IACUC payload.
     rows = conn.execute(
         f"""WITH requested AS MATERIALIZED (
                 SELECT id,month,pi,iacuc FROM quantity_sheets WHERE id IN (SELECT value FROM json_each(?))
             ), frozen AS MATERIALIZED (
-                SELECT w.month,w.payload,v.payload -> '$.statement.sourceIds' AS source_ids,
-                       json_extract(v.payload,'$.statement.sourceId') AS source_id
-                FROM billing_workflows w
-                LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
-                WHERE w.month IN (SELECT month FROM requested)
-                  AND w.source_type IN ('quantity_sheet','pi_merged_quantity_sheet')
+                SELECT w.id,w.month,{lock_sources_read("v.payload")} AS sources
+                FROM (SELECT DISTINCT month FROM requested) months
+                CROSS JOIN billing_workflows w ON w.month=months.month
+                LEFT JOIN billing_statement_versions v{hint} ON v.id=w.current_version_id AND v.workflow_id=w.id
+                WHERE w.{QUANTITY_TYPES}
                   AND w.workflow_status IN ({placeholders})
+            ), merged AS MATERIALIZED (
+                SELECT f.month,s.value FROM frozen f CROSS JOIN json_each(f.sources,'$[0]') s
             )
-            SELECT q.id FROM frozen w
-            CROSS JOIN json_each(w.source_ids) s
-            CROSS JOIN requested q
-            WHERE q.month=w.month AND s.value=q.id
+            SELECT q.id FROM merged s JOIN requested q ON q.month=s.month AND s.value=q.id
             UNION
-            SELECT q.id FROM frozen w JOIN requested q ON q.month=w.month AND w.source_id=q.id
+            SELECT q.id FROM frozen f JOIN requested q ON q.month=f.month AND json_extract(f.sources,'$[1]')=q.id
             UNION
-            SELECT q.id FROM frozen w JOIN requested q ON q.month=w.month
-            WHERE COALESCE(json_array_length(w.source_ids),0)=0
-              AND COALESCE(w.source_id,'')='' AND {_LEGACY_QUANTITY_SCOPE}""",
+            SELECT q.id FROM frozen f CROSS JOIN billing_workflows w ON w.id=f.id JOIN requested q ON q.month=f.month
+            WHERE COALESCE(json_array_length(f.sources,'$[0]'),0)=0
+              AND COALESCE(json_extract(f.sources,'$[1]'),'')='' AND {_LEGACY_QUANTITY_SCOPE}""",
         (json.dumps(sheet_ids), *statuses),
     )
     return {row["id"] for row in rows}

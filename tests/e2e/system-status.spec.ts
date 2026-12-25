@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { APP_VERSION } from "../../src/react/version";
-import type { SystemUpdateStatus } from "../../src/contracts/administration";
+import type { SystemEnvironment, SystemUpdateStatus } from "../../src/contracts/administration";
 import { openAuthenticatedAuditPage } from "./auditSession";
 
 import { expect, openSettingsView, test } from "./fixtures";
@@ -147,6 +147,55 @@ test("administrator can inspect and refresh process metrics", async ({ page }, i
     expect(historyLayout.columns).toBe(viewport.width <= 480 ? 1 : 2);
     expect(historyLayout.overflow).toBe(false);
   }
+});
+
+test("stage diagnostics rank slow work, page on both layouts and hide unknown keys", async ({ page }) => {
+  const keys = [
+    "cache.wait",
+    "quantity_read.locks",
+    "occupancy.snapshot",
+    "iacuc_index.expiry",
+    "intake_upload.validate",
+    "intake_recognition.model",
+    "intake_filter.cards",
+    "reception_read.page",
+    "husbandry.check",
+    "husbandry.report",
+    "document.send",
+    "infrastructure.staff",
+    "untrusted-user-value",
+  ];
+  await page.route("**/api/system/environment", async (route) => {
+    const response = await route.fetch();
+    const environment = (await response.json()) as SystemEnvironment;
+    environment.performance.stages = Object.fromEntries(
+      keys.map((key, index) => [
+        key,
+        { sampleCount: 1, operations: 1, rows: 0, bytes: 0, p50Ms: index, p95Ms: index, maxMs: index },
+      ]),
+    );
+    await route.fulfill({ response, json: environment });
+  });
+  await login(page);
+  await openSettingsView(page, "关于系统");
+  const table = page.locator(".mobile-stages-table");
+  await expect(table.locator("tbody > tr").first()).toContainText("设施 · 人员回填");
+  await expect(table.locator("tbody > tr").nth(1)).toContainText("下载 · 发送正文");
+  await expect(table).not.toContainText("untrusted-user-value");
+  await expect(table).not.toContainText("缓存构建等待");
+  await page.locator(".mobile-stages-table + .ant-pagination .ant-pagination-next button").click();
+  await expect(table).toContainText("缓存构建等待");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = page.locator(".mobile-stages-table + .mobile-pager");
+  await mobile.getByRole("button", { name: "上一页" }).click();
+  await expect(table).toContainText("设施 · 人员回填");
+  await expect(table).not.toContainText("untrusted-user-value");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  keys.length = 0;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole("button", { name: "刷新状态", exact: true }).click();
+  await expect(table).toContainText("暂无处理阶段样本");
+  await expect(page.locator(".mobile-stages-table + .ant-pagination")).toHaveCount(0);
 });
 
 test("room administrator does not request or see process metrics", async ({ page }) => {

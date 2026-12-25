@@ -30,8 +30,8 @@ def cache_generation():
 
 @contextmanager
 def cache_build_lock(key, conn):
-    """Coalesce read-only rebuilds; writers never wait while owning SQLite's lock."""
-    if conn.in_transaction:
+    """Only a pure computation over already-read immutable inputs may pass None."""
+    if conn is not None and conn.in_transaction:
         yield
     else:
         with _BUILD_LOCKS_LOCK:

@@ -14,12 +14,15 @@ from server_app.cache import (
     invalidate_data_cache_prefixes,
 )
 
+from .application_index import SEARCH_FIELDS as IACUC_INDEX_CLIENT_KEYS
+from .application_index import exact_first, search_rows
 from .payload import dump_json
 
 _INDEX_CACHE_KEY = "iacuc_index"
 _SEARCH_INDEX_CACHE_KEY = "iacuc_search_index"
-IACUC_INDEX_CACHE_KEYS = (_INDEX_CACHE_KEY, _SEARCH_INDEX_CACHE_KEY)
-IACUC_INDEX_CLIENT_KEYS = ("iacuc", "project", "pi", "owner", "funding", "projectStartDate", "projectEndDate")
+_EXPIRY_CACHE_KEY = "iacuc_expiry_index"
+_EXPIRY_KEYS = ("iacuc", "projectEndDate")
+IACUC_INDEX_CACHE_KEYS = (_INDEX_CACHE_KEY, _SEARCH_INDEX_CACHE_KEY, _EXPIRY_CACHE_KEY)
 
 
 def list_experiment_application_payloads(conn):
@@ -32,18 +35,40 @@ def read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path):
     return _read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, _INDEX_CACHE_KEY)
 
 
+def first_iacuc_match(conn, q):
+    query = (q or "").strip().upper()
+    if not query:
+        return None
+    cached = cache_get(_SEARCH_INDEX_CACHE_KEY, connection=conn)
+    if cached is not None:
+        return filter_iacuc_index(cached, query, 1)
+    row = exact_first(conn, query)
+    if row is None:
+        return None
+    stamp, count, fields = row
+    items = [dict(zip(IACUC_INDEX_CLIENT_KEYS, json.loads(fields), strict=True))] if count else []
+    return {"items": items, "count": count, "updatedAt": stamp, "source": "database"}
+
+
+def read_iacuc_expiry_index(conn, iacuc_index_path, legacy_iacuc_index_path):
+    cached = cache_get(_SEARCH_INDEX_CACHE_KEY, connection=conn)
+    if cached is not None:
+        return cached
+    return _read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, _EXPIRY_CACHE_KEY, project=_EXPIRY_KEYS)
+
+
 def read_iacuc_search_index(conn, iacuc_index_path, legacy_iacuc_index_path):
     """Cache the search fields independently of the full imported application records."""
     return _read_iacuc_index(
-        conn, iacuc_index_path, legacy_iacuc_index_path, _SEARCH_INDEX_CACHE_KEY, project=_project_search_item
+        conn, iacuc_index_path, legacy_iacuc_index_path, _SEARCH_INDEX_CACHE_KEY, project=IACUC_INDEX_CLIENT_KEYS
     )
 
 
-def _project_search_item(item):
+def _project_search_item(item, keys):
     if not isinstance(item, dict):
         return item
     # A missing IACUC and an explicit null retain different search behavior.
-    return {key: item[key] for key in IACUC_INDEX_CLIENT_KEYS if key in item}
+    return {key: item[key] for key in keys if key in item}
 
 
 def _read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, cache_key, *, project=None):
@@ -63,16 +88,21 @@ def _read_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, cache_key
 
 
 def _load_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, project):
-    with closing(conn.execute("SELECT payload, imported_at FROM experiment_applications ORDER BY rowid")) as cursor:
-        if project is None:
-            rows = cursor.fetchall()
-            items = [json.loads(row["payload"]) for row in rows]
-            imported_at = [row["imported_at"] for row in rows]
-        else:
-            items, imported_at = [], []
-            for row in cursor:
-                items.append(project(json.loads(row["payload"])))
-                imported_at.append(row["imported_at"])
+    if project is None:
+        rows = conn.execute("SELECT payload, imported_at FROM experiment_applications ORDER BY rowid").fetchall()
+        items = [json.loads(row["payload"]) for row in rows]
+        imported_at = [row["imported_at"] for row in rows]
+    else:
+        items, imported_at = [], []
+        with closing(search_rows(conn, expiry=project == _EXPIRY_KEYS)) as cursor:
+            for fields, stamp, raw in cursor:
+                item = (
+                    _project_search_item(json.loads(raw), project)
+                    if fields is None
+                    else dict(zip(project, json.loads(fields), strict=True))
+                )
+                items.append(item)
+                imported_at.append(stamp)
     if items:
         return {"items": items, "count": len(items), "updatedAt": max(imported_at), "source": "database"}
 
@@ -82,7 +112,7 @@ def _load_iacuc_index(conn, iacuc_index_path, legacy_iacuc_index_path, project):
     items = json.loads(path.read_text(encoding="utf-8"))
     updated_at = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat()
     if project is not None and isinstance(items, list):
-        items = [project(item) for item in items]
+        items = [_project_search_item(item, project) for item in items]
     return {
         "items": items,
         "count": len(items),

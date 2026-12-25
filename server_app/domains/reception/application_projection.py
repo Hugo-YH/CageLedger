@@ -4,9 +4,9 @@ import hashlib
 import json
 from functools import lru_cache
 
+from server_app.repositories.application_index import PROJECT_FIELDS
 from server_app.repositories.person_names import split_person_names
 
-PROJECT_FIELDS = ("iacuc", "project", "pi", "owner", "funding", "fundCode", "projectEndDate")
 MAX_CACHED_CHARACTERS = 2 * 1024 * 1024
 MAX_CACHED_ROWS = 20000
 

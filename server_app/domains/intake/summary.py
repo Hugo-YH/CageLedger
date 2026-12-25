@@ -14,6 +14,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
+from server_app.performance import measure_stage
 from server_app.repositories.person_names import split_person_names
 
 from . import repository
@@ -180,6 +181,7 @@ def batch_block(document, batch):
     detail_table(document, batch)
 
 
+@measure_stage("document.docx")
 def generate(document_snapshot):
     document = Document(TEMPLATE)
     section = document.sections[0]

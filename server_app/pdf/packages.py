@@ -1,7 +1,10 @@
 import io
 import zipfile
 
+from server_app.performance import measure_stage
 
+
+@measure_stage("document.zip")
 def build_pdf_zip(entries):
     """Package named PDF byte payloads into a deterministic ZIP download."""
     output = io.BytesIO()

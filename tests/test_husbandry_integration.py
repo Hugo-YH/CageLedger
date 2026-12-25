@@ -3,14 +3,16 @@
 import json
 import sqlite3
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 from io import BytesIO
 from unittest.mock import Mock, patch
 
 from openpyxl import load_workbook
 
+from server_app.cache import invalidate_data_cache_prefixes
 from server_app.domains.husbandry import arrivals, links, repository, routes, service
+from server_app.domains.husbandry.projection import ReportVersion, digest
 from server_app.domains.quantity.application import delete_quantity_sheet, save_quantity_sheet
 from server_app.domains.reception.certificate_repository import save_registration
 from server_app.domains.state import intake_commands
@@ -134,6 +136,64 @@ class HusbandryIntegrationTests(unittest.TestCase):
                     "lines": lines,
                 },
             )
+
+    def test_blocked_source_version_is_byte_equivalent_for_split_empty_and_unicode_input(self):
+        header = [MONTH, "2027-01-27", {"pi": "李，A"}, {"房间1": {"name": "一室"}}]
+        records = [{"序号": n, "movement": [{"b": n % 2 == 0, "a": None}], "note": '"][,\\n'} for n in range(1027)]
+        for length in (0, 1, 512, 513, 1027):
+            for size in (1, 512):
+                version = ReportVersion(*header)
+                items = records[:length]
+                for i in range(0, length, size):
+                    version.add(b"[]")
+                    version.add(
+                        json.dumps(
+                            items[i : i + size], ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                        ).encode()
+                    )
+                version.add(b"[]")
+                self.assertEqual(
+                    version.finish(items, ["v1", "v2"]), digest(["husbandry-report-v3", *header, items, ["v1", "v2"]])
+                )
+
+    def test_page_reuse_uses_all_sources_even_when_registration_and_batch_stamps_are_unchanged(self):
+        invalidate_data_cache_prefixes("husbandry_arrivals::")
+        self.addCleanup(invalidate_data_cache_prefixes, "husbandry_arrivals::")
+        batch = self.batch()
+        self.register(batch, actual=27)
+
+        def snapshot(page=1):
+            with closing(sqlite3.connect(":memory:")) as reader:
+                reader.row_factory = sqlite3.Row
+                self.conn.backup(reader)
+                reader.execute("PRAGMA query_only=ON")
+                reader.execute("BEGIN")
+                return service.snapshot(reader, {"period": MONTH, "page": page})
+
+        first = snapshot()
+        with patch.object(arrivals, "_events", side_effect=AssertionError("recomputed unchanged block")):
+            self.assertEqual(snapshot(2)["version"], first["version"])
+        with self.conn:
+            self.conn.execute("UPDATE reception_registrations SET payload=json_set(payload,'$.lines[0].quantity',23)")
+        registration = snapshot()
+        self.assertNotEqual(registration["version"], first["version"])
+        self.assertEqual(registration, service.snapshot(self.conn, {"period": MONTH}))
+        self.batch(receipts=[{"id": "actual", "actualReceiptDate": "2027-01-07"}])
+        changed = snapshot()
+        self.assertNotEqual(changed["version"], registration["version"])
+        with self.conn:
+            self.conn.execute("UPDATE rooms SET name='different' WHERE id='room-8013'")
+        moved = snapshot()
+        self.assertNotEqual(moved["version"], changed["version"])
+        with self.conn:
+            self.conn.execute("UPDATE husbandry_activation SET start_date='2027-01-03'")
+        self.assertNotEqual(snapshot()["version"], moved["version"])
+        with patch.object(arrivals, "report_blocks", side_effect=AssertionError("writer accessed shared cache")):
+            self.conn.execute("BEGIN IMMEDIATE")
+            self.conn.execute("UPDATE intake_batches SET status='pending_print'")
+            self.assertNotEqual(service.snapshot(self.conn, {"period": MONTH})["version"], moved["version"])
+            self.conn.rollback()
+        self.assertEqual(snapshot(), service.snapshot(self.conn, {"period": MONTH}))
 
     def call(self, action, body=None, actor=STAFF):
         handler = Mock(path="/api/husbandry/" + action)

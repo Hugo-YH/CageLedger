@@ -5,10 +5,13 @@ import re
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
+
+from server_app.runtime_logging import log_stage
 
 from .recognition_images import MAX_IMAGES, MAX_TOTAL_BYTES, RecognitionImage, decode_images, validate_image
 
@@ -34,12 +37,18 @@ class Upload:
     path: Path
 
 
+def _upload_stage(stage):
+    return log_stage("intake_upload", stage, component="intake", slow_only=True)
+
+
 class RecognitionUploads:
     def __init__(self, *, ttl=1800, max_bytes=128 * 1024**2, max_files=64, clock=time.monotonic):
         self.ttl, self.max_bytes, self.max_files, self.clock = ttl, max_bytes, max_files, clock
         self.records = {}
         self.saved = set()
         self.lock = threading.RLock()
+        self._idle = threading.Condition(self.lock)
+        self._pending = {}
         self.directory = None
 
     def _prune(self, *, reclaim_saved=False):
@@ -50,66 +59,98 @@ class RecognitionUploads:
                 self.saved.discard(identity)
 
     def close(self):
-        with self.lock:
+        with self._idle:
+            self._idle.wait_for(lambda: not self._pending)
             self.records.clear()
             self.saved.clear()
             if self.directory is not None:
                 self.directory.cleanup()
                 self.directory = None
 
+    @contextmanager
+    def _locked(self):
+        with _upload_stage("wait"):
+            self.lock.acquire()
+        try:
+            yield
+        finally:
+            self.lock.release()
+
+    def _reserve(self, token, owner, count, size):
+        self._prune(reclaim_saved=True)
+        usage = [(record.owner, 1, record.size) for record in self.records.values()]
+        usage.extend(self._pending.values())
+        if (
+            sum(n for _, n, _ in usage) + count > self.max_files
+            or sum(b for _, _, b in usage) + size > self.max_bytes
+            or sum(n for user, n, _ in usage if user == owner) + count > 16
+            or sum(b for user, _, b in usage if user == owner) + size > 60 * 1024**2
+        ):
+            raise RecognitionBusy("预约图片暂存空间繁忙，请稍后重试")
+        if self.directory is None:
+            self.directory = tempfile.TemporaryDirectory(prefix="cageledger-intake-uploads-")
+        self._pending[token] = (owner, count, size)
+        return Path(self.directory.name)
+
     def add(self, owner, files):
         if not owner or not 1 <= len(files) <= MAX_IMAGES:
             raise ValueError("一次须上传 1 至 4 张预约图片")
-        if sum(len(body) for _, body in files) > MAX_TOTAL_BYTES:
+        size = sum(len(body) for _, body in files)
+        if size > MAX_TOTAL_BYTES:
             raise ValueError("预约图片合计不能超过 15 MiB")
-        images = [validate_image(name, body) for name, body in files]
-        with self.lock:
-            self._prune(reclaim_saved=True)
-            size = sum(len(image.body) for image in images)
-            owned = [record for record in self.records.values() if record.owner == owner]
-            if (
-                len(self.records) + len(images) > self.max_files
-                or sum(record.size for record in self.records.values()) + size > self.max_bytes
-                or len(owned) + len(images) > 16
-                or sum(record.size for record in owned) + size > 60 * 1024**2
-            ):
-                raise RecognitionBusy("预约图片暂存空间繁忙，请稍后重试")
-            if self.directory is None:
-                self.directory = tempfile.TemporaryDirectory(prefix="cageledger-intake-uploads-")
-            staged, result = {}, []
-            try:
-                for image in images:
+        with _upload_stage("validate"):
+            images = [validate_image(name, body) for name, body in files]
+        token, staged, result = object(), {}, []
+        with self._locked(), _upload_stage("reserve"):
+            directory = self._reserve(token, owner, len(images), size)
+        # Pending originals consume their full quota but never become visible
+        # until the whole batch is closed. Other requests can resolve meanwhile.
+        try:
+            with _upload_stage("hash"):
+                hashes = [hashlib.sha256(image.body).hexdigest() for image in images]
+            with _upload_stage("store"):
+                for image, checksum in zip(images, hashes, strict=True):
                     identity = uuid4().hex
-                    path = Path(self.directory.name) / identity
+                    path = directory / identity
                     record = Upload(
                         owner,
                         image.name,
                         image.mime,
                         len(image.body),
-                        hashlib.sha256(image.body).hexdigest(),
+                        checksum,
                         self.clock() + self.ttl,
                         datetime.fromtimestamp(time.time() + self.ttl, UTC).isoformat(),
                         path,
                     )
                     with path.open("xb") as output:
                         staged[identity] = record
-                        output.write(image.body)
+                        if output.write(image.body) != record.size:
+                            raise OSError("Incomplete upload")
                     result.append(
                         {
                             "uploadId": identity,
                             "name": record.name,
                             "mime": record.mime,
                             "size": record.size,
-                            "sha256": record.sha256,
+                            "sha256": checksum,
                             "expiresAt": record.expires_at,
                         }
                     )
-            except BaseException:
+        except BaseException:
+            try:
                 for record in staged.values():
                     record.path.unlink(missing_ok=True)
-                raise
+            finally:
+                self._finish(token, {})
+            raise
+        self._finish(token, staged)
+        return result
+
+    def _finish(self, token, staged):
+        with self._locked():
             self.records.update(staged)
-            return result
+            del self._pending[token]
+            self._idle.notify_all()
 
     def mark_saved(self, owner, refs):
         """A committed batch owns independent durable originals; reclaim only its temporary copies."""

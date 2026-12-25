@@ -9,11 +9,13 @@ import type {
 } from "../../../../contracts/intake";
 import { previewIntakeReview, type useSaveIntakeBatch } from "../../../api/intake";
 import { ApiError } from "../../../api/client";
+import { measureReviewReady, type IntakeFlow } from "../../../api/intakeFlow";
 import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import type { IntakeSaveIntent, PendingDuplicateSave } from "../intakeViewTypes";
 import { openIntakePrintWindow } from "../intakePrintWindow";
 
 interface MergeState {
+  flow?: IntakeFlow;
   revision: number;
   incoming: IntakeBatch;
   images: IntakeRecognitionImageInput[];
@@ -58,6 +60,10 @@ export function useIntakeRecognitionMerge({
   }, []);
   const requests = useLatestRequest();
   const visible = state?.revision === revision.current ? state : null;
+  const ready = visible && visible.result && !visible.checking ? visible.flow : undefined;
+  useEffect(() => {
+    if (ready) measureReviewReady(ready);
+  }, [ready]);
   const previewRequest = useRef<{ controller: AbortController; revision: number } | null>(null);
   const cancelPreview = useCallback(() => {
     previewRequest.current?.controller.abort();
@@ -98,6 +104,7 @@ export function useIntakeRecognitionMerge({
       resolutions: IntakeReviewResolutions;
       resolutionCandidateId?: string;
     },
+    flow?: IntakeFlow,
   ) {
     cancelPreview();
     const startedRevision = revision.current;
@@ -108,6 +115,7 @@ export function useIntakeRecognitionMerge({
     const resolutions = { ...review?.resolutions };
     updateState({
       revision: startedRevision,
+      flow,
       incoming,
       images,
       excludeId,
@@ -122,9 +130,10 @@ export function useIntakeRecognitionMerge({
       resolutionCandidateId: review?.resolutionCandidateId,
     });
     try {
-      const result = Object.keys(resolutions).length
-        ? await previewIntakeReview(incoming, excludeId, images, controller.signal, resolutions)
-        : await previewIntakeReview(incoming, excludeId, images, controller.signal);
+      const options: [resolutions?: IntakeReviewResolutions, flow?: IntakeFlow] = [];
+      if (Object.keys(resolutions).length) options[0] = resolutions;
+      if (flow) options[1] = flow;
+      const result = await previewIntakeReview(incoming, excludeId, images, controller.signal, ...options);
       if (valid() && currentState.current) updateState({ ...currentState.current, result, checking: false });
     } catch (error) {
       if (valid() && currentState.current)
@@ -138,8 +147,8 @@ export function useIntakeRecognitionMerge({
       if (previewRequest.current?.controller === controller) previewRequest.current = null;
     }
   }
-  function preview(incoming: IntakeBatch, excludeId?: string) {
-    return load(incoming, excludeId, snapshotImages());
+  function preview(incoming: IntakeBatch, excludeId?: string, flow?: IntakeFlow) {
+    return load(incoming, excludeId, snapshotImages(), undefined, undefined, flow);
   }
   function close() {
     if (currentState.current?.saving || saveInFlightRef.current) return;

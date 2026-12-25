@@ -10,6 +10,7 @@ from server_app.domains.intake.ai_parse import ai_parse_intake_images
 from server_app.domains.intake.recognition_evidence import sanitize_evidence
 from server_app.domains.intake.recognition_image_copy import prepare
 from server_app.domains.intake.recognition_images import RecognitionImage
+from server_app.performance import request_stages, request_timings
 from tests.test_intake_recognition_images import sample_result
 
 
@@ -70,7 +71,12 @@ class RecognitionCopyTests(unittest.TestCase):
         expected, _ = prepare(original)
         raw = [{"name": original.name, "dataUrl": original.data_url}]
         with patch("server_app.domains.intake.ai_parse.deepseek_chat_json", return_value=(sample_result(), {})) as ai:
-            _, _, evidence = ai_parse_intake_images("", [], raw)
+            with request_stages():
+                _, _, evidence = ai_parse_intake_images("", [], raw)
+                self.assertEqual(
+                    set(request_timings()["stageMs"]),
+                    {"intake_recognition.prepare_images", "intake_recognition.model", "intake_recognition.normalize"},
+                )
         sent = base64.b64decode(ai.call_args.kwargs["image_urls"][0].split(",", 1)[1])
         self.assertEqual(sent, expected.body)
         self.assertEqual(evidence["inputImages"][0]["sha256"], hashlib.sha256(original.body).hexdigest())

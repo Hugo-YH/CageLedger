@@ -1,5 +1,6 @@
 """Bind domain declarations without moving validation or transactions out of their handlers."""
 
+from functools import partial
 from urllib.parse import unquote
 
 from server_app.repositories.filter_options import route_column_filter_options
@@ -19,6 +20,7 @@ from server_app.web import (
 from server_app.web.pdf_exports import pdf_export_job_route, quantity_sheet_pdf_route
 from server_app.web.route_specs import ROUTE_GROUPS
 from server_app.web.router import HANDLED
+from server_app.web.server import list_database
 
 DELEGATES = {
     "assistant_query": assistant_query.handle,
@@ -32,7 +34,7 @@ DELEGATES = {
     "researchers": researchers.handle,
     "intake_summary": intake_summary.handle,
     "animal_inspection": animal_inspection.handle_get,
-    "filter_options": route_column_filter_options,
+    "filter_options": partial(route_column_filter_options, list_database=list_database),
 }
 
 

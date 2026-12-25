@@ -24,6 +24,14 @@ def ensure_intake_identifier_groups(conn):
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_intake_identifier_member_key ON intake_identifier_members(kind,value_key,batch_id)"
     )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_intake_identifier_options ON intake_identifier_members"
+        "(kind,value COLLATE NOCASE,value,batch_id) WHERE value=value_key"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_intake_identifier_spellings ON intake_identifier_members(kind) "
+        "WHERE value<>value_key"
+    )
     cursor = conn.execute("SELECT id,payload FROM intake_batches ORDER BY rowid")
     while rows := cursor.fetchmany(100):
         events = []

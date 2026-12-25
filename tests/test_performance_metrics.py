@@ -72,6 +72,8 @@ class PerformanceMetricsTests(unittest.TestCase):
         self.assertEqual(request_observability("/api/users/alice@example.test"), ("api", "/api/users"))
         self.assertEqual(request_observability("/api/public/cage-card/private-qr"), ("api", "/api/public/cage-card"))
         self.assertEqual(request_observability("/assets/index-secret.js"), ("static", "/assets"))
+        self.assertEqual(request_observability("/api/system/secret-user"), ("api", "/api/system"))
+        self.assertEqual(request_observability("/api/private-file.xlsx/opaque"), ("api", "/api/other"))
 
     def test_stages_are_bounded_and_do_not_accept_business_keys(self):
         for _ in range(600):

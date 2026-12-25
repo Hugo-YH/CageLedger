@@ -10,6 +10,7 @@ from docx.oxml import OxmlElement
 from docx.table import _Row
 
 from server_app.domains.intake.rules import species_label
+from server_app.performance import measure_stage
 
 from . import repository as repo
 from .catalog import PROJECTS
@@ -87,6 +88,7 @@ def category(method, name):
     return 0
 
 
+@measure_stage("document.docx")
 def generate(snapshot, *, kind="quarantine"):
     if kind not in TITLES:
         raise ValueError("报告类型无效")

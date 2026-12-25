@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from server_app import db
 from server_app.domains.administration.auth import hash_token, session_account, user_from_token
-from server_app.web.server import BoundedThreadingHTTPServer
+from server_app.performance import request_stages, request_timings
+from server_app.web.server import BoundedThreadingHTTPServer, list_database
 
 
 class AccountConnectionTests(unittest.TestCase):
@@ -34,6 +35,56 @@ class AccountConnectionTests(unittest.TestCase):
                 INSERT INTO release_announcement_acknowledgements VALUES('a','2'),('a','1'),('b','3');
             """)
             conn.executemany("INSERT INTO sessions VALUES(?,?,'2999-01-01')", [(hash_token(x), x) for x in ("a", "b")])
+
+    def test_connection_initialization_is_timed_only_for_new_handles(self):
+        with request_stages(), self.owner.borrow():
+            self.assertIn("database.connect", request_timings()["stageMs"])
+        with request_stages(), self.owner.borrow():
+            self.assertNotIn("database.connect", request_timings().get("stageMs", {}))
+
+    def test_list_handles_are_read_only_bounded_and_do_not_retain_sessions_or_snapshots(self):
+        server = BoundedThreadingHTTPServer(("127.0.0.1", 0), object)
+        self.addCleanup(server.server_close)
+        handler = type("Handler", (), {"server": server})()
+        with list_database(handler, self.fail) as first:
+            self.assertEqual(first.execute("PRAGMA query_only").fetchone()[0], 1)
+            self.assertLessEqual(abs(first.execute("PRAGMA cache_size").fetchone()[0]), 4096)
+            first.execute("BEGIN")
+            self.assertEqual(user_from_token(first, "a")["role"], "admin")
+            with server.account_connections.borrow() as writer:
+                self.assertIsNot(writer, first)
+                writer.execute("UPDATE users SET role='room_admin' WHERE id='a'")
+                writer.commit()
+            self.assertEqual(user_from_token(first, "a")["role"], "admin")
+            with self.assertRaises(sqlite3.OperationalError):
+                first.execute("DELETE FROM users")
+        with list_database(handler, self.fail) as second:
+            self.assertIs(second, first)
+            self.assertFalse(second.in_transaction)
+            self.assertEqual(user_from_token(second, "a")["role"], "room_admin")
+        server.server_close()
+        with self.assertRaises(sqlite3.ProgrammingError):
+            first.execute("SELECT 1")
+
+    def test_overlapping_list_requests_use_distinct_handles_and_discard_errors(self):
+        owner = db.ListReadConnections()
+        self.addCleanup(owner.close)
+
+        def query():
+            with owner.borrow() as other:
+                return other, other.execute("PRAGMA query_only").fetchone()[0]
+
+        with ThreadPoolExecutor(max_workers=1) as pool, owner.borrow() as first:
+            other, readonly = pool.submit(query).result(timeout=3)
+            self.assertIsNot(first, other)
+            self.assertEqual(readonly, 1)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            first.execute("SELECT 1")
+        with self.assertRaises(sqlite3.OperationalError), owner.borrow() as reused:
+            self.assertIs(reused, other)
+            reused.execute("DELETE FROM sessions")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            other.execute("SELECT 1")
 
     def test_reuse_revalidates_identity_policy_expiry_and_login_state(self):
         with self.owner.borrow() as first:

@@ -2,13 +2,16 @@ import json
 import re
 
 from server_app.cache import cache_generation, cache_get, cache_set
-from server_app.repositories.intake_identifiers import member_filter, members_available, sync_members
+from server_app.repositories.intake_identifiers import member_filter, member_options, members_available, sync_members
+from server_app.repositories.intake_read_indexes import MENU_INDEX, menu_expression
 from server_app.repositories.person_names import (
     column_predicate,
     individual_mode,
     person_options,
     prepare_person_filters,
 )
+from server_app.repositories.read_indexes import index_hint
+from server_app.runtime_logging import log_stage
 from server_app.shared.intake_batch_number import intake_number_predicate, register_intake_number_functions
 from server_app.shared.intake_identifiers import (
     intake_identifier_key,
@@ -221,6 +224,17 @@ def _intake_filter_label(column, value):
 
 
 def list_intake_batch_filter_options(conn, filters, filtered_where, column):
+    if column in ("purchaseOrderNo", "orderNo", "batchNo"):
+        stage = "identifiers"
+    elif column in ("pi", "owner"):
+        stage = "people"
+    else:
+        stage = {"cardCount": "cards", "intakeDate": "dates"}.get(column, "other")
+    with log_stage("intake_filter", stage, component="intake", slow_only=True):
+        return _intake_options(conn, filters, filtered_where, column)
+
+
+def _intake_options(conn, filters, filtered_where, column):
     spec = INTAKE_BATCH_LIST_COLUMNS.get(column)
     if not spec:
         return {"items": []}
@@ -228,28 +242,23 @@ def list_intake_batch_filter_options(conn, filters, filtered_where, column):
     where_clause = f" WHERE {where}" if where else ""
     limit = "" if column == "intakeDate" or individual_mode(filters, column) else "LIMIT 500"
     if column in ("purchaseOrderNo", "orderNo", "batchNo") and members_available(conn):
-        rows = conn.execute(
-            f"SELECT COALESCE(im.value_key,'') AS value,COUNT(DISTINCT intake_batches.id) AS count FROM intake_batches "
-            f"LEFT JOIN intake_identifier_members im ON im.batch_id=intake_batches.id AND im.kind=? "
-            f"{where_clause} GROUP BY value ORDER BY value COLLATE NOCASE LIMIT 500",
-            (column, *params),
-        ).fetchall()
+        rows = member_options(conn, column, where_clause, params)
         return {
             "items": [
                 {"value": row["value"], "label": _intake_filter_label(column, row["value"]), "count": row["count"]}
                 for row in rows
             ]
         }
-    rows = conn.execute(
-        f"""
-        SELECT COALESCE({spec["expr"]}, '') AS value, COUNT(*) AS count
-        FROM intake_batches{where_clause}
-        GROUP BY value
-        ORDER BY value COLLATE NOCASE
-        {limit}
-        """,
-        params,
-    ).fetchall()
+    hint = index_hint(conn, MENU_INDEX) if column in ("intakePurpose", "cardCount", "supplier", "quantity") else ""
+    expression = menu_expression(column) if hint and column in ("intakePurpose", "cardCount") else spec["expr"]
+    # GROUP BY can copy the original multi-KiB payload into its sorter for
+    # every row, even when the computed field is served by an expression index.
+    source = f"SELECT COALESCE({expression}, '') AS value FROM intake_batches{hint}{where_clause}"
+    if hint and column in ("intakePurpose", "cardCount"):
+        sql = f"WITH options AS MATERIALIZED ({source}) SELECT value, COUNT(*) AS count FROM options"
+    else:
+        sql = f"SELECT COALESCE({expression}, '') AS value, COUNT(*) AS count FROM intake_batches{hint}{where_clause}"
+    rows = conn.execute(sql + f" GROUP BY value ORDER BY value COLLATE NOCASE {limit}", params).fetchall()
     result = {
         "items": [
             {

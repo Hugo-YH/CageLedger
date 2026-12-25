@@ -7,6 +7,8 @@ from openpyxl import load_workbook
 from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 
+from server_app.performance import measure_stage
+
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 TEMPLATE = Path(__file__).resolve().parents[2] / "resources" / "intake" / "reception-register.xlsx"
 STYLE_ATTRIBUTES = ("font", "fill", "border", "alignment", "protection", "number_format")
@@ -37,6 +39,7 @@ HEADERS = (
 )
 
 
+@measure_stage("document.xlsx")
 def generate(document):
     workbook = load_workbook(TEMPLATE)
     sheet = workbook.active

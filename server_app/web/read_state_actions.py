@@ -16,6 +16,7 @@ from server_app.shared import clean_text
 from server_app.web.dashboard import send_overview
 from server_app.web.entity_contracts import ENTITY_ENDPOINTS, WRITABLE_ENTITY_ENDPOINTS
 from server_app.web.ports import app_ports
+from server_app.web.server import list_database
 
 
 class ReadStateActionsMixin:
@@ -96,12 +97,13 @@ class ReadStateActionsMixin:
         return
 
     def get_intake_batches_filter_options(self, path):
-        with connect_db() as conn:
+        with list_database(self, connect_db) as conn:
             if not self.require_user(conn):
                 return
             query = parse_qs(urlparse(self.path).query)
             column = clean_text(query.get("column", [""])[0])
-            self.send_json(list_intake_batch_filter_options(conn, self.list_filters(), filtered_where, column))
+            result = list_intake_batch_filter_options(conn, self.list_filters(), filtered_where, column)
+        self.send_json(result)
         return
 
     def get_entity_list(self, path):

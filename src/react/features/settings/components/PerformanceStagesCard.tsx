@@ -1,32 +1,32 @@
+import { useState } from "react";
 import { MobileScrollRegion } from "../../../components/ui/MobileScrollRegion";
+import { ResponsivePagination } from "../../../components/ui/ResponsivePagination";
 import { Card, Space, Table, Typography } from "antd";
 
 import type { SystemPerformance } from "../../../api/contracts";
 import { HelpPopover } from "../../../components/ui/HelpPopover";
+import stageLabels from "../performanceStageLabels.json";
 import { formatCount, formatMilliseconds } from "../systemStatus";
 
-const labels: Record<string, string> = {
-  "database.fetch": "结果取数",
-  "payload.decode": "JSON 解码",
-  "response.encode": "响应编码",
-  "response.compress": "响应压缩",
-  "cache.size": "缓存体积估算",
-  "cache.wait": "缓存构建等待",
-  "heavy.wait": "文档资源等待",
-  "pdf.maintenance": "PDF 缓存维护",
-};
+const pageSize = 10;
+const labels: Readonly<Record<string, string>> = stageLabels;
 
 export function PerformanceStagesCard({ performance }: { performance: SystemPerformance }) {
+  const [page, setPage] = useState(1);
   const data = Object.entries(performance.stages ?? {})
-    .filter(([key]) => key in labels)
-    .map(([key, stage]) => ({ key, label: labels[key], ...stage }));
+    .filter(([key]) => Object.hasOwn(labels, key))
+    .map(([key, stage]) => ({ key, label: labels[key], ...stage }))
+    .sort((a, b) => (b.p95Ms ?? -1) - (a.p95Ms ?? -1));
+  const current = Math.max(1, Math.min(page, Math.ceil(data.length / pageSize)));
   const work = performance.documentWork;
   return (
     <Card
       title={
         <Space size={4}>
           处理阶段
-          <HelpPopover label="处理阶段说明">取数与解码单独计时，各阶段包含不同数量的操作，其 P95 不相加。</HelpPopover>
+          <HelpPopover label="处理阶段说明">
+            按 P95 从高到低排列。阶段可能重叠，取数与解码单独计时，各阶段的 P95 不相加。
+          </HelpPopover>
         </Space>
       }
     >
@@ -35,7 +35,7 @@ export function PerformanceStagesCard({ performance }: { performance: SystemPerf
           size="small"
           pagination={false}
           rowKey="key"
-          dataSource={data}
+          dataSource={data.slice((current - 1) * pageSize, current * pageSize)}
           locale={{ emptyText: "暂无处理阶段样本" }}
           columns={[
             { title: "阶段", dataIndex: "label" },
@@ -44,6 +44,17 @@ export function PerformanceStagesCard({ performance }: { performance: SystemPerf
           ]}
         />
       </MobileScrollRegion>
+      {data.length > pageSize && (
+        <ResponsivePagination
+          current={current}
+          pageSize={pageSize}
+          total={data.length}
+          showLessItems
+          showSizeChanger={false}
+          size="small"
+          onChange={setPage}
+        />
+      )}
       {work && (
         <Typography.Paragraph type="secondary">
           文档处理：运行 {work.active}/{work.capacity}，等待 {work.waiting}，繁忙拒绝累计 {work.rejected} 次。

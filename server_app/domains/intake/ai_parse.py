@@ -213,7 +213,13 @@ def ai_parse_intake_message(raw_message: str, room_names: list[str] | None = Non
     user_prompt = f"预约接收文本：\n{text}"
     if room_names:
         user_prompt += f"\n\n可选饲养房间号：{', '.join(sorted(room_names))}"
-    payload, usage = deepseek_chat_json(SYSTEM_RULES, user_prompt, fast_json=True)
+    with log_stage("intake_recognition", "model", component="intake", slow_only=True):
+        payload, usage = deepseek_chat_json(SYSTEM_RULES, user_prompt, fast_json=True)
+    with log_stage("intake_recognition", "normalize", component="intake", slow_only=True):
+        return _normalize_text_result(payload, text), usage
+
+
+def _normalize_text_result(payload, text):
     payload = dict(payload)
     identifiers = recognized_identifiers(text)
     if any(identifiers.values()):
@@ -238,7 +244,7 @@ def ai_parse_intake_message(raw_message: str, room_names: list[str] | None = Non
         if not _stated_husbandry_date(payload.get("endDate"), text, end=True):
             payload["endDate"] = ""
             payload["husbandryDays"] = None
-    return _normalize_payload(payload, month_evidence=text), usage
+    return _normalize_payload(payload, month_evidence=text)
 
 
 IMAGE_RULES = """
@@ -316,7 +322,8 @@ def ai_parse_intake_images(raw_message, room_names, images, *, decoded=False):
             if facts is not None:
                 processing.append({"imageIndex": index + 1, **facts})
         image_urls = [image.data_url for image in copies]
-    payload, usage = deepseek_chat_json(rules, prompt, image_urls=image_urls, model=DEEPSEEK_VISION_MODEL)
+    with log_stage("intake_recognition", "model", component="intake", slow_only=True):
+        payload, usage = deepseek_chat_json(rules, prompt, image_urls=image_urls, model=DEEPSEEK_VISION_MODEL)
     if not payload:
         raise ValueError("图片未识别出预约字段，请更换清晰截图或补充文字后重试。")
     with log_stage("intake_recognition", "normalize", component="intake", slow_only=True):

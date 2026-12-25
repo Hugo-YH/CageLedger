@@ -11,6 +11,8 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from lxml import etree
 
+from server_app.performance import measure_stage
+
 from .attachment_metadata import project_ids
 from .document_layout import (
     cell_text,
@@ -103,6 +105,7 @@ def chinese_date(value):
     return f"{year}年{int(month)}月{int(day)}日"
 
 
+@measure_stage("document.docx")
 def generate(snapshot, root, *, draft=False):
     test = snapshot["test"]
     method = test["method"]

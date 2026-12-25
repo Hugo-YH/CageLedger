@@ -41,6 +41,17 @@ class PerformanceHistoryTests(unittest.TestCase):
             self.assertEqual([item["requestCount"] for item in items], [5])
             self.assertIs(history._PREVIOUS_PERFORMANCE, performance)
 
+    def test_idle_business_stages_do_not_repeat_and_next_sample_keeps_process_totals(self):
+        core = {"response.encode": {"operations": 2, "p95Ms": 1}}
+        business = {"occupancy.persist": {"operations": 3, "p95Ms": 5}}
+        first = {"stages": core | business}
+        self.assertEqual(history._sample_stages(first, None), first["stages"])
+        self.assertEqual(history._sample_stages(first, first), core)
+        new = {"stages": core | {"occupancy.persist": {"operations": 4, "p95Ms": 5}}}
+        self.assertEqual(history._sample_stages(new, first), new["stages"])
+        self.assertEqual(history._sample_stages(first, {}), first["stages"])
+        self.assertEqual(history._sample_stages({}, new), {})
+
     def test_counter_interval_uses_increment_since_previous_sample(self):
         current = {"requests": {"total": 17, "slow": 3}}
         previous = {"requests": {"total": 11, "slow": 1}}

@@ -21,6 +21,8 @@ from server_app.repositories.entities import (
     upsert_intake_batch,
 )
 from server_app.repositories.filter_options import filtered_where
+from server_app.repositories.intake_identifiers import member_options
+from server_app.repositories.intake_read_indexes import INTAKE_READ_INDEXES, MENU_INDEX
 from server_app.shared.intake_identifiers import normalize_intake_order_identifiers
 from server_app.web.entity_contracts import ENTITY_ORDER_BY
 from tests.test_intake_duplicates import batch
@@ -137,6 +139,82 @@ class IntakeIdentifierGroupTests(unittest.TestCase):
             )
         )
         self.assertIn("idx_intake_identifier_member_key", plan)
+
+    def test_member_menu_limit_includes_blanks_and_uses_original_groups_for_nonstandard_spellings(self):
+        kind = "purchaseOrderNo"
+        with self.conn:
+            for n in reversed(range(510)):
+                upsert_intake_batch(self.conn, batch(str(n), purchaseOrderNo=f"C{n:013d}"))
+            upsert_intake_batch(self.conn, batch("second", purchaseOrderNo="C0000000000000"))
+            upsert_intake_batch(self.conn, batch("empty", purchaseOrderNo=""))
+
+        def reference():
+            return self.conn.execute(
+                "SELECT COALESCE(im.value_key,'') AS value, COUNT(DISTINCT b.id) AS count FROM intake_batches b "
+                "LEFT JOIN intake_identifier_members im ON im.batch_id=b.id AND im.kind=? "
+                "GROUP BY value ORDER BY value COLLATE NOCASE LIMIT 500",
+                (kind,),
+            ).fetchall()
+
+        expected = reference()
+        self.assertEqual(len(expected), 500)
+        self.assertEqual([tuple(row) for row in expected[:2]], [("", 1), ("C0000000000000", 2)])
+        traces = []
+        self.conn.set_trace_callback(traces.append)
+        self.assertEqual(member_options(self.conn, kind, "", ()), expected)
+        self.conn.set_trace_callback(None)
+        plan = " ".join(r[-1] for r in self.conn.execute("EXPLAIN QUERY PLAN " + traces[0]))
+        self.assertIn("idx_intake_identifier_options", plan)
+        self.assertIn("idx_intake_identifier_spellings", plan)
+
+        self.conn.execute(
+            "UPDATE intake_identifier_members SET value=lower(value) WHERE batch_id='second' AND kind=?", (kind,)
+        )
+        self.assertEqual(member_options(self.conn, kind, "", ()), reference())
+        self.conn.rollback()
+        self.assertEqual(member_options(self.conn, kind, "", ()), expected)
+
+    def test_projected_menus_match_unindexed_reads_for_scopes_blanks_and_multiple_identifiers(self):
+        with self.conn:
+            upsert_intake_batch(self.conn, self.grouped())
+            upsert_intake_batch(self.conn, {**self.grouped("received"), "status": "received", "confirmedCardCount": 2})
+            upsert_intake_batch(
+                self.conn, batch("empty", batchNo="", orderNo="", purchaseOrderNo="", intakePurpose="direct_sampling")
+            )
+
+        def options():
+            return {
+                (field, n): list_intake_batch_filter_options(self.conn, filters, filtered_where, field)["items"]
+                for field in (
+                    "cardCount",
+                    "intakePurpose",
+                    "supplier",
+                    "quantity",
+                    "batchNo",
+                    "purchaseOrderNo",
+                    "orderNo",
+                )
+                for n, filters in enumerate(({}, {"status": "received"}, {"columnFilters": {"batchNo": [BATCHES[0]]}}))
+            }
+
+        expected = options()
+        self.assertTrue(any(row["value"] == "" and row["count"] == 1 for row in expected["batchNo", 0]))
+        for _ in range(2):
+            for statement in INTAKE_READ_INDEXES:
+                self.conn.execute(statement)
+        traces = []
+        self.conn.set_trace_callback(traces.append)
+        self.assertEqual(options(), expected)
+        self.conn.set_trace_callback(None)
+        sql = next(s for s in traces if "WITH options AS MATERIALIZED" in s)
+        plan = " ".join(row[-1] for row in self.conn.execute("EXPLAIN QUERY PLAN " + sql))
+        self.assertIn(MENU_INDEX, plan)
+        self.conn.execute(
+            "UPDATE intake_batches SET payload=json_set(payload,'$.confirmedCardCount',19) WHERE id='received'"
+        )
+        self.assertNotEqual(options()["cardCount", 0], expected["cardCount", 0])
+        self.conn.rollback()
+        self.assertEqual(options(), expected)
 
     def test_edit_and_delete_remove_old_members_without_erasing_other_records(self):
         with self.conn:

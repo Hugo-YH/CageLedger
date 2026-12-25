@@ -9,6 +9,7 @@ from server_app.domains.intake.ai_parse import ai_parse_intake_images, ai_parse_
 from server_app.domains.intake.recognition_images import read_image
 from server_app.domains.intake.recognition_jobs import JOBS
 from server_app.domains.intake.recognition_uploads import UPLOADS, RecognitionBusy, UploadExpired, request_images
+from server_app.runtime_logging import log_stage
 from server_app.shared import clean_text
 from server_app.web import JsonResponse
 from server_app.web.multipart import parse_multipart_files
@@ -24,7 +25,11 @@ def intake_recognition_upload_handler(handler, _params):
     if not _UPLOAD_SLOTS.acquire(blocking=False):
         return JsonResponse({"error": "预约图片上传繁忙，请稍后重试"}, HTTPStatus.SERVICE_UNAVAILABLE)
     try:
-        files = parse_multipart_files(handler.headers.get("Content-Type", ""), handler.read_raw_body(), max_files=4)
+        with log_stage("intake_upload", "receive", component="intake", slow_only=True):
+            raw = handler.read_raw_body()
+        with log_stage("intake_upload", "parse", component="intake", slow_only=True):
+            files = parse_multipart_files(handler.headers.get("Content-Type", ""), raw, max_files=4)
+            del raw
         return JsonResponse({"items": UPLOADS.add(user["id"], files)}, HTTPStatus.CREATED)
     except RecognitionBusy as exc:
         return JsonResponse({"error": str(exc)}, HTTPStatus.SERVICE_UNAVAILABLE)
@@ -51,7 +56,8 @@ def intake_ai_parse_handler(handler, _params):
 
     def recognize():
         if has_images:
-            images = request_images(body, user["id"])
+            with log_stage("intake_recognition", "originals", component="intake", slow_only=True):
+                images = request_images(body, user["id"])
             parsed, usage, evidence = ai_parse_intake_images(raw, rooms, images, decoded=True)
             return {"item": parsed, "usage": usage, "recognition": evidence}
         # Validate even empty reference collections rather than silently accepting malformed input.

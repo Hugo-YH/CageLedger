@@ -1,10 +1,13 @@
 from server_app.config import IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH
+from server_app.repositories.application_index import PROJECT_FIELDS as PROJECT_FIELDS
+from server_app.repositories.application_index import reception_rows
 from server_app.repositories.iacuc import read_iacuc_index
 from server_app.repositories.intake_identifiers import member_filter, members_available
+from server_app.repositories.intake_read_indexes import received_source
 from server_app.repositories.person_names import person_options
 from server_app.runtime_logging import log_stage
 
-from .application_projection import PROJECT_FIELDS, encode_items, encode_rows
+from .application_projection import encode_items, encode_rows
 from .dates import sql_valid_date
 
 FIELDS = {
@@ -28,33 +31,39 @@ WITH application_rows AS (
  FROM application_rows WHERE code IS NOT NULL AND code!='' GROUP BY code
 )
 """
-BASE = (
-    APPLICATIONS_BASE
-    + """, batch_actual_dates AS MATERIALIZED (
- SELECT b.id,
- (SELECT json_group_array(value) FROM (
-   SELECT DISTINCT trim(json_extract(r.value,'$.actualReceiptDate')) value
-   FROM json_each(b.payload,'$.receipts') r WHERE ACTUAL_DATE_VALID ORDER BY value
- )) actual_dates
- FROM intake_batches b WHERE b.status='received'
-), reception_dates AS MATERIALIZED (
- SELECT b.id,
- CASE WHEN json_array_length(d.actual_dates)>0 THEN d.actual_dates
-      WHEN ORIGINAL_DATE_VALID THEN json_array(trim(b.intake_date)) ELSE '[]' END dates,
- CASE WHEN json_array_length(d.actual_dates)>0 THEN 'actual'
-      WHEN ORIGINAL_DATE_VALID THEN 'original' ELSE 'missing' END source
- FROM intake_batches b JOIN batch_actual_dates d ON d.id=b.id
-)
-"""
-)
-BASE = BASE.replace("ACTUAL_DATE_VALID", sql_valid_date("trim(json_extract(r.value,'$.actualReceiptDate'))"))
-BASE = BASE.replace("ORIGINAL_DATE_VALID", sql_valid_date("trim(b.intake_date)"))
+_ACTUAL_DAY = "trim(json_extract(r.value,'$.actualReceiptDate'))"
+_VALID_RECEIPT = sql_valid_date(_ACTUAL_DAY)
+_VALID_ORIGINAL = sql_valid_date("trim(b.intake_date)")
+
+
+def _date_source(table, receipts):
+    return (
+        APPLICATIONS_BASE
+        + f""", batch_actual_dates AS MATERIALIZED (
+        SELECT b.id,b.intake_date,
+            (SELECT json_group_array(value) FROM (
+               SELECT DISTINCT {_ACTUAL_DAY} value
+               FROM json_each({receipts}) r WHERE {_VALID_RECEIPT} ORDER BY value
+            )) actual_dates
+        FROM {table} WHERE b.status='received'
+    ), reception_dates AS MATERIALIZED (
+        SELECT b.id, CASE WHEN json_array_length(b.actual_dates)>0 THEN b.actual_dates
+            WHEN {_VALID_ORIGINAL} THEN json_array(trim(b.intake_date)) ELSE '[]' END dates
+        FROM batch_actual_dates b
+    )"""
+    )
+
+
+BASE = _date_source("intake_batches b", "b.payload,'$.receipts'")
 APPLICATION_JOIN = " LEFT JOIN applications a ON a.code=upper(trim(b.iacuc))"
 JOIN = " FROM intake_batches b" + APPLICATION_JOIN + " JOIN reception_dates d ON d.id=b.id"
 
 
-def query_source(*, dates, projects=True):
-    base = BASE if dates else APPLICATIONS_BASE
+def query_source(conn, *, dates, projects=True):
+    base = APPLICATIONS_BASE
+    if dates:
+        table, fields = received_source(conn)
+        base = _date_source(table, f"{fields},'$[0]'")
     join = " FROM intake_batches b" + (APPLICATION_JOIN if projects else "")
     if dates:
         join += " JOIN reception_dates d ON d.id=b.id"
@@ -68,10 +77,7 @@ def project_filters(filters):
 def context(conn):
     # Keep the same import order/version, without decoding the full application
     # objects on each snapshot read. Legacy file-backed indexes retain their path.
-    projection = ",".join(f"'$.{key}'" for key in PROJECT_FIELDS)
-    rows = conn.execute(
-        f"SELECT json_extract(payload,{projection}) fields,imported_at FROM experiment_applications ORDER BY rowid"
-    ).fetchall()
+    rows = reception_rows(conn)
     if rows:
         content, version = encode_rows(tuple(row["fields"] for row in rows))
         index = {"updatedAt": max(row["imported_at"] for row in rows), "source": "database"}
@@ -121,27 +127,48 @@ def clause(filters, *, exclude="", conn=None):
 def page(conn, source, params):
     filters = params["columnFilters"]
     where, values = clause(filters, conn=conn)
-    base, join = query_source(dates=bool(filters.get("receiptDate")), projects=project_filters(filters))
+    base, join = query_source(conn, dates=bool(filters.get("receiptDate")), projects=project_filters(filters))
     with log_stage("reception_read", "count", component="reception"):
         count = conn.execute(base + "SELECT count(*)" + join + " WHERE " + where, [source["json"], *values]).fetchone()[
             0
         ]
     order = FIELDS.get(params["sortKey"], "b.intake_date")
     if params["sortKey"] == "receiptDate":
-        order = "(SELECT max(value) FROM json_each(d.dates))"
+        # Each batch's canonical dates are already distinct and sorted.
+        order = "json_extract(d.dates,'$[#-1]')"
     direction = "ASC" if params["sortDir"] == "asc" else "DESC"
     projection = ",".join(f"'{key}',{expr}" for key, expr in FIELDS.items())
     extra = ",".join(
         f"'{key}',json_extract(b.payload,'$.{key}')"
         for key in ("strainRaw", "strainStandard", "specification", "receipts", "species", "intakeDate")
     )
-    base, join = query_source(dates=params["sortKey"] == "receiptDate" or bool(filters.get("receiptDate")))
-    sql = base + f"SELECT b.id,b.updated_at,a.application,json_object({projection},{extra}) summary" + join
+    by_project = project_filters(filters) or params["sortKey"] in ("pi", "owner", "projectMatched")
+    # Default order only needs the latest valid delivery per batch. An earlier
+    # actual date still takes precedence over a later planned intake date.
+    if params["sortKey"] == "receiptDate" and not any(filters.values()):
+        base = APPLICATIONS_BASE
+        table, fields = received_source(conn)
+        candidates = f"""SELECT b.id,coalesce(
+            (SELECT max({_ACTUAL_DAY}) FROM json_each({fields},'$[0]') r WHERE {_VALID_RECEIPT}),
+            CASE WHEN {_VALID_ORIGINAL} THEN trim(b.intake_date) END
+        ) sort_value FROM {table} WHERE b.status='received'"""
+    else:
+        base, join = query_source(
+            conn, dates=params["sortKey"] == "receiptDate" or bool(filters.get("receiptDate")), projects=by_project
+        )
+        candidates = f"SELECT b.id,{order} sort_value" + join + " WHERE " + where
+    # Filter and sort globally; only construct summaries for the actual page.
+    sql = (
+        base
+        + f""", selected AS MATERIALIZED (
+        {candidates} ORDER BY sort_value {direction}, 1 ASC LIMIT ? OFFSET ?
+    )
+    SELECT b.id,b.updated_at,a.application,json_object({projection},{extra}) summary
+    FROM selected s CROSS JOIN intake_batches b ON b.id=s.id {APPLICATION_JOIN}
+    ORDER BY s.sort_value {direction},s.id ASC"""
+    )
     with log_stage("reception_read", "page", component="reception"):
-        rows = conn.execute(
-            sql + f" WHERE {where} ORDER BY {order} {direction}, b.id ASC LIMIT ? OFFSET ?",
-            [source["json"], *values, params["limit"], params["offset"]],
-        ).fetchall()
+        rows = conn.execute(sql, [source["json"], *values, params["limit"], params["offset"]]).fetchall()
     return rows, count
 
 
@@ -150,6 +177,7 @@ def filter_options(conn, column, filters):
     projects = column in ("pi", "owner", "projectMatched") or project_filters(filters)
     applications = context(conn)["json"] if projects else "[]"
     base, join = query_source(
+        conn,
         dates=column == "receiptDate" or bool(filters.get("receiptDate")),
         projects=projects,
     )
@@ -173,7 +201,7 @@ def filter_options(conn, column, filters):
 
 
 def selected(conn, source, ids):
-    base, join = query_source(dates=False)
+    base, join = query_source(conn, dates=False)
     sql = base + "SELECT b.id,b.updated_at,b.payload,a.application" + join
     sql += " WHERE b.status='received' AND b.id IN (" + ",".join("?" for _ in ids) + ")"
     return conn.execute(sql, [source["json"], *ids]).fetchall()

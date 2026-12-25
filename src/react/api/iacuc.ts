@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { IacucExpiryItem, IacucIndexItem } from "./contracts";
 import { requestJson } from "./client";
+import { intakeFlowHeaders, type IntakeFlow } from "./intakeFlow";
 import { queryKeys } from "./queryKeys";
 
 export function useIacucExpiry() {
@@ -13,10 +14,13 @@ export function useIacucExpiry() {
   });
 }
 
-export function fetchIacucSearch(query: string, limit = 20, signal?: AbortSignal) {
+export function fetchIacucSearch(query: string, limit = 20, signal?: AbortSignal, flow?: IntakeFlow) {
   const q = query.trim().toUpperCase();
   const search = new URLSearchParams({ q, limit: String(limit) });
-  return requestJson<{ items: IacucIndexItem[]; count?: number }>(`/api/iacuc-index?${search.toString()}`, { signal });
+  return requestJson<{ items: IacucIndexItem[]; count?: number }>(`/api/iacuc-index?${search.toString()}`, {
+    signal,
+    headers: intakeFlowHeaders(flow),
+  });
 }
 
 export function useIacucSearch(query: string, limit = 20) {

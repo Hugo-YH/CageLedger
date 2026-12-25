@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from server_app.domains.intake.recognition_jobs import RecognitionJobs
 from server_app.domains.intake.recognition_uploads import RecognitionBusy
+from server_app.performance import request_stages, request_timings
 from server_app.web import intake_ai
 
 
@@ -30,10 +31,16 @@ class RecognitionJobTests(unittest.TestCase):
                 raise AssertionError("test worker was not released")
             return {"item": {"quantity": 30}}
 
+        def follow():
+            with request_stages():
+                result = jobs.run("same-input", operation)
+                self.assertEqual(set(request_timings()["stageMs"]), {"intake_recognition.wait"})
+                return result
+
         with ThreadPoolExecutor(max_workers=3) as pool:
             owner = pool.submit(jobs.run, "same-input", operation)
             self.assertTrue(started.wait(2))
-            follower = pool.submit(jobs.run, "same-input", operation)
+            follower = pool.submit(follow)
             wait_until(lambda: jobs.waiters == 1)
             other = pool.submit(jobs.run, "different-input", operation)
             wait_until(lambda: len(calls) == 2)

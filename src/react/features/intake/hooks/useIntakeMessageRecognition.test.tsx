@@ -54,7 +54,9 @@ function setup(mode: "entry" | "batches" = "entry", editing = false) {
   const replaceDraft = vi.fn<(item: IntakeBatch) => void>(() => {
     revision.current += 1;
   });
-  const onTextRecognized = vi.fn<(_item: IntakeBatch, _id?: string) => Promise<void>>().mockResolvedValue();
+  const onTextRecognized = vi
+    .fn<(_item: IntakeBatch, _id?: string, _flow?: { id: string; start: number }) => Promise<void>>()
+    .mockResolvedValue();
   const setNotice = vi.fn();
   const hook = renderHook(
     () =>
@@ -203,7 +205,11 @@ it.each(["local", "ai"])("previews a text-only %s result after applying the reco
     rawMessage: "预约原文",
     receiverName: "录入人",
   });
-  expect(onTextRecognized).toHaveBeenCalledExactlyOnceWith(applied, undefined);
+  expect(onTextRecognized).toHaveBeenCalledExactlyOnceWith(
+    applied,
+    undefined,
+    expect.objectContaining({ id: expect.stringMatching(/^[a-f0-9]{32}$/) }),
+  );
   if (kind === "ai") expect(request.finish).toHaveBeenCalledOnce();
 });
 
@@ -211,7 +217,11 @@ it("preserves the explicit edited ID and excludes it from text matching", async 
   const { result, replaceDraft, onTextRecognized } = setup("batches", true);
   await act(() => result.current.aiParseMessage());
   expect(replaceDraft.mock.calls[0][0]).toMatchObject({ id: "current-draft", receiverName: "旧接收人" });
-  expect(onTextRecognized).toHaveBeenCalledWith(expect.objectContaining({ id: "current-draft" }), "current-draft");
+  expect(onTextRecognized).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "current-draft" }),
+    "current-draft",
+    expect.objectContaining({ id: expect.stringMatching(/^[a-f0-9]{32}$/) }),
+  );
 });
 
 it.each(["C2026100925690，DC202611022948607"])(
@@ -263,7 +273,11 @@ it.each(["local", "ai"])(
       },
     });
     expect(lookup).toHaveBeenCalledOnce();
-    expect(onTextRecognized).toHaveBeenCalledExactlyOnceWith(applied, undefined);
+    expect(onTextRecognized).toHaveBeenCalledExactlyOnceWith(
+      applied,
+      undefined,
+      expect.objectContaining({ id: expect.stringMatching(/^[a-f0-9]{32}$/) }),
+    );
     expect(feedback.warning).not.toHaveBeenCalled();
     expect(feedback.info.mock.calls[0][1]).toContain("总数量只记录一次");
   },

@@ -1,9 +1,9 @@
 """Only completed housing receipts can suggest purchases. A suggestion never moves an animal."""
 
-import hashlib
 import json
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache, partial
 
 from server_app.domains.iacuc.rules import normalize_iacuc_number
 from server_app.domains.intake.animal_species import animal_label, canonical_species
@@ -11,16 +11,12 @@ from server_app.domains.reception.dates import valid_date
 from server_app.shared.quantity_balances import row_count
 
 from . import repository as repo
+from .projection import digest as digest
+from .projection import report_blocks
 
 
 def today():
     return datetime.now(timezone(timedelta(hours=8))).date().isoformat()
-
-
-def digest(value):
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-    ).hexdigest()
 
 
 def norm(text):
@@ -39,7 +35,9 @@ def expected_date(day, facility, species):
 
 
 def _records(raw):
-    values = json.loads(raw or "[]")
+    if not raw:
+        return []
+    values = json.loads(raw)
     return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
 
 
@@ -126,23 +124,36 @@ def _balance(source, events, start, cutoff):
     )
 
 
-def arrivals(conn, cutoff, *, iacuc="", exclude=""):
-    rooms = repo.rooms(conn)
+def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=None):
+    rooms = repo.rooms(conn) if rooms is None else rooms
     names = defaultdict(set)
     for rid, room in rooms.items():
         names[room["name"].strip()].add(rid)
     tasks = repo.task_groups(conn, iacuc)
     movements = repo.movements(conn, exclude)
     start = repo.activated(conn)
-    for b in repo.batches(conn, iacuc):
-        ethics = norm(b["iacuc"] or "")
+    project = partial(_project, rooms, names, tasks, movements, start, cutoff, iacuc)
+    cursor = repo.batches(conn, iacuc)
+    # Purchase checks, exports and write transactions always compute directly.
+    if report_version is not None and not conn.total_changes and conn.execute("PRAGMA query_only").fetchone()[0]:
+        context = (rooms, list(tasks.items()), movements, start, cutoff, iacuc, exclude)
+        yield from report_blocks(cursor, context, project, report_version)
+    else:
+        yield from project(cursor)
+
+
+def _project(rooms, names, tasks, movements, start, cutoff, iacuc, batches):
+    normalize = lru_cache(maxsize=256)(norm)
+    species_code = lru_cache(maxsize=128)(canonical_species)
+    for b in batches:
+        ethics = normalize(b["iacuc"] or "")
         if iacuc and ethics != iacuc:
             continue
-        species = canonical_species(b["species"])
+        species = species_code(b["species"])
         for receipt, day, qty, verified, split in _events(b):
             if day > cutoff:
                 continue
-            room, actual, unclear = _location(b, rooms, names, tasks[b["id"], receipt])
+            room, actual, unclear = _location(b, rooms, names, tasks.get((b["id"], receipt), ()))
             facility = room.get("facility", "")
             sid = digest([b["id"], receipt])
             source = dict(
@@ -163,7 +174,7 @@ def arrivals(conn, cutoff, *, iacuc="", exclude=""):
                 receiptId=receipt,
             )
             source["version"] = digest([source, b["updated_at"], b["registered"]])
-            yield _balance(source, [m for m in movements[sid] if m["date"] <= cutoff], start, cutoff)
+            yield _balance(source, [m for m in movements.get(sid, ()) if m["date"] <= cutoff], start, cutoff)
 
 
 def candidates(conn, month, iacuc, room_id, sheet_id="", as_of=None):

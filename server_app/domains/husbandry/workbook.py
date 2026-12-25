@@ -9,6 +9,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from server_app.performance import measure_stage
 from server_app.shared.xlsx import set_literal_cell
 
 _DATA_ROWS = 1_048_576 - 1  # Reserve a header on every sheet, including continuations.
@@ -78,6 +79,7 @@ def _write_section(book, section):
     _finish(sheet, end_column, count)
 
 
+@measure_stage("document.xlsx")
 def write_workbook(report, path):
     book = Workbook(write_only=True)
     book.properties.title = f"{report.get('period', '')} 饲养统计"

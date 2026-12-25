@@ -20,6 +20,7 @@ import { loadAllPages } from "./pagination";
 import { queryKeys } from "./queryKeys";
 import { individualPeople } from "./personNames";
 import { withIntakeImageRefs } from "./intakeImageUploads";
+import { intakeFlowHeaders, type IntakeFlow } from "./intakeFlow";
 
 function intakeListUrl(params: IntakeListParams, summary = false) {
   const search = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
@@ -143,6 +144,7 @@ export function previewIntakeReview(
   images: IntakeRecognitionImageInput[] = [],
   signal?: AbortSignal,
   resolutions?: IntakeReviewResolutions,
+  flow?: IntakeFlow,
 ) {
   return withIntakeImageRefs(
     images,
@@ -150,6 +152,7 @@ export function previewIntakeReview(
       requestJson<IntakeReviewPreview>("/api/intake-batches/recognition-preview", {
         method: "POST",
         signal,
+        headers: intakeFlowHeaders(flow),
         body: JSON.stringify({
           reviewVersion: 2,
           item,
@@ -159,6 +162,7 @@ export function previewIntakeReview(
         }),
       }),
     signal,
+    flow,
   );
 }
 
@@ -315,6 +319,7 @@ export async function aiParseIntakeMessage(
   roomNames: string[],
   images?: IntakeRecognitionImageInput[],
   signal?: AbortSignal,
+  flow?: IntakeFlow,
 ) {
   return withIntakeImageRefs(
     images,
@@ -322,9 +327,11 @@ export async function aiParseIntakeMessage(
       requestJson<IntakeAiParseResponse>("/api/intake/ai-parse", {
         method: "POST",
         signal,
+        headers: intakeFlowHeaders(flow),
         body: JSON.stringify({ rawMessage, roomNames, ...(imageRefs.length ? { imageRefs } : {}) }),
       }),
     signal,
+    flow,
   );
 }
 

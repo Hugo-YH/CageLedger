@@ -6,7 +6,7 @@ import unicodedata
 from http import HTTPStatus
 from urllib.parse import quote, urlparse
 
-from server_app.performance import record_stage
+from server_app.performance import measure_stage, record_stage
 from server_app.web.origin import cors_response_origin
 
 
@@ -56,14 +56,16 @@ def send_json(handler, payload, status=HTTPStatus.OK, extra_headers=None):
 def send_download(handler, body, filename, content_type, status=HTTPStatus.OK):
     """Return a private attachment with a standards-compliant UTF-8 filename."""
     _send_download_headers(handler, len(body), filename, content_type, status)
-    handler.wfile.write(body)
+    with measure_stage("document.send"):
+        handler.wfile.write(body)
 
 
 def send_file_download(handler, source, filename, content_type):
     size = source.seek(0, 2)
     source.seek(0)
     _send_download_headers(handler, size, filename, content_type, HTTPStatus.OK)
-    shutil.copyfileobj(source, handler.wfile)
+    with measure_stage("document.send"):
+        shutil.copyfileobj(source, handler.wfile)
 
 
 def file_content_disposition(filename, *, inline=False):

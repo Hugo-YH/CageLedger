@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 from server_app.db import connect_db
 from server_app.domains.administration import audit_event, write_audit_events
 from server_app.domains.quantity.application import normalize_quantity_sheet, read_room_payload
+from server_app.runtime_logging import log_stage
 from server_app.shared import new_id, now_iso
 from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.web.response import JsonResponse
@@ -68,23 +69,27 @@ def handle(handler, params):
             conn.execute("PRAGMA query_only=ON")
             conn.execute("BEGIN")
             if action == "purchases":
-                return JsonResponse(
-                    candidates(
-                        conn,
-                        body.get("month", ""),
-                        body.get("iacuc", ""),
-                        body.get("roomId", ""),
-                        body.get("sheetId", ""),
+                with log_stage("husbandry", "purchases", component="husbandry", slow_only=True):
+                    return JsonResponse(
+                        candidates(
+                            conn,
+                            body.get("month", ""),
+                            body.get("iacuc", ""),
+                            body.get("roomId", ""),
+                            body.get("sheetId", ""),
+                        )
                     )
-                )
             if action == "check":
                 now = now_iso()
                 sheet = normalize_quantity_sheet(body, None, now)
                 room = read_room_payload(conn, sheet["roomId"]) or {}
-                return JsonResponse(links.prepare(conn, sheet, body, room, actor, now, preview=True))
-            report = service.snapshot(conn, body, export=action == "export")
+                with log_stage("husbandry", "check", component="husbandry", slow_only=True):
+                    return JsonResponse(links.prepare(conn, sheet, body, room, actor, now, preview=True))
+            with log_stage("husbandry", "report", component="husbandry", slow_only=True):
+                report = service.snapshot(conn, body, export=action == "export")
         if action == "export":
-            return _download(handler, actor, report)
+            with log_stage("husbandry", "export", component="husbandry", slow_only=True):
+                return _download(handler, actor, report)
         return JsonResponse(report)
     except StaleWriteError as exc:
         return JsonResponse({"error": str(exc)}, 409)

@@ -44,13 +44,16 @@ def rounded_average(total, days):
 
 def location(row):
     facility = row.get("facility") or ""
+    code = row.get("iacuc", "")
+    if not (isinstance(code, str) and code.isalnum()):
+        code = normalize_iacuc_number(code)
     return {
         "facility": facility,
         "facilityName": FACILITIES.get(facility, facility),
         "roomId": row.get("roomId") or "",
         "roomName": row.get("roomName") or "",
         "species": row.get("species") or "",
-        "iacuc": normalize_iacuc_number(row.get("iacuc", "")).upper(),
+        "iacuc": code.upper(),
         "pi": (row.get("pi") or "").strip(),
     }
 

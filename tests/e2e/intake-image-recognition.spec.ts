@@ -1,6 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, openIntakeEntry, openNavigationEntry } from "./fixtures";
-import { loginIntakeAccount, test } from "./intake-account-fixtures";
+import { loginIntakeAccount, openIntakeAccountEntry, test } from "./intake-account-fixtures";
 import { recognizeKeepingDraft } from "./intakeRecognitionReview";
 
 const png = Buffer.from(
@@ -91,12 +91,15 @@ test("recognizes synthetic images and persists evidence and original bytes in th
   page,
 }, info) => {
   const batchNo = `E2E-IMAGE-${Date.now()}`;
-  await login(page);
+  await openIntakeAccountEntry(page);
   const performanceBefore = await performanceSnapshot(page);
   let uploadRequests = 0;
+  const timed: { path: string; flow: string; elapsed: number }[] = [];
   page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/intake/recognition-uploads")
-      uploadRequests += 1;
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path === "/api/intake/recognition-uploads") uploadRequests += 1;
+    const flow = request.headers()["x-cageledger-flow"];
+    if (flow) timed.push({ path, flow, elapsed: Number(request.headers()["x-cageledger-elapsed-ms"]) });
   });
   await page.route("**/api/intake/ai-parse", (route) =>
     finish(route, {
@@ -137,6 +140,18 @@ test("recognizes synthetic images and persists evidence and original bytes in th
   await recognizeKeepingDraft(page, "AI识别");
   await expect(page.getByLabel("数量（只）", { exact: true })).toHaveValue("24");
   await expect(page.getByLabel("规格（体重/日龄）", { exact: true })).toHaveValue("6–8个月");
+  expect(timed.map((step) => step.path)).toEqual([
+    "/api/intake/recognition-uploads",
+    "/api/intake/ai-parse",
+    "/api/iacuc-index",
+    "/api/intake-batches/recognition-preview",
+  ]);
+  expect(new Set(timed.map((step) => step.flow)).size).toBe(1);
+  expect(timed[0].flow).toMatch(/^[0-9a-f]{32}$/);
+  expect(timed.every(({ elapsed }, index) => elapsed >= (timed[index - 1]?.elapsed ?? 0))).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => performance.getEntriesByName("CageLedger.intake.reviewReady", "measure").length))
+    .toBe(1);
   await expect(page.getByLabel("打印张数", { exact: true })).toHaveValue("4");
   await expect(page.getByLabel("接收日期", { exact: true })).toHaveValue("");
   await expect(page.getByText("未明确接收日期，请核对")).toBeHidden();
@@ -221,7 +236,7 @@ test("recognizes synthetic images and persists evidence and original bytes in th
     const afterUpdate = await page.request.get(`/api/intake-batches/${encodeURIComponent(saved.item.id)}`);
     expect(((await afterUpdate.json()) as typeof saved).item.specification).toBe("6–8个月（已核对）");
   } finally {
-    await page.request.delete(`/api/intake-batches/${encodeURIComponent(saved.item.id)}`);
+    await expect(await page.request.delete(`/api/intake-batches/${encodeURIComponent(saved.item.id)}`)).toBeOK();
   }
 });
 

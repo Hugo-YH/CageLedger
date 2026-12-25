@@ -17,12 +17,20 @@ from server_app.domains.administration.system import (
     parse_proc_meminfo,
     system_environment,
 )
-from server_app.performance import record_stage
+from server_app.performance import _STAGE_NAMES, record_stage
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class SystemEnvironmentParsingTests(unittest.TestCase):
+    def test_administrator_stage_labels_match_the_fixed_server_buckets(self):
+        labels = json.loads(
+            (ROOT / "src/react/features/settings/performanceStageLabels.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(set(labels), _STAGE_NAMES)
+        self.assertEqual(len(set(labels.values())), len(labels))
+        self.assertTrue(all(label.strip() for label in labels.values()))
+
     def test_parse_proc_cpuinfo_extracts_first_model_name(self):
         text = "\n".join(
             [
@@ -48,7 +56,10 @@ class SystemEnvironmentParsingTests(unittest.TestCase):
     def test_system_environment_shape(self):
         with patch("server_app.performance._STAGES", {}):
             record_stage("payload.decode", 2.5, rows=3, size_bytes=4)
+            record_stage("quantity_read.locks", 3.2)
+            record_stage("unknown.private", 4000)
             payload = system_environment()
+        self.assertEqual(set(payload["performance"]["stages"]), {"payload.decode", "quantity_read.locks"})
         self.assertEqual(
             set(payload),
             {"cpu", "memory", "system", "python", "database", "performance"},
@@ -241,19 +252,7 @@ def assert_shared_performance_shape(case, payload):
 
     stages = payload["stages"]
     case.assertIsInstance(stages, dict)
-    case.assertLessEqual(
-        set(stages),
-        {
-            "cache.size",
-            "cache.wait",
-            "database.fetch",
-            "payload.decode",
-            "response.encode",
-            "response.compress",
-            "heavy.wait",
-            "pdf.maintenance",
-        },
-    )
+    case.assertLessEqual(set(stages), _STAGE_NAMES)
     for metrics in stages.values():
         case.assertEqual(set(metrics), {"operations", "rows", "bytes", "sampleCount", "p50Ms", "p95Ms", "maxMs"})
         for key in ("operations", "rows", "bytes", "sampleCount"):

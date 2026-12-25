@@ -36,6 +36,42 @@ def sync_members(conn, batch):
     )
 
 
+def member_options(conn, kind, where, params):
+    if not where:
+        # A canonical member occurs at most once per batch and kind (primary
+        # key). Stop after the first 500 groups in menu order, then include
+        # the blank option in the same limit. Check spelling in this snapshot.
+        rows = conn.execute(
+            """WITH codes AS (
+                 SELECT im.value,count(*) AS count FROM intake_identifier_members im
+                 WHERE im.kind=:kind AND im.value=im.value_key
+                   AND EXISTS (SELECT 1 FROM intake_batches b WHERE b.id=im.batch_id)
+                 GROUP BY im.value COLLATE NOCASE, im.value
+                 ORDER BY im.value COLLATE NOCASE, im.value LIMIT 500
+               ), options AS (
+                 SELECT '' AS value,count(*) AS count FROM intake_batches b
+                 WHERE NOT EXISTS (
+                    SELECT 1 FROM intake_identifier_members im WHERE im.batch_id=b.id AND im.kind=:kind
+                 ) HAVING count(*)>0
+                 UNION ALL SELECT value,count FROM codes
+               )
+               SELECT value,count FROM options WHERE NOT EXISTS (
+                 SELECT 1 FROM intake_identifier_members WHERE kind=:kind AND value<>value_key
+               ) ORDER BY value COLLATE NOCASE LIMIT 500""",
+            {"kind": kind},
+        ).fetchall()
+        if rows:
+            return rows
+    # The original GROUP BY value groups by stored spelling, but returns
+    # value_key. Keep that distinction for normalized spellings and scopes.
+    return conn.execute(
+        "SELECT coalesce(im.value_key,'') AS value,count(DISTINCT intake_batches.id) AS count FROM intake_batches "
+        "LEFT JOIN intake_identifier_members im ON im.batch_id=intake_batches.id AND im.kind=? "
+        f"{where} GROUP BY im.value ORDER BY value COLLATE NOCASE LIMIT 500",
+        (kind, *params),
+    ).fetchall()
+
+
 def member_filter(kind, values, *, alias="intake_batches"):
     keys = [intake_identifier_key(value, batch=kind == "batchNo") for value in values]
     return (

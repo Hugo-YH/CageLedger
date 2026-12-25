@@ -2,7 +2,10 @@ import base64
 import hashlib
 import sqlite3
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -83,6 +86,49 @@ class RecognitionUploadTests(unittest.TestCase):
         self.assertNotEqual(first["uploadId"], replacement["uploadId"])
         with self.assertRaises(UploadExpired):
             store.resolve(ACTOR["id"], [reference(first)])
+
+    def test_slow_writer_reserves_quota_without_blocking_reads_or_exposing_partial_files(self):
+        store = RecognitionUploads(max_files=2)
+        self.addCleanup(store.close)
+        first = store.add("A", [original()])[0]
+        writing, resume = Event(), Event()
+        actual_open = Path.open
+
+        def delayed(path, mode, *args, **kwargs):
+            if mode == "xb":
+                writing.set()
+                self.assertTrue(resume.wait(10))
+            return actual_open(path, mode, *args, **kwargs)
+
+        with ThreadPoolExecutor(max_workers=3) as pool, patch.object(Path, "open", delayed):
+            pending = pool.submit(store.add, "B", [original("slow.png")])
+            try:
+                self.assertTrue(writing.wait(5))
+                read = pool.submit(store.resolve, "A", [reference(first)])
+                self.assertEqual(read.result(timeout=2)[0].body, original()[1])
+                self.assertEqual(list(store.records), [first["uploadId"]])
+                extra = pool.submit(store.add, "C", [original()])
+                with self.assertRaises(RecognitionBusy):
+                    extra.result(timeout=2)
+                closing = pool.submit(store.close)
+                self.assertTrue(Path(store.directory.name).is_dir())
+            finally:
+                resume.set()
+            self.assertEqual(pending.result(timeout=3)[0]["name"], "slow.png")
+            closing.result(timeout=3)
+        self.assertEqual(store.records, {})
+        self.assertIsNone(store.directory)
+
+    def test_failed_later_original_releases_both_files_and_the_entire_reservation(self):
+        store = RecognitionUploads(max_files=2)
+        self.addCleanup(store.close)
+        images = [original("one.png"), original("two.png")]
+        with patch.object(uploads, "uuid4", return_value=SimpleNamespace(hex="f" * 32)):
+            with self.assertRaises(FileExistsError):
+                store.add("A", images)
+        self.assertEqual(list(Path(store.directory.name).iterdir()), [])
+        self.assertEqual(store.records, {})
+        self.assertEqual(len(store.add("A", images)), 2)
 
     def test_multipart_upload_authenticates_before_read_and_ai_receives_referenced_originals(self):
         handler = Mock(headers={"Content-Type": "multipart/form-data; boundary=synthetic"})

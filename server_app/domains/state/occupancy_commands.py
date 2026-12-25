@@ -24,6 +24,7 @@ from server_app.domains.state.occupancy import (
 from server_app.repositories.cage_transactions import read_cage_applications, read_cage_context
 from server_app.repositories.infrastructure import update_slot_record
 from server_app.repositories.state import upsert_occupancy_record as upsert_occupancy_record_repository
+from server_app.runtime_logging import log_stage
 from server_app.shared import as_int, clean_text
 from server_app.shared.concurrency import StaleWriteError, begin_write, require_current_version, require_exact_version
 
@@ -35,6 +36,10 @@ class OccupancyCommandPorts:
     replace_entity: Callable[..., None]
     delete_entity: Callable[..., dict[str, Any]]
     write_perf_summary: Callable[..., dict[str, Any]]
+
+
+def _stage(name):
+    return log_stage("occupancy", name, component="occupancy", slow_only=True)
 
 
 def upsert_occupancy_record(conn, occupancy):
@@ -159,46 +164,59 @@ def write_occupancy_entity_state(method, item_id, payload, actor, spec, ports):
     started_at = time.perf_counter()
     status = HTTPStatus.OK
     with connect_db() as conn:
-        begin_write(conn)
+        with _stage("write_lock"):
+            begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
         item = ports.normalize_entity_payload("occupancies", payload, item_id, method, spec["id_prefix"])
-        old_state = read_cage_context(conn, "occupancies", item_id, item)
-        state = json.loads(json.dumps(old_state))
-        old_item = next((item for item in old_state.get("occupancies", []) if item.get("id") == item_id), None)
-        item["updatedAt"] = updated_at
-        if method == "POST":
-            _normalize_changed_strain(item, None, state)
-            ports.insert_entity(state, "occupancies", item)
-            status = HTTPStatus.CREATED
-        elif method == "PUT":
-            require_current_version(old_item or {}, payload.get("expectedUpdatedAt"), "笼位占用记录")
-            _normalize_changed_strain(item, old_item, state)
-            ports.replace_entity(state, "occupancies", item_id, item)
-        elif method == "DELETE":
-            item = ports.delete_entity(state, "occupancies", item_id)
-        else:
-            raise ValueError("Unsupported entity write method")
+        with _stage("context"):
+            old_state = read_cage_context(conn, "occupancies", item_id, item)
+            state = json.loads(json.dumps(old_state))
+        with _stage("validate"):
+            old_item = next((item for item in old_state.get("occupancies", []) if item.get("id") == item_id), None)
+            item["updatedAt"] = updated_at
+            if method == "POST":
+                _normalize_changed_strain(item, None, state)
+                ports.insert_entity(state, "occupancies", item)
+                status = HTTPStatus.CREATED
+            elif method == "PUT":
+                require_current_version(old_item or {}, payload.get("expectedUpdatedAt"), "笼位占用记录")
+                _normalize_changed_strain(item, old_item, state)
+                ports.replace_entity(state, "occupancies", item_id, item)
+            elif method == "DELETE":
+                item = ports.delete_entity(state, "occupancies", item_id)
+            else:
+                raise ValueError("Unsupported entity write method")
 
-        affected_slot_ids = {clean_text((old_item or {}).get("slotId", "")), clean_text((item or {}).get("slotId", ""))}
-        affected_slot_ids.discard("")
-        sync_slot_statuses(state)
-        validate_state_write_permission(actor, old_state, state)
-        events = build_audit_events(actor, old_state, state, updated_at)
+            affected_slot_ids = {
+                clean_text((old_item or {}).get("slotId", "")),
+                clean_text((item or {}).get("slotId", "")),
+            }
+            affected_slot_ids.discard("")
+            sync_slot_statuses(state)
+            validate_state_write_permission(actor, old_state, state)
+        with _stage("audit"):
+            events = build_audit_events(actor, old_state, state, updated_at)
         saved_item = None
         if method == "DELETE":
-            conn.execute("DELETE FROM occupancies WHERE id = ?", (item_id,))
+            with _stage("persist"):
+                conn.execute("DELETE FROM occupancies WHERE id = ?", (item_id,))
         else:
             saved_item = next(
                 (entry for entry in state.get("occupancies", []) if entry.get("id") == item.get("id")), item
             )
-            saved_item = occupancy_with_snapshots(saved_item, state, read_cage_applications(conn, [saved_item]))
-            upsert_occupancy_record(conn, saved_item)
+            with _stage("snapshot"):
+                saved_item = occupancy_with_snapshots(saved_item, state, read_cage_applications(conn, [saved_item]))
+            with _stage("persist"):
+                upsert_occupancy_record(conn, saved_item)
 
-        affected_slots = [slot for slot in state.get("slots", []) if slot.get("id") in affected_slot_ids]
-        for slot in affected_slots:
-            update_slot_record(conn, slot)
-        write_audit_events(conn, events)
-        conn.commit()
+        with _stage("persist"):
+            affected_slots = [slot for slot in state.get("slots", []) if slot.get("id") in affected_slot_ids]
+            for slot in affected_slots:
+                update_slot_record(conn, slot)
+        with _stage("audit"):
+            write_audit_events(conn, events)
+        with _stage("commit"):
+            conn.commit()
 
     _invalidate_occupancy_reads()
     response_item = item if method == "DELETE" else saved_item

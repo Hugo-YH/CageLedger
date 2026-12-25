@@ -5,6 +5,7 @@ import threading
 from concurrent.futures import Future, TimeoutError
 
 from server_app.config import DEEPSEEK_TIMEOUT_SECONDS
+from server_app.runtime_logging import log_stage
 
 from .recognition_uploads import RecognitionBusy
 
@@ -37,7 +38,10 @@ class RecognitionJobs:
                 with self.lock:
                     del self.flights[key]
         try:
-            return copy.deepcopy(future.result(timeout=self.timeout))
+            if owner:
+                return copy.deepcopy(future.result(timeout=self.timeout))
+            with log_stage("intake_recognition", "wait", component="intake", slow_only=True):
+                return copy.deepcopy(future.result(timeout=self.timeout))
         except TimeoutError as error:
             raise ValueError("等待预约识别超时，请稍后重试") from error
         finally:

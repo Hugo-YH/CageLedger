@@ -36,6 +36,7 @@ from server_app.shared import clean_text
 from server_app.shared.concurrency import StaleWriteError, require_exact_version
 from server_app.web.pdf_exports import download_quantity_sheet_pdf
 from server_app.web.ports import app_ports
+from server_app.web.server import list_database
 
 
 class ReadQuantityActionsMixin:
@@ -47,7 +48,7 @@ class ReadQuantityActionsMixin:
         if view not in ("", "summary", "ids"):
             self.send_json({"error": "列表视图无效"}, HTTPStatus.BAD_REQUEST)
             return
-        with connect_db() as conn:
+        with list_database(self, connect_db) as conn:
             with log_stage("quantity_list", "page", component="quantity", slow_only=True):
                 result = list_quantity_sheets_page(conn, self.list_filters(), ids_only=view == "ids")
             if view != "ids":

@@ -1,11 +1,22 @@
+from server_app.repositories.application_index import APPLICATION_DDL
 from server_app.repositories.billing_read_indexes import BILLING_READ_INDEXES
-from server_app.repositories.read_indexes import PENDING_INDEX, STATISTICS_FIELDS_SQL, STATISTICS_INDEX
+from server_app.repositories.intake_read_indexes import INTAKE_READ_INDEXES
+from server_app.repositories.read_indexes import (
+    PENDING_INDEX,
+    STAFF_INDEX,
+    STAFF_PENDING,
+    STATISTICS_FIELDS_SQL,
+    STATISTICS_INDEX,
+)
 
 from .inspection_schema import finding_list_order
 
 FINDING_DEFAULT_ORDER_INDEX = "idx_animal_findings_default_order"
 
 INDEX_STATEMENTS = (
+    APPLICATION_DDL,
+    *INTAKE_READ_INDEXES,
+    f"CREATE INDEX IF NOT EXISTS {STAFF_INDEX} ON quantity_sheets(room_id) WHERE {STAFF_PENDING}",
     "CREATE INDEX IF NOT EXISTS idx_racks_room_id ON racks(room_id)",
     "CREATE INDEX IF NOT EXISTS idx_cage_slots_rack_id ON cage_slots(rack_id)",
     "CREATE INDEX IF NOT EXISTS idx_cage_slots_status ON cage_slots(status)",

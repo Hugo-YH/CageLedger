@@ -233,6 +233,38 @@ class InfrastructureScopeTests(unittest.TestCase):
             slots = list(conn.execute("SELECT row_no, col_no, code FROM cage_slots WHERE rack_id='manual'"))
             self.assertEqual([tuple(row) for row in slots], [(1, 1, "07")])
 
+    def test_global_staff_scan_skips_complete_rows_but_preserves_legacy_cleaning_and_fallback(self):
+        with self.connect(self.base) as conn:
+            normal = json.dumps({"manager": "staff A", "roomManager": "负责人 B", "notes": "N" * 10000})
+            values = [
+                ("normal", normal),
+                ("space", json.dumps({"manager": "A \u3000 B", "roomManager": "a\tb"})),
+                ("repeated", '{"manager":"first","manager":"  last  ","roomManager":"b"}'),
+                ("missing", json.dumps({"manager": "registered"})),
+                ("binary", json.dumps({"manager": " user  ", "roomManager": ""}).encode("utf-16")),
+            ]
+            conn.executemany(
+                "INSERT INTO quantity_sheets(id,month,iacuc,room_id,room_name,manager,updated_at,payload) "
+                "VALUES(?,'2026-01','Z1','a','a','old','v',?)",
+                values,
+            )
+            traces = []
+            conn.set_trace_callback(traces.append)
+            self.assertEqual(backfill_quantity_sheet_staff(conn, []), 4)
+            conn.set_trace_callback(None)
+            sql = next(s for s in traces if "FROM quantity_sheets INDEXED" in s)
+            self.assertTrue(
+                any("idx_quantity_staff_pending" in row[-1] for row in conn.execute("EXPLAIN QUERY PLAN " + sql))
+            )
+            self.assertEqual(conn.execute(sql).fetchall(), [])
+            saved = dict(conn.execute("SELECT id,payload FROM quantity_sheets"))
+            self.assertEqual(saved["normal"], normal)
+            self.assertEqual(json.loads(saved["space"]), {"manager": "A B", "roomManager": "a b"})
+            self.assertEqual(json.loads(saved["repeated"])["manager"], "last")
+            self.assertEqual(json.loads(saved["missing"])["roomManager"], "a")
+            self.assertEqual(json.loads(saved["binary"]), {"manager": "user", "roomManager": "a"})
+            self.assertEqual(backfill_quantity_sheet_staff(conn), 0)
+
     def test_scoped_staff_backfill_keeps_trim_fallback_and_unrelated_rows(self):
         with self.connect(self.base) as conn:
             for identity, room in [("target", "\u3000a\t"), ("other", "b")]:

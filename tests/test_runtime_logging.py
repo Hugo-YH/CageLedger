@@ -16,9 +16,16 @@ from unittest.mock import patch
 
 from server_app import config, runtime_logging
 from server_app.db import ObservedConnection
-from server_app.performance import performance_snapshot, reset_performance_metrics
+from server_app.performance import (
+    performance_snapshot,
+    record_cache,
+    record_database_operation,
+    record_stage,
+    reset_performance_metrics,
+)
 from server_app.runtime_logging import configure_runtime_logging, emit_event, log_context, shutdown_runtime_logging
 from server_app.shared.sqlite import ClosingConnection
+from server_app.web import performance_context
 from server_app.web.handler import CageLedgerHttpHandler
 
 
@@ -253,11 +260,121 @@ class RuntimeLoggingTests(unittest.TestCase):
             thread.join(timeout=5)
         records = [record for record in self.records() if record.get("requestId") == request_id]
         self.assertEqual({record["event"] for record in records}, {"request_failed", "http_request"})
-        self.assertTrue(all(record["route"] == "/api/probe" for record in records))
+        self.assertTrue(all(record["route"] == "/api/other" for record in records))
         self.assertEqual([record for record in records if record["event"] == "http_request"][0]["level"], "ERROR")
         text = (config.LOG_DIR / "runtime.jsonl").read_text()
         for value in ("private-record", "private-query", "private-exception-body"):
             self.assertNotIn(value, text)
+
+    def test_http_recognition_chain_uses_masked_flow_and_fixed_stage_sums_without_leaking_request_fields(self):
+        class Probe(CageLedgerHttpHandler):
+            def do_POST(self):
+                raw = self.read_raw_body()
+                with runtime_logging.log_stage("intake_upload", "validate", component="intake", slow_only=True):
+                    record_database_operation(4.2, locked=True)
+                    record_stage("database.fetch", 0.7, rows=12)
+                    record_cache("hit")
+                    record_cache("miss")
+                    record_stage("intake_upload.store", 1.1)
+                    record_stage("intake_upload.store", 2.2)
+                    record_stage(raw.decode(), 99)
+                self.send_json({"ok": True})
+
+            def do_GET(self):
+                self.send_json({"ok": True})
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Probe)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        token = "1234abcd" * 4
+        secret = "private-query-or-header"
+        try:
+            for method, path, flow in [
+                ("POST", "/api/intake/recognition-uploads", token),
+                ("POST", "/api/intake/ai-parse", token),
+                ("GET", "/api/iacuc-index?q=" + secret, token),
+                ("POST", "/api/intake-batches/recognition-preview", token),
+                ("GET", "/api/husbandry/report", token),
+                ("GET", "/api/iacuc-index", secret),
+                ("GET", "/api/iacuc-index", "b" * 32),
+            ]:
+                connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                headers = {"X-CageLedger-Flow": flow, "X-CageLedger-Elapsed-Ms": "12"}
+                connection.request(method, path, secret.encode() if method == "POST" else None, headers)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                response.read()
+                connection.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(timeout=5)
+        requests = [row for row in self.records() if row["event"] == "http_request"]
+        self.assertEqual(len(requests), 7)
+        self.assertEqual(len({r["requestId"] for r in requests}), 7)
+        self.assertEqual(
+            {r["action"] for r in requests[:4]}, {"intake.upload", "intake.recognize", "iacuc.search", "intake.review"}
+        )
+        self.assertEqual(len({r["flowId"] for r in requests[:4]}), 1)
+        self.assertTrue(all(r["clientElapsedMs"] == 12 for r in requests[:4]))
+        self.assertNotEqual(requests[-1]["flowId"], requests[0]["flowId"])
+        for row in requests[4:6]:
+            self.assertNotIn("flowId", row)
+            self.assertNotIn("clientElapsedMs", row)
+        for row in requests:
+            if row["method"] == "POST":
+                self.assertEqual(row["requestBytes"], len(secret))
+                self.assertEqual(row["stageMs"]["intake_upload.store"], 3.3)
+                self.assertEqual(
+                    (row["sqliteOperations"], row["sqliteMs"], row["fetchedRows"], row["lockErrors"]), (1, 4.2, 12, 1)
+                )
+                self.assertEqual((row["cacheHits"], row["cacheMisses"]), (1, 1))
+                self.assertIn("intake_upload.validate", row["stageMs"])
+            else:
+                self.assertNotIn("intake_upload.store", row.get("stageMs", {}))
+                self.assertNotIn("sqliteMs", row)
+                self.assertNotIn("cacheHits", row)
+        self.assertEqual(performance_snapshot()["stages"]["intake_upload.store"]["operations"], 6)
+        for raw in (secret, token, "b" * 32):
+            self.assertNotIn(raw, json.dumps(self.records()))
+            self.assertNotIn(raw, json.dumps(performance_snapshot()))
+
+    def test_api_bursts_ignore_probes_and_are_distinct_from_action_idle(self):
+        activity = performance_context.api_activity
+        with (
+            patch.object(performance_context, "_LAST_REQUEST", {}),
+            patch.object(performance_context.time, "monotonic", side_effect=[1, 15, 16, 316, 317]),
+        ):
+            self.assertEqual(activity("GET", "/api/auth/me"), "first")
+            self.assertEqual(activity("GET", "/api/receptions"), "resuming")
+            self.assertEqual(activity("GET", "/api/infrastructure"), "active")
+            self.assertIsNone(activity("GET", "/api/health"))
+            self.assertIsNone(activity("GET", "/app"))
+            self.assertIsNone(activity("OPTIONS", "/api/intake-batches"))
+            self.assertEqual(activity("POST", "/api/intake-batches"), "after_idle")
+            self.assertEqual(activity("GET", "/api/receptions"), "resuming")
+
+    def test_activity_and_unsupported_flow_headers_stay_bounded(self):
+        with (
+            patch.object(performance_context, "_LAST_REQUEST", {}),
+            patch.object(performance_context.time, "monotonic", side_effect=[1, 2, 302]),
+        ):
+            results = [
+                performance_context.request_fields(
+                    "PUT", f"/api/occupancies/private-{i}", {"X-CageLedger-Flow": "a" * 32, "Content-Length": "9" * 30}
+                )
+                for i in range(3)
+            ]
+        self.assertEqual(
+            results, [{"action": "occupancy.update", "activity": value} for value in ("first", "active", "after_idle")]
+        )
+        self.assertEqual(performance_context.request_fields("GET", "/api/other/private-id", {}), {})
+        self.assertNotIn(
+            "clientElapsedMs",
+            performance_context.request_fields(
+                "GET", "/api/iacuc-index", {"X-CageLedger-Flow": "a" * 32, "X-CageLedger-Elapsed-Ms": "3600001"}
+            ),
+        )
 
     def test_background_callback_keeps_request_context_and_error_without_argument_values(self):
         with log_context(requestId="pdf-request", component="http"):

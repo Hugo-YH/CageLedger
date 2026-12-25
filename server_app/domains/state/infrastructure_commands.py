@@ -36,8 +36,13 @@ from server_app.repositories.infrastructure_transactions import (
     infrastructure_deletion_scope,
     read_infrastructure_context,
 )
+from server_app.runtime_logging import log_stage
 from server_app.shared import new_id
 from server_app.shared.concurrency import begin_write
+
+
+def _stage(name):
+    return log_stage("infrastructure", name, component="infrastructure", slow_only=True)
 
 
 def _normalize_payload(collection, payload, item_id, method, id_prefix):
@@ -119,12 +124,14 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
     started_at = time.perf_counter()
     status = HTTPStatus.CREATED if method == "POST" else HTTPStatus.OK
     with connect_db() as conn:
-        begin_write(conn)
+        with _stage("write_lock"):
+            begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
         item = _normalize_payload(collection, payload, item_id, method, spec["id_prefix"])
         batches = entity_batches(collection, method, item_id, item)
-        old_state = read_infrastructure_context(conn, batches)
-        state = json.loads(json.dumps(old_state))
+        with _stage("context"):
+            old_state = read_infrastructure_context(conn, batches)
+            state = json.loads(json.dumps(old_state))
         if method == "POST":
             _insert(state, collection, item)
         elif method == "PUT":
@@ -133,10 +140,11 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
             item = _delete(state, collection, item_id)
         else:
             raise ValueError("Unsupported entity write method")
-        validate_state_write_permission(actor, old_state, state)
-        if method == "DELETE":
-            _validate_deletions(conn, batches, actor)
-        _validate_manual_codes(state)
+        with _stage("validate"):
+            validate_state_write_permission(actor, old_state, state)
+            if method == "DELETE":
+                _validate_deletions(conn, batches, actor)
+            _validate_manual_codes(state)
         events = build_audit_events(actor, old_state, state, updated_at)
         operations = {
             ("rooms", "POST"): insert_room_record,
@@ -151,9 +159,12 @@ def write_infrastructure_entity(collection, method, item_id, payload, actor, spe
         }
         operations[(collection, method)](conn, item_id if method == "DELETE" else item)
         if collection == "rooms":
-            mark_quantity_candidates_for_rooms_stale(conn, [item["id"]], updated_at)
-        write_audit_events(conn, events)
-        conn.commit()
+            with _stage("candidates"):
+                mark_quantity_candidates_for_rooms_stale(conn, [item["id"]], updated_at)
+        with _stage("audit"):
+            write_audit_events(conn, events)
+        with _stage("commit"):
+            conn.commit()
     _invalidate()
     elapsed_ms = round((time.perf_counter() - started_at) * 1000, 1)
     log_perf("infrastructure_entity.save", started_at, collection=collection, method=method)
@@ -178,10 +189,12 @@ def write_infrastructure(payload, actor):
         "slotDeletes": normalize_id_batch(payload.get("slotDeletes", []), "slotDeletes"),
     }
     with connect_db() as conn:
-        begin_write(conn)
+        with _stage("write_lock"):
+            begin_write(conn)
         updated_at = datetime.now(UTC).isoformat()
-        old_state = read_infrastructure_context(conn, batches)
-        state = json.loads(json.dumps(old_state))
+        with _stage("context"):
+            old_state = read_infrastructure_context(conn, batches)
+            state = json.loads(json.dumps(old_state))
         for key, collection in (("rooms", "rooms"), ("racks", "racks"), ("slots", "slots")):
             for item in batches[key]:
                 _insert(state, collection, item)
@@ -192,17 +205,20 @@ def write_infrastructure(payload, actor):
             _delete(state, "slots", item_id)
         for item_id in batches["rackDeletes"]:
             _delete(state, "racks", item_id)
-        validate_state_write_permission(actor, old_state, state)
-        _validate_deletions(conn, batches, actor)
-        _validate_manual_codes(state)
+        with _stage("validate"):
+            validate_state_write_permission(actor, old_state, state)
+            _validate_deletions(conn, batches, actor)
+            _validate_manual_codes(state)
         events = build_audit_events(actor, old_state, state, updated_at)
         for item in batches["rooms"]:
             insert_room_record(conn, item)
         for item in batches["roomUpdates"]:
             update_room_record(conn, item)
         room_ids = [item["id"] for item in batches["rooms"] + batches["roomUpdates"]]
-        backfill_quantity_sheet_staff(conn, room_ids)
-        mark_quantity_candidates_for_rooms_stale(conn, room_ids, updated_at)
+        with _stage("staff"):
+            backfill_quantity_sheet_staff(conn, room_ids)
+        with _stage("candidates"):
+            mark_quantity_candidates_for_rooms_stale(conn, room_ids, updated_at)
         for item in batches["racks"]:
             insert_rack_record(conn, item)
         for item in batches["rackUpdates"]:
@@ -213,7 +229,9 @@ def write_infrastructure(payload, actor):
             delete_slot_record(conn, item_id)
         for item_id in batches["rackDeletes"]:
             delete_rack_record(conn, item_id)
-        write_audit_events(conn, events)
-        conn.commit()
+        with _stage("audit"):
+            write_audit_events(conn, events)
+        with _stage("commit"):
+            conn.commit()
     _invalidate()
     return {**batches, "updatedAt": updated_at, "auditLogs": merge_audit_logs([], events)}

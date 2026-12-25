@@ -15,6 +15,7 @@ from threading import Event, Lock, Thread, current_thread
 
 from server_app.config import PDF_RENDER_MAX_PENDING
 from server_app.heavy_work import DOCUMENT_WORK
+from server_app.performance import measure_stage
 from server_app.runtime_logging import capture_log_context, emit_event, log_context, log_operation
 
 RENDER_TIMEOUT_SECONDS = 120
@@ -245,6 +246,7 @@ _PERSISTENT_RENDERER = PersistentChromiumRenderer()
 
 
 @log_operation("pdf_render", component="exports")
+@measure_stage("document.pdf")
 def html_to_pdf(markup, *, priority=PDF_RENDER_PRIORITY_USER):
     """Render HTML through a reused Chromium browser process."""
     try:

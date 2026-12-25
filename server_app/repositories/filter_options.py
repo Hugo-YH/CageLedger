@@ -37,7 +37,7 @@ def filtered_where(filter_specs, filters):
     return " AND ".join(where), tuple(params)
 
 
-def route_column_filter_options(handler, path):
+def route_column_filter_options(handler, path, *, list_database=None):
     if path != "/api/filter-options":
         return False
     query = parse_qs(urlparse(handler.path).query)
@@ -46,7 +46,8 @@ def route_column_filter_options(handler, path):
     if not list_name or not column:
         handler.send_json({"error": "缺少 list 或 column 参数"}, 400)
         return True
-    with connect_db() as conn:
+    scoped = list_database is not None and list_name in ("intake-batches", "quantity-sheets")
+    with list_database(handler, connect_db) if scoped else connect_db() as conn:
         if not handler.require_user(conn):
             return True
         filters = handler.list_filters(default_limit=20, max_limit=10000)

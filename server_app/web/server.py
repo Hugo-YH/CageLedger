@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 from threading import BoundedSemaphore
 
 from server_app.config import HTTP_MAX_WORKERS
-from server_app.db import AccountConnections
+from server_app.db import AccountConnections, ListReadConnections
 from server_app.runtime_logging import emit_event
 
 
@@ -16,18 +16,27 @@ def account_database(handler, fallback):
     return owner.borrow() if isinstance(owner, AccountConnections) else fallback()
 
 
+def list_database(handler, fallback):
+    owner = getattr(getattr(handler, "server", None), "list_connections", None)
+    return owner.borrow() if isinstance(owner, ListReadConnections) else fallback()
+
+
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     def __init__(self, server_address, handler_class, *, max_workers=HTTP_MAX_WORKERS):
         self.max_workers = max(int(max_workers), 1)
         self._admission = BoundedSemaphore(self.max_workers)
         self.account_connections = AccountConnections()
+        self.list_connections = ListReadConnections()
         super().__init__(server_address, handler_class)
 
     def server_close(self):
         try:
             super().server_close()
         finally:
-            self.account_connections.close()
+            try:
+                self.account_connections.close()
+            finally:
+                self.list_connections.close()
 
     def process_request(self, request, client_address):
         if not self._admission.acquire(blocking=False):

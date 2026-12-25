@@ -160,7 +160,7 @@ def connect_db():
     return _open_connection()
 
 
-def _open_connection(*, check_same_thread=True):
+def _open_connection(*, check_same_thread=True, list_read=False):
     started = time.perf_counter()
     conn = sqlite3.connect(DB_PATH, factory=ObservedConnection, check_same_thread=check_same_thread)
     try:
@@ -169,24 +169,29 @@ def _open_connection(*, check_same_thread=True):
         conn.execute("PRAGMA busy_timeout=5000")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
-        conn.execute(f"PRAGMA cache_size={-SQLITE_CACHE_KIB}")
+        cache_kib = min(SQLITE_CACHE_KIB, 4096) if list_read else SQLITE_CACHE_KIB
+        conn.execute(f"PRAGMA cache_size={-cache_kib}")
         conn.execute(f"PRAGMA mmap_size={SQLITE_MMAP_BYTES}")
+        if list_read:
+            conn.execute("PRAGMA query_only=ON")
     except BaseException:
         conn.close()
         raise
     elapsed_ms = (time.perf_counter() - started) * 1000
+    record_stage("database.connect", elapsed_ms)
     if elapsed_ms >= SLOW_DATABASE_THRESHOLD_MS:
         emit_event("performance_operation", operation="database.connect", durationMs=round(elapsed_ms, 1))
     return conn
 
 
-class AccountConnections:
-    """Per HTTP server, retain at most one idle handle for short account operations.
+class _ConnectionSlot:
+    """One idle handle per HTTP server and purpose, with no shared transaction.
 
-    No authentication result is cached. A leased connection belongs to exactly
-    one worker. Concurrent requests open their own handle without queuing.
-    Callers finish all cursors here and explicitly commit any successful login.
+    A leased connection belongs to exactly one worker. Concurrent requests
+    open their own handle without queuing. Callers must finish all cursors.
     """
+
+    list_read = False
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -203,7 +208,7 @@ class AccountConnections:
         if idle is not None and idle[0] != identity:
             idle[1].close()
             idle = None
-        conn = idle[1] if idle is not None else _open_connection(check_same_thread=False)
+        conn = idle[1] if idle is not None else _open_connection(check_same_thread=False, list_read=self.list_read)
         try:
             yield conn
             # End read snapshots as well as any uncommitted writes. Never
@@ -225,6 +230,16 @@ class AccountConnections:
             idle, self._idle = self._idle, None
         if idle is not None:
             idle[1].close()
+
+
+class AccountConnections(_ConnectionSlot):
+    """No cached authentication result. Successful logins explicitly commit."""
+
+
+class ListReadConnections(_ConnectionSlot):
+    """Query-only handle for short lists, separate from login and all writers."""
+
+    list_read = True
 
 
 def ensure_database_ready():

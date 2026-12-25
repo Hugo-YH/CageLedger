@@ -15,6 +15,7 @@ from server_app.config import (
     PERFORMANCE_HISTORY_INTERVAL_SECONDS,
     PERFORMANCE_HISTORY_RETENTION_DAYS,
 )
+from server_app.performance import SPARSE_STAGE_NAMES
 from server_app.repositories.system_performance import delete_expired_snapshots, insert_snapshot, list_snapshots
 from server_app.runtime_logging import emit_event
 from server_app.shared import new_id, now_iso
@@ -92,7 +93,7 @@ def _capture(environment):
             "databaseP95Ms": performance["database"]["p95Ms"],
             "cacheHitRate": performance["cache"]["hitRate"],
             "databaseSizeBytes": environment["database"]["sizeBytes"],
-            "stages": performance.get("stages", {}),
+            "stages": _sample_stages(performance, _PREVIOUS_PERFORMANCE),
             "documentWork": performance.get("documentWork"),
         },
     }
@@ -112,6 +113,18 @@ def _capture(environment):
             if attempt == len(delays) or getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
                 raise
     _PREVIOUS_PERFORMANCE = performance
+
+
+def _sample_stages(performance, previous):
+    # Keep the original generic snapshots. Additional stages are sparse, so
+    # an idle process never rewrites dozens of identical summaries every 5 min.
+    # Compare with the last committed sample, including after a busy retry.
+    prior = (previous or {}).get("stages", {})
+    return {
+        name: summary
+        for name, summary in performance.get("stages", {}).items()
+        if name not in SPARSE_STAGE_NAMES or prior.get(name) != summary
+    }
 
 
 def _counter_interval(current, previous, section, *keys):

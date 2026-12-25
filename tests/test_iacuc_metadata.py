@@ -2,13 +2,21 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache
 from server_app.domains.iacuc.metadata import read_index_status
-from server_app.repositories.iacuc import read_iacuc_index
+from server_app.repositories.application_context import applications_for_iacucs
+from server_app.repositories.application_index import APPLICATION_DDL, APPLICATION_INDEX
+from server_app.repositories.iacuc import (
+    IACUC_INDEX_CACHE_KEYS,
+    read_iacuc_expiry_index,
+    read_iacuc_index,
+    replace_experiment_applications,
+)
 from server_app.web import iacuc
 
 
@@ -21,8 +29,8 @@ class IacucMetadataTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.data = Path(self.directory.name) / "data.json"
         self.legacy = Path(self.directory.name) / "legacy.json"
-        self.addCleanup(invalidate_data_cache, "iacuc_index", "iacuc_search_index")
-        invalidate_data_cache("iacuc_index", "iacuc_search_index")
+        self.addCleanup(invalidate_data_cache, *IACUC_INDEX_CACHE_KEYS)
+        invalidate_data_cache(*IACUC_INDEX_CACHE_KEYS)
 
     def tearDown(self):
         self.conn.close()
@@ -30,7 +38,8 @@ class IacucMetadataTests(unittest.TestCase):
     def search(self, query=""):
         handler = SimpleNamespace(path=f"/api/iacuc-index?{query}", current_user=lambda: {"id": "reader"})
         with (
-            patch.object(iacuc, "connect_db", return_value=self.conn),
+            # The caller owns this in-memory connection and any outer transaction.
+            patch.object(iacuc, "connect_db", return_value=nullcontext(self.conn)),
             patch.object(iacuc, "IACUC_INDEX_PATH", self.data),
             patch.object(iacuc, "LEGACY_IACUC_INDEX_PATH", self.legacy),
         ):
@@ -120,6 +129,84 @@ class IacucMetadataTests(unittest.TestCase):
             self.assertEqual(read_iacuc_index(self.conn, self.data, self.legacy)["items"][0]["notes"], notes)
             self.assertEqual(len(selects), 2)
 
+    def test_single_exact_matches_use_project_index_keep_substring_count_and_global_timestamp(self):
+        self.conn.execute(APPLICATION_DDL)
+        self.conn.execute(APPLICATION_DDL)
+        rows = [{"iacuc": k, "project": str(i)} for i, k in enumerate(["AZ1", "Z10", "z1", "Z1", "Z3"])]
+        self.conn.executemany(
+            "INSERT INTO experiment_applications VALUES (?,?)",
+            [(json.dumps(row), str(i)) for i, row in enumerate(rows)],
+        )
+        self.conn.commit()
+        traces = []
+        self.conn.set_trace_callback(traces.append)
+        with patch("server_app.repositories.iacuc._load_iacuc_index", side_effect=AssertionError("full load")):
+            match = self.search("q=Z1&limit=1")
+            self.assertEqual((match["count"], match["items"][0]["project"], match["updatedAt"]), (4, "2", "4"))
+            self.assertEqual(self.search("q=ABSENT&limit=1")["items"], [])
+            self.assertEqual(applications_for_iacucs(self.conn, ["Z1"]), {"Z1": rows[3]})
+        self.conn.set_trace_callback(None)
+        query = next(sql for sql in traces if "WITH summary AS" in sql)
+        plan = [row[-1] for row in self.conn.execute("EXPLAIN QUERY PLAN " + query)]
+        self.assertTrue(any("SEARCH" in step and APPLICATION_INDEX in step for step in plan), plan)
+        self.assertEqual(self.search("q=Z&limit=1")["count"], 5)
+        self.assertEqual(self.search("q=1&limit=1")["items"][0]["iacuc"], "AZ1")
+
+    def test_annotated_candidates_only_decode_full_payload_on_a_match(self):
+        self.conn.execute(APPLICATION_DDL)
+        rows = [
+            {"iacuc": "other（旧号）", "notes": "skip" * 2000},
+            {"iacuc": "Z2（旧号）", "notes": "first"},
+            {"iacuc": "Z2", "notes": "later"},
+        ]
+        self.conn.executemany(
+            "INSERT INTO experiment_applications VALUES (?, 'today')", [(json.dumps(row),) for row in rows]
+        )
+        with patch("server_app.repositories.application_index.json.loads", wraps=json.loads) as loads:
+            self.assertEqual(applications_for_iacucs(self.conn, ["Z2"]), {"Z2": rows[1]})
+        self.assertFalse(any("skip" in call.args[0] for call in loads.call_args_list))
+
+    def test_indexed_legacy_fields_keep_python_matching_and_see_only_current_transaction(self):
+        self.conn.execute(APPLICATION_DDL)
+        original = {"iacuc": " Z2（旧号） ", "project": "legacy"}
+        raw = [
+            json.dumps(original),
+            '{"iacuc":"x","iacuc":"Z1","owner":"old","owner":"new"}',
+            json.dumps({"iacuc": "z1", "project": "later"}).encode("utf-16"),
+            '{"iacuc":"Z2","project":"exact"}',
+            '{"iacuc":null}',
+            '{"project":"no code"}',
+            '{"iacuc":"Z3","projectEndDate":"2028-05-01"}',
+        ]
+        self.conn.executemany("INSERT INTO experiment_applications VALUES (?, 'now')", [(v,) for v in raw])
+        self.conn.commit()
+        self.assertEqual(applications_for_iacucs(self.conn, ["Z2"])["Z2"], original)
+        self.assertEqual(self.search("q=Z1&limit=1")["items"][0]["owner"], "new")
+        self.assertEqual(self.search("q=none&limit=1")["count"], 1)
+        self.assertEqual(self.search("q=z1&limit=1")["count"], 2)
+        self.conn.execute(
+            "UPDATE experiment_applications SET payload=? WHERE rowid=1", ('{"iacuc":"Z1","project":"inside"}',)
+        )
+        self.assertEqual(self.search("q=Z1&limit=1")["items"][0]["project"], "inside")
+        self.assertEqual(applications_for_iacucs(self.conn, ["Z2"])["Z2"]["project"], "exact")
+        self.assertTrue(self.conn.in_transaction)
+        self.conn.rollback()
+        self.assertEqual(self.search("q=Z1&limit=1")["items"][0]["owner"], "new")
+        self.assertEqual(applications_for_iacucs(self.conn, ["Z2"])["Z2"], original)
+
+    def test_expiry_cache_is_replaced_even_when_code_and_import_stamp_do_not_change(self):
+        self.conn.execute("ALTER TABLE experiment_applications ADD COLUMN id TEXT")
+        for key in ("iacuc", "raw_iacuc", "project", "pi", "owner", "funding"):
+            self.conn.execute(f"ALTER TABLE experiment_applications ADD COLUMN {key} TEXT")
+        self.conn.execute(APPLICATION_DDL)
+        for date in ("2026-10-01", "2028-01-31"):
+            source = {"iacuc": "Z1", "projectEndDate": date, "project": "does not belong in the expiry projection"}
+            with self.conn:
+                replace_experiment_applications(self.conn, [source], "same", lambda item, _: item)
+            expiry = read_iacuc_expiry_index(self.conn, self.data, self.legacy)
+            self.assertEqual(expiry["items"], [{"iacuc": "Z1", "projectEndDate": date}])
+            self.assertEqual(self.search("q=Z1&limit=1")["items"][0]["project"], source["project"])
+
     def test_search_preserves_file_fallback_precedence_and_full_records(self):
         self.legacy.write_text(json.dumps([{"iacuc": "Z1", "notes": "legacy"}]), encoding="utf-8")
         full = read_iacuc_index(self.conn, self.data, self.legacy)
@@ -130,7 +217,7 @@ class IacucMetadataTests(unittest.TestCase):
         self.assertEqual(full["items"][0]["notes"], "legacy")
 
         self.data.write_text(json.dumps([{"iacuc": "Z2", "notes": "data"}]), encoding="utf-8")
-        invalidate_data_cache("iacuc_index", "iacuc_search_index")
+        invalidate_data_cache(*IACUC_INDEX_CACHE_KEYS)
         current = self.search()
         self.assertEqual(current["source"], "data")
         self.assertEqual([item["iacuc"] for item in current["items"]], ["Z2"])

@@ -16,6 +16,7 @@ from functools import wraps
 from pathlib import Path
 
 from server_app import config
+from server_app.performance import record_stage, request_timings
 from server_app.runtime_log_archive import ArchiveRotatingFileHandler
 
 _LOGGER = logging.getLogger("cageledger.runtime")
@@ -30,6 +31,13 @@ _PREVIOUS_HOOKS = None
 _FIELDS = frozenset(
     {
         "requestId",
+        "action",
+        "flowId",
+        "clientElapsedMs",
+        "activity",
+        "apiActivity",
+        "requestBytes",
+        "downloadFormat",
         "method",
         "route",
         "component",
@@ -155,15 +163,18 @@ def log_stage(operation, stage, *, component, slow_only=False):
         try:
             yield
         except Exception as error:
+            elapsed = (time.perf_counter() - started) * 1000
+            record_stage(f"{operation}.{stage}", elapsed)
             emit_event(
                 operation + "_stage_failed",
                 level=logging.WARNING,
                 error=error,
                 rate_limit=True,
-                durationMs=round((time.perf_counter() - started) * 1000, 1),
+                durationMs=round(elapsed, 1),
             )
             raise
         elapsed = (time.perf_counter() - started) * 1000
+        record_stage(f"{operation}.{stage}", elapsed)
         if not slow_only or elapsed >= config.SLOW_DATABASE_THRESHOLD_MS:
             emit_event(operation + "_stage_completed", durationMs=round(elapsed, 1))
 
@@ -207,6 +218,10 @@ def emit_event(event, *, level=logging.INFO, error=None, rate_limit=False, **fie
     """Never let diagnostics change a business result; omit messages, SQL and values."""
     try:
         data = {**(_CONTEXT.get() or {}), **_safe_fields(fields)}
+        if event == "http_request":
+            data.update(request_timings())
+        if flow_id := data.get("flowId"):
+            data["flowId"] = hmac.digest(_ACTOR_LOG_KEY, b"intake-flow:" + str(flow_id).encode(), "sha256").hex()[:24]
         if actor_id := data.get("actorId"):
             data["actorId"] = hmac.digest(_ACTOR_LOG_KEY, str(actor_id).encode(), "sha256").hex()[:16]
         if rate_limit:

@@ -5,11 +5,13 @@ import io
 from openpyxl import Workbook
 
 from server_app.domains.technical_services.xlsx import write_statement_sheet
+from server_app.performance import measure_stage
 
 from .settlement_xlsx import _sanitize_sheet_name, _write_statement_sheet
 from .settlement_xlsx import build_settlement_workbook as build_feeding_workbook
 
 
+@measure_stage("document.xlsx")
 def build_settlement_workbook(entries):
     if all(statement.get("sourceType") != "pi_merged_technical_service" for statement, _ in entries):
         return build_feeding_workbook(entries)

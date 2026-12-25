@@ -130,8 +130,8 @@ class LegacyWriteAtomicityTests(unittest.TestCase):
             events = conn.execute("SELECT id FROM audit_events WHERE action='quantity_sheet.updated'").fetchall()
             self.assertEqual(len(events), 1)
             event = json.loads(read_payload(conn, events[0][0]))
-            self.assertIsNone(event["before"])  # Preserve the existing quantity audit shape.
-            self.assertEqual(event["after"]["owner"], "first")
+            self.assertEqual(event["before"], sheet)
+            self.assertEqual(event["after"], saved)
 
     def test_missing_quantity_versions_remain_accepted_for_legacy_callers(self):
         sheet = self.seed_sheet()

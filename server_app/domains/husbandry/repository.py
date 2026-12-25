@@ -3,6 +3,8 @@
 import json
 from collections import defaultdict
 
+from server_app.repositories.intake_read_indexes import received_source
+
 
 def initialize(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS husbandry_purchases(
@@ -45,11 +47,12 @@ def matches(conn, month, room_id):
 
 
 def batches(conn, iacuc=""):
-    sql = """SELECT b.id,b.batch_no,b.iacuc,b.pi,b.quantity,b.room_name,b.updated_at,
-        json_extract(b.payload,'$.species') species, json_extract(b.payload,'$.receipts') receipts,
+    source, fields = received_source(conn)
+    sql = f"""SELECT b.id,b.batch_no,b.iacuc,b.pi,b.quantity,b.room_name,b.updated_at,
+        json_extract({fields},'$[1]') species, json_extract({fields},'$[0]') receipts,
         r.source_batch_version, r.updated_at registered, json_extract(r.payload,'$.lines') entries
-        FROM intake_batches b LEFT JOIN reception_registrations r ON b.id=r.batch_id
-        WHERE b.status='received' AND coalesce(json_extract(b.payload,'$.intakePurpose'),'housing')<>'direct_sampling'"""
+        FROM {source} LEFT JOIN reception_registrations r ON b.id=r.batch_id
+        WHERE b.status='received' AND coalesce(json_extract({fields},'$[2]'),'housing')<>'direct_sampling'"""
     if iacuc:
         sql += " AND instr(upper(b.iacuc),?)>0"
     return conn.execute(sql + " ORDER BY b.id", (iacuc,) if iacuc else ())

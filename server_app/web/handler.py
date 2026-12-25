@@ -7,9 +7,10 @@ from http.server import SimpleHTTPRequestHandler
 from server_app.config import SLOW_REQUEST_THRESHOLD_MS, frontend_root
 from server_app.http import add_default_headers, send_download
 from server_app.http import send_json as send_json_response
-from server_app.performance import record_request, request_observability
+from server_app.performance import record_request, request_observability, request_stages
 from server_app.runtime_logging import emit_event, log_context, update_log_context
 from server_app.web.origin import is_origin_allowed
+from server_app.web.performance_context import api_activity, download_format, request_fields
 from server_app.web.request_body import RequestBodyError, parse_json_object, read_body
 
 
@@ -26,8 +27,9 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
         self._response_status = 0
         self._response_bytes = 0
         self._response_is_download = False
+        self._download_format = None
         self._response_started_at = None
-        with log_context(requestId=self._request_id, component="http"):
+        with log_context(requestId=self._request_id, component="http"), request_stages():
             self._handle_observed_request()
 
     def _handle_observed_request(self):
@@ -89,6 +91,7 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
                         durationMs=round(elapsed_ms, 1),
                         applicationMs=round(application_ms, 1),
                         responseBytes=self._response_bytes or 0,
+                        downloadFormat=self._download_format if category == "download" else None,
                         actorId=self._actor_id,
                         category=category,
                         slow=slow,
@@ -97,7 +100,13 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
     def parse_request(self):
         parsed = super().parse_request()
         if parsed:
-            update_log_context(method=self.command, route=request_observability(self.path.split("?", 1)[0])[1])
+            path = self.path.split("?", 1)[0]
+            update_log_context(
+                method=self.command,
+                route=request_observability(path)[1],
+                apiActivity=api_activity(self.command, path),
+                **request_fields(self.command, path, self.headers),
+            )
         return parsed
 
     def send_response(self, code, message=None):
@@ -113,6 +122,8 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
                 self._response_bytes = max(int(value), 0)
             except (TypeError, ValueError):
                 self._response_bytes = 0
+        elif normalized == "content-type":
+            self._download_format = download_format(str(value).split(";", 1)[0].strip().lower())
         elif normalized == "content-disposition" and "attachment" in str(value).lower():
             self._response_is_download = True
         super().send_header(keyword, value)
@@ -126,7 +137,7 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
             return
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CageLedger-Flow, X-CageLedger-Elapsed-Ms")
         self.end_headers()
 
     def require_safe_origin(self):

@@ -7,6 +7,7 @@ import type {
 import { ApiError, requestMultipart } from "./client";
 import { queryClient } from "./queryClient";
 import { queryKeys } from "./queryKeys";
+import { intakeFlowHeaders, type IntakeFlow } from "./intakeFlow";
 
 interface UploadEntry {
   generation: number;
@@ -92,7 +93,12 @@ function waitFor<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-function startUploads(missing: IntakeRecognitionImageInput[], started: number, signal?: AbortSignal) {
+function startUploads(
+  missing: IntakeRecognitionImageInput[],
+  started: number,
+  signal?: AbortSignal,
+  flow?: IntakeFlow,
+) {
   const controller = new AbortController();
   const owned: Array<{ source: IntakeRecognitionImageInput; entry: UploadEntry }> = [];
   const forgetOwned = () => {
@@ -113,7 +119,7 @@ function startUploads(missing: IntakeRecognitionImageInput[], started: number, s
       const response = await requestMultipart<{ items: IntakeRecognitionUpload[] }>(
         "/api/intake/recognition-uploads",
         form,
-        { signal: controller.signal },
+        { signal: controller.signal, headers: intakeFlowHeaders(flow) },
       );
       requireCurrent(started, signal);
       // The server verifies original bytes; File.type may only reflect a misleading filename.
@@ -159,7 +165,12 @@ function startUploads(missing: IntakeRecognitionImageInput[], started: number, s
   });
 }
 
-async function references(images: IntakeRecognitionImageInput[], started: number, signal?: AbortSignal) {
+async function references(
+  images: IntakeRecognitionImageInput[],
+  started: number,
+  signal?: AbortSignal,
+  flow?: IntakeFlow,
+) {
   requireCurrent(started, signal);
   const missing: IntakeRecognitionImageInput[] = [];
   for (const source of new Set(images)) {
@@ -172,7 +183,7 @@ async function references(images: IntakeRecognitionImageInput[], started: number
     )
       missing.push(source);
   }
-  if (missing.length) startUploads(missing, started, signal);
+  if (missing.length) startUploads(missing, started, signal, flow);
   const entries = images.map((source) => uploads.get(source)!);
   const receipts = await waitFor(Promise.all(entries.map((entry) => entry.promise)), signal);
   requireCurrent(started, signal);
@@ -183,12 +194,13 @@ export async function withIntakeImageRefs<T>(
   images: IntakeRecognitionImageInput[] | undefined,
   operation: (refs: IntakeRecognitionImageRef[]) => Promise<T>,
   signal?: AbortSignal,
+  flow?: IntakeFlow,
 ): Promise<T> {
   if (!images?.length) return operation([]);
   if (images.length > 4) throw new Error("一次最多识别或新增 4 张预约图片");
   const started = currentGeneration();
   for (let attempt = 0; ; attempt += 1) {
-    const { refs, entries } = await references(images, started, signal);
+    const { refs, entries } = await references(images, started, signal, flow);
     try {
       requireCurrent(started, signal);
       const result = await operation(refs);

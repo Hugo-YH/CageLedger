@@ -1,13 +1,9 @@
 import { compatibilityCase } from "./compatibilityCases";
-import { ensureTestInfrastructure, expect, openSettingsView, test } from "./fixtures";
+import { ensureTestInfrastructure, expect, openAdminWorkspaceWithRooms, openSettingsView, test } from "./fixtures";
 
 test("admin can create infrastructure and manage a room account", async ({ page }) => {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
   await openSettingsView(page, "房间管理");
   const roomName = `E2E 测试饲养间 ${Date.now()}`;
   await page.getByRole("button", { name: "新增饲养间", exact: true }).click();

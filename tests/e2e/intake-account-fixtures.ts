@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
 import type { SessionUser } from "../../src/contracts/session";
+import { openAuditWorkspace } from "./auditSession";
 import { expect, seedTestInfrastructure, test as base } from "./fixtures";
 
 const accounts = new WeakMap<Page, { username: string; password: string }>();
@@ -49,9 +50,24 @@ export const test = base.extend({
   },
 });
 
-export async function loginIntakeAccount(page: Page) {
+function accountFor(page: Page) {
   const account = accounts.get(page);
   if (!account) throw new Error("Missing this test's isolated intake account");
+  return account;
+}
+
+/** Restore the intake view with this test's own upload owner, never the seed admin. */
+export async function openIntakeAccountEntry(page: Page) {
+  const account = accountFor(page);
+  const login = await page.request.post("/api/auth/login", { data: account });
+  await expect(login).toBeOK();
+  expect((await login.json()).user.username).toBe(account.username);
+  await openAuditWorkspace(page, "intake-entry");
+  await expect(page.getByLabel("预约图片文件", { exact: true })).toBeAttached();
+}
+
+export async function loginIntakeAccount(page: Page) {
+  const account = accountFor(page);
   await page.goto("/app");
   await page.getByLabel("用户名", { exact: true }).fill(account.username);
   await page.getByLabel("密码", { exact: true }).fill(account.password);

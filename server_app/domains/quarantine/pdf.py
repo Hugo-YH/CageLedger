@@ -11,6 +11,7 @@ from threading import BoundedSemaphore, RLock
 
 from server_app.cache import cache_generation, cache_get, cache_key, cache_set
 from server_app.heavy_work import DOCUMENT_WORK, HeavyWorkBusy
+from server_app.performance import measure_stage
 from server_app.runtime_logging import log_operation
 
 from .documents import generate as generate_docx
@@ -106,6 +107,7 @@ def convert_docx(content):
     return _cached_render(key, lambda: _convert_docx(content, binary))
 
 
+@measure_stage("document.conversion")
 def _convert_docx(content, binary):
     deadline = time.monotonic() + TIMEOUT_SECONDS
     try:

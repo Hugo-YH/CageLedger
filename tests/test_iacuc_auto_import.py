@@ -298,6 +298,7 @@ class IacucAutoImportTests(unittest.TestCase):
             "assembled_state",
             "iacuc_index",
             "iacuc_search_index",
+            "iacuc_expiry_index",
             "principal_identities",
             "principal_types_by_pi",
             "applications_by_iacuc",

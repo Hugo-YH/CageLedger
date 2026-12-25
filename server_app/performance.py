@@ -6,23 +6,65 @@ import math
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 _SAMPLE_LIMIT = 512
 _LOCK = threading.Lock()
 _STARTED_AT = time.monotonic()
 _REQUEST_SAMPLES = deque(maxlen=_SAMPLE_LIMIT)
 _DATABASE_SAMPLES = deque(maxlen=_SAMPLE_LIMIT)
-_STAGE_NAMES = frozenset(
-    {
-        "cache.size",
-        "cache.wait",
-        "database.fetch",
-        "payload.decode",
-        "response.encode",
-        "response.compress",
-        "heavy.wait",
-        "pdf.maintenance",
-    }
+_ADDITIONAL_STAGES = {
+    "database": "connect",
+    "document": "xlsx docx pdf conversion zip send",
+    "asset": "metadata read compress",
+    "iacuc_index": "load filter expiry principals",
+    "quantity_list": "page presentation",
+    "quantity_read": "locks attachments",
+    "infrastructure": "write_lock context validate staff candidates audit commit",
+    "occupancy": "write_lock context validate snapshot persist audit commit",
+    "intake_upload": "receive parse validate wait reserve hash store",
+    "intake_recognition": "originals prepare_images model normalize wait review",
+    "intake_list": "count page",
+    "intake_codes": "refresh match highest wrap",
+    "intake_filter": "identifiers people dates cards other",
+    "husbandry": "report check purchases export batches sheets version aggregate",
+    "reception_read": "applications count page filter_options certificates",
+    "intake_save": "prepare_images write_lock related_records audit_diff persist_batch audit_write commit",
+}
+
+
+@dataclass(slots=True)
+class _RequestMetrics:
+    stages: dict[str, float] = field(default_factory=dict)
+    database_operations: int = 0
+    database_ms: float = 0
+    rows: int = 0
+    locks: int = 0
+    cache_hits: int = 0
+    cache_misses: int = 0
+    asset_source: str = ""
+
+
+_REQUEST_METRICS: ContextVar[_RequestMetrics | None] = ContextVar("request_metrics", default=None)
+SPARSE_STAGE_NAMES = frozenset(
+    f"{operation}.{name}" for operation, names in _ADDITIONAL_STAGES.items() for name in names.split()
+)
+_STAGE_NAMES = (
+    frozenset(
+        {
+            "cache.size",
+            "cache.wait",
+            "database.fetch",
+            "payload.decode",
+            "response.encode",
+            "response.compress",
+            "heavy.wait",
+            "pdf.maintenance",
+        }
+    )
+    | SPARSE_STAGE_NAMES
 )
 _STAGES = {}
 _REQUEST_BREAKDOWN_LIMIT = 24
@@ -74,11 +116,18 @@ def record_cache(result):
         "eviction": "cacheEvictions",
     }.get(result)
     if counter:
+        if current := _REQUEST_METRICS.get():
+            current.cache_hits += int(result == "hit")
+            current.cache_misses += int(result in ("miss", "expired"))
         with _LOCK:
             _COUNTERS[counter] += 1
 
 
 def record_database_operation(elapsed_ms, *, slow=False, locked=False):
+    if current := _REQUEST_METRICS.get():
+        current.database_operations += 1
+        current.database_ms += float(elapsed_ms)
+        current.locks += int(locked)
     with _LOCK:
         _COUNTERS["databaseOperations"] += 1
         _COUNTERS["slowDatabaseOperations"] += int(slow)
@@ -86,10 +135,59 @@ def record_database_operation(elapsed_ms, *, slow=False, locked=False):
         _DATABASE_SAMPLES.append(float(elapsed_ms))
 
 
+@contextmanager
+def measure_stage(name):
+    """Time an existing operation without adding a second log event."""
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        record_stage(name, (time.perf_counter() - started) * 1000)
+
+
+@contextmanager
+def request_stages():
+    token = _REQUEST_METRICS.set(_RequestMetrics())
+    try:
+        yield
+    finally:
+        _REQUEST_METRICS.reset(token)
+
+
+def record_asset_source(source):
+    if source in {"not_modified", "memory", "precompressed", "disk", "dynamic_gzip"}:
+        if current := _REQUEST_METRICS.get():
+            current.asset_source = source
+
+
+def request_timings():
+    if not (current := _REQUEST_METRICS.get()):
+        return {}
+    fields = {}
+    if current.asset_source:
+        fields["assetSource"] = current.asset_source
+    if current.stages:
+        fields["stageMs"] = {key: round(ms, 1) for key, ms in current.stages.items()}
+    if current.database_operations:
+        fields.update(
+            sqliteOperations=current.database_operations,
+            sqliteMs=round(current.database_ms, 1),
+            fetchedRows=current.rows,
+            lockErrors=current.locks,
+        )
+    if current.cache_hits or current.cache_misses:
+        fields.update(cacheHits=current.cache_hits, cacheMisses=current.cache_misses)
+    return fields
+
+
 def record_stage(name, elapsed_ms, *, rows=0, size_bytes=0):
     """Fixed operational buckets only: no IDs, SQL, paths or business values."""
     if name not in _STAGE_NAMES:
         return
+    if current := _REQUEST_METRICS.get():
+        current.stages[name] = current.stages.get(name, 0) + max(0, float(elapsed_ms))
+        if name == "database.fetch":
+            current.rows += max(int(rows), 0)
     with _LOCK:
         bucket = _STAGES.setdefault(
             name,
@@ -177,6 +275,27 @@ def _percentile(ordered, ratio):
     return ordered[index]
 
 
+# Only known, stable resource names may leave the HTTP boundary. A malformed
+# request or a newly added endpoint must never become an arbitrary history key.
+_RESOURCES = frozenset(
+    """
+animal-inspection-attachments animal-inspection-catalog animal-inspection-findings animal-inspection-reference
+animal-inspections assistant audit-events auth billing-adjustments billing-monthly-summary billing-rules
+billing-settlement-candidates billing-settlements billing-statement-lines billing-statements billing-workflows
+bootstrap cage-slots cage-strains dashboard data-quality experiment-applications feedback filter-options health
+husbandry iacuc-index infrastructure intake intake-batches occupancies pdf-export-jobs pdf-exports placement-tasks
+principal-identities public quantity-sheet-rooms quantity-sheets quarantine racks receptions reimbursement-ledger
+reimbursement-records release-announcements researchers rooms settlement-candidates state system technical-services users
+""".split()
+)
+_DETAIL_ROUTES = frozenset(
+    """
+/api/auth/login /api/auth/logout /api/auth/me /api/public/cage-card
+/api/system/environment /api/system/features /api/system/info /api/system/performance-history /api/system/update-check
+""".split()
+)
+
+
 def request_observability(path, *, is_download=False):
     """Return a bounded, parameter-free request bucket for telemetry.
 
@@ -189,9 +308,10 @@ def request_observability(path, *, is_download=False):
     if path.startswith("/api/"):
         segments = [part for part in path.split("/") if part]
         resource = segments[1] if len(segments) > 1 else "other"
-        if resource in {"system", "auth", "public"} and len(segments) > 2:
-            return ("api", f"/api/{resource}/{segments[2]}")
-        return ("api", f"/api/{resource}")
+        detail = "/" + "/".join(segments[:3])
+        if detail in _DETAIL_ROUTES:
+            return ("api", detail)
+        return ("api", f"/api/{resource}" if resource in _RESOURCES else "/api/other")
     if path.startswith("/assets/"):
         return ("static", "/assets")
     if path.startswith("/docs"):

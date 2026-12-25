@@ -3,13 +3,19 @@
 from collections import Counter
 from datetime import date, timedelta
 
+from server_app.runtime_logging import log_stage
 from server_app.shared import clean_text
 from server_app.shared.concurrency import require_exact_version
 
 from . import repository as repo
 from .arrivals import arrivals, digest, today
 from .ledger import last_date, ledger
+from .projection import ReportVersion
 from .reports import build_report
+
+
+def _stage(name):
+    return log_stage("husbandry", name, component="husbandry", slow_only=True)
 
 
 def snapshot(conn, body, export=False):
@@ -23,31 +29,36 @@ def snapshot(conn, body, export=False):
     start = (date.fromisoformat(first + "-01") - timedelta(days=1)).isoformat()[:7]
     filters = {key: clean_text(body.get(key)) for key in ("facility", "roomId", "species", "pi", "iacuc")}
     rooms = repo.rooms(conn)
-    sources = list(arrivals(conn, end))
+    fingerprint = ReportVersion(period, end, filters, rooms)
+    with _stage("batches"):
+        sources = list(arrivals(conn, end, rooms=rooms, report_version=None if export else fingerprint))
     rows = []
     versions = []
     identities = Counter()
-    for sheet in repo.sheets(conn, start, end[:7]):
-        versions.append(digest(sheet))
-        row = ledger(sheet, rooms.get(sheet.get("roomId"), {}), end)
-        identities[row["month"], row["roomId"], row["iacuc"]] += 1
-        rows.append(row)
-    prior = {}
-    for row in rows:
-        if identities[row["month"], row["roomId"], row["iacuc"]] > 1:
-            row["issues"].append("同房间同伦理有多张表，请核对")
-            continue
-        key = (row["roomId"], row["iacuc"])
-        before = prior.get(key)
-        prior[key] = row
-        if before and row["roomId"] and before["confirmed"] and before["animals"] is not None:
-            previous = (date.fromisoformat(row["month"] + "-01") - timedelta(days=1)).isoformat()[:7]
-            if before["month"] == previous and row["opening"] is not None and before["animals"] != row["opening"]:
-                row["issues"].append("期初只数与上月确认结余不一致")
-    version = digest(["husbandry-report-v3", period, end, filters, rooms, sources, versions])
+    with _stage("sheets"):
+        for sheet in repo.sheets(conn, start, end[:7]):
+            versions.append(digest(sheet))
+            row = ledger(sheet, rooms.get(sheet.get("roomId"), {}), end)
+            identities[row["month"], row["roomId"], row["iacuc"]] += 1
+            rows.append(row)
+        prior = {}
+        for row in rows:
+            if identities[row["month"], row["roomId"], row["iacuc"]] > 1:
+                row["issues"].append("同房间同伦理有多张表，请核对")
+                continue
+            key = (row["roomId"], row["iacuc"])
+            before = prior.get(key)
+            prior[key] = row
+            if before and row["roomId"] and before["confirmed"] and before["animals"] is not None:
+                previous = (date.fromisoformat(row["month"] + "-01") - timedelta(days=1)).isoformat()[:7]
+                if before["month"] == previous and row["opening"] is not None and before["animals"] != row["opening"]:
+                    row["issues"].append("期初只数与上月确认结余不一致")
+    with _stage("version"):
+        version = fingerprint.finish(sources, versions)
     if export:
         require_exact_version(version, body.get("version"), "报表来源已变化，请刷新后重新导出")
-    report = build_report(period, rows, sources, as_of, filters, include_charts=not export)
+    with _stage("aggregate"):
+        report = build_report(period, rows, sources, as_of, filters, include_charts=not export)
     report["version"] = version
     report["filters"] = filters
     if export:

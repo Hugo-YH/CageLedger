@@ -1,11 +1,13 @@
 import gzip
 import mimetypes
 import threading
+import time
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from server_app.config import ROOT
+from server_app.performance import record_asset_source, record_stage
 
 STATIC_CACHE = {}
 STATIC_CACHE_LOCK = threading.Lock()
@@ -19,6 +21,7 @@ def is_private_frontend_path(path):
 
 
 def _send_static_file(handler, target: Path) -> bool:
+    started = time.perf_counter()
     if not target.is_file():
         return False
     try:
@@ -31,6 +34,8 @@ def _send_static_file(handler, target: Path) -> bool:
     encoding = "gzip" if use_gzip else "identity"
     etag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}-{encoding}"'
     if handler.headers.get("If-None-Match") == etag:
+        record_stage("asset.metadata", (time.perf_counter() - started) * 1000)
+        record_asset_source("not_modified")
         handler.send_response(HTTPStatus.NOT_MODIFIED)
         handler.send_header("ETag", etag)
         handler.end_headers()
@@ -51,12 +56,18 @@ def _send_static_file(handler, target: Path) -> bool:
     )
     with STATIC_CACHE_LOCK:
         body = STATIC_CACHE.get(cache_key)
-    if body is None:
-        if use_precompressed:
-            body = compressed_target.read_bytes()
-        else:
-            raw = target.read_bytes()
-            body = gzip.compress(raw, compresslevel=6) if use_gzip else raw
+    record_stage("asset.metadata", (time.perf_counter() - started) * 1000)
+    if body is not None:
+        record_asset_source("memory")
+    else:
+        record_asset_source("precompressed" if use_precompressed else "dynamic_gzip" if use_gzip else "disk")
+        started = time.perf_counter()
+        body = (compressed_target if use_precompressed else target).read_bytes()
+        record_stage("asset.read", (time.perf_counter() - started) * 1000, size_bytes=len(body))
+        if use_gzip and not use_precompressed:
+            started = time.perf_counter()
+            body = gzip.compress(body, compresslevel=6)
+            record_stage("asset.compress", (time.perf_counter() - started) * 1000, size_bytes=len(body))
         with STATIC_CACHE_LOCK:
             if len(STATIC_CACHE) >= 64:
                 STATIC_CACHE.clear()
