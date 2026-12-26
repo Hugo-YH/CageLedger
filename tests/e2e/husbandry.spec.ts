@@ -378,8 +378,11 @@ test("facility load, a partial delivery and room drill-down follow the same scop
     await page.keyboard.press("Enter");
     const drawer = page.getByRole("dialog", { name: "高峰日房间构成" });
     await expect(drawer).toContainText("124 笼");
-    await expect(drawer.getByRole("row").filter({ hasText: "8014" })).toContainText("41");
-    await page.screenshot({ path: info.outputPath("report-peak.png") });
+    const peakRoom = drawer.getByRole("row").filter({ hasText: "8014" });
+    await expect(peakRoom).toContainText("41");
+    await expect(peakRoom).toBeInViewport({ ratio: 0.99 });
+    await expect(peakRoom.getByRole("cell").last()).toBeInViewport({ ratio: 0.99 });
+    await page.screenshot({ path: info.outputPath("report-peak.png"), animations: "disabled" });
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
 

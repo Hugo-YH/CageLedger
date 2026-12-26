@@ -174,11 +174,12 @@ export function HusbandryDetails({
             dataSource={rows}
             mobileSummary={["roomName", "facilityName", "scopePeakCages", "measure", "scopePeakMissing"]}
             columns={[
-              { key: "facilityName", dataIndex: "facilityName", title: "设施" },
+              { key: "facilityName", dataIndex: "facilityName", title: "设施", width: 112 },
               {
                 key: "roomName",
                 dataIndex: "roomName",
                 title: "饲养间",
+                width: 192,
                 render: (name: string, row) =>
                   row.roomId ? (
                     <Button
@@ -196,15 +197,23 @@ export function HusbandryDetails({
                     name || "房间待核"
                   ),
               },
-              { key: "scopePeakCages", dataIndex: "scopePeakCages", title: "当日笼数", align: "right", render: count },
+              {
+                key: "scopePeakCages",
+                dataIndex: "scopePeakCages",
+                title: "当日笼数",
+                width: 112,
+                align: "right",
+                render: count,
+              },
               {
                 key: "measure",
                 dataIndex: "measure",
                 title: "占比",
+                width: 96,
                 align: "right",
                 render: (value: number | null) => (value == null ? "—" : value.toFixed(1) + "%"),
               },
-              { key: "scopePeakMissing", dataIndex: "scopePeakMissing", title: "缺报表数", align: "right" },
+              { key: "scopePeakMissing", dataIndex: "scopePeakMissing", title: "缺报表数", width: 112, align: "right" },
             ]}
           />
         </Flex>
