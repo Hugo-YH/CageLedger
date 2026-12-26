@@ -59,6 +59,8 @@ export interface ReportSection {
   rows: ReportRow[];
 }
 export interface CageTrendDay {
+  animals: number | null;
+  missingAnimals: number;
   date: string;
   dateType: string;
   cages: number | null;
@@ -73,7 +75,33 @@ export interface ClosingGroup {
   derivedCages: number | null;
   missingCages: number;
 }
+export interface GroupLoad {
+  pi: string;
+  cageDays: number | null;
+  animalDays: number | null;
+  iacucCount: number | null;
+}
+export interface LoadGroup {
+  name: string;
+  facilityName: string;
+  roomId: string;
+  species: string;
+  cageDays: number | null;
+  animalDays: number | null;
+  sheetCount: number;
+}
 export interface HusbandryCharts {
+  peakRooms: Array<{
+    roomId: string;
+    roomName: string;
+    facilityName: string;
+    scopePeakCages: number | null;
+    scopePeakMissing: number;
+  }>;
+  roomLoad: LoadGroup[];
+  speciesLoad: LoadGroup[];
+  leadingGroups: GroupLoad[];
+  leadingAnimalGroups: GroupLoad[];
   days: CageTrendDay[];
   rooms: ClosingGroup[];
   species: ClosingGroup[];
@@ -84,6 +112,7 @@ export interface HusbandryCharts {
 }
 export interface HusbandryReport {
   charts: HusbandryCharts;
+  insights: { comparison: string; peak: string };
   period: string;
   asOf: string;
   undatedReceipts: number;

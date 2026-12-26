@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from .arrivals import _receipt_status
+from .deliveries import known_delivery
 from .ledger import last_date
 from .report_daily import known_sum, location, matches
 
@@ -235,16 +236,35 @@ class _MonthlyReceipts:
     period: str
     facility: str
     species: str
+    deliveries: int = 0
+    orders: set = field(default_factory=set)
+    delivered: int | None = None
+    without_quantity: int = 0
+    uncompleted: int = 0
+    verified: int = 0
+    mismatches: int = 0
     receipts: int = 0
     received: int | None = None
-    moved: int = 0
+    moved: int | None = None
     isolated: int | None = None
     missing: int | None = None
     issues: set = field(default_factory=set)
 
+    def add_delivery(self, source):
+        actual, verified, known = known_delivery(source)
+        self.deliveries += 1
+        self.orders.add(source["batchId"])
+        self.uncompleted += bool(source.get("incomplete"))
+        self.verified += verified is not None
+        self.mismatches += actual is not None and verified is not None and actual != verified
+        if known is None:
+            self.without_quantity += 1
+        else:
+            self.delivered = (self.delivered or 0) + known
+
     def add(self, row):
         self.receipts += row.arrived
-        self.moved += row.changes.counts["moved"]
+        self.moved = (self.moved or 0) + row.changes.counts["moved"]
         received = row.received
         if received is not None:
             self.received = (self.received or 0) + received
@@ -268,16 +288,24 @@ def _balances(place, source, ends, cutoff):
         # another arrival, or substitute a prior balance for the closing one.
         carried = {}
         received_month = receipt[:7]
+        expected = source["expectedDate"]
+        # Only _balance projections have a signed closing revision. If both
+        # dates are on the same side of the due date, their status is equal.
+        # Unversioned imports retain the independent historical calculation.
+        closing_due = bool(expected and expected <= ends[cutoff])
+        projected = bool(source.get("revision") and not source.get("movements"))
         for month, day in ends.items():
             if receipt > day:
                 continue
-            if month == cutoff or month == received_month:
-                yield month, _period_row(place, source, (), day, month == cutoff)
+            due = bool(expected and expected <= day)
+            use_closing = month == cutoff or (projected and due == closing_due)
+            if month == received_month:
+                yield month, _period_row(place, source, (), day, use_closing)
             else:
-                due = bool(source["expectedDate"] and source["expectedDate"] <= day)
-                if due not in carried:
-                    carried[due] = _period_row(place, source, (), day, False)
-                yield month, carried[due]
+                key = (due, use_closing)
+                if key not in carried:
+                    carried[key] = _period_row(place, source, (), day, use_closing)
+                yield month, carried[key]
         return
     for month, day in ends.items():
         if receipt > day:
@@ -288,13 +316,14 @@ def _balances(place, source, ends, cutoff):
         yield month, _period_row(place, source, active, day, month == cutoff)
 
 
-def monthly_arrivals(sources, selection, calendars):
+def monthly_arrivals(sources, selection, calendars, period):
     output = defaultdict(list)
     totals = defaultdict(dict)
     undated = []
     cutoff = max(calendars)
     ends = {month: dates[-1] for month, dates in calendars.items()}
     eligible = []
+    deliveries = []
     for source in sources:
         if source["receiptDate"] > ends[cutoff]:
             continue
@@ -313,6 +342,16 @@ def monthly_arrivals(sources, selection, calendars):
     eligible.sort(key=lambda item: (item[0]["receiptDate"], item[0]["batchNo"], item[0]["sourceId"]))
     for source, place in eligible:
         key = place["facility"], place["species"]
+        received = source["receiptDate"][:7]
+        if received in calendars:
+            buckets = totals[received]
+            if key not in buckets:
+                buckets[key] = _MonthlyReceipts(received, *key)
+            buckets[key].add_delivery(source)
+            if received.startswith(period):
+                deliveries.append(source)
+        if source.get("incomplete"):
+            continue
         for month, record in _balances(place, source, ends, cutoff):
             if record is not None:
                 output[month].append(record)
@@ -320,13 +359,20 @@ def monthly_arrivals(sources, selection, calendars):
                 if key not in buckets:
                     buckets[key] = _MonthlyReceipts(month, *key)
                 buckets[key].add(record)
-    return output, undated, totals
+    return output, undated, totals, deliveries
 
 
 def receipt_totals(groups, end):
     """Sum flows across the period. Isolation and unresolved issues use only the closing month."""
     closing = [group for group in groups if group.period == end]
     return {
+        "deliveryCount": sum(group.deliveries for group in groups),
+        "deliveryOrders": len(set().union(*(group.orders for group in groups))),
+        "delivered": known_sum(group.delivered for group in groups),
+        "unquantifiedDeliveries": sum(group.without_quantity for group in groups),
+        "openDeliveries": sum(group.uncompleted for group in groups),
+        "verifiedDeliveries": sum(group.verified for group in groups),
+        "deliveryMismatches": sum(group.mismatches for group in groups),
         "receiptCount": sum(group.receipts for group in groups),
         "received": known_sum(group.received for group in groups),
         "moved": known_sum(group.moved for group in groups),

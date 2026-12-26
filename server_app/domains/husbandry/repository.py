@@ -3,7 +3,7 @@
 import json
 from collections import defaultdict
 
-from server_app.repositories.intake_read_indexes import received_source
+from server_app.repositories.intake_read_indexes import open_delivery_source, received_source
 
 
 def initialize(conn):
@@ -50,16 +50,23 @@ def matches(conn, month, room_id):
     return conn.execute("SELECT id,iacuc FROM quantity_sheets WHERE month=? AND room_id=?", (month, room_id))
 
 
-def batches(conn, iacuc=""):
+def batches(conn, iacuc="", *, include_open=False):
     source, fields = received_source(conn)
     sql = f"""SELECT b.id,b.batch_no,b.iacuc,b.pi,b.quantity,b.room_name,b.updated_at,
         json_extract({fields},'$[1]') species, json_extract({fields},'$[0]') receipts,
-        r.source_batch_version, r.updated_at registered, json_extract(r.payload,'$.lines') entries
+        r.source_batch_version, r.updated_at registered, json_extract(r.payload,'$.lines') entries, 0 incomplete
         FROM {source} LEFT JOIN reception_registrations r ON b.id=r.batch_id
         WHERE b.status='received' AND coalesce(json_extract({fields},'$[2]'),'housing')<>'direct_sampling'"""
     if iacuc:
         sql += " AND instr(upper(b.iacuc),?)>0"
-    return conn.execute(sql + " ORDER BY b.id", (iacuc,) if iacuc else ())
+    if include_open and not iacuc:
+        # In-progress quantity rounds belong to the physical delivery log only.
+        # The completed branch keeps its covering index. Never fetch card arrays.
+        sql += f""" UNION ALL
+            SELECT id,batch_no,iacuc,pi,quantity,room_name,updated_at,
+                json_extract(payload,'$.species'), json_extract(payload,'$.receipts'), NULL,NULL,NULL,1
+            FROM {open_delivery_source(conn)}"""
+    return conn.execute(sql + " ORDER BY 1", (iacuc,) if iacuc else ())
 
 
 def task_groups(conn, iacuc):

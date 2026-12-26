@@ -12,6 +12,8 @@ from openpyxl.utils import get_column_letter
 from server_app.performance import measure_stage
 from server_app.shared.xlsx import set_literal_cell
 
+from .briefing import write_briefing
+
 _DATA_ROWS = 1_048_576 - 1  # Reserve a header on every sheet, including continuations.
 _TITLE = Font(name="Microsoft YaHei", size=10, bold=True, color="FFFFFF")
 _FILL = PatternFill("solid", fgColor="135467")
@@ -29,7 +31,11 @@ def _cell(sheet, value):
 def _data_cell(sheet, key, value):
     if isinstance(value, str):
         return _cell(sheet, value)
-    if value is not None and key in ("recordedAvgCages", "avgCages"):
+    if value is not None and key in ("cageShare", "animalShare"):
+        cell = WriteOnlyCell(sheet, value=value)
+        cell.number_format = "0.0%"
+        return cell
+    if value is not None and key in ("recordedAvgCages", "avgCages", "recordedAvgAnimals"):
         cell = WriteOnlyCell(sheet, value=value)
         cell.number_format = "#,##0"
         return cell
@@ -85,6 +91,7 @@ def write_workbook(report, path):
     book.properties.title = f"{report.get('period', '')} 饲养统计"
     book.properties.creator = "CageLedger"
     try:
+        write_briefing(book, report, _cell)
         for section in report["sections"]:
             _write_section(book, section)
         book.save(path)

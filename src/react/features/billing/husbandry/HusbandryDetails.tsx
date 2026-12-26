@@ -1,18 +1,23 @@
 import { Alert, Flex, Tag, Typography } from "antd";
 import type { ClosingGroup, HusbandryReport, ReportRow } from "../../../../contracts/husbandry";
+import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { DataTable, Drawer } from "../../../components/ui";
+import { share, type Drill } from "./load";
 import type { TrendPoint } from "./model";
 import { count, numberOf } from "./model";
 
-export type DetailMode = "trend" | "distribution" | "rules";
+export type DetailMode = "trend" | "distribution" | "rules" | "peak";
 interface Props {
   report: HusbandryReport;
   total: ReportRow;
   points: TrendPoint[];
   secondary: boolean;
+  animals: boolean;
+  chooseMonth: (month: string) => void;
   groups: ClosingGroup[];
   bySpecies: boolean;
   mode: DetailMode;
+  drill: Drill;
   onClose: () => void;
 }
 
@@ -129,8 +134,83 @@ function Conversion({ report, total }: Pick<Props, "report" | "total">) {
   );
 }
 
-export function HusbandryDetails({ report, total, points, secondary, groups, bySpecies, mode, onClose }: Props) {
+export function HusbandryDetails({
+  report,
+  total,
+  points,
+  secondary,
+  animals,
+  chooseMonth,
+  drill,
+  groups,
+  bySpecies,
+  mode,
+  onClose,
+}: Props) {
   const annual = report.period.length === 4;
+  if (mode === "peak") {
+    const day = String(total.recordedMaxDate);
+    const rows = report.charts.peakRooms
+      .map((room, id) => ({
+        ...room,
+        id,
+        measure: room.scopePeakCages == null ? null : share(room.scopePeakCages, numberOf(total, "recordedMaxCages")),
+      }))
+      .sort((a, b) => (b.scopePeakCages ?? -1) - (a.scopePeakCages ?? -1));
+    return (
+      <Drawer open title="高峰日房间构成" onClose={onClose} size={706}>
+        <Flex vertical gap="middle">
+          <Typography.Text strong>
+            {day} · 已知 {count(numberOf(total, "recordedMaxCages"))} 笼
+          </Typography.Text>
+          <Typography.Text>{report.insights.peak}</Typography.Text>
+          <Typography.Text type="secondary">
+            先按同一日期汇总各房间，再选已知笼数最高的一天。并列时取最早一天。占比仅按当天已知笼数计算。点房间可核对当月项目。
+          </Typography.Text>
+          <DataTable
+            rowKey="id"
+            size="small"
+            pagination={false}
+            dataSource={rows}
+            mobileSummary={["roomName", "facilityName", "scopePeakCages", "measure", "scopePeakMissing"]}
+            columns={[
+              { key: "facilityName", dataIndex: "facilityName", title: "设施" },
+              {
+                key: "roomName",
+                dataIndex: "roomName",
+                title: "饲养间",
+                render: (name: string, row) =>
+                  row.roomId ? (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        onClose();
+                        if (annual) chooseMonth(day.slice(0, 7));
+                        drill("roomId", row.roomId);
+                      }}
+                    >
+                      {name || "查看项目"}
+                    </Button>
+                  ) : (
+                    name || "房间待核"
+                  ),
+              },
+              { key: "scopePeakCages", dataIndex: "scopePeakCages", title: "当日笼数", align: "right", render: count },
+              {
+                key: "measure",
+                dataIndex: "measure",
+                title: "占比",
+                align: "right",
+                render: (value: number | null) => (value == null ? "—" : value.toFixed(1) + "%"),
+              },
+              { key: "scopePeakMissing", dataIndex: "scopePeakMissing", title: "缺报表数", align: "right" },
+            ]}
+          />
+        </Flex>
+      </Drawer>
+    );
+  }
   const title =
     mode === "rules"
       ? "折算前后对照"
@@ -140,7 +220,9 @@ export function HusbandryDetails({ report, total, points, secondary, groups, byS
           ? "逐月明细"
           : secondary
             ? "周五与月末明细"
-            : "每日笼数明细";
+            : animals
+              ? "每日只数明细"
+              : "每日笼数明细";
   return (
     <Drawer title={title} open onClose={onClose} size={660}>
       <Flex vertical gap={16}>
@@ -161,15 +243,45 @@ export function HusbandryDetails({ report, total, points, secondary, groups, byS
                 dataSource={points}
                 mobileSummary={["label", "value", "status", "derived"]}
                 columns={[
-                  { title: annual ? "月份" : "日期", dataIndex: "label", key: "label" },
                   {
-                    title: annual ? (secondary ? "月末笼数" : "登记日均笼数") : "已知笼数",
+                    title: annual ? "月份" : "日期",
+                    dataIndex: "label",
+                    key: "label",
+                    render: (label: string, point) =>
+                      annual ? (
+                        <Button
+                          type="link"
+                          size="small"
+                          aria-label={"查看" + label + "月报"}
+                          onClick={() => {
+                            onClose();
+                            chooseMonth(report.period + "-" + point.slot.padStart(2, "0"));
+                          }}
+                        >
+                          {label}
+                        </Button>
+                      ) : (
+                        label
+                      ),
+                  },
+                  {
+                    title: animals
+                      ? annual
+                        ? secondary
+                          ? "月末登记只数"
+                          : "登记日均只数"
+                        : "登记只数"
+                      : annual
+                        ? secondary
+                          ? "月末笼数"
+                          : "登记日均笼数"
+                        : "已知笼数",
                     dataIndex: "value",
                     key: "value",
                     align: "right",
                     render: count,
                   },
-                  ...(!annual
+                  ...(!annual && !animals
                     ? [
                         {
                           title: "其中折算",

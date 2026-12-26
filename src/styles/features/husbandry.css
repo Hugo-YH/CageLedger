@@ -1,0 +1,234 @@
+[data-feature="billing"] .husbandry-report {
+  display: grid;
+  container: husbandry / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-feature="billing"] .husbandry-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4) 0;
+  margin-block-start: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-metrics > div {
+  padding-inline: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-inline-end: 1px solid var(--button-secondary-line);
+}
+
+[data-feature="billing"] .husbandry-metrics > div:last-child {
+  border-inline-end: 0;
+}
+
+[data-feature="billing"] .husbandry-plots {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(350px, 2fr);
+  gap: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-chart {
+  min-width: 0;
+}
+
+[data-feature="billing"] .husbandry-title {
+  font-size: var(--text-lg);
+  line-height: var(--leading-section);
+}
+
+[data-feature="billing"] .husbandry-caption {
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  color: var(--muted);
+}
+
+[data-feature="billing"] .husbandry-chart .husbandry-caption {
+  margin-block: var(--space-2);
+}
+
+[data-feature="billing"] .husbandry-guide::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+  border-block-start: 1px dashed var(--muted);
+}
+
+[data-feature="billing"] .husbandry-facility {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(76px, 0.85fr) repeat(7, minmax(85px, 1fr)) 48px;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--button-secondary-line);
+}
+
+[data-feature="billing"] .husbandry-facility + .husbandry-caption {
+  margin-block-start: var(--space-2);
+}
+
+[data-feature="billing"] .husbandry-band {
+  display: flex;
+  height: 8px;
+  gap: 2px;
+  margin-block: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-tag);
+}
+
+[data-feature="billing"] .husbandry-peaks {
+  margin-block-start: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-soft);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+[data-feature="billing"] .husbandry-interpretation {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-2) 0;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-interpretation > :first-child {
+  flex: none;
+}
+
+[data-feature="billing"] .husbandry-peaks strong {
+  color: var(--text-strong);
+}
+
+[data-feature="billing"] .husbandry-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-service-totals,
+[data-feature="billing"] .husbandry-measures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-measures {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+[data-feature="billing"] .husbandry-observation,
+[data-feature="billing"] .husbandry-measures > div {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+[data-feature="billing"] .husbandry-measures dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+}
+
+[data-feature="billing"] .husbandry-service-totals strong,
+[data-feature="billing"] .husbandry-measures dd {
+  display: block;
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--text-lg);
+  line-height: var(--leading-section);
+}
+
+[data-feature="billing"] .husbandry-ranked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content 58px 48px;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1);
+}
+
+[data-feature="billing"] .husbandry-group {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-share {
+  text-align: end;
+  color: var(--muted);
+}
+
+[data-feature="billing"] .husbandry-bar {
+  grid-column: 1/-1;
+}
+
+@container husbandry (width < 925px) {
+  [data-feature="billing"] .husbandry-facility {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding-block: var(--space-4);
+  }
+
+  [data-feature="billing"] .husbandry-facility > :first-child {
+    grid-row: 1;
+    grid-column: 1/-2;
+  }
+
+  [data-feature="billing"] .husbandry-choose {
+    grid-row: 1;
+    grid-column: -2/-1;
+    justify-self: end;
+  }
+}
+
+@container husbandry (width < 810px) {
+  [data-feature="billing"] .husbandry-plots,
+  [data-feature="billing"] .husbandry-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container husbandry (width < 720px) {
+  [data-feature="billing"] .husbandry-metrics,
+  [data-feature="billing"] .husbandry-facility {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div:nth-child(even) {
+    border-inline-end: 0;
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div {
+    padding-inline: var(--space-1);
+  }
+
+  [data-feature="billing"] .husbandry-peaks {
+    padding-inline: var(--space-2);
+    font-size: var(--text-xs);
+  }
+}
+
+@container husbandry (width < 410px) {
+  [data-feature="billing"] .husbandry-interpretation {
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  [data-feature="billing"] .husbandry-ranked {
+    grid-template-columns: minmax(0, 1fr) minmax(60px, max-content) 52px;
+  }
+
+  [data-feature="billing"] .husbandry-group {
+    grid-column: 1/-1;
+  }
+
+  [data-feature="billing"] .husbandry-measures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

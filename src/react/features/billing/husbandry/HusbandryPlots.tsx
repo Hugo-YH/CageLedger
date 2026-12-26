@@ -38,8 +38,14 @@ function usePlotTheme() {
   return { token, palette };
 }
 
-function ChartFrame({ present, children }: { present: boolean; children: ReactNode }) {
-  if (!present) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选范围没有可展示的笼数" />;
+function ChartFrame({ present, children, animals }: { present: boolean; children: ReactNode; animals?: boolean }) {
+  if (!present)
+    return (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={animals ? "所选范围没有可展示的只数" : "所选范围没有可展示的笼数"}
+      />
+    );
   return (
     <Suspense
       fallback={
@@ -58,6 +64,8 @@ function ChartFrame({ present, children }: { present: boolean; children: ReactNo
 type SwitchProps = { selected: boolean; onSwitch: (value: boolean) => void; onDetails: () => void };
 export function TrendCard({
   points,
+  animals,
+  onAnimals,
   annual,
   average,
   selected,
@@ -65,12 +73,16 @@ export function TrendCard({
   onDetails,
 }: SwitchProps & {
   points: TrendPoint[];
+  animals: boolean;
+  onAnimals: (value: boolean) => void;
   annual: boolean;
   average: number | null;
 }) {
   const { token, palette } = usePlotTheme();
   const mobile = useIsMobileLayout();
-  const name = annual ? (selected ? "月末笼数" : "逐月日均笼数") : "已知笼数";
+  const unit = animals ? "只" : "笼";
+  const name =
+    (annual ? (selected ? (animals ? "月末登记" : "月末") : "逐月日均") : animals ? "登记" : "已知") + unit + "数";
   const hasAverage = average != null && !(annual && selected) && points.some((p) => p.value != null);
   const config = useMemo<LineConfig | ColumnConfig>(() => {
     const values = points.flatMap((p) => (p.value == null ? [] : [p.value]));
@@ -117,7 +129,7 @@ export function TrendCard({
       },
       tooltip: {
         title: (d: TrendPoint) => d.label + " · " + d.status,
-        items: [(d: TrendPoint) => ({ name, value: d.value == null ? "—" : count(d.value) + " 笼" })],
+        items: [(d: TrendPoint) => ({ name, value: d.value == null ? "—" : count(d.value) + " " + unit })],
       },
       annotations: hasAverage
         ? [
@@ -165,40 +177,50 @@ export function TrendCard({
         style: { stroke: token.colorPrimary, lineWidth: 1.6, fill: token.colorBgContainer },
       },
     };
-  }, [points, annual, hasAverage, average, palette, token, name, selected, mobile]);
+  }, [points, annual, hasAverage, average, palette, token, name, selected, mobile, unit]);
   const present = points.some((p) => p.value != null);
   return (
     <Card size="small" className="husbandry-chart">
       <Flex wrap align="center" justify="space-between" gap={8}>
         <Typography.Text strong className="husbandry-title">
-          {annual ? "逐月笼数趋势" : "笼数趋势"}
+          {annual ? "逐月在养趋势" : "在养趋势"}
         </Typography.Text>
-        <Segmented
-          aria-label="趋势范围"
-          options={
-            annual
-              ? [
-                  { value: 0, label: "月日均" },
-                  { value: 1, label: "月末" },
-                ]
-              : [
-                  { value: 0, label: "每日" },
-                  { value: 1, label: "周五与月末" },
-                ]
-          }
-          value={Number(selected)}
-          onChange={(value) => onSwitch(Boolean(value))}
-        />
+        <Flex gap="small" wrap>
+          <Segmented
+            aria-label="趋势指标"
+            options={["笼数", "只数"]}
+            value={animals ? "只数" : "笼数"}
+            onChange={(v) => onAnimals(v === "只数")}
+          />
+          <Segmented
+            aria-label="趋势范围"
+            options={
+              annual
+                ? [
+                    { value: 0, label: "月日均" },
+                    { value: 1, label: "月末" },
+                  ]
+                : [
+                    { value: 0, label: "每日" },
+                    { value: 1, label: "周五与月末" },
+                  ]
+            }
+            value={Number(selected)}
+            onChange={(value) => onSwitch(Boolean(value))}
+          />
+        </Flex>
       </Flex>
       <Flex className="husbandry-caption" wrap gap={12}>
-        <span>{name}（笼）</span>
+        <span>
+          {name}（{unit}）
+        </span>
         {hasAverage && (
           <span className="husbandry-guide">
             {annual ? "年内" : "本月"}登记日均 {count(average)}
           </span>
         )}
       </Flex>
-      <ChartFrame present={present}>
+      <ChartFrame present={present} animals={animals}>
         {annual ? <Column key={palette.type} {...config} /> : <Line key={palette.type} {...config} />}
       </ChartFrame>
       <Flex align="center" justify="space-between" gap={4}>

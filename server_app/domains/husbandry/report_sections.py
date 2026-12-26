@@ -53,13 +53,62 @@ COVERAGE = (
 )
 SNAPSHOT = (("date", "日期"), ("dateType", "日期类型"), *PROJECT[1:], ("sheetCount", "数量表张数"))
 CAGE_SOURCES = (("originalCages", "原表笼数"), ("derivedCages", "按只折算笼数"))
+LOAD = (
+    ("calendarDays", "统计天数"),
+    ("p95Cages", "完整日笼数 P95"),
+    ("animalDays", "已知只日"),
+    ("recordedAvgAnimals", "登记日均只数"),
+    ("animalRecordedDays", "有只数登记天数"),
+    ("animalCompleteDays", "只数完整天数"),
+    ("recordedMaxAnimals", "登记最高只数"),
+    ("recordedMaxAnimalDate", "只数最高日期"),
+    ("roomCount", "期内在养房间数"),
+    ("speciesCount", "期内在养物种数"),
+    ("closingSheets", "期末数量表张数"),
+    ("confirmedSheets", "期末只数确认表数"),
+    ("movementSheets", "按只记录增减表数"),
+    ("uncategorizedSheets", "增减待核表数"),
+    ("duplicateSheets", "疑似重复表数"),
+)
+DELIVERY = (
+    ("deliveryOrders", "到货预约单数"),
+    ("deliveryCount", "到货笔数"),
+    ("delivered", "已知到货只数"),
+    ("openDeliveries", "尚未收齐订单的到货笔数"),
+    ("unquantifiedDeliveries", "缺实收只数笔数"),
+    ("verifiedDeliveries", "已核实接收笔数"),
+    ("deliveryMismatches", "登记与核实不符笔数"),
+)
 CHANGES = ("purchased", "split", "transferIn", "transferOut", "sampled", "deaths")
 
 
-def sections(overview, rooms, species, fridays, daily, projects, arrivals, issues):
+def sections(overview, rooms, species, fridays, daily, projects, arrivals, issues, deliveries, support):
     return [
-        _section("overview", "设施运行总览", overview, *PERIOD, *OPERATIONS, *RECEIVED, *COVERAGE),
-        _section("rooms", "饲养间运行统计", rooms, *ROOM, ("species", "动物种类"), *OPERATIONS, *COVERAGE),
+        _section(
+            "overview",
+            "设施运行总览",
+            overview,
+            *PERIOD,
+            *OPERATIONS,
+            *RECEIVED,
+            *COVERAGE,
+            *LOAD,
+            *DELIVERY,
+            *QUANTITY[:7],
+        ),
+        _section(
+            "rooms",
+            "饲养间运行统计",
+            rooms,
+            *ROOM,
+            ("species", "动物种类"),
+            *OPERATIONS,
+            *COVERAGE,
+            *LOAD,
+            ("scopePeakDate", "所选范围峰值日"),
+            ("scopePeakCages", "该日房间已知笼数"),
+            ("scopePeakMissing", "该日房间缺笼数表数"),
+        ),
         _section(
             "species",
             "动物种类统计",
@@ -70,6 +119,9 @@ def sections(overview, rooms, species, fridays, daily, projects, arrivals, issue
             ("cages", "期末笼数"),
             *RECEIVED,
             *COVERAGE,
+            *LOAD,
+            *DELIVERY,
+            *OPERATIONS[:12],
         ),
         _section(
             "fridays",
@@ -103,6 +155,7 @@ def sections(overview, rooms, species, fridays, daily, projects, arrivals, issue
             ("originalCages", "期末原表笼数"),
             ("derivedCages", "期末按只折算笼数"),
             ("cageDays", "已知笼日"),
+            ("animalDays", "已知只日"),
             ("confirmed", "期末确认"),
             ("status", "登记情况"),
             ("sheetId", "数量表编号"),
@@ -138,6 +191,34 @@ def sections(overview, rooms, species, fridays, daily, projects, arrivals, issue
             ("batchNo", "批次号"),
             ("issue", "核对事项"),
             ("sheetId", "数量表编号"),
+        ),
+        _section(
+            "deliveries",
+            "到货登记明细",
+            deliveries,
+            ("receiptDate", "实际到货日"),
+            ("batchNo", "批次号"),
+            ("delivered", "已知到货只数"),
+            ("actualQuantity", "现场登记只数"),
+            ("received", "核实接收只数"),
+            ("status", "当前核实状态"),
+            *PROJECT[1:],
+            ("receiptId", "到货记录编号"),
+        ),
+        _section(
+            "support",
+            "课题组服务量",
+            support,
+            ("period", "统计期"),
+            ("pi", "项目负责人组合"),
+            ("cageDays", "已知笼日"),
+            ("cageShare", "笼日占比"),
+            ("animalDays", "已知只日"),
+            ("animalShare", "只日占比"),
+            ("iacucCount", "在养伦理数"),
+            ("roomCount", "在养房间数"),
+            ("speciesCount", "在养物种数"),
+            ("sheetCount", "数量表张数"),
         ),
     ]
 

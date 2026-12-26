@@ -6,12 +6,11 @@ export function numberOf(row: ReportRow, key: string) {
   return typeof value === "number" ? value : null;
 }
 
-export function coverage(row: ReportRow) {
-  const complete = Number(row.completeDays);
-  const recorded = Number(row.recordedDays);
-  const partial = recorded - complete;
-  const empty = Number(row.missingDays) - partial;
-  return { complete, partial, empty };
+export function coverage(row: ReportRow, animals = false) {
+  const complete = Number(animals ? row.animalCompleteDays : row.completeDays);
+  const recorded = Number(animals ? row.animalRecordedDays : row.recordedDays);
+  const days = Number(row.calendarDays ?? Number(row.missingDays) + Number(row.completeDays));
+  return { complete, partial: recorded - complete, empty: days - recorded };
 }
 
 export function overviewRows(report: HusbandryReport, facility?: string) {
@@ -32,28 +31,40 @@ export type TrendPoint = {
   value: number | null;
   derived?: number | null;
 };
-export function trendPoints(report: HusbandryReport, months: ReportRow[], secondary: boolean): TrendPoint[] {
+export function trendPoints(
+  report: HusbandryReport,
+  months: ReportRow[],
+  secondary: boolean,
+  animals = false,
+): TrendPoint[] {
   if (report.period.length === 4) {
     return months.map((row) => {
       const slot = String(Number(String(row.period).slice(-2)));
-      const { complete, partial, empty } = coverage(row);
+      const { complete, partial, empty } = coverage(row, animals);
       return {
         slot,
         label: slot + "月",
         status: "完整 " + complete + " 天，部分 " + partial + " 天，未登记 " + empty + " 天",
-        value: numberOf(row, secondary ? "cages" : "recordedAvgCages"),
+        value: numberOf(
+          row,
+          animals ? (secondary ? "registered" : "recordedAvgAnimals") : secondary ? "cages" : "recordedAvgCages",
+        ),
       };
     });
   }
   return report.charts.days
     .filter((day) => !secondary || day.dateType)
-    .map((day) => ({
-      slot: String(Number(day.date.slice(-2))),
-      label: day.date.slice(5) + (secondary ? " " + day.dateType : ""),
-      value: day.cages,
-      derived: day.derivedCages,
-      status: day.cages == null ? "无登记" : day.missingCages ? "部分登记" : "完整登记",
-    }));
+    .map((day) => {
+      const value = animals ? day.animals : day.cages;
+      const missing = animals ? day.missingAnimals : day.missingCages;
+      return {
+        slot: String(Number(day.date.slice(-2))),
+        label: day.date.slice(5) + (secondary ? " " + day.dateType : ""),
+        value,
+        derived: animals ? undefined : day.derivedCages,
+        status: value == null ? "无登记" : missing ? "部分登记" : "完整登记",
+      };
+    });
 }
 
 export function namedGroups(rows: ClosingGroup[]) {

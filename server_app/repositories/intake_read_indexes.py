@@ -4,6 +4,14 @@ from .read_indexes import index_hint
 
 MENU_INDEX = "idx_intake_filter_summary"
 RECEIVED_INDEX = "idx_intake_received_summary"
+OPEN_DELIVERY_INDEX = "idx_intake_open_deliveries"
+# Only the small set of in-progress housing orders with physical receipts.
+# CASE also protects index maintenance for legacy records with malformed JSON.
+OPEN_DELIVERY = """status IN ('pending_print','printed') AND
+    CASE WHEN json_valid(payload) THEN
+        json_type(payload,'$.receivedQuantity')='integer' AND json_extract(payload,'$.receivedQuantity')>0
+        AND coalesce(json_extract(payload,'$.intakePurpose'),'housing')<>'direct_sampling'
+    ELSE 0 END"""
 _MENU = "'$.confirmedCardCount','$.intakePurpose'"
 _RECEIVED = "'$.receipts','$.species','$.intakePurpose'"
 
@@ -38,6 +46,10 @@ def menu_counts(column, hint, where):
            sum(n) AS count FROM counts"""
 
 
+def open_delivery_source(conn):
+    return f"intake_batches{index_hint(conn, OPEN_DELIVERY_INDEX)} WHERE {OPEN_DELIVERY}"
+
+
 def received_source(conn):
     hint = index_hint(conn, RECEIVED_INDEX)
     return f"intake_batches b{hint}", _read(_RECEIVED, "b.payload")
@@ -49,4 +61,5 @@ INTAKE_READ_INDEXES = (
     f"""CREATE INDEX IF NOT EXISTS {RECEIVED_INDEX}
         ON intake_batches(id,intake_date,iacuc,batch_no,pi,quantity,room_name,updated_at,{_fields(_RECEIVED)})
         WHERE status='received'""",
+    f"CREATE INDEX IF NOT EXISTS {OPEN_DELIVERY_INDEX} ON intake_batches(id) WHERE {OPEN_DELIVERY}",
 )

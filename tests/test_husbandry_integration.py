@@ -414,7 +414,7 @@ class HusbandryIntegrationTests(unittest.TestCase):
 
         report = self.read_snapshot(period="2027")
         self.assertEqual(report["undatedReceipts"], 1)
-        for key in ("arrivals", "issues"):
+        for key in ("arrivals", "issues", "deliveries"):
             rows = []
             for page in range(1, section(report, key)["total"] // report["pageSize"] + 3):
                 params = {"period": "2027", "section": key, "page": page}
@@ -427,6 +427,10 @@ class HusbandryIntegrationTests(unittest.TestCase):
                 self.assertEqual(actual, expected)
                 rows.extend(section(actual, key)["rows"])
             self.assertEqual(len(rows), section(report, key)["total"])
+            if key == "deliveries":
+                self.assertEqual(sum(r["delivered"] for r in rows), 5507)
+                self.assertFalse(any("revision" in r for r in rows))
+                continue
             self.assertTrue(any(row.get("revision") and row["remaining"] == 7 for row in rows))
             if key == "arrivals":
                 self.assertEqual(sum(row["quantity"] or 0 for row in rows), 5507)
@@ -532,6 +536,82 @@ class HusbandryIntegrationTests(unittest.TestCase):
             delete_quantity_sheet(self.conn, STAFF, saved["id"])
         self.assertFalse(repository.has_links(self.conn, received["id"]))
         self.assertEqual(self.candidates()[0]["remaining"], 30)
+
+    def test_unfinished_rounds_only_contribute_physical_deliveries_until_complete(self):
+        def actual(number, date, quantity):
+            return {"id": f"r{number}", "actualReceiptDate": date, "actualQuantity": quantity}
+
+        def pending(index=1, **overrides):
+            values = {
+                "status": "pending_print",
+                "quantity": 100,
+                "receivedQuantity": 37,
+                "remainingQuantity": 63,
+                "receipts": [actual(1, "2027-01-06", 37)],
+                "finalCardCount": 20,
+            }
+            return self.batch(index, **(values | overrides))
+
+        pending()
+        pending(2, intakePurpose="direct_sampling")
+        pending(3, status="cancelled")
+        pending(4, receipts=[actual(1, "2027-01-06", 0)])
+        pending(5, receipts=[actual(1, "2027-02-16", 37)])
+        pending(6, receipts=[actual(1, "", 37)])
+        self.assertEqual(self.candidates(), [])
+
+        def view():
+            response = self.read_snapshot(section="deliveries", period="2027")
+            self.assertEqual(response, self.read_snapshot(section="deliveries", period="2027"))
+            self.assertEqual(response, self.report("deliveries", period="2027"))
+            return response
+
+        def summary(response):
+            return next(
+                r for r in section(response, "overview")["rows"] if r["facility"] == "all" and r["period"] == "2027"
+            )
+
+        before = view()
+        first = summary(before)
+        self.assertEqual(
+            (first["deliveryCount"], first["delivered"], first["openDeliveries"], first["receiptCount"]), (1, 37, 1, 0)
+        )
+        self.assertIsNone(first["received"])
+        self.assertIsNone(first["moved"])
+        self.assertEqual(section(before, "arrivals")["total"], 0)
+        self.assertEqual(section(before, "issues")["total"], 0)
+        self.assertEqual(section(before, "deliveries")["rows"][0]["status"], "尚未收齐")
+        self.assertEqual(section(self.read_snapshot(section="deliveries", pi="其他项目"), "deliveries")["total"], 0)
+        rounds = [actual(1, "2027-01-06", 37), actual(2, "2027-02-01", 50)]
+        pending(status="printed", receipts=rounds, receivedQuantity=87, remainingQuantity=13)
+        partial = view()
+        self.assertNotEqual(before["version"], partial["version"])
+        with self.assertRaises(StaleWriteError):
+            service.snapshot(self.conn, {"period": "2027", "version": before["version"]}, export=True)
+        self.assertEqual([row["delivered"] for row in section(partial, "deliveries")["rows"]], [37, 50])
+        self.assertEqual((summary(partial)["deliveryOrders"], summary(partial)["delivered"]), (1, 87))
+        self.assertEqual(self.candidates(), [])
+        rounds.append(actual(3, "2027-02-12", 13))
+        complete = pending(status="received", receipts=rounds, receivedQuantity=100, remainingQuantity=0)
+        self.register(complete, r1=37, r2=50, r3=13)
+        after = view()
+        row = summary(after)
+        self.assertEqual(
+            (row["deliveryCount"], row["deliveryOrders"], row["delivered"], row["openDeliveries"]), (3, 1, 100, 0)
+        )
+        self.assertEqual((row["receiptCount"], row["received"], row["verifiedDeliveries"]), (3, 100, 3))
+        self.assertEqual([r["delivered"] for r in section(after, "deliveries")["rows"]], [37, 50, 13])
+        exported = service.snapshot(self.conn, {"period": "2027", "version": after["version"]}, export=True)
+        self.assertEqual(section(after, "deliveries")["rows"], list(section(exported, "deliveries")["rows"]))
+        # Even if the upstream timestamp is reused, actual versus certified must be independently visible.
+        rounds[-1]["actualQuantity"] = 12
+        pending(status="received", receipts=rounds, receivedQuantity=99, remainingQuantity=0)
+        different = view()
+        self.assertNotEqual(after["version"], different["version"])
+        self.assertEqual(
+            (summary(different)["deliveryMismatches"], summary(different)["delivered"], summary(different)["received"]),
+            (1, 99, 100),
+        )
 
     def test_verified_split_receipts_dates_and_card_counts_do_not_allocate_animals(self):
         batch = self.batch(

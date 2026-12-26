@@ -8,6 +8,7 @@ from itertools import chain
 from server_app.cache import CACHE_MAX_ITEM_BYTES, cache_build_lock, cache_generation, cache_get, cache_set
 from server_app.performance import measure_stage
 
+from .deliveries import DeliveryRows, delivery_row
 from .ledger import ledger, sheet_header
 from .projection import digest
 from .report_arrivals import ArrivalRows, IssueRows, receipt_page
@@ -135,8 +136,13 @@ def _preview(report, rows, sources):
         records = section["rows"]
         if section["key"] == "overview":
             continue
-        if isinstance(records, DailyRows):
-            value = _pack(records.plan(positions))
+        if isinstance(records, DailyRows | DeliveryRows):
+            if isinstance(records, DeliveryRows):
+                if source_positions is None:
+                    source_positions = {id(item): pos for pos, item in enumerate(sources)}
+                value = _pack(records.plan(source_positions))
+            else:
+                value = _pack(records.plan(positions))
             remaining -= len(value)
             if remaining < 0:
                 return None
@@ -174,7 +180,9 @@ def _restore(preview, body, payloads, fingerprint, sources):
     if section["key"] == "overview" or start >= section["total"]:
         return result
     data = dict(details)[section["key"]]
-    if isinstance(data, bytes):
+    if section["key"] == "deliveries":
+        section["rows"] = [delivery_row(sources[pos]) for pos in json.loads(data)[start : start + PAGE_SIZE]]
+    elif isinstance(data, bytes):
 
         def load(pos):
             sheet = json.loads(payloads[pos])
@@ -242,7 +250,9 @@ def page(fingerprint, sheet_key, payloads, as_of, body, sources, build):
             cache_set(key, preview, expected_generation=generation)
         section, start = _selection(report, body)
         detail = section["rows"]
-        if isinstance(detail, ArrivalRows) or (isinstance(detail, IssueRows) and start >= len(detail.projects)):
+        if isinstance(detail, ArrivalRows | DeliveryRows) or (
+            isinstance(detail, IssueRows) and start >= len(detail.projects)
+        ):
             return result
         if section["key"] != "overview" and _coverage(detail) <= start < len(detail):
             cache_set(detail_key(), _pack(result), expected_generation=generation)

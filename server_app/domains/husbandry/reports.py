@@ -4,6 +4,8 @@ from collections import defaultdict
 from datetime import date, timedelta
 from functools import partial
 
+from .deliveries import DeliveryRows
+from .interpretation import interpretation, peak_contribution
 from .report_arrivals import ArrivalRows, IssueRows, monthly_arrivals, receipt_totals
 from .report_daily import (
     FACILITIES,
@@ -52,6 +54,7 @@ def _project(sheet):
         "sheetId": row["id"],
         **{key: row.get(key) for key in ("opening", *CHANGES, "theoretical")},
         "cageDays": known_sum(day.get("cages") for day in sheet.days),
+        "animalDays": known_sum(day.get("animals") for day in sheet.days),
         "animals": sheet.animals,
         "cages": sheet.cages,
         "originalCages": sheet.days[-1].get("originalCages"),
@@ -143,7 +146,7 @@ def _summary(period, months, today, measures, scope, sheets, records, *, species
         **measures[group],
         **receipt_totals(records, max(months)),
     }
-    if species:
+    if species or "roomId" not in scope:
         result.update(_volumes(sheets, months))
         result["difference"] = (
             _difference(result["animals"], result["theoretical"]) if not result["missingAnimals"] else None
@@ -168,7 +171,7 @@ def _facility(code):
     return {"facility": code, "facilityName": FACILITIES.get(code, code)}
 
 
-def _breakdowns(summarize, sheets, arrivals):
+def _breakdowns(summarize, sheets, arrivals, peak):
     rooms, species, intake = defaultdict(list), defaultdict(list), defaultdict(list)
     for sheet in sheets:
         p = sheet.place
@@ -185,12 +188,43 @@ def _breakdowns(summarize, sheets, arrivals):
             "roomName": group[-1].place["roomName"],
             "species": "、".join(sorted({s.place["species"] for s in group if s.place["species"]})),
         }
-        room_rows.append(summarize(scope, group, []))
+        room = summarize(scope, group, [])
+        room.update(peak_contribution(group, peak))
+        room_rows.append(room)
     species_rows = []
     for key in sorted(species.keys() | intake.keys()):
         scope = {**_facility(key[0]), "species": key[1] or "种类待核对"}
         species_rows.append(summarize(scope, species[key], intake[key], species=True))
     return room_rows, species_rows
+
+
+def _support(sheets, projects, period):
+    """Roll up existing per-sheet totals once, including rooms empty at the cut-off."""
+    by_pi = defaultdict(list)
+    for sheet, project in zip(sheets, projects, strict=True):
+        by_pi[sheet.place["pi"]].append((sheet, project))
+    total_cages = known_sum(item["cageDays"] for item in projects)
+    total_animals = known_sum(item["animalDays"] for item in projects)
+    rows = []
+    for pi, group in by_pi.items():
+        active = [sheet.place for sheet, _ in group if sheet.active]
+        cages = known_sum(item["cageDays"] for _, item in group)
+        animals = known_sum(item["animalDays"] for _, item in group)
+        rows.append(
+            {
+                "period": period,
+                "pi": pi,
+                "sheetCount": len(group),
+                "iacucCount": len({p["iacuc"] for p in active if p["iacuc"]}),
+                "roomCount": len({p["roomId"] for p in active if p["roomId"]}),
+                "speciesCount": len({p["species"] for p in active if p["species"]}),
+                "cageDays": cages,
+                "cageShare": cages / total_cages if total_cages and cages is not None else None,
+                "animalDays": animals,
+                "animalShare": animals / total_animals if total_animals and animals is not None else None,
+            }
+        )
+    return sorted(rows, key=lambda row: (row["cageDays"] is None, -(row["cageDays"] or 0), row["pi"]))
 
 
 def _details(sheets):
@@ -230,7 +264,7 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
         group.sort(
             key=lambda s: (s.place["facility"], s.place["roomName"], s.place["roomId"], s.place["iacuc"], s.row["id"])
         )
-    intake, undated, totals = monthly_arrivals(arrivals, selection, calendars)
+    intake, undated, totals, deliveries = monthly_arrivals(arrivals, selection, calendars, period)
     facilities.update(facility for groups in totals.values() for facility, _ in groups)
     scopes = [filters["facility"]] if filters.get("facility") else ["all", *sorted(facilities)]
     active_sheets = [s for month in selected for s in by_month[month]]
@@ -241,22 +275,27 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
     for key, sheets, days in periods:
         records = [group for month in days for group in totals[month].values()]
         summarize = partial(_summary, key, days, today, {})
+        scope_start = len(overview)
         for facility in scopes:
             records_here = records if facility == "all" else [r for r in records if r.facility == facility]
             sheets_here = sheets if facility == "all" else [s for s in sheets if s.place["facility"] == facility]
             overview.append(summarize(_facility(facility), sheets_here, records_here))
         if key.startswith(period):
-            per_room, per_species = _breakdowns(summarize, sheets, records)
+            # The first scope is the selected facility, or the combined total.
+            per_room, per_species = _breakdowns(summarize, sheets, records, overview[scope_start]["recordedMaxDate"])
             rooms.extend(per_room)
             species.extend(per_species)
     closing = [r for r in intake[max(selected)] if r.source["receiptDate"]]
     projects, issues = _details(active_sheets)
     blocks = DailyRows.group_months(by_month, selected)
+    support = _support(active_sheets, projects, period)
     return {
         "period": period,
+        "filters": filters,
+        "insights": interpretation(period, scopes[0], overview, rooms),
         "asOf": selected[max(selected)][-1],
         "undatedReceipts": len(undated),
-        **({"charts": chart_data(active_sheets, selected, annual=len(period) == 4)} if include_charts else {}),
+        **({"charts": chart_data(active_sheets, selected, projects, support, rooms, period)} if include_charts else {}),
         "sections": sections(
             overview,
             rooms,
@@ -266,5 +305,7 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
             projects,
             ArrivalRows((month, intake[month]) for month in selected),
             IssueRows(issues, closing, undated, max(selected)),
+            DeliveryRows(deliveries),
+            support,
         ),
     }

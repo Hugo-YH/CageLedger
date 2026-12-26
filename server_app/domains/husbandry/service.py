@@ -36,7 +36,7 @@ def snapshot(conn, body, export=False):
     rooms = repo.rooms(conn)
     fingerprint = ReportVersion(period, end, filters, rooms)
     with _stage("batches"):
-        sources = arrivals(conn, end, rooms=rooms, report_version=None if export else fingerprint)
+        sources = arrivals(conn, end, rooms=rooms, report_version=None if export else fingerprint, include_open=True)
     compute = partial(_report, fingerprint, as_of, body, export, sources)
     if not fingerprint.cacheable:
         result = compute(repo.sheets(conn, start, end[:7]))
@@ -111,8 +111,8 @@ def _report(fingerprint, as_of, body, export, sources, sheets, payloads=None, sh
     with _stage("aggregate"):
         report = build_report(period, rows, sources, as_of, filters, include_charts=not export)
     report["version"] = version
-    report["filters"] = filters
     if export:
+        report["roomLabel"] = fingerprint.rooms.get(filters["roomId"], {}).get("name")
         return report
     options = {k: {} for k in ("roomId", "species", "pi", "iacuc")}
     for r in chain(rows, sources):

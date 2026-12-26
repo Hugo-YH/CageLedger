@@ -1,6 +1,7 @@
 """Husbandry report projection and streaming XLSX checks, entirely from synthetic records."""
 
 import json
+import sqlite3
 import unittest
 from calendar import monthrange
 from pathlib import Path
@@ -9,9 +10,13 @@ from unittest.mock import patch
 
 from openpyxl import load_workbook
 
-from server_app.domains.husbandry import workbook
+from server_app.domains.husbandry import repository, workbook
 from server_app.domains.husbandry.ledger import ledger
 from server_app.domains.husbandry.reports import build_report
+from server_app.legacy import initialize_schema
+from server_app.repositories.entities import upsert_intake_batch
+from server_app.repositories.intake_read_indexes import INTAKE_READ_INDEXES, OPEN_DELIVERY_INDEX
+from tests.test_intake_summary import reservation
 
 
 def sheet(key, month="2026-01", *, cages=2, animals=6, **changes):
@@ -86,6 +91,190 @@ def total(report, period, facility="all"):
 
 
 class ReportTests(unittest.TestCase):
+    def test_open_delivery_query_keeps_legacy_results_and_uses_a_sparse_index(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.row_factory = sqlite3.Row
+        initialize_schema(conn)
+        pending = reservation(
+            1,
+            status="printed",
+            receivedQuantity=4,
+            remainingQuantity=26,
+            receipts=[{"id": "r1", "actualReceiptDate": "2027-01-18", "actualQuantity": 4}],
+        )
+        upsert_intake_batch(conn, pending)
+        upsert_intake_batch(conn, reservation(2, status="pending_print"))
+        conn.execute(f"DROP INDEX IF EXISTS {OPEN_DELIVERY_INDEX}")
+        legacy = repository.batches(conn, include_open=True).fetchall()
+        self.assertEqual([row["id"] for row in legacy], [pending["id"]])
+        for _ in range(2):
+            for statement in INTAKE_READ_INDEXES:
+                conn.execute(statement)
+        traces = []
+        conn.set_trace_callback(traces.append)
+        self.assertEqual(repository.batches(conn, include_open=True).fetchall(), legacy)
+        conn.set_trace_callback(None)
+        details = " ".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + traces[-1]))
+        self.assertIn(OPEN_DELIVERY_INDEX, details)
+        self.assertNotIn("TEMP B-TREE", details)
+        upsert_intake_batch(conn, {**pending, "receivedQuantity": 0, "receipts": []})
+        self.assertFalse(repository.batches(conn, include_open=True).fetchall())
+
+    def test_scope_peak_uses_one_date_and_changes_use_unrounded_per_day_means(self):
+        jan = sheet("prior", cages=9, animals=0)
+        first = sheet("first", "2026-02", cages=4, animals=2)
+        second = sheet("second", "2026-02", roomId="R2", roomName="二室", cages=5, animals=1)
+        first["days"][0]["cages"] = 8
+        second["days"][1]["cages"] = 10
+        # Total peak is 14, not 8 + 10. The change is +9 / (28 * 9), not zero.
+        rows = [jan, first, second]
+        combined = build_report("2026-02", rows, [], "2026-02-28", {}, include_charts=True)
+        self.assertIn("增加 3.6%", combined["insights"]["comparison"])
+        self.assertIn("由 0 增至 3.0", combined["insights"]["comparison"])
+        self.assertIn("二室 当日 10 笼，占已知笼数 71.4%", combined["insights"]["peak"])
+        peak = combined["charts"]["peakRooms"]
+        self.assertEqual([r["scopePeakCages"] for r in peak], [4, 10])
+        self.assertEqual(sum(r["scopePeakCages"] for r in peak), 14)
+        filtered = build_report("2026-02", rows, [], "2026-02-28", {"roomId": "R1"}, include_charts=True)
+        self.assertIn("02-01", filtered["insights"]["peak"])
+        self.assertNotIn("二室", filtered["insights"]["peak"])
+        self.assertEqual(len(filtered["charts"]["peakRooms"]), 1)
+        self.assertIn("减少", filtered["insights"]["comparison"])
+        annual = build_report("2026", rows, [], "2026-02-28", {})
+        self.assertIn("在 2 个完整月中，2 月日均笼数最高", annual["insights"]["comparison"])
+        partial = build_report("2026-02", rows, [], "2026-02-15", {})
+        self.assertIn("本月尚未结束", partial["insights"]["comparison"])
+        second["days"][0].update(cages=None, animals=None)
+        incomplete = build_report("2026-02", rows, [], "2026-02-28", {})
+        self.assertIn("暂不计算环比", incomplete["insights"]["comparison"])
+
+    def test_daily_load_tracks_independent_denominators_and_peaks_on_complete_days(self):
+        first = sheet("one", cages=0, animals=0)
+        other = sheet("two", cages=0, animals=0, iacuc="A-102", confirmed=False)
+        for n, row in enumerate(first["days"], 1):
+            row.update(cages=n, animals=None)
+        first["days"][0]["animals"] = 7
+        other["days"][0]["animals"] = 1
+        first["days"][1]["animals"] = 0
+        other["days"][1]["animals"] = None
+        for item in other["days"][2:]:
+            item["animals"] = None
+        # Highest recorded day has a missing project. P95 should use the preceding 20 complete days.
+        first["days"][20]["cages"] = 101
+        other["days"][20]["cages"] = None
+        report = build_report("2026-01", [first, other], [], "2026-01-21", {}, include_charts=True)
+        parts = {s["key"]: s["rows"] for s in report["sections"]}
+        summary = total(parts, "2026-01")
+        self.assertEqual((summary["calendarDays"], summary["completeDays"], summary["p95Cages"]), (21, 20, 19))
+        self.assertEqual(
+            (summary["maxCages"], summary["recordedMaxCages"], summary["recordedMaxDate"]), (20, 101, "2026-01-21")
+        )
+        self.assertEqual((summary["recordedDays"], summary["cageDays"], summary["recordedAvgCages"]), (21, 311, 15))
+        self.assertEqual((summary["animalRecordedDays"], summary["animalCompleteDays"]), (2, 1))
+        self.assertEqual(
+            (summary["animalDays"], summary["recordedAvgAnimals"], summary["recordedMaxAnimals"]), (8, 4, 8)
+        )
+        self.assertEqual(summary["recordedMaxAnimalDate"], "2026-01-01")
+        trend = report["charts"]["days"]
+        self.assertEqual([(r["animals"], r["missingAnimals"]) for r in trend[:3]], [(8, 0), (0, 1), (None, 2)])
+        self.assertEqual(parts["projects"][0]["animalDays"], 7)
+        self.assertEqual(parts["rooms"][0]["animalDays"], 8)
+        self.assertIsNone(summary["animals"])
+        missing = total(projected([sheet("none", animals=None, cages=None)]), "2026-01")
+        for key in ("animalDays", "recordedAvgAnimals", "recordedMaxAnimals", "p95Cages"):
+            self.assertIsNone(missing[key], key)
+
+    def test_service_breakdown_preserves_historical_rooms_joint_groups_and_unknowns(self):
+        jan = sheet("one", cages=2, animals=7, purchased=3, transferOut=2)
+        feb = sheet(
+            "two",
+            "2026-02",
+            cages=4,
+            animals=9,
+            purchased=1,
+            transferIn=2,
+            roomId="R2",
+            roomName="新房间",
+            facility="bioisland",
+            species="豚鼠",
+        )
+        other = sheet(
+            "third",
+            "2026-02",
+            pi="乙",
+            iacuc="B-999",
+            cages=None,
+            animals=16,
+            purchased=None,
+            split=None,
+            issues=["增减类型待核", "同房间同伦理有多张表，请核对"],
+            confirmed=False,
+        )
+        report = build_report("2026", [jan, feb, other], [], "2026-02-10", {}, include_charts=True)
+        parts = {s["key"]: s["rows"] for s in report["sections"]}
+        annual = total(parts, "2026")
+        self.assertEqual(
+            (annual["roomCount"], annual["speciesCount"], annual["piCount"], annual["iacucCount"]), (2, 2, 2, 2)
+        )
+        self.assertEqual(
+            (annual["sheetCount"], annual["movementSheets"], annual["uncategorizedSheets"], annual["duplicateSheets"]),
+            (3, 2, 1, 1),
+        )
+        self.assertEqual(
+            (annual["closingSheets"], annual["confirmedSheets"], annual["registered"], annual["animals"]), (2, 1, 25, 9)
+        )
+        self.assertEqual((annual["purchased"], annual["transferIn"], annual["transferOut"]), (4, 2, 2))
+        self.assertEqual(
+            (annual["animalDays"], annual["animalRecordedDays"], annual["recordedAvgAnimals"]), (467, 41, 11)
+        )
+        self.assertEqual(
+            [(s["pi"], s["animalDays"], s["cageDays"], s["iacucCount"]) for s in parts["support"]],
+            [("甲、乙", 307, 102, 1), ("乙", 160, None, 1)],
+        )
+        charts = report["charts"]
+        self.assertEqual(parts["support"][0]["cageShare"], 1)
+        self.assertIsNone(parts["support"][1]["cageShare"])
+        self.assertAlmostEqual(parts["support"][0]["animalShare"], 307 / 467)
+        self.assertEqual(len(charts["leadingGroups"]), 1)
+        self.assertEqual(len(charts["leadingAnimalGroups"]), 2)
+        self.assertEqual({g["roomId"]: g["animalDays"] for g in charts["roomLoad"]}, {"R1": 377, "R2": 90})
+        self.assertEqual({g["species"]: g["animalDays"] for g in charts["speciesLoad"]}, {"小鼠": 377, "豚鼠": 90})
+        filtered = projected([jan, feb, other], period="2026", today="2026-02-10", pi="甲、乙", facility="bioisland")
+        self.assertEqual([(row["pi"], row["animalDays"]) for row in filtered["support"]], [("甲、乙", 90)])
+
+    def test_delivery_log_resolves_known_counts_without_borrowing_reserved_quantities(self):
+        rows = [
+            source("unverified", quantity=100, verified=False, receiptDate="2026-01-01"),
+            source("physical", actualQuantity=37, quantity=36, receiptDate="2026-01-02"),
+            source("known", actualQuantity=50, verified=False, quantity=50, receiptDate="2026-02-01"),
+            source("last", actualQuantity=13, verified=False, incomplete=True, quantity=13, receiptDate="2026-02-03"),
+            source("old", batchId="old", quantity=8, receiptDate="2025-12-25"),
+            source("later", batchId="later", quantity=9, receiptDate="2026-02-25"),
+            source("missing", batchId="missing", quantity=9, receiptDate=""),
+            source("another", batchId="another", quantity=4, receiptDate="2026-02-02"),
+        ]
+        annual = projected(sources=rows, period="2026", today="2026-02-10")
+        overall = total(annual, "2026")
+        self.assertEqual((overall["deliveryCount"], overall["deliveryOrders"], overall["delivered"]), (5, 2, 104))
+        self.assertEqual(
+            (
+                overall["unquantifiedDeliveries"],
+                overall["openDeliveries"],
+                overall["verifiedDeliveries"],
+                overall["deliveryMismatches"],
+            ),
+            (1, 1, 2, 1),
+        )
+        self.assertEqual((overall["receiptCount"], overall["received"]), (4, 40))
+        self.assertEqual([row["delivered"] for row in annual["deliveries"]], [None, 37, 50, 4, 13])
+        self.assertEqual(annual["deliveries"][1]["status"], "两次登记不一致")
+        february = projected(sources=rows, period="2026-02", today="2026-02-10")
+        self.assertEqual(total(february, "2026-01")["delivered"], 37)
+        self.assertEqual(total(february, "2026-02")["delivered"], 67)
+        self.assertEqual([row["delivered"] for row in february["deliveries"]], [50, 4, 13])
+        self.assertTrue(all(r["sourceId"] != "last" for r in annual["arrivals"]))
+
     def test_daily_peaks_dedup_and_period_boundaries(self):
         first = sheet("one", cages=0, animals=0)
         second = sheet("two", roomId="R2", roomName="饲养二室", iacuc="a-101（同项目）")
@@ -93,7 +282,19 @@ class ReportTests(unittest.TestCase):
         second["days"][1].update(cages=9, animals=13)
         report = projected([sheet("prior", "2025-12", cages=120), first, second])
         self.assertEqual(
-            list(report), ["overview", "rooms", "species", "fridays", "daily", "projects", "arrivals", "issues"]
+            list(report),
+            [
+                "overview",
+                "rooms",
+                "species",
+                "fridays",
+                "daily",
+                "projects",
+                "arrivals",
+                "issues",
+                "deliveries",
+                "support",
+            ],
         )
         row = total(report, "2026-01")
         self.assertEqual((row["cageDays"], row["avgCages"], row["cages"]), (77, 2, 2))
@@ -464,6 +665,48 @@ class ReportTests(unittest.TestCase):
 
 
 class WorkbookTests(unittest.TestCase):
+    def test_briefing_follows_the_selected_scope_and_preserves_empty_numbers_and_literal_fields(self):
+        rows = [sheet("one", pi="=A1", confirmed=False, purchased=7), sheet("unselected", pi="乙", cages=400)]
+        events = [
+            source(
+                "arrive",
+                pi="=A1",
+                facility="zhujiang",
+                receiptDate="2026-01-02",
+                batchNo="=2+2",
+                actualQuantity=6,
+                verified=False,
+                incomplete=True,
+            )
+        ]
+        report = build_report("2026-01", rows, events, "2026-01-04", {"pi": "=A1", "facility": "zhujiang"})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "briefing.xlsx"
+            workbook.write_workbook(report, path)
+            book = load_workbook(path, data_only=False)
+            try:
+                self.assertEqual(book.sheetnames[0], "运行简报")
+                self.assertEqual(len(book.sheetnames), 11)
+                summary = book.worksheets[0]
+                self.assertEqual(summary.page_setup.fitToHeight, 1)
+                self.assertIn("2026-01-04", summary["A1"].value)
+                self.assertIn("珠江新城", summary["A2"].value)
+                self.assertIn("=A1", summary["A2"].value)
+                self.assertEqual([cell.value for cell in summary[5]], [8, 2, 2, "2026-01-01", 2, 24, 6, 6])
+                self.assertEqual(summary["C8"].value, None)
+                self.assertEqual(summary["C11"].value, 6)
+                self.assertEqual(summary["F11"].value, None)
+                self.assertEqual(summary["B14"].value, 7)
+                self.assertEqual(summary["G17"].value, 0)
+                self.assertEqual(book["课题组服务量"]["B2"].data_type, "s")
+                self.assertEqual(book["到货登记明细"]["B2"].data_type, "s")
+                for sheet_ in book.worksheets[1:]:
+                    labels = [cell.value for cell in sheet_[1]]
+                    self.assertEqual(len(labels), len(set(labels)), sheet_.title)
+                    self.assertFalse(any(cell.data_type == "f" for line in sheet_ for cell in line))
+            finally:
+                book.close()
+
     def test_export_uses_integer_averages_and_keeps_cage_sources_distinct(self):
         row = ledger(
             {

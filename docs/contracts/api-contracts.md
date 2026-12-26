@@ -413,7 +413,13 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 
 `POST /api/husbandry/report` 的总览和饲养间分表按当前筛选逐日合计已知笼数。`recordedDays` 统计至少有一张表登记了笼数的自然日，含明确的零。`recordedAvgCages` 为已知笼日除以这些天数，`recordedMaxCages` 和 `recordedMaxDate` 为同期最高小计和首次达到该值的日期，无登记时均为空。`avgCages`、`maxCages`、`minCages` 保留完整日口径，未登记日期不补零。
 
-总览和动物种类分表的 `receiptCount` 按实际接收事件发生期计数。`arrivalIssues` 按期末仍待核的有日期来源去重，独立月报、上月对比、年报逐月使用相同的截止日，年报合计取最后一期。接收明细逐月保留未结状态，核对清单仅列期末接收待核项及单列的「日期待核」记录。顶层 `undatedReceipts` 是符合筛选条件但无实际接收日期的来源数，不分摊到任何月份。已发生且有日期的购入及隔离处置仍按发生月统计。导出与预览共用上述口径及来源版本。
+总览、房间、种类和课题组分表提供 `calendarDays`、`animalDays`、`animalRecordedDays`、`animalCompleteDays`、`recordedAvgAnimals`、`recordedMaxAnimals` 和 `recordedMaxAnimalDate`。只日累计逐日登记结余，天数、零值和缺失独立于笼数。期末 `registered` 为登记只数，`animals` 仅含已确认数。已有数量表均有相应结余的日期为该项完整日。`p95Cages` 取完整日笼数合计升序第 ⌈0.95 × 完整天数⌉ 项，无样本为空。全年汇总重新计算日均，期末快照取截止月。
+
+`section=support` 按去除首尾空格的负责人组合汇总筛选期。房间、物种、PI 组合及伦理数按有正结余的项目去重。`charts.roomLoad`、`speciesLoad`、`leadingGroups`、`leadingAnimalGroups` 供期间服务量使用，后两项分别为笼日和只日前五。`charts.peakRooms` 和房间分表的 `scopePeakDate`、`scopePeakCages`、`scopePeakMissing` 对齐同一筛选范围首次达到最高已知笼数的日期。顶层 `insights` 用未取整日均比较已结束且该指标完整的月份。数量表增减只合计按只登记且能分类的记录，`movementSheets`、`uncategorizedSheets`、`duplicateSheets` 分别表示按只记录、增减待核及重复待核表数。
+
+`section=deliveries` 按期内实际到货日展开，定位用 `batchId` 和 `receiptId`。除已接收订单，纳入 `pending_print` 和 `printed` 下累计已收为正整数、事件有日期和正实收只数的饲养订单。直接取材、取消、未来和无日期事件不计入。未收齐的订单不进入购入候选、隔离处置或已收齐订单的接收统计。`deliveryOrders` 按批次 ID 去重，`deliveryCount` 按事件计数，`delivered` 优先取 `actualQuantity`，缺失时只取核实量。`openDeliveries` 反映当前状态，`unquantifiedDeliveries`、`verifiedDeliveries`、`deliveryMismatches` 分别统计缺数量、已核实和登记与核实不符笔数。跨月未结记录不重复计为到货。
+
+总览和动物种类分表的 `receiptCount` 按已收齐订单的接收事件实际发生期计数。`arrivalIssues` 按期末仍待核的有日期来源去重，独立月报、上月对比、年报逐月使用相同的截止日，年报合计取最后一期。接收明细逐月保留未结状态，核对清单仅列期末接收待核项及单列的「日期待核」记录。顶层 `undatedReceipts` 是符合筛选条件但无实际接收日期的来源数，不分摊到任何月份。已发生且有日期的购入及隔离处置仍按发生月统计。导出与预览共用上述口径及来源版本。导出首张为当前筛选的「运行简报」，随后输出 10 张全量分表，超出单表上限时续页。分批实收值及核实信息参与报表版本与分页缓存，历史购入关联版本规则保持不变。
 
 数量统计表全选使用 `GET /api/quantity-sheets?view=ids`，仅返回 `{items:[{id}],page}`。登录要求、跨房间可见范围、筛选、个人姓名匹配、排序与分页均和原列表一致；查询直接投影 ID，不读取明细 payload。默认及 `view=summary` 的原摘要响应保持兼容，两种投影分别缓存。全选仍分页读取，不提供无上限全量响应。
 

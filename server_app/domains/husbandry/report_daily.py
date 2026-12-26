@@ -232,15 +232,22 @@ def _counts(sheets):
 def operations(sheets, calendars):
     """Compute peaks *after* combining same-day balances, never by adding individual peaks."""
     totals = defaultdict(int)
-    gaps = set()
+    animal_totals = defaultdict(int)
+    gaps, animal_gaps = set(), set()
     active, closing, current = [], [], []
     end = max(calendars)
     for sheet in sheets:
         for day, item in zip(calendars[sheet.month], sheet.days, strict=True):
-            if item.get("cages") is None:
+            cages = item.get("cages")
+            if cages is None:
                 gaps.add(day)
             else:
-                totals[day] += item["cages"]
+                totals[day] += cages
+            value = item.get("animals")
+            if value is None:
+                animal_gaps.add(day)
+            else:
+                animal_totals[day] += value
         if sheet.active:
             active.append(sheet)
         if sheet.month == end:
@@ -254,6 +261,11 @@ def operations(sheets, calendars):
     recorded_peak = max(recorded, key=totals.get, default=None)
     complete = [day for day in recorded if day not in gaps]
     day_count = sum(map(len, calendars.values()))
+    # Nearest rank on dates with a cage balance for every existing sheet.
+    distribution = sorted(totals[day] for day in complete)
+    p95 = distribution[(95 * len(distribution) - 1) // 100] if distribution else None
+    animal_days = sum(animal_totals.values()) if animal_totals else None
+    animal_peak = max(sorted(animal_totals), key=animal_totals.get, default=None)
     maximum = max(complete, key=totals.get, default=None)
     minimum = min(complete, key=totals.get, default=None)
     pi, iacuc = _counts(active)
@@ -261,6 +273,21 @@ def operations(sheets, calendars):
     return {
         "sheetCount": len(sheets),
         "cageDays": cage_days,
+        "calendarDays": day_count,
+        "p95Cages": p95,
+        "animalDays": animal_days,
+        "animalRecordedDays": len(animal_totals),
+        "animalCompleteDays": len(animal_totals.keys() - animal_gaps),
+        "recordedAvgAnimals": rounded_average(animal_days, len(animal_totals)),
+        "recordedMaxAnimals": animal_totals.get(animal_peak),
+        "recordedMaxAnimalDate": animal_peak,
+        "roomCount": len({s.place["roomId"] for s in active if s.place["roomId"]}) if sheets else None,
+        "speciesCount": len({s.place["species"] for s in active if s.place["species"]}) if sheets else None,
+        "closingSheets": len(closing),
+        "confirmedSheets": sum(s.animals is not None for s in closing),
+        "movementSheets": sum(s.row.get("purchased") is not None for s in sheets),
+        "uncategorizedSheets": sum("增减类型待核" in s.issues or "增减数量无效" in s.issues for s in sheets),
+        "duplicateSheets": sum("同房间同伦理有多张表，请核对" in s.issues for s in sheets),
         "recordedDays": len(recorded),
         "recordedAvgCages": rounded_average(cage_days, len(recorded)),
         "recordedMaxCages": totals.get(recorded_peak),

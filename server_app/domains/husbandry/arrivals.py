@@ -47,7 +47,7 @@ def _events(batch):
     receipts = _records(batch["receipts"])
     lines = _records(batch["entries"]) if batch["source_batch_version"] == batch["updated_at"] else []
     if not receipts:
-        yield "legacy-0", "", None if batch["registered"] else row_count(batch["quantity"]), False, False
+        yield "legacy-0", "", None if batch["registered"] else row_count(batch["quantity"]), False, False, None
         return
     # Attribute each registration line only once. A partially attributed split
     # must never get a batch total on every delivery.
@@ -76,7 +76,7 @@ def _events(batch):
         if not batch["registered"] and actual is not None:
             # A quantity recorded on arrival is still unverified until certificate registration.
             amount = actual
-        yield key, day, amount, verified, split and not assigned and actual is None
+        yield key, day, amount, verified, split and not assigned and actual is None, actual
 
 
 def _location(batch, rooms, by_name, tasks):
@@ -146,7 +146,7 @@ def _balance(source, events, start, cutoff):
     return source
 
 
-def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=None):
+def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=None, include_open=False):
     rooms = repo.rooms(conn) if rooms is None else rooms
     names = defaultdict(set)
     for rid, room in rooms.items():
@@ -157,7 +157,7 @@ def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=N
     project = partial(
         _project, rooms, names, tasks, movements, start, cutoff, iacuc, lru_cache(maxsize=512)(expected_date)
     )
-    cursor = repo.batches(conn, iacuc)
+    cursor = repo.batches(conn, iacuc, include_open=include_open)
     # Purchase checks, exports and write transactions always compute directly.
     if (
         report_version is not None
@@ -179,8 +179,8 @@ def _project(rooms, names, tasks, movements, start, cutoff, iacuc, expected, bat
         if iacuc and ethics != iacuc:
             continue
         species = species_code(b["species"])
-        for receipt, day, qty, verified, split in _events(b):
-            if day > cutoff:
+        for receipt, day, qty, verified, split, actual_quantity in _events(b):
+            if day > cutoff or (b["incomplete"] and (not day or not actual_quantity)):
                 continue
             room, actual, unclear = _location(b, rooms, names, tasks.get((b["id"], receipt), ()))
             facility = room.get("facility", "")
@@ -203,6 +203,13 @@ def _project(rooms, names, tasks, movements, start, cutoff, iacuc, expected, bat
                 receiptId=receipt,
             )
             source["version"] = digest([source, b["updated_at"], b["registered"]])
+            # These observations affect report freshness but must not invalidate
+            # previously signed purchase links or allow an unfinished order to move.
+            if actual_quantity is not None:
+                source["actualQuantity"] = actual_quantity
+            if b["incomplete"]:
+                yield dict(source, incomplete=True, canReview=False)
+                continue
             yield _balance(source, [m for m in movements.get(sid, ()) if m["date"] <= cutoff], start, cutoff)
 
 
