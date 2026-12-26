@@ -8,7 +8,7 @@ from itertools import chain
 from server_app.cache import CACHE_MAX_ITEM_BYTES, cache_build_lock, cache_generation, cache_get, cache_set
 from server_app.performance import measure_stage
 
-from .ledger import ledger
+from .ledger import ledger, sheet_header
 from .projection import digest
 from .report_arrivals import ArrivalRows, IssueRows, receipt_page
 from .report_daily import DailyRows, Sheet, calendar_days, location
@@ -38,6 +38,27 @@ def sheet_inputs(payloads):
 
 def _pack(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def indexed_sheets(sheets, rooms, sheet_key):
+    """Reuse headers across filters only after matching all ordered inputs, including the comparison month."""
+    if not sheet_key:
+        for sheet in sheets:
+            yield sheet, None, digest(sheet)
+        return
+    key = "husbandry_page::sheets:" + digest([sheet_key, rooms])
+    generation = cache_generation()
+    if (stored := cache_get(key)) is not None:
+        for header, version in json.loads(stored):
+            yield None, header, version
+        return
+    index = []
+    for sheet in sheets:
+        header = sheet_header(sheet, rooms.get(sheet.get("roomId"), {}))
+        version = digest(sheet)
+        index.append((header, version))
+        yield sheet, header, version
+    cache_set(key, _pack(index), expected_generation=generation)
 
 
 def _selection(report, body):

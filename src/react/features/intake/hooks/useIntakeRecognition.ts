@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IntakeRecognitionImageInput } from "../../../api/contracts";
 import { registerIntakeImageFile } from "../../../api/intakeImageUploads";
+import { createLocalImage, readPreview, releasePreview, type LocalImage } from "./useIntakeImagePreviews";
 
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_TOTAL = 15 * 1024 * 1024;
 const TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
-type LocalImage = IntakeRecognitionImageInput & { size: number; key: string; source: IntakeRecognitionImageInput };
 
 export function useIntakeRecognition(onChange: () => void) {
   const [images, setImages] = useState<LocalImage[]>([]);
@@ -29,6 +27,7 @@ export function useIntakeRecognition(onChange: () => void) {
       version.current += 1;
       readGeneration.current += 1;
       controller.current?.abort();
+      imagesRef.current.forEach(releasePreview);
     },
     [],
   );
@@ -37,6 +36,7 @@ export function useIntakeRecognition(onChange: () => void) {
     readGeneration.current += 1;
     pendingFiles.current.clear();
     setReading(false);
+    imagesRef.current.forEach(releasePreview);
     imagesRef.current = [];
     setImages([]);
     setError("");
@@ -62,32 +62,20 @@ export function useIntakeRecognition(onChange: () => void) {
       const batchKey = crypto.randomUUID();
       pendingFiles.current.set(batchKey, files);
       setReading(true);
+      const loaded: LocalImage[] = [];
       try {
-        const loaded = await Promise.all(
-          files.map(
-            (file) =>
-              new Promise<LocalImage>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => {
-                  const source = Object.freeze({ name: file.name || "粘贴的图片", dataUrl: String(reader.result) });
-                  registerIntakeImageFile(source, file);
-                  resolve({
-                    ...source,
-                    source,
-                    size: file.size,
-                    key: crypto.randomUUID(),
-                  });
-                };
-                reader.onerror = () => reject(new Error("图片读取失败，请重试。"));
-                reader.readAsDataURL(file);
-              }),
-          ),
-        );
+        const previews = await Promise.all(files.map(readPreview));
         if (readGeneration.current !== generation) return;
+        files.forEach((file, index) => {
+          const image = createLocalImage(file, previews[index]);
+          loaded.push(image);
+          registerIntakeImageFile(image.source, file);
+        });
         imagesRef.current = [...imagesRef.current, ...loaded];
         setImages(imagesRef.current);
         setError("");
       } catch {
+        loaded.forEach(releasePreview);
         if (readGeneration.current === generation) setError("图片读取失败，请重试。");
       } finally {
         if (readGeneration.current === generation) {
@@ -102,6 +90,8 @@ export function useIntakeRecognition(onChange: () => void) {
     (key: string) => {
       invalidate();
       onChange();
+      const removed = imagesRef.current.find((image) => image.key === key);
+      if (removed) releasePreview(removed);
       imagesRef.current = imagesRef.current.filter((image) => image.key !== key);
       setImages(imagesRef.current);
       setError("");

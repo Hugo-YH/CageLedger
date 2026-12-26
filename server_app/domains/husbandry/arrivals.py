@@ -20,6 +20,8 @@ def today():
 
 
 def norm(text):
+    if isinstance(text, str) and text.isalnum():
+        return text.upper()
     return normalize_iacuc_number(text).upper()
 
 
@@ -47,19 +49,26 @@ def _events(batch):
     if not receipts:
         yield "legacy-0", "", None if batch["registered"] else row_count(batch["quantity"]), False, False
         return
-    ids = [r.get("id") for r in receipts]
-    # A partially attributed split must never get a batch total on every delivery.
+    # Attribute each registration line only once. A partially attributed split
+    # must never get a batch total on every delivery.
     split = len(receipts) > 1
-    valid = bool(lines) and all(row_count(x.get("quantity")) is not None for x in lines)
-    assigned = (
-        valid and all(ids) and len(set(ids)) == len(ids) and set(ids) == {line.get("receiptId") for line in lines}
-    )
+    totals = defaultdict(int)
+    for line in lines:
+        quantity = row_count(line.get("quantity"))
+        if quantity is None:
+            totals.clear()
+            break
+        totals[line.get("receiptId") if split else None] += quantity
+    assigned = bool(totals)
+    if split:
+        ids = {r.get("id") for r in receipts}
+        assigned = all(ids) and len(ids) == len(receipts) and ids == totals.keys()
     for i, receipt in enumerate(receipts):
         key = receipt.get("id") or f"legacy-{i}"
         day = valid_date(receipt.get("actualReceiptDate"))
-        verified = valid and (not split or assigned) and bool(day)
+        verified = assigned and bool(day)
         amount = (
-            sum(row_count(x["quantity"]) for x in lines if not split or x.get("receiptId") == key)
+            totals[key if split else None]
             if verified
             else (None if split or batch["registered"] else row_count(batch["quantity"]))
         )
@@ -127,13 +136,14 @@ def _receipt_status(source, events, start, cutoff):
 
 
 def _balance(source, events, start, cutoff):
-    return dict(
-        source,
+    # The projection just created this source and signed its original fields.
+    source.update(
         trackingStart=start,
         **_receipt_status(source, events, start, cutoff),
         movements=events,
         revision=digest([source["version"], events]),
     )
+    return source
 
 
 def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=None):
@@ -144,7 +154,9 @@ def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=N
     tasks = repo.task_groups(conn, iacuc)
     movements = repo.movements(conn, exclude)
     start = repo.activated(conn)
-    project = partial(_project, rooms, names, tasks, movements, start, cutoff, iacuc)
+    project = partial(
+        _project, rooms, names, tasks, movements, start, cutoff, iacuc, lru_cache(maxsize=512)(expected_date)
+    )
     cursor = repo.batches(conn, iacuc)
     # Purchase checks, exports and write transactions always compute directly.
     if (
@@ -158,7 +170,7 @@ def arrivals(conn, cutoff, *, iacuc="", exclude="", rooms=None, report_version=N
     return project(cursor)
 
 
-def _project(rooms, names, tasks, movements, start, cutoff, iacuc, batches):
+def _project(rooms, names, tasks, movements, start, cutoff, iacuc, expected, batches):
     normalize = lru_cache(maxsize=256)(norm)
     species_code = lru_cache(maxsize=128)(canonical_species)
     label = lru_cache(maxsize=128)(animal_label)
@@ -184,7 +196,7 @@ def _project(rooms, names, tasks, movements, start, cutoff, iacuc, batches):
                 iacuc=ethics,
                 pi=b["pi"] or "",
                 receiptDate=day,
-                expectedDate=actual or expected_date(day, facility, species),
+                expectedDate=actual or expected(day, facility, species),
                 quantity=qty,
                 verified=verified,
                 ambiguous=split or unclear or bool(actual and day and actual < day),

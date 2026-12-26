@@ -1,6 +1,7 @@
 import { ResponsiveImage as Image } from "../../../components/ui/ResponsiveImage";
 import { Col, Collapse, Flex, Row, Typography } from "antd";
 import type { IntakeBatch, IntakeRecognitionImageInput } from "../../../../contracts/intake";
+import { useIntakeImagePreviews } from "../hooks/useIntakeImagePreviews";
 import { IntakeRecognitionReview } from "./IntakeRecognitionReview";
 import { RecognitionSources } from "./IntakeRecognitionImages";
 import { INTAKE_REVIEW_LABELS } from "./intakeReviewLabels";
@@ -82,6 +83,7 @@ function OriginalEvidence({ item }: { item: IntakeBatch }) {
 }
 
 function IncomingEvidence({ item, images }: { item: IntakeBatch; images: IntakeRecognitionImageInput[] }) {
+  useIntakeImagePreviews(images);
   return (
     <Collapse
       items={[

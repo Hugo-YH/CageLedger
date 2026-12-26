@@ -311,6 +311,21 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 projected(period=period)
 
+    def test_iacuc_filter_ignores_a_note_without_a_number_and_preserves_other_conditions(self):
+        rows = [sheet("a", iacuc="A-1", pi="甲"), sheet("b", iacuc="B-1", pi="乙")]
+        receipts = [source("receipt", iacuc="A-1", pi="甲")]
+
+        def selected(code):
+            report = projected(rows, receipts, period="2026", pi="甲", iacuc=code)
+            return {name: list(items) for name, items in report.items()}
+
+        expected = selected("")
+        self.assertEqual(len(expected["projects"]), 1)
+        self.assertEqual(expected["arrivals"][0]["received"], 9)
+        self.assertEqual(selected("（仅备注）"), expected)
+        self.assertEqual(selected("a-1(旧编号)"), expected)
+        self.assertEqual(selected("B-1")["projects"], [])
+
     def test_split_arrival_totals_count_each_delivery_once_and_keep_only_closing_issues(self):
         deliveries = [
             source(
@@ -341,6 +356,18 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([r["sourceId"] for r in report["issues"]], ["other"])
         arrivals[-1].clear()
         self.assertTrue(arrivals[-1]["batchId"])
+
+    def test_year_carries_open_receipts_across_due_date_and_preserves_the_closing_snapshot(self):
+        rabbit = source("early", expectedDate="2026-04-01", issue="截止日已复核", isolated=4)
+        result = projected(sources=[rabbit], period="2026")
+        rows = list(result["arrivals"])
+        self.assertEqual([row["period"] for row in rows], [f"2026-{month:02}" for month in range(1, 13)])
+        self.assertEqual([row["received"] for row in rows], [9] + [None] * 11)
+        self.assertEqual([row["isolated"] for row in rows], [9] * 3 + [None] * 8 + [4])
+        self.assertEqual([row["issue"] for row in rows], [""] * 3 + ["隔离差额待核"] * 8 + ["截止日已复核"])
+        self.assertEqual(total(result, "2026")["received"], 9)
+        self.assertEqual(total(result, "2026")["isolated"], 4)
+        self.assertEqual(list(result["issues"])[0]["period"], "2026-12")
 
     def test_event_dates_isolation_and_unverified_receipts(self):
         rabbit = source(

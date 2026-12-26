@@ -3,7 +3,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from itertools import groupby
 from typing import NamedTuple
 
 from .arrivals import _receipt_status
@@ -68,7 +67,6 @@ class _Arrival:
 
     source: dict
     place: dict
-    period: str
     arrived: bool
     remaining: int | None
     isolated: int | None
@@ -79,12 +77,12 @@ class _Arrival:
     def received(self):
         return self.source.get("quantity") if self.arrived and self.source.get("verified") else None
 
-    def detail(self):
+    def detail(self, period):
         counts, dates, continued = self.changes
         return {
             **self.place,
             **counts,
-            "period": self.period,
+            "period": period,
             "batchId": self.source["batchId"],
             "sourceId": self.source["sourceId"],
             "batchNo": self.source["batchNo"],
@@ -104,22 +102,32 @@ class _Arrival:
 class ArrivalRows(Sequence):
     """Expand only the rows used by the requested page or workbook iterator."""
 
-    def __init__(self, records):
-        self.records = records
+    def __init__(self, groups):
+        self.groups = [(month, rows) for month, rows in groups if rows]
+        self.count = sum(len(group) for _, group in self.groups)
 
     def plan(self, positions):
-        return 0, [
-            (month, [positions[id(item.source)] for item in group])
-            for month, group in groupby(self.records, key=lambda entry: entry.period)
-        ]
+        return 0, [(month, [positions[id(item.source)] for item in group]) for month, group in self.groups]
 
     def __len__(self):
-        return len(self.records)
+        return self.count
+
+    def __iter__(self):
+        for month, group in self.groups:
+            for item in group:
+                yield item.detail(month)
 
     def __getitem__(self, index):
         if isinstance(index, slice):
-            return [item.detail() for item in self.records[index]]
-        return self.records[index].detail()
+            return [self[n] for n in range(*index.indices(self.count))]
+        if index < 0:
+            index += self.count
+        if index >= 0:
+            for month, group in self.groups:
+                if index < len(group):
+                    return group[index].detail(month)
+                index -= len(group)
+        raise IndexError(index)
 
 
 def _period_row(place, source, events, day, last):
@@ -139,20 +147,21 @@ def _period_row(place, source, events, day, last):
         return None
     # The purchase total may predate the report. Only include this month's movements.
     changes = _changes(this_month) if this_month else _NO_CHANGES
-    return _Arrival(source, place, month, received, pending, snapshot.get("isolated"), issue, changes)
+    return _Arrival(source, place, received, pending, snapshot.get("isolated"), issue, changes)
 
 
 class IssueRows(Sequence):
     """Keep source references and expand receipt issues only on the requested page."""
 
-    def __init__(self, projects, closing, undated):
+    def __init__(self, projects, closing, undated, period):
+        self.period = period
         self.projects = projects
         self.closing = [record for record in closing if record.issue]
         self.undated = undated
 
     def plan(self, positions):
         return len(self.projects), [
-            (self.closing[0].period if self.closing else "", [positions[id(case.source)] for case in self.closing]),
+            (self.period if self.closing else "", [positions[id(case.source)] for case in self.closing]),
             ("", [positions[id(source)] for source in self.undated]),
         ]
 
@@ -170,8 +179,8 @@ class IssueRows(Sequence):
             return self.projects[index]
         index -= len(self.projects)
         if index < len(self.closing):
-            item = self.closing[index].detail()
-            period = item["period"]
+            period = self.period
+            item = self.closing[index].detail(period)
         else:
             item = self.undated[index - len(self.closing)]
             period = "日期待核"
@@ -211,7 +220,7 @@ def receipt_page(groups, start, size, sources, cutoff, *, issues):
             if not month:
                 page.append(_receipt_issue(source, "日期待核"))
                 continue
-            row = _period_row(location(source), source, _movements(source, end), end, end == cutoff).detail()
+            row = _period_row(location(source), source, _movements(source, end), end, end == cutoff).detail(month)
             page.append(_receipt_issue(row, month) if issues else row)
         if len(page) == size:
             break
@@ -249,44 +258,68 @@ class _MonthlyReceipts:
                 self.isolated = (self.isolated or 0) + row.isolated
 
 
-def monthly_arrivals(sources, filters, calendars):
+def _balances(place, source, ends, cutoff):
+    """Yield a frozen month-end balance for each month where this receipt is relevant."""
+    receipt = source["receiptDate"]
+    events = _movements(source, ends[cutoff]) if source.get("movements") else ()
+    if not events and receipt and source.get("trackingStart"):
+        # With no movements the only date-dependent check in _receipt_status
+        # is reaching the expected move-in day. Never replay the receipt as
+        # another arrival, or substitute a prior balance for the closing one.
+        carried = {}
+        received_month = receipt[:7]
+        for month, day in ends.items():
+            if receipt > day:
+                continue
+            if month == cutoff or month == received_month:
+                yield month, _period_row(place, source, (), day, month == cutoff)
+            else:
+                due = bool(source["expectedDate"] and source["expectedDate"] <= day)
+                if due not in carried:
+                    carried[due] = _period_row(place, source, (), day, False)
+                yield month, carried[due]
+        return
+    for month, day in ends.items():
+        if receipt > day:
+            continue
+        active = [e for e in events if e["date"] <= day] if events else ()
+        if not receipt and not any(e["date"][:7] == month for e in active):
+            continue
+        yield month, _period_row(place, source, active, day, month == cutoff)
+
+
+def monthly_arrivals(sources, selection, calendars):
     output = defaultdict(list)
     totals = defaultdict(dict)
     undated = []
     cutoff = max(calendars)
-    end = calendars[cutoff][-1]
-    filtered = any(filters.values())
+    ends = {month: dates[-1] for month, dates in calendars.items()}
+    eligible = []
     for source in sources:
-        if source["receiptDate"] > end:
-            continue
-        if not source["receiptDate"] and not source.get("movements"):
-            if not filtered or matches(location(source), filters):
-                undated.append(source)
+        if source["receiptDate"] > ends[cutoff]:
             continue
         place = location(source)
-        if not matches(place, filters):
+        if not matches(place, selection):
             continue
-        key = place["facility"], place["species"]
         if not source["receiptDate"]:
-            # Without an actual receipt date the source has no statistical month. Keep
-            # the issue visible once, even when it has no dated purchase or disposition.
+            # Keep undated issues in input order even if movements have dates.
             undated.append(source)
-        events = _movements(source, end)
-        for month, dates in calendars.items():
-            if source["receiptDate"] > dates[-1]:
+            if not source.get("movements"):
                 continue
-            active = [e for e in events if e["date"] <= dates[-1]] if events else ()
-            if not source["receiptDate"] and not any(e["date"][:7] == month for e in active):
-                continue
-            record = _period_row(place, source, active, dates[-1], month == cutoff)
-            if record:
+        eligible.append((source, place))
+
+    # The sort key is independent of month. Sort once before distributing
+    # carried balances, preserving import order on tied dates and identifiers.
+    eligible.sort(key=lambda item: (item[0]["receiptDate"], item[0]["batchNo"], item[0]["sourceId"]))
+    for source, place in eligible:
+        key = place["facility"], place["species"]
+        for month, record in _balances(place, source, ends, cutoff):
+            if record is not None:
                 output[month].append(record)
                 buckets = totals[month]
                 if key not in buckets:
                     buckets[key] = _MonthlyReceipts(month, *key)
                 buckets[key].add(record)
-    for cases in output.values():
-        cases.sort(key=lambda r: (r.source["receiptDate"], r.source["batchNo"], r.source["sourceId"]))
     return output, undated, totals
 
 

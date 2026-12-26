@@ -51,19 +51,34 @@ def _balance(old, raw, delta, issues):
     return next_value
 
 
-def ledger(sheet, room, as_of):
+def sheet_header(sheet, room, *, for_report=True):
+    month = sheet["month"]
+    facility = room.get("facility", "")
+    species = _species(room, strict=for_report and facility == "bioisland")
+    return {
+        "id": sheet.get("id", ""),
+        "month": month,
+        "roomId": sheet.get("roomId", ""),
+        "roomName": room.get("name") or sheet.get("roomName", ""),
+        "facility": facility,
+        "species": species,
+        "iacuc": norm(sheet.get("iacuc", "")),
+        "pi": sheet.get("pi", ""),
+    }
+
+
+def ledger(sheet, room, as_of, header=None):
     """Project daily housing occupancy without changing the source or the close confirmation."""
-    return _ledger(sheet, room, as_of, for_report=True)
+    return _ledger(sheet, header or sheet_header(sheet, room), as_of, for_report=True)
 
 
-def _ledger(sheet, room, as_of, *, for_report):
+def _ledger(sheet, header, as_of, *, for_report):
     month = sheet["month"]
     end = last_date(month)
     field = movement_field(sheet)
     detailed = field == "animalCount"
-    facility = room.get("facility", "")
+    facility, species = header["facility"], header["species"]
     island_report = for_report and facility == "bioisland"
-    species = _species(room, strict=island_report)
     single_housing = island_report and species not in ("", "豚鼠")
     totals = {key: (0 if detailed else None) for key in (*INCOMING.values(), *OUTGOING.values())}
     issues = set()
@@ -164,14 +179,7 @@ def _ledger(sheet, room, as_of, *, for_report):
         issues.add("动物种类待核")
     close = sheet.get("husbandry", {})
     return {
-        "id": sheet.get("id", ""),
-        "month": month,
-        "roomId": sheet.get("roomId", ""),
-        "roomName": room.get("name") or sheet.get("roomName", ""),
-        "facility": facility,
-        "species": species,
-        "iacuc": norm(sheet.get("iacuc", "")),
-        "pi": sheet.get("pi", ""),
+        **header,
         **totals,
         "animals": animals,
         "cages": closing_cages,
@@ -184,7 +192,7 @@ def _ledger(sheet, room, as_of, *, for_report):
 
 
 def review(sheet, room, as_of):
-    result = _ledger(sheet, room, as_of, for_report=False)
+    result = _ledger(sheet, sheet_header(sheet, room, for_report=False), as_of, for_report=False)
     del result["days"]
     end = last_date(sheet["month"])
     result["monthEnd"] = end <= as_of

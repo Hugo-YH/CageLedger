@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useIntakeImagePreviews } from "./useIntakeImagePreviews";
 import { useIntakeRecognition } from "./useIntakeRecognition";
 
 describe("intake recognition images", () => {
@@ -52,6 +53,120 @@ describe("intake recognition images", () => {
     expect(request!.signal.aborted).toBe(true);
     expect(request!.isCurrent()).toBe(false);
     expect(result.current.images).toHaveLength(1);
+  });
+});
+
+describe("large original previews", () => {
+  function largeFile() {
+    return new File([new Uint8Array(1024 ** 2)], "large.png", { type: "image/png" });
+  }
+
+  function objectUrls() {
+    let id = 0;
+    const create = vi.fn(() => `blob:original-${++id}`);
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = revoke;
+      },
+    );
+    return { create, revoke };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("reads large files without Base64 and shares each original URL until its last view exits", async () => {
+    const { create, revoke } = objectUrls();
+    const encoded = vi.spyOn(FileReader.prototype, "readAsDataURL");
+    const file = largeFile();
+    const draft = renderHook(() => useIntakeRecognition(() => {}));
+    await act(() => draft.result.current.addFiles([file]));
+    expect(create).toHaveBeenCalledWith(file);
+    expect(encoded).not.toHaveBeenCalled();
+    const images = draft.result.current.images;
+    const captured = draft.result.current.snapshot();
+    expect(captured[0]).toBe(draft.result.current.snapshot()[0]);
+    expect(Object.isFrozen(captured[0])).toBe(true);
+    expect(captured[0].dataUrl).toBe("blob:original-1");
+    const editor = renderHook(() => useIntakeImagePreviews(images));
+    const review = renderHook(() => useIntakeImagePreviews(captured));
+    act(() => draft.result.current.remove(images[0].key));
+    editor.unmount();
+    expect(revoke).not.toHaveBeenCalled();
+    review.unmount();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:original-1");
+    draft.unmount();
+    expect(revoke).toHaveBeenCalledOnce();
+  });
+
+  it("releases only large previews on reset and unmount and leaves small image URLs intact", async () => {
+    const { revoke } = objectUrls();
+    const { result, unmount } = renderHook(() => useIntakeRecognition(() => {}));
+    const small = new File(["png"], "small.png", { type: "image/png" });
+    await act(() => result.current.addFiles([small, largeFile()]));
+    expect(result.current.snapshot().map((item) => item.dataUrl)).toEqual([
+      "data:image/png;base64,cG5n",
+      "blob:original-1",
+    ]);
+    act(() => result.current.reset());
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:original-1");
+    await act(() => result.current.addFiles([largeFile()]));
+    unmount();
+    expect(revoke).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenLastCalledWith("blob:original-2");
+  });
+
+  it("discards a partial batch when creating a preview fails, keeping the earlier draft", async () => {
+    const { create, revoke } = objectUrls();
+    const { result, unmount } = renderHook(() => useIntakeRecognition(() => {}));
+    await act(() => result.current.addFiles([largeFile()]));
+    const before = result.current.snapshot();
+    create.mockReturnValueOnce("blob:partial").mockImplementationOnce(() => {
+      throw new Error("object URL unavailable");
+    });
+    await act(() => result.current.addFiles([largeFile(), largeFile()]));
+    expect(result.current.error).toContain("读取失败");
+    expect(result.current.reading).toBe(false);
+    expect(result.current.snapshot()).toEqual(before);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:partial");
+    unmount();
+    expect(revoke).toHaveBeenLastCalledWith("blob:original-1");
+  });
+
+  it("doesn't allocate URLs for a stale read or a batch with a failed read", async () => {
+    const { create } = objectUrls();
+    const readers: FileReader[] = [];
+    vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(function (this: FileReader) {
+      readers.push(this);
+    });
+    const { result } = renderHook(() => useIntakeRecognition(() => {}));
+    const file = largeFile();
+    function finish(reader: FileReader) {
+      Object.defineProperty(reader, "result", { value: new ArrayBuffer(file.size) });
+      reader.dispatchEvent(new ProgressEvent("load"));
+    }
+    await act(async () => {
+      const stale = result.current.addFiles([file]);
+      result.current.reset();
+      finish(readers[0]);
+      await stale;
+    });
+    expect(result.current.error).toBe("");
+    await act(async () => {
+      const invalid = result.current.addFiles([file, largeFile()]);
+      finish(readers[1]);
+      readers[2].dispatchEvent(new ProgressEvent("error"));
+      await invalid;
+    });
+    expect(result.current.error).toContain("读取失败");
+    expect(result.current.reading).toBe(false);
+    expect(result.current.images).toHaveLength(0);
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

@@ -12,9 +12,10 @@ from server_app.shared.concurrency import require_exact_version
 
 from . import page_cache
 from . import repository as repo
-from .arrivals import arrivals, digest, today
+from .arrivals import arrivals, today
 from .ledger import last_date, ledger
 from .projection import ReportVersion
+from .report_daily import criteria, location, matches
 from .reports import build_report
 
 
@@ -46,36 +47,63 @@ def snapshot(conn, body, export=False):
     with _stage("sheets"):
         sheet_key, payloads = page_cache.sheet_inputs(repo.sheet_payloads(conn, start, end[:7]))
     return page_cache.page(
-        fingerprint, sheet_key, payloads, as_of, body, sources, partial(compute, map(json.loads, payloads))
+        fingerprint,
+        sheet_key,
+        payloads,
+        as_of,
+        body,
+        sources,
+        partial(compute, map(json.loads, payloads), payloads, sheet_key),
     )
 
 
-def _report(fingerprint, as_of, body, export, sources, sheets):
-    period, end = fingerprint.period, fingerprint.end
-    rooms, filters = fingerprint.rooms, fingerprint.filters
+def _sheet_rows(fingerprint, sheets, payloads, sheet_key):
+    """Retain every sheet position and version, but only expand balances needed by the selection."""
+    rooms, end = fingerprint.rooms, fingerprint.end
+    selection = criteria(fingerprint.filters) if sheet_key else ()
+    rows, versions = [], []
+    identities = Counter()
+    for pos, (sheet, header, version) in enumerate(page_cache.indexed_sheets(sheets, rooms, sheet_key)):
+        versions.append(version)
+        if selection and not matches(location(header), selection):
+            row = header
+        else:
+            if sheet is None:
+                sheet = json.loads(payloads[pos])
+            row = ledger(sheet, rooms.get(sheet.get("roomId"), {}), end, header)
+        identities[row["month"], row["roomId"], row["iacuc"]] += 1
+        rows.append(row)
+
+    prior = {}
+    for pos, row in enumerate(rows):
+        key = (row["roomId"], row["iacuc"])
+        if identities[row["month"], *key] > 1:
+            if "days" in row:
+                row["issues"].append("同房间同伦理有多张表，请核对")
+            continue
+        previous = prior.get(key)
+        prior[key] = pos
+        if previous is None or not row["roomId"] or row.get("opening") is None:
+            continue
+        before = rows[previous]
+        month = (date.fromisoformat(row["month"] + "-01") - timedelta(days=1)).isoformat()[:7]
+        if before["month"] != month:
+            continue
+        # A new PI can match even when the previous month's confirmed sheet did not.
+        if "days" not in before:
+            sheet = json.loads(payloads[previous])
+            before = ledger(sheet, rooms.get(sheet.get("roomId"), {}), end)
+        if before["confirmed"] and before["animals"] is not None and before["animals"] != row["opening"]:
+            row["issues"].append("期初只数与上月确认结余不一致")
+    return rows, versions
+
+
+def _report(fingerprint, as_of, body, export, sources, sheets, payloads=None, sheet_key=None):
+    period, filters = fingerprint.period, fingerprint.filters
     with _stage("batches"):
         sources = list(sources)
-    rows = []
-    versions = []
-    identities = Counter()
     with _stage("sheets"):
-        for sheet in sheets:
-            versions.append(digest(sheet))
-            row = ledger(sheet, rooms.get(sheet.get("roomId"), {}), end)
-            identities[row["month"], row["roomId"], row["iacuc"]] += 1
-            rows.append(row)
-        prior = {}
-        for row in rows:
-            if identities[row["month"], row["roomId"], row["iacuc"]] > 1:
-                row["issues"].append("同房间同伦理有多张表，请核对")
-                continue
-            key = (row["roomId"], row["iacuc"])
-            before = prior.get(key)
-            prior[key] = row
-            if before and row["roomId"] and before["confirmed"] and before["animals"] is not None:
-                previous = (date.fromisoformat(row["month"] + "-01") - timedelta(days=1)).isoformat()[:7]
-                if before["month"] == previous and row["opening"] is not None and before["animals"] != row["opening"]:
-                    row["issues"].append("期初只数与上月确认结余不一致")
+        rows, versions = _sheet_rows(fingerprint, sheets, payloads, sheet_key)
     with _stage("version"):
         version = fingerprint.finish(sources, versions)
     if export:

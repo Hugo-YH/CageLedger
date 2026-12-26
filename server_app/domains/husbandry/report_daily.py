@@ -58,12 +58,21 @@ def location(row):
     }
 
 
-def matches(row, filters):
+def criteria(filters):
+    """Normalize once. A note without an IACUC number leaves the filter unset."""
+    selection = []
     for key in ("facility", "roomId", "species", "iacuc", "pi"):
         value = filters.get(key)
         if key == "iacuc" and value:
             value = normalize_iacuc_number(value).upper()
-        if value and value != row[key]:
+        if value:
+            selection.append((key, value))
+    return tuple(selection)
+
+
+def matches(row, criteria):
+    for key, value in criteria:
+        if value != row[key]:
             return False
     return True
 
@@ -154,25 +163,24 @@ def _entry(blocks, index):
 class DailyRows(Sequence):
     """Slice by date and project without building a year of expanded dictionaries."""
 
-    def __init__(self, by_month, calendars, *, weekly=False):
-        self.weekly = weekly
-        self.blocks = []
-        self.count = 0
+    @staticmethod
+    def group_months(by_month, calendars):
+        """Both the daily and the Friday views use the same sorted projects and dates."""
+        blocks = []
         for month, dates in calendars.items():
             groups = defaultdict(list)
             for sheet in by_month.get(month, ()):
                 p = sheet.place
                 groups[(p["facility"], p["roomId"] or p["roomName"], p["iacuc"])].append(sheet)
-            if not groups:
-                continue
-            entries = []
-            for i, day in enumerate(dates):
-                label = date_type(day)
-                if not weekly or label:
-                    entries.append((i, day, label))
-            buckets = [_group(groups[key]) for key in sorted(groups)]
-            self.blocks.append((entries, buckets))
-            self.count += len(entries) * len(buckets)
+            if groups:
+                entries = [(i, day, date_type(day)) for i, day in enumerate(dates)]
+                blocks.append((entries, [_group(groups[key]) for key in sorted(groups)]))
+        return blocks
+
+    def __init__(self, blocks, *, weekly=False):
+        self.weekly = weekly
+        self.blocks = [([entry for entry in days if entry[2]], groups) for days, groups in blocks] if weekly else blocks
+        self.count = sum(len(days) * len(groups) for days, groups in self.blocks)
 
     def __len__(self):
         return self.count

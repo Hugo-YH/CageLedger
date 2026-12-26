@@ -8,6 +8,7 @@ import type {
   IntakeRecognitionSource,
 } from "../../../api/contracts";
 import { HelpPopover } from "../../../components/ui";
+import { useIntakeImagePreviews } from "../hooks/useIntakeImagePreviews";
 import { IntakeRecognitionReview } from "./IntakeRecognitionReview";
 
 type LocalImage = IntakeRecognitionImageInput & { key: string };
@@ -201,6 +202,7 @@ export function IntakeRecognitionImages({
   onRemove: (key: string) => void;
   pickerRef?: RefObject<HTMLInputElement | null>;
 }) {
+  useIntakeImagePreviews(images);
   return (
     <div className="intake-recognition-images">
       <input

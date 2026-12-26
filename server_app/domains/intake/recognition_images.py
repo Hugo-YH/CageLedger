@@ -84,6 +84,11 @@ def validate_image(name, content, mime=None):
                     raise ValueError("预约识别仅支持静态图片")
                 image.verify()
             with Image.open(BytesIO(content), formats=list(FORMATS)) as image:
+                # JPEG reads its compressed stream from byte zero. A single,
+                # bounded BytesIO read can return the original bytes directly
+                # instead of repeatedly copying blocks and partial scan data.
+                if image.format == "JPEG":
+                    image.decodermaxblock = max(image.decodermaxblock, len(content))
                 image.load()
     except (
         UnidentifiedImageError,

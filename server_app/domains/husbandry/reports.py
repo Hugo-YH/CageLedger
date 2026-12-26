@@ -5,7 +5,17 @@ from datetime import date, timedelta
 from functools import partial
 
 from .report_arrivals import ArrivalRows, IssueRows, monthly_arrivals, receipt_totals
-from .report_daily import FACILITIES, DailyRows, Sheet, calendar_days, known_sum, location, matches, operations
+from .report_daily import (
+    FACILITIES,
+    DailyRows,
+    Sheet,
+    calendar_days,
+    criteria,
+    known_sum,
+    location,
+    matches,
+    operations,
+)
 from .report_sections import CHANGES, sections
 from .visualization import chart_data
 
@@ -205,6 +215,7 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
     """Each input may be a one-pass iterator. Only the overview includes the comparison month."""
     calendars = _calendars(period, today)
     selected = {month: days for month, days in calendars.items() if month.startswith(period)}
+    selection = criteria(filters)
     by_month = defaultdict(list)
     facilities = set()
     for row in rows:
@@ -212,18 +223,17 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
         if month not in calendars:
             continue
         place = location(row)
-        if matches(place, filters):
+        if matches(place, selection):
             by_month[month].append(Sheet(row, place, calendars[month]))
             facilities.add(place["facility"])
     for group in by_month.values():
         group.sort(
             key=lambda s: (s.place["facility"], s.place["roomName"], s.place["roomId"], s.place["iacuc"], s.row["id"])
         )
-    intake, undated, totals = monthly_arrivals(arrivals, filters, calendars)
+    intake, undated, totals = monthly_arrivals(arrivals, selection, calendars)
     facilities.update(facility for groups in totals.values() for facility, _ in groups)
     scopes = [filters["facility"]] if filters.get("facility") else ["all", *sorted(facilities)]
     active_sheets = [s for month in selected for s in by_month[month]]
-    active_records = [r for month in selected for r in intake[month]]
     overview, rooms, species = [], [], []
     periods = [(m, by_month[m], {m: days}) for m, days in calendars.items()]
     if len(period) == 4:
@@ -241,6 +251,7 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
             species.extend(per_species)
     closing = [r for r in intake[max(selected)] if r.source["receiptDate"]]
     projects, issues = _details(active_sheets)
+    blocks = DailyRows.group_months(by_month, selected)
     return {
         "period": period,
         "asOf": selected[max(selected)][-1],
@@ -250,10 +261,10 @@ def build_report(period, rows, arrivals, today, filters, *, include_charts=False
             overview,
             rooms,
             species,
-            DailyRows(by_month, selected, weekly=True),
-            DailyRows(by_month, selected),
+            DailyRows(blocks, weekly=True),
+            DailyRows(blocks),
             projects,
-            ArrivalRows(active_records),
-            IssueRows(issues, closing, undated),
+            ArrivalRows((month, intake[month]) for month in selected),
+            IssueRows(issues, closing, undated, max(selected)),
         ),
     }

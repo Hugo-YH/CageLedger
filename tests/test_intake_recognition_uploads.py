@@ -5,6 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
+from random import Random
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -27,6 +28,13 @@ def original(name="预约.png", color="red"):
 
 def reference(item):
     return {"uploadId": item["uploadId"]}
+
+
+def large_jpeg():
+    out = BytesIO()
+    pixels = Random(107).randbytes(1024 * 1024 * 3)
+    Image.frombytes("RGB", (1024, 1024), pixels).save(out, format="JPEG", quality=95)
+    return out.getvalue()
 
 
 class RecognitionUploadTests(unittest.TestCase):
@@ -142,6 +150,49 @@ class RecognitionUploadTests(unittest.TestCase):
             store.add("B", [first])
         with self.assertRaises(ValueError):
             self.store.add("A", [first, ("bad.png", bytearray(first[1]))])
+
+    def test_large_original_finishes_hash_and_decode_before_storage_and_keeps_request_timings(self):
+        body = large_jpeg()
+        self.assertGreater(len(body), 1024**2)
+        hashing, decoded = Event(), Event()
+        digest = hashlib.sha256
+        validate = uploads.validate_image
+
+        def delayed_hash(data):
+            hashing.set()
+            self.assertTrue(decoded.wait(5))
+            self.assertIsNone(self.store.directory)
+            return digest(data)
+
+        def full_decode(name, content):
+            self.assertTrue(hashing.wait(5))
+            image = validate(name, content)
+            decoded.set()
+            return image
+
+        with (
+            request_stages(),
+            patch.object(uploads.hashlib, "sha256", delayed_hash),
+            patch.object(uploads, "validate_image", full_decode),
+        ):
+            receipt = self.store.add("A", [("../large.png", body)])[0]
+            stages = request_timings()["stageMs"]
+        self.assertIn("intake_upload.hash", stages)
+        self.assertIn("intake_upload.validate", stages)
+        self.assertEqual(receipt["mime"], "image/jpeg")
+        self.assertEqual(receipt["name"], "large.png")
+        self.assertEqual(receipt["sha256"], digest(body).hexdigest())
+        self.assertEqual(self.store.resolve("A", [reference(receipt)])[0].body, body)
+
+    def test_large_single_image_rejects_truncated_scan_or_checksum_failure_without_staging(self):
+        body = large_jpeg()
+        with self.assertRaisesRegex(ValueError, "损坏"):
+            self.store.add("A", [("bad.jpg", body[:-2])])
+        with patch.object(uploads.hashlib, "sha256", side_effect=OSError("digest failed")), self.assertRaises(OSError):
+            self.store.add("A", [("bad.jpg", body)])
+        self.assertIsNone(self.store.directory)
+        self.assertFalse(self.store.records)
+        self.assertFalse(self.store._pending)
 
     def test_slow_original_read_does_not_block_other_accounts_or_allow_reclamation(self):
         store = RecognitionUploads(max_files=3, ttl=30, clock=lambda: self.now)

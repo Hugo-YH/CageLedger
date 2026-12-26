@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 import { expect, openIntakeEntry, openNavigationEntry } from "./fixtures";
 import { loginIntakeAccount, openIntakeAccountEntry, test } from "./intake-account-fixtures";
@@ -20,8 +22,20 @@ async function login(page: Page) {
   await openIntakeEntry(page);
 }
 
-async function addImage(page: Page) {
-  await page.getByLabel("预约图片文件", { exact: true }).setInputFiles(image);
+function largeOriginal() {
+  return execFileSync(
+    process.execPath,
+    [
+      "scripts/run_python.mjs",
+      "-c",
+      "import sys; from PIL import Image; Image.new('RGB', (640, 640), 'green').save(sys.stdout.buffer, 'PNG', compress_level=0)",
+    ],
+    { maxBuffer: 2 * 1024 ** 2 },
+  );
+}
+
+async function addImage(page: Page, buffer: Buffer = png) {
+  await page.getByLabel("预约图片文件", { exact: true }).setInputFiles({ ...image, buffer });
   await expect(page.getByRole("button", { name: "移除图片 预约.png" })).toBeVisible();
 }
 
@@ -346,12 +360,20 @@ for (const action of ["save", "print"] as const) {
       await page.route("**/api/intake/ai-parse", (route) =>
         finish(route, { item: aiItem(batchNo, "Z2026001"), recognition: evidence }),
       );
-      await addImage(page);
       let uploadRequests = 0;
       page.on("request", (request) => {
         if (request.method() === "POST" && new URL(request.url()).pathname === "/api/intake/recognition-uploads")
           uploadRequests += 1;
       });
+      const original = action === "save" ? largeOriginal() : png;
+      await addImage(page, original);
+      const thumbnail = page.getByAltText(image.name, { exact: true });
+      if (action === "save") {
+        await expect(thumbnail).toHaveAttribute("src", /^blob:/);
+        await expect(thumbnail).toHaveJSProperty("naturalWidth", 640);
+      }
+      expect(uploadRequests).toBe(0);
+      const uploaded = page.waitForResponse("**/api/intake/recognition-uploads");
       const recognitionPreview = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -359,8 +381,24 @@ for (const action of ["save", "print"] as const) {
       );
       await page.getByRole("button", { name: "AI识别" }).click();
       expect((await recognitionPreview).ok()).toBe(true);
+      expect(await (await uploaded).json()).toMatchObject({
+        items: [{ size: original.length, sha256: createHash("sha256").update(original).digest("hex") }],
+      });
       const review = page.getByRole("dialog", { name: "核对已有预约", exact: true });
       await expect(review).toBeVisible();
+      if (action === "save") {
+        await review.getByText("本次原文与图片", { exact: true }).click();
+        const incoming = review.getByAltText("本次图片：预约.png", { exact: true });
+        await expect(incoming).toHaveJSProperty("naturalWidth", 640);
+        await review
+          .locator(".ant-image")
+          .filter({ has: page.getByAltText("本次图片：预约.png") })
+          .click();
+        const enlarged = page.locator(".ant-image-preview-img");
+        await expect(enlarged).toHaveJSProperty("naturalWidth", 640);
+        await page.keyboard.press("Escape");
+        await expect(enlarged).toBeHidden();
+      }
       await review.getByRole("button", { name: "返回本次录入", exact: true }).click();
       await expect(review).toBeHidden();
       await expect(page.getByLabel("饲养需求批次编号", { exact: true })).toHaveValue(batchNo);

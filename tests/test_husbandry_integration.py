@@ -293,6 +293,45 @@ class HusbandryIntegrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "分表和页码"):
                     self.read_snapshot(period=period, **invalid)
 
+    def test_filtered_year_skips_unrelated_balances_but_keeps_prior_checks_options_and_versions(self):
+        invalidate_data_cache_prefixes("husbandry_page::")
+        self.addCleanup(invalidate_data_cache_prefixes, "husbandry_page::")
+        prior = draft("prior", month="2026-12", pi="原负责人", opening=8, cages=2, updatedAt="v")
+        prior["rows"][0]["date"] = "2026-12-01"
+        prior["husbandry"] = {"status": "confirmed", "at": "v"}
+        chosen = draft("selected", pi="现负责人", opening=7, cages=2, updatedAt="v")
+        other = draft("excluded", pi="其他负责人", iacuc="A-0", updatedAt="v")
+        with self.conn:
+            for sheet in (prior, other, chosen):
+                insert_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+        params = dict(period="2027", pi="现负责人", section="projects")
+        expected = service.snapshot(self.conn, params)
+        with patch.object(service, "ledger", wraps=service.ledger) as expand:
+            result = self.read_snapshot(**params)
+        self.assertCountEqual([call.args[0]["id"] for call in expand.call_args_list], ["selected", "prior"])
+        self.assertEqual(result, expected)
+        [row] = section(result, "projects")["rows"]
+        self.assertIn("期初只数与上月确认结余不一致", row["status"])
+        self.assertIn("其他负责人", {item["value"] for item in result["options"]["pi"]})
+        daily = {**params, "section": "daily"}
+        self.assertEqual(self.read_snapshot(**daily), service.snapshot(self.conn, daily))
+        another = {**params, "pi": "其他负责人"}
+        with patch.object(page_cache, "sheet_header", side_effect=AssertionError("rebuilt identical index")):
+            self.assertEqual(self.read_snapshot(**another), service.snapshot(self.conn, another))
+        with self.conn:
+            self.conn.execute(
+                "UPDATE quantity_sheets SET payload=json_set(payload,'$.rows[0].cageCount',4) WHERE id='excluded'"
+            )
+        changed = self.read_snapshot(**params)
+        self.assertNotEqual(changed["version"], result["version"])
+        self.assertEqual(changed, service.snapshot(self.conn, params))
+        with self.conn:
+            duplicate = draft("duplicate", pi="原负责人", updatedAt="v")
+            insert_quantity_sheet(self.conn, duplicate, quantity_sheet_db_values(duplicate))
+        compared = self.read_snapshot(**params)
+        self.assertEqual(compared, service.snapshot(self.conn, params))
+        self.assertIn("同房间同伦理有多张表", section(compared, "projects")["rows"][0]["status"])
+
     def test_concurrent_pages_share_one_calculation_but_each_reads_its_own_snapshot(self):
         invalidate_data_cache_prefixes("husbandry_page::")
         self.addCleanup(invalidate_data_cache_prefixes, "husbandry_page::")

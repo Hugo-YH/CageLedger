@@ -1,11 +1,14 @@
 """Bounded, account-owned original uploads; receipts live only for this server process."""
 
+import hashlib
 import re
 import tempfile
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,7 +16,19 @@ from uuid import uuid4
 
 from server_app.runtime_logging import log_stage
 
-from .recognition_images import MAX_IMAGES, MAX_TOTAL_BYTES, RecognitionImage, decode_images, image_name, validate_image
+from .recognition_images import (
+    MAX_IMAGE_BYTES,
+    MAX_IMAGES,
+    MAX_TOTAL_BYTES,
+    RecognitionImage,
+    decode_images,
+    image_name,
+    validate_image,
+)
+
+# The route admits at most two uploads. A single lazy helper overlaps
+# hashing with JPEG/PNG/WebP decoding without adding extra decoder threads.
+_CHECKSUMS = ThreadPoolExecutor(max_workers=1, thread_name_prefix="intake-hash")
 
 
 class UploadExpired(ValueError):
@@ -53,6 +68,28 @@ def _validate_files(files):
         else:
             images.append((image_name(name), previous))
     return images
+
+
+def _checksum(body):
+    with _upload_stage("hash"):
+        return hashlib.sha256(body).hexdigest()
+
+
+def _prepare_upload(files):
+    if len(files) == 1:
+        name, body = files[0]
+        if type(body) is bytes and 1024**2 <= len(body) <= MAX_IMAGE_BYTES:
+            # Keep timing associated with this request. Always finish both
+            # checks before reserving quota, even if validation fails.
+            digest = _CHECKSUMS.submit(copy_context().run, _checksum, body)
+            try:
+                with _upload_stage("validate"):
+                    image = validate_image(name, body)
+            finally:
+                checksum = digest.result()
+            return [(image.name, image)], [checksum]
+    with _upload_stage("validate"):
+        return _validate_files(files), None
 
 
 class RecognitionUploads:
@@ -115,16 +152,16 @@ class RecognitionUploads:
         size = sum(len(body) for _, body in files)
         if size > MAX_TOTAL_BYTES:
             raise ValueError("预约图片合计不能超过 15 MiB")
-        with _upload_stage("validate"):
-            images = _validate_files(files)
+        images, hashes = _prepare_upload(files)
         token, staged, result = object(), {}, []
         with self._locked(), _upload_stage("reserve"):
             directory = self._reserve(token, owner, len(images), size)
         # Pending originals consume their full quota but never become visible
         # until the whole batch is closed. Other requests can resolve meanwhile.
         try:
-            with _upload_stage("hash"):
-                hashes = [image.sha256 for _, image in images]
+            if hashes is None:
+                with _upload_stage("hash"):
+                    hashes = [image.sha256 for _, image in images]
             with _upload_stage("store"):
                 for (name, image), checksum in zip(images, hashes, strict=True):
                     identity = uuid4().hex
