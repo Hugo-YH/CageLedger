@@ -58,7 +58,7 @@ class GenericContinuityTests(unittest.TestCase):
 
     def test_spoken_date_changes_repeat_the_receipt_measure_and_preserve_supplier(self):
         dates = ("2026-08-24", "2026-08-25", "2026-08-24")
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn, conn:
             for n, (day, cages, supplier) in enumerate(zip(dates, (8, 11, 40), ("甲", "甲", "乙"), strict=True)):
                 payload = json.dumps({"receipts": [{"id": str(n), "actualReceiptDate": day, "cardCount": cages}]})
                 conn.execute(

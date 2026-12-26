@@ -10,6 +10,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 from server_app.domains.workflow.application import save_billing_statement_workflow, update_workflow_status
@@ -239,7 +240,7 @@ class ApiContractTests(unittest.TestCase):
             opener=opener,
         )
         database = Path(self.temp_dir.name) / "cageledger.sqlite"
-        with sqlite3.connect(database) as conn:
+        with closing(sqlite3.connect(database)) as conn:
             before = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
         status, result, _ = request_json(
             self.base_url,
@@ -257,7 +258,7 @@ class ApiContractTests(unittest.TestCase):
                 request_json(self.base_url, path, method="POST", body=body, opener=opener)
             with error.exception as response:
                 self.assertEqual(response.code, 400)
-        with sqlite3.connect(database) as conn:
+        with closing(sqlite3.connect(database)) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before)
 
     def test_authenticated_list_shapes(self):

@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -150,7 +151,7 @@ class ReceptionTests(unittest.TestCase):
             self.assertEqual(current["updatedAt"], "2026-11-02")
             self.assertEqual(encode.call_count, 1)
             self.conn.rollback()
-        with sqlite3.connect(":memory:") as other:
+        with closing(sqlite3.connect(":memory:")) as other, other:
             other.row_factory = sqlite3.Row
             initialize_schema(other)
             other.execute(

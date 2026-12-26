@@ -25,7 +25,10 @@ const upstream = createHttpServer(async (request, response) => {
 try {
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "package.json"), '{"private":true,"type":"module"}');
-  await writeFile(join(root, "vite.config.ts"), await readFile(join(project, "vite.config.ts")));
+  await mkdir(join(root, "scripts"));
+  for (const file of ["vite.config.ts", "scripts/desktopProfilePlugin.ts"]) {
+    await writeFile(join(root, file), await readFile(join(project, file)));
+  }
   await symlink(await realpath(join(project, "node_modules")), join(root, "node_modules"), "dir");
   const protectedFiles = [
     "data/database/synthetic boundary.sqlite",

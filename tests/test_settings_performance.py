@@ -5,6 +5,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -398,7 +399,7 @@ class PasswordLockTests(unittest.TestCase):
 class ArchiveProjectionTests(unittest.TestCase):
     def test_cached_views_follow_content_and_never_reuse_mutated_responses_or_evidence(self):
         for summary in ("first", "another database"):
-            with sqlite3.connect(":memory:") as conn:
+            with closing(sqlite3.connect(":memory:")) as conn, conn:
                 conn.row_factory = sqlite3.Row
                 ensure_schema(conn)
                 value = report("same-scan", count=30)
@@ -452,7 +453,7 @@ class ArchiveProjectionTests(unittest.TestCase):
 
 class ResearcherImportScopeTests(unittest.TestCase):
     def test_scoped_plan_keeps_full_plan_token_and_reads_batches_of_normalized_accounts(self):
-        with sqlite3.connect(":memory:") as conn:
+        with closing(sqlite3.connect(":memory:")) as conn, conn:
             conn.row_factory = sqlite3.Row
             initialize_people(conn)
             rows = []

@@ -145,6 +145,15 @@ class FeedbackApiIntegrationTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail("mock feedback synchronization did not reach expected state")
 
+    def request_refresh(self, feedback_id):
+        # Age the synthetic row, then let the HTTP service enqueue and wake its own worker.
+        with closing(sqlite3.connect(Path(self.temp_dir.name) / "feedback.sqlite")) as conn, conn:
+            changed = conn.execute(
+                "UPDATE feedback SET last_synced_at=? WHERE id=?", ("2000-01-01T00:00:00+00:00", feedback_id)
+            )
+            self.assertEqual(changed.rowcount, 1)
+        self.assertEqual(self.request(f"/api/feedback/{feedback_id}/sync", "POST"), {"queued": True})
+
     def test_real_routes_permissions_upload_worker_and_remote_projection(self):
         with self.assertRaises(urllib.error.HTTPError) as denied:
             request_json(self.base_url, "/api/feedback")
@@ -225,16 +234,14 @@ class FeedbackApiIntegrationTests(unittest.TestCase):
         self.request("/api/auth/logout", "POST", {})
         self.request("/api/auth/login", "POST", {"username": "admin", "password": "admin123"})
         # Reconcile remote status changes through the durable refresh queue.
-        import sqlite3
-
         from server_app.domains.feedback import repository
 
-        with closing(sqlite3.connect(Path(self.temp_dir.name) / "feedback.sqlite")) as conn, conn:
+        with closing(sqlite3.connect(Path(self.temp_dir.name) / "feedback.sqlite")) as conn:
             conn.row_factory = sqlite3.Row
             stored = repository.get(conn, item["id"])
             self.assertEqual(stored["repository"], self.repository)
             self.assertEqual(stored["issue_url"], self.repository + "/issues/1")
-            repository.enqueue(conn, item["id"], "refresh")
+        self.request_refresh(item["id"])
         final = self.poll(item["id"], lambda value: value["item"]["status"] == "resolved")
         self.assertEqual(final["item"]["fixVersion"], "1.6.0")
         issue_url = self.repository_url + "/issues/1"
@@ -247,9 +254,7 @@ class FeedbackApiIntegrationTests(unittest.TestCase):
 
         # Deletion in the mock Gitea removes every public API surface, including old attachment URLs.
         self.fake.issues.clear()
-        with closing(sqlite3.connect(Path(self.temp_dir.name) / "feedback.sqlite")) as conn, conn:
-            conn.row_factory = sqlite3.Row
-            repository.enqueue(conn, item["id"], "refresh")
+        self.request_refresh(item["id"])
         deadline = time.monotonic() + 10
         while True:
             try:

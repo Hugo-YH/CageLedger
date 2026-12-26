@@ -60,7 +60,7 @@ class AssistantFeedingFeeTests(unittest.TestCase):
         )
 
     def frozen(self, month, pi="张三", *, complete=True, damaged=False):
-        statement = {"id": f"statement-{month}", "totalAmount": 12.34, "workflowId": f"workflow-{month}"}
+        statement = {"id": f"version-{month}", "totalAmount": 12.34, "workflowId": f"workflow-{month}"}
         self.conn.execute(
             """INSERT INTO billing_workflows
                 (id,business_key,iacuc,month,source_type,workflow_status,current_version_id,payload)
@@ -265,7 +265,7 @@ class AssistantFeedingFeeTests(unittest.TestCase):
         self.assertEqual([row["month"] for row in rows], ["2026-09", "2026-10", "2026-11"])
         self.assertEqual(september["status"], "ready")
         self.assertEqual(september["source"], "frozen")
-        self.assertEqual(september["statementId"], "statement-2026-09")
+        self.assertEqual(september["statementId"], "version-2026-09")
         self.assertEqual(september["workflowId"], "workflow-2026-09")
         self.assertEqual(
             [september[field] for field in ("grossAmount", "supportAmount", "payableAmount")], [1467, 233, 1234]
@@ -330,6 +330,21 @@ class AssistantFeedingFeeTests(unittest.TestCase):
             totals["rows"], [{"pi": "张三", "grossTotal": 44.01, "supportTotal": 6.99, "payableTotal": 37.02}]
         )
         self.assertIn("¥44.01", answer["answer"])
+
+    def test_mismatched_statement_identity_never_falls_back_to_a_live_sheet(self):
+        self.frozen("2026-09")
+        self.sheet("live", "2026-09", initialCageCount=999)
+        self.conn.execute(
+            """UPDATE billing_statement_versions
+               SET payload=json_set(payload,'$.statement.id','other-version')
+               WHERE id='version-2026-09'"""
+        )
+        [row] = feeding_fee_rows(
+            self.conn, [condition("month", "eq", "2026-09"), condition("pi", "eq", "张三")], Mock()
+        )
+        self.assertEqual((row["source"], row["status"]), ("frozen", "error"))
+        self.assertIsNone(row["payableAmount"])
+        self.assertIsNone(row["statementId"])
 
     def test_corrupted_or_incomplete_snapshots_preserve_their_own_status(self):
         self.frozen("2026-09", complete=False)

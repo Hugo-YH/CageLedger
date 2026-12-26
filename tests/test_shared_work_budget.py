@@ -4,7 +4,7 @@ import threading
 import types
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -80,7 +80,7 @@ class SharedWorkBudgetTests(unittest.TestCase):
                         renderer.command_line_render("synthetic markup")
                 run.assert_not_called()
                 self.assertTrue(persistent.snapshot()["active"])
-                with sqlite3.connect(":memory:") as conn:
+                with closing(sqlite3.connect(":memory:")) as conn:
                     self.assertEqual(conn.execute("SELECT 1").fetchone()[0], 1)
             finally:
                 release.set()

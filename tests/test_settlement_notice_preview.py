@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache
+from server_app.persistence.billing_schema import initialize_billing_schema
 from server_app.shared.concurrency import StaleWriteError
 from server_app.web import workflow_actions
 from tests import test_post_commit_cache_invalidation as http_fixture
@@ -17,6 +18,8 @@ class SettlementNoticePreviewTests(unittest.TestCase):
             with self.subTest(persist=persist, initiate=initiate):
                 conn = sqlite3.connect(":memory:")
                 self.addCleanup(conn.close)
+                conn.row_factory = sqlite3.Row
+                initialize_billing_schema(conn)
                 self.addCleanup(invalidate_data_cache)
                 handler = http_fixture.Handler()
                 body = {
@@ -71,6 +74,7 @@ class SettlementNoticePreviewTests(unittest.TestCase):
                 else:
                     self.assertEqual(response["statement"], statement)
                     self.assertEqual(response["lines"], [{"amount": 123.45}])
+                    self.assertEqual(response["quantitySheetAttachments"], [])
                     workflow.assert_called_once()
                     reimbursement.assert_called_once()
 

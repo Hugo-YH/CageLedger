@@ -3,6 +3,7 @@ import hashlib
 import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from random import Random
@@ -371,7 +372,7 @@ class ReferencedImagePersistenceTests(unittest.TestCase):
         probes = []
 
         def write_without_lock(fd):
-            with sqlite3.connect(self.path, timeout=0) as competing:
+            with closing(sqlite3.connect(self.path, timeout=0)) as competing:
                 competing.execute("BEGIN IMMEDIATE")
                 competing.rollback()
                 probes.append(True)
