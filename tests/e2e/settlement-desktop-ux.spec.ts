@@ -45,6 +45,12 @@ async function mockCandidates(page: Page, count = 12) {
   return { items, lastQuery: () => lastQuery };
 }
 
+async function startSettlement(page: Page) {
+  await openAuthenticatedAuditPage(page, { initialView: "billing-settlement", realAnnouncements: true });
+  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
+}
+
 async function openSettlement(page: Page) {
   await openNavigationEntry(page, "结算管理", "结算列表");
   await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
@@ -56,8 +62,7 @@ test(
   async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const data = await mockCandidates(page);
-    await openAuthenticatedAuditPage(page, { initialView: "billing-settlement" });
-    await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
+    await startSettlement(page);
     const panel = page.getByRole("region", { name: "结算管理列表", exact: true });
     await page.getByRole("button", { name: /^列设置/ }).press("Enter");
     const compact = page.getByRole("radio", { name: "紧凑", exact: true });
@@ -83,6 +88,7 @@ test(
     const checkbox = page.getByRole("checkbox", { name: "选择 合成结算负责人 06 2026-09 结算项", exact: true });
     await checkbox.check();
     await page.getByRole("menuitem", { name: /总览/ }).click();
+    await expect(panel).toBeHidden();
     await openSettlement(page);
     await expect(checkbox).not.toBeChecked();
     await expect(page.locator(".ant-pagination-item-active")).toHaveText("2");
@@ -98,6 +104,7 @@ test(
     await filter.getByRole("button", { name: "完成", exact: true }).press("Enter");
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：合成结算负责人 12");
     await page.getByRole("menuitem", { name: /总览/ }).click();
+    await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
     await openSettlement(page);
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：合成结算负责人 12");
     await expect(page.locator(".ant-pagination-item-active")).toHaveText("1");
@@ -121,8 +128,7 @@ test(
       }
       return route.fulfill({ json: { statement: { pi: body.pi, month: "2026-09", totalAmount: 1234.56 }, lines: [] } });
     });
-    await openAuthenticatedAuditPage(page, { initialView: "billing-settlement" });
-    await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
+    await startSettlement(page);
     const first = page.getByRole("checkbox", { name: `选择 ${data.items[0].pi} 2026-09 结算项`, exact: true });
     const second = page.getByRole("checkbox", { name: `选择 ${data.items[1].pi} 2026-09 结算项`, exact: true });
     await first.check();

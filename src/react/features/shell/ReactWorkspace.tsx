@@ -534,9 +534,13 @@ const ActiveWorkspaceView = memo(function ActiveWorkspaceView({
   assistantTarget?: AssistantTarget;
   onRoomChange: (room?: AssistantRoom) => void;
 }) {
+  // A suspended destination hides the previous page without unmounting it.
+  // End the settlement selection lifetime on navigation, even for a quick return.
+  // List preferences live above this boundary in WorkspaceMemoryProvider.
+  const settlementKey = view === "billing-settlement" || view === "technical-service-settlement" ? view : undefined;
   return (
     <WorkspaceErrorBoundary resetKey={view}>
-      <Suspense fallback={<WorkspaceLoading view={view} />}>
+      <Suspense key={settlementKey} fallback={<WorkspaceLoading view={view} />}>
         {renderActiveView(view, user, navigate, feedbackPage, onRoomChange, assistantTarget)}
       </Suspense>
     </WorkspaceErrorBoundary>
