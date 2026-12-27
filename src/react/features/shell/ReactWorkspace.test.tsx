@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { use, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -157,7 +157,9 @@ it("discards settlement selections even when returning before the dashboard fini
   const selected = await screen.findByLabelText("选择结算项");
   fireEvent.click(selected);
   expect(selected).toBeChecked();
-  fireEvent.click(screen.getByText("加载总览"));
+  await act(async () => {
+    fireEvent.click(await screen.findByText("加载总览"));
+  });
   await screen.findByRole("status", { name: "业务工作区正在加载" });
   fireEvent.click(screen.getByText("返回结算"));
   expect(await screen.findByRole("checkbox", { name: "选择结算项" })).not.toBeChecked();
