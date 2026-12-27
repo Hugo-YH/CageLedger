@@ -683,6 +683,12 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     await expect(button).toHaveAttribute("aria-pressed", String(Boolean(value)));
   }
 
+  async function waitForSuccessNoticesToClear() {
+    // Hovering the notification stack pauses dismissal and can cover the next row action.
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".ant-notification-notice-success")).toHaveCount(0, { timeout: 10_000 });
+  }
+
   const sentRow = page.getByRole("row", { name: new RegExp(sentPi) });
   await expect(sentRow.getByRole("button", { name: "登记", exact: true })).toBeEnabled();
   await filterWorkflow("结算单", "已交回");
@@ -710,6 +716,7 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     const row = page.getByRole("row", { name: new RegExp(pi) });
     await expect(row.getByRole("cell", { name: "已归档", exact: true })).toBeVisible({ timeout: 10_000 });
   }
+  await waitForSuccessNoticesToClear();
   expect(batchRefreshes).toHaveLength(1);
 
   // 已归档流程不允许撤回，可解锁回到已登记
@@ -731,9 +738,7 @@ test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选�
     await expect(lockedRow.locator("td").nth(index)).toContainText(value);
   }
   await expect(archivedRow.getByRole("cell", { name: "已归档", exact: true })).toBeVisible();
-  // The confirm button leaves the pointer over the success stack, pausing its auto-dismiss.
-  await page.mouse.move(0, 0);
-  await expect(page.locator(".ant-notification-notice-success")).toHaveCount(0, { timeout: 10_000 });
+  await waitForSuccessNoticesToClear();
   await page.screenshot({ path: test.info().outputPath("workflow-return-columns.png"), animations: "disabled" });
 
   await lockedRow.getByRole("button", { name: "查看", exact: true }).click();
