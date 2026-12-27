@@ -146,6 +146,18 @@ test("selecting all settlement candidates fetches later pages concurrently witho
   expect(settlementWrites).toEqual([]);
 });
 
+async function chooseSettlementPageSize(page: Page, size: number) {
+  const label = `${size} 条/页`;
+  await page.getByLabel("每页显示条数").click();
+  const option = page.getByRole("option", { name: label, exact: true });
+  const popup = page.locator(".ant-select-dropdown").filter({ has: option });
+  // The popup may flip above the pager while its entrance animation is running.
+  await expect(popup).toBeVisible();
+  await expect(popup).not.toHaveClass(/-(?:enter|appear)(?:-|\s|$)/);
+  await option.click();
+  await expect(page.locator(".ant-pagination-options .ant-select-content")).toHaveAttribute("title", label);
+}
+
 test("settlement candidates merge a principal investigator's IACUC sheets", async ({ page }) => {
   // Include both real exports, the preview and the subsequent batch write in this test's budget.
   test.setTimeout(60_000);
@@ -213,8 +225,7 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   await expect(row).toContainText("E2E-SETTLEMENT-002");
   await expect(row).toContainText("系统管理员");
   await expect(row).toContainText("¥");
-  await page.getByLabel("每页显示条数").click();
-  await page.getByRole("option", { name: "5 条/页", exact: true }).click();
+  await chooseSettlementPageSize(page, 5);
   await expect(page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ })).toHaveCount(5);
   // This checkbox reflects all pages once the asynchronous selection is complete.
   const selectAll = page.getByRole("checkbox", { name: "全选当前筛选结果结算项", exact: true });
@@ -230,8 +241,8 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   await expect(page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ }).first()).toBeChecked();
   await page.locator(".ant-pagination-prev").click();
   await expect(page.locator(".ant-pagination-item-active")).toHaveText("1");
-  await page.getByLabel("每页显示条数").click();
-  await page.getByRole("option", { name: "10 条/页", exact: true }).click();
+  await chooseSettlementPageSize(page, 10);
+  await expect(page.getByRole("checkbox", { name: /^选择 .+ 结算项$/ })).toHaveCount(sheetIds.length - 1);
   await expect(settlementRegion).toHaveAttribute("aria-busy", "false");
   await expect(selectAll).toBeChecked();
   await page.getByRole("button", { name: "结算月份，点击切换排序", exact: true }).click();
