@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 
 import { FeedbackCreateDrawer, FeedbackDetailDrawer } from "./FeedbackView";
 import { ApiError } from "../../api/client";
@@ -101,11 +102,13 @@ function detail(id: string, assistantContext?: string) {
 
 function drawer(key: string, created = vi.fn()) {
   return (
-    <UiProvider>
-      <AntdProvider>
-        <FeedbackCreateDrawer key={key} build="210" open page="cages" onClose={vi.fn()} onCreated={created} />
-      </AntdProvider>
-    </UiProvider>
+    <IsolatedAntStyles>
+      <UiProvider>
+        <AntdProvider>
+          <FeedbackCreateDrawer key={key} build="210" open page="cages" onClose={vi.fn()} onCreated={created} />
+        </AntdProvider>
+      </UiProvider>
+    </IsolatedAntStyles>
   );
 }
 

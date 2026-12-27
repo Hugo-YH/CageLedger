@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { InspectionCatalogNode, InspectionModuleCode } from "../../api/contracts";
 import { InspectionModuleForm } from "./InspectionModuleForms";
@@ -53,6 +53,29 @@ function renderModule(moduleCode: InspectionModuleCode) {
   );
   return mark;
 }
+
+it("opens help once on release when a touch lasts longer than the hover delay", () => {
+  vi.useFakeTimers();
+  try {
+    renderModule("basicAssessment");
+    const help = screen.getByRole("button", { name: /巡检说明$/ });
+    fireEvent.pointerOver(help, { pointerType: "touch" });
+    fireEvent.touchStart(help);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    fireEvent.touchEnd(help);
+    fireEvent.pointerOut(help, { pointerType: "touch" });
+    fireEvent.click(help);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("每个条目选择正常或异常");
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 function namedHeader(name: RegExp) {
   const toggle = screen.getByRole("button", { name, expanded: false });

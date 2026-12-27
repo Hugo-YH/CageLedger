@@ -68,6 +68,9 @@ export default defineConfig({
     ? `.vitepress/cache/dev-${process.env.CAGELEDGER_DOCS_PORT}`
     : ".vitepress/cache/standalone",
   cleanUrls: true,
+  // Local search assigns document IDs as page reads finish. Keep their order
+  // stable so identical content produces byte-identical chunks and HTML.
+  buildConcurrency: 1,
   vite: {
     plugins: [serveLlmIndex()],
   },

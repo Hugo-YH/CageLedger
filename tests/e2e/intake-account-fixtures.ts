@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
 import type { SessionUser } from "../../src/contracts/session";
-import { openAuditWorkspace } from "./auditSession";
+import { acknowledgeCurrentRelease, openAuditWorkspace } from "./auditSession";
 import { expect, seedTestInfrastructure, test as base } from "./fixtures";
 
 const accounts = new WeakMap<Page, { username: string; password: string }>();
@@ -62,7 +62,9 @@ export async function openIntakeAccountEntry(page: Page) {
   const login = await page.request.post("/api/auth/login", { data: account });
   await expect(login).toBeOK();
   expect((await login.json()).user.username).toBe(account.username);
+  await acknowledgeCurrentRelease(page);
   await openAuditWorkspace(page, "intake-entry");
+  await expect(page.locator('[data-ui="workspace"]')).toBeVisible();
   await expect(page.getByLabel("预约图片文件", { exact: true })).toBeAttached();
 }
 

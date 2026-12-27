@@ -1,6 +1,7 @@
 import type { PiOverview } from "../../src/react/api/dashboardOverview";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { openAuthenticatedAuditPage } from "./auditSession";
 import { expect, test } from "./fixtures";
 
 const zeroItems = Array.from({ length: 42 }, (_, index) => ({
@@ -19,7 +20,7 @@ test("feeding fee shortcut shows the full selected-month amount and opens settle
       },
     });
   });
-  await login(page);
+  await openDashboard(page);
   const shortcut = page.getByRole("button", { name: /查看饲养费金额，.*358,962\.12/ });
   await expect(shortcut).toBeVisible();
   await expect(shortcut.locator(".ant-badge")).toHaveCount(0);
@@ -77,7 +78,7 @@ test("feeding fee shortcut distinguishes real zero, unavailable totals and old r
       json: { ...overview(month, []), availableMonths, feedingFeeTotal: totals[month] },
     });
   });
-  await login(page);
+  await openDashboard(page);
   await expect(page.getByRole("button", { name: /查看饲养费金额，.*0\.00/ })).toBeVisible();
   for (const [month, label] of [
     ["08", "待核算"],
@@ -99,7 +100,7 @@ test("project shortcut uses the selected month's saved ethics count and opens sa
       json: { ...overview(month, []), quantitySheetIacucCount: month === "2026-09" ? 209 : 173 },
     });
   });
-  await login(page);
+  await openDashboard(page);
   const shortcut = page.getByRole("button", { name: "查看动物实验项目，当前 209 项", exact: true });
   await expect(shortcut).toBeVisible();
   await page.getByRole("combobox", { name: "选择统计月份", exact: true }).click();
@@ -118,7 +119,7 @@ test("fee summary searches every PI, paginates zero amounts and resets on month 
     const month = new URL(route.request().url()).searchParams.get("month") || "2026-09";
     return route.fulfill({ json: overview(month, month === "2026-08" ? zeroItems.slice(0, 3) : zeroItems) });
   });
-  await login(page);
+  await openDashboard(page);
   const summary = page.getByRole("region", { name: "负责人饲养费统计", exact: true });
   await expect(summary).toContainText("共 42 位项目负责人");
   await expect(summary).toContainText("当前统计金额均为 0.00 元");
@@ -156,7 +157,7 @@ test("fee summary keeps cent amounts, long names and numeric alignment across vi
     { pi: "零额负责人", amount: 0, iacucCount: 1 },
   ];
   await page.route("**/api/dashboard/overview*", (route) => route.fulfill({ json: overview("2026-09", items) }));
-  await login(page);
+  await openDashboard(page);
   const summary = page.getByRole("region", { name: "负责人饲养费统计", exact: true });
   await expect(summary.getByText(/12,345\.67/)).toBeVisible();
   await expect(summary.getByText(/0\.01/)).toBeVisible();
@@ -205,7 +206,7 @@ test("fee summary keeps cent amounts, long names and numeric alignment across vi
 
 test("an empty fee summary identifies missing statistics without showing a zero ranking", async ({ page }) => {
   await page.route("**/api/dashboard/overview*", (route) => route.fulfill({ json: overview("2026-09", []) }));
-  await login(page);
+  await openDashboard(page);
   const summary = page.getByRole("region", { name: "负责人饲养费统计", exact: true });
   await expect(summary).toContainText("暂无项目负责人统计");
   await expect(summary).not.toContainText("当前统计金额均为");
@@ -219,7 +220,7 @@ test("unavailable fee amounts never appear as real zero", async ({ page }) => {
     { pi: "计算失败负责人", amount: 0, amountState: "error", amountError: "统计条件待核查", iacucCount: 3 },
   ];
   await page.route("**/api/dashboard/overview*", (route) => route.fulfill({ json: overview("2026-09", items) }));
-  await login(page);
+  await openDashboard(page);
   const summary = page.getByRole("region", { name: "负责人饲养费统计", exact: true });
   const pending = summary.getByRole("row").filter({ hasText: "未缓存金额负责人" });
   const error = summary.getByRole("row").filter({ hasText: "计算失败负责人" });
@@ -242,10 +243,12 @@ function overview(month: string, pi: PiOverview[]) {
   };
 }
 
-async function login(page: Page) {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+async function openDashboard(page: Page) {
+  // Wait for the requested dataset before checking its UI, independently of the cold module load.
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname === "/api/dashboard/overview"),
+    openAuthenticatedAuditPage(page),
+  ]);
+  expect(response.ok()).toBe(true);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
 }

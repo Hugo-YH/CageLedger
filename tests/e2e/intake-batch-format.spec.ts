@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
 
 const legacyNumbers = ["(Z2025117)2026050808", "(Z2026026)2026042806"];
 const displayNumbers = ["（Z2025117）2026050808", "（Z2026026）2026042806"];
@@ -10,8 +10,8 @@ test("batch filter displays Chinese brackets for legacy options while retaining 
   expect((await health.json()).database).toContain("cageledger-e2e-");
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const createdIds: string[] = [];
   try {
     for (const [index, batchNo] of legacyNumbers.entries()) {

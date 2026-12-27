@@ -324,14 +324,14 @@
   }
 }
 
-/* The library hides its native controls. Keep keyboard access and the implicit
-   label, without placing a transparent click target over any embedded link. */
+/* Keep keyboard access and the implicit label without covering embedded links.
+   Qualify the radio label so the lazy antd-mobile rule cannot hide its input. */
 :is(.adm-checkbox, .adm-radio) {
   position: relative;
 }
 
 .adm-checkbox > input[type="checkbox"],
-.adm-radio > input[type="radio"] {
+label.adm-radio > input[type="radio"] {
   display: block;
   position: absolute;
   inline-size: 1px;

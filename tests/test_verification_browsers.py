@@ -1,0 +1,360 @@
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import verification_browsers as browsers
+import verification_reports as reports
+from release_runtime import atomic_json
+
+
+def report(engine, catalog):
+    specs = []
+    for key, (file, tags) in catalog.items():
+        test = {
+            "projectName": engine,
+            "expectedStatus": "passed",
+            "status": "expected",
+            "results": [{"status": "passed", "retry": 0, "duration": 12}],
+        }
+        specs.append({"id": key, "file": file, "tests": [test], "tags": tags, "ok": True})
+    return {
+        "config": {"workers": 1, "fullyParallel": False, "projects": [{"name": engine, "retries": 0, "repeatEach": 1}]},
+        "suites": [{"specs": specs}],
+        "stats": {"expected": len(specs), "skipped": 0, "flaky": 0, "unexpected": 0, "duration": 120},
+    }
+
+
+def write_evidence(directory, group, catalog):
+    cases = {key: catalog[key] for key in group.ids}
+    atomic_json(directory / reports.evidence_files(group)[0], report(group.engine, cases))
+    if group.engine != "chromium":
+        atomic_json(directory / "compat/run-summary.json", {"runs": [{"browser": group.engine, "exitCode": 0}]})
+    (directory / "command.log").write_text("Playwright done")
+    atomic_json(directory / "command-cleanup.json", {"complete": True, "remaining": []})
+    atomic_json(
+        directory / "isolation.json",
+        {"owned_listener": True, "removed": True, "built": group.built, "database": str(directory / "removed.sqlite")},
+    )
+
+
+class BrowserPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.catalog = {
+            "one": ("first.spec.ts", ["compat-one"]),
+            "two": ("first.spec.ts", []),
+            "three": ("other.spec.ts", []),
+            "probe": ("scanner-focus.spec.ts", []),
+        }
+
+    def test_partitions_never_split_a_file_or_replace_a_dev_only_probe(self):
+        groups = list(reports.groups("chromium", self.catalog, True, limit=2))
+        self.assertEqual(
+            [(g.built, g.ids) for g in groups], [(False, ("probe",)), (True, ("one", "two")), (True, ("three",))]
+        )
+        self.assertEqual(groups[1].files, ("first.spec.ts",))
+        for group in groups:
+            args = browsers.browser_command(group)
+            self.assertIn("--workers=1", args)
+            self.assertIn("--retries=0", args)
+        self.assertIn(r"tests/e2e/first\.spec\.ts$", browsers.browser_command(groups[1]))
+        self.assertTrue(all(not g.built for g in reports.groups("chromium", self.catalog, False)))
+        self.assertTrue(all(not g.built for g in reports.groups("webkit", self.catalog, True)))
+        ids = [key for group in groups for key in group.ids]
+        reports.verify_totals({"chromium": self.catalog}, {"chromium": ids})
+        for faulty in (ids[:-1], ids + ids[:1], ids + ["extra"]):
+            with self.assertRaises(RuntimeError):
+                reports.verify_totals({"chromium": self.catalog}, {"chromium": faulty})
+
+    def test_persistent_receipts_never_share_a_database_with_list_or_other_receipt_checks(self):
+        catalog = {
+            "report": ("husbandry.spec.ts", []),
+            "partial": ("husbandry.spec.ts", []),
+            "history": ("intake-split-delivery.spec.ts", []),
+            "order": ("intake-default-order.spec.ts", []),
+            "selection": ("intake-cages-toolbar.spec.ts", []),
+        }
+        for built in (True, False):
+            batches = list(reports.groups("chromium", catalog, built))
+            self.assertEqual(
+                [group.ids for group in batches], [("partial", "report"), ("history",), ("order", "selection")]
+            )
+            self.assertTrue(all(group.built == built for group in batches))
+
+    def test_filter_does_not_expand_to_full_and_empty_compat_selection_stays_empty(self):
+        target = ["tests/e2e/first.spec.ts"]
+        selected = reports.selected_cases("chromium", self.catalog, target)
+        self.assertEqual(set(selected), {"one", "two"})
+        self.assertEqual(reports.selected_cases("webkit", {}, target), {})
+        with self.assertRaisesRegex(RuntimeError, "未发现"):
+            reports.selected_cases("chromium", self.catalog, target + ["absent.spec.ts"])
+
+    def test_complete_catalog_requires_authoritative_compat_tags_and_existing_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            e2e = root / "tests/e2e"
+            atomic_json(e2e / "compatibility-catalog.json", ["@compat-one"])
+            for file, _ in self.catalog.values():
+                (e2e / file).touch()
+            value = report("chromium", self.catalog)
+            self.assertEqual(reports.catalog_cases(root, value, "chromium"), self.catalog)
+            for bad_tags in ([], ["compat-one", "compat-one"], ["compat-not-in-catalog"]):
+                invalid = copy.deepcopy(value)
+                invalid["suites"][0]["specs"][0]["tags"] = bad_tags
+                with self.assertRaises(RuntimeError):
+                    reports.catalog_cases(root, invalid, "chromium")
+            (e2e / "first.spec.ts").unlink()
+            with self.assertRaises(RuntimeError):
+                reports.catalog_cases(root, value, "chromium")
+
+    def test_no_retry_skip_duplicate_wrong_engine_or_mislabelled_results(self):
+        group = next(reports.groups("chromium", self.catalog, False))
+        raw = report(group.engine, self.catalog)
+        self.assertEqual(reports.verify_report(group, raw, self.catalog), list(group.ids))
+        for path, value in (
+            (("config", "workers"), 2),
+            (("config", "projects", 0, "name"), "firefox"),
+            (("config", "projects", 0, "retries"), 1),
+            (("config", "shard"), {"current": 1, "total": 2}),
+            (("stats", "skipped"), 1),
+            (("stats", "unexpected"), 1),
+            (("stats", "flaky"), 1),
+            (("suites", 0, "specs", 0, "id"), "missing"),
+            (("suites", 0, "specs", 0, "id"), "two"),
+            (("suites", 0, "specs", 0, "file"), "other.spec.ts"),
+            (("suites", 0, "specs", 0, "tags"), []),
+            (("suites", 0, "specs", 0, "tests", 0, "results", 0, "retry"), 1),
+            (("suites", 0, "specs", 0, "tests", 0, "results", 0, "error"), "broken"),
+        ):
+            changed = copy.deepcopy(raw)
+            cursor = changed
+            for item in path[:-1]:
+                cursor = cursor[item]
+            cursor[path[-1]] = value
+            with self.subTest(path=path), self.assertRaises(RuntimeError):
+                reports.verify_report(group, changed, self.catalog)
+
+
+class BrowserReuseTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.cache = self.root / "cache"
+        self.state = self.root / "state"
+        self.catalog = {"one": ("scanner-focus.spec.ts", []), "two": ("other.spec.ts", ["compat-a"])}
+        self.runner = Mock(repo=self.root)
+        self.runner.guard.check.return_value = True
+        self.calls = []
+        self.fail = None
+        self.fingerprint = "source-a"
+        self.contents = {file: "original" for file, _ in self.catalog.values()}
+
+    def run_groups(self, attempt, *, no_reuse=False):
+        def discover(repo, runner, directory, env, engine):
+            values = self.catalog if engine == "chromium" else {"other": self.catalog["two"]}
+            atomic_json(directory / "catalog" / (engine + ".json"), report(engine, values))
+            (directory / "catalog" / (engine + ".log")).write_text("catalog")
+            atomic_json(directory / "catalog" / (engine + "-cleanup.json"), {"complete": True, "remaining": []})
+            return values
+
+        def execute(runner, env, directory, port, group, command):
+            self.calls.append((group.engine, group.built))
+            if self.fail == (group.engine, group.built):
+                raise RuntimeError("batch interrupted")
+            catalog = self.catalog if group.engine == "chromium" else {"other": self.catalog["two"]}
+            write_evidence(directory, group, catalog)
+
+        with (
+            patch.object(browsers, "browser_inputs", return_value=(self.fingerprint, self.contents)),
+            patch.object(browsers, "discover", side_effect=discover),
+            patch.object(browsers, "execute_group", side_effect=execute),
+        ):
+            return browsers.run_batches(
+                self.runner, {}, self.state / attempt, self.cache, browsers.ENGINES, use_build=True, no_reuse=no_reuse
+            )
+
+    def test_resume_only_completed_groups_and_rehash_all_evidence(self):
+        self.fail = ("firefox", True)
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.run_groups("first")
+        summary = json.loads((self.state / "first/browser-results.json").read_text())
+        self.assertEqual(summary["status"], "failed")
+        self.assertEqual([g["status"] for g in summary["groups"]], ["passed", "passed", "failed"])
+        failed = summary["groups"][-1]
+        self.assertGreaterEqual(failed["elapsed_seconds"], 0)
+        self.assertEqual(Path(failed["directory"]), self.state / "first" / failed["name"])
+        self.fail = None
+        self.calls.clear()
+        result = self.run_groups("resume")
+        self.assertEqual(result["chromium"], {"selected": 2, "verified": 2, "reused": 2})
+        self.assertEqual(self.calls, [("firefox", True), ("webkit", False)])
+        self.calls.clear()
+        totals = self.run_groups("warm")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(sum(r["reused"] for r in totals.values()), 4)
+        # A whitespace-only change preserves the apparent result but not the trusted digest.
+        path = Path(summary["groups"][1]["report"])
+        path.write_text(path.read_text() + " ")
+        self.run_groups("altered")
+        self.assertEqual(self.calls, [("chromium", True)])
+        self.calls.clear()
+        self.fingerprint = "source-b"
+        self.run_groups("changed")
+        self.assertEqual(len(self.calls), 4)
+        self.calls.clear()
+        self.run_groups("forced", no_reuse=True)
+        self.assertEqual(len(self.calls), 4)
+        self.runner.guard.admit.assert_not_called()
+
+    def test_changed_spec_invalidates_its_groups_across_engines_but_keeps_independent_checks(self):
+        self.run_groups("cold")
+        self.calls.clear()
+        self.contents["other.spec.ts"] = "changed"
+        self.run_groups("edited")
+        self.assertEqual(self.calls, [("chromium", True), ("firefox", True), ("webkit", False)])
+        self.calls.clear()
+        self.contents["scanner-focus.spec.ts"] = "changed"
+        self.run_groups("edit-probe")
+        self.assertEqual(self.calls, [("chromium", False)])
+
+    def test_checked_output_and_shared_sources_stay_in_every_group_key(self):
+        path = self.root / "tests/e2e/other.spec.ts"
+        path.parent.mkdir(parents=True)
+        path.write_text("first")
+        receipt = {"inputs": {"source": "v1", "node": "node"}, "outputs": {"app.js": "v1"}}
+        with (
+            patch.object(browsers.verification_cache, "inputs", return_value="shared") as shared,
+            patch.object(browsers, "browser_installations", return_value=[]),
+            patch.object(browsers.frontend_build, "validate", return_value=receipt) as validate,
+        ):
+
+            def fingerprint():
+                return browsers.browser_inputs(self.root, {}, ("chromium",), True)
+
+            base, files = fingerprint()
+            path.write_text("edited")
+            receipt["inputs"]["source"] = "v2"
+            same, changed = fingerprint()
+            self.assertEqual(base, same)
+            self.assertNotEqual(files, changed)
+            receipt["outputs"]["app.js"] = "v2"
+            self.assertNotEqual(base, fingerprint()[0])
+            receipt["outputs"]["app.js"] = "v1"
+            shared.return_value = "shared-v2"
+            self.assertNotEqual(base, fingerprint()[0])
+            validate.side_effect = RuntimeError("stale build")
+            with self.assertRaisesRegex(RuntimeError, "stale build"):
+                fingerprint()
+
+    def test_a_forced_failure_never_leaves_old_success_usable(self):
+        self.run_groups("cold")
+        self.fail = ("chromium", False)
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.run_groups("forced", no_reuse=True)
+        self.fail = None
+        self.calls.clear()
+        self.run_groups("again")
+        self.assertEqual(self.calls, [("chromium", False)])
+
+    def test_artifacts_reject_missing_cleanup_and_symlinks(self):
+        group = next(reports.groups("chromium", self.catalog, False))
+        run = self.state / "first"
+        write_evidence(run, group, self.catalog)
+        evidence = reports.inspect_group(run, group, self.catalog)
+        reports.save_group(self.cache, "key", run, evidence)
+
+        def cached():
+            return reports.lookup_group(self.cache, "key", self.state, group, self.catalog)
+
+        self.assertIsNotNone(cached())
+        log = run / "command.log"
+        log.rename(run / "old")
+        log.symlink_to(run / "old")
+        self.assertIsNone(cached())
+        log.unlink()
+        (run / "old").rename(log)
+        self.assertIsNotNone(cached())
+        atomic_json(run / "command-cleanup.json", {"complete": False, "remaining": [456]})
+        self.assertIsNone(cached())
+        (self.cache / "key.json").write_text("{")
+        self.assertIsNone(cached())
+
+    def test_catalog_receipt_checks_full_hash_paths_and_authoritative_tags(self):
+        e2e = self.root / "tests/e2e"
+        atomic_json(e2e / "compatibility-catalog.json", ["@compat-a"])
+        for name, _ in self.catalog.values():
+            (e2e / name).touch()
+        path = self.state / "first" / "catalog" / "chromium.json"
+        atomic_json(path, report("chromium", self.catalog))
+        log = path.with_suffix(".log")
+        cleanup = path.with_name("chromium-cleanup.json")
+        log.write_text("catalog")
+        atomic_json(cleanup, {"complete": True, "remaining": []})
+        receipt = {
+            "fingerprint": "test",
+            "path": str(path),
+            "exit_code": 0,
+            "sha256": reports.digest(path),
+            "proof": {"log_sha256": reports.digest(log), "cleanup_sha256": reports.digest(cleanup)},
+        }
+
+        def lookup():
+            return reports.lookup_catalog(self.cache, "test", self.state, self.root, "chromium")
+
+        atomic_json(self.cache / "test.json", receipt)
+        self.assertEqual(lookup(), (path, self.catalog))
+        summary = {"catalogs": {"chromium": receipt}, "groups": []}
+        reports.verify_files(summary)
+        log.write_text("changed")
+        with self.assertRaisesRegex(RuntimeError, "Catalog command evidence changed"):
+            reports.verify_files(summary)
+        self.assertIsNone(lookup())
+        log.write_text("catalog")
+        cleanup.unlink()
+        self.assertIsNone(lookup())
+        atomic_json(cleanup, {"complete": True, "remaining": []})
+        self.assertEqual(lookup(), (path, self.catalog))
+        atomic_json(e2e / "compatibility-catalog.json", ["@compat-new"])
+        self.assertIsNone(lookup())
+        atomic_json(e2e / "compatibility-catalog.json", ["@compat-a"])
+        atomic_json(self.cache / "test.json", {**receipt, "exit_code": 1})
+        self.assertIsNone(lookup())
+        atomic_json(self.cache / "test.json", receipt)
+        path.write_text(path.read_text() + " ")
+        self.assertIsNone(lookup())
+
+    def test_earlier_screenshot_is_required_through_final_group(self):
+        group = next(reports.groups("chromium", self.catalog, False))
+        run = self.state / "first"
+        write_evidence(run, group, self.catalog)
+        screenshot = run / "chromium" / "evidence.png"
+        screenshot.write_bytes(b"fixture")
+        path = run / reports.evidence_files(group)[0]
+        content = json.loads(path.read_text())
+        result = content["suites"][0]["specs"][0]["tests"][0]["results"][0]
+        result["attachments"] = [{"path": str(screenshot)}]
+        atomic_json(path, content)
+        evidence = reports.inspect_group(run, group, self.catalog)
+        reports.save_group(self.cache, "key", run, evidence)
+        summary = {"catalogs": {}, "groups": [evidence]}
+        reports.verify_files(summary)
+        screenshot.write_bytes(b"changed")
+        with self.assertRaisesRegex(RuntimeError, "evidence changed"):
+            reports.verify_files(summary)
+        self.assertIsNone(reports.lookup_group(self.cache, "key", self.state, group, self.catalog))
+        screenshot.unlink()
+        with self.assertRaisesRegex(RuntimeError, "attachment"):
+            reports.inspect_group(run, group, self.catalog)
+
+    def test_pressure_stops_next_group_before_launch(self):
+        self.runner.guard.check.return_value = False
+        self.runner.guard.reason = "insufficient headroom"
+        group = next(reports.groups("chromium", self.catalog, True))
+        with self.assertRaisesRegex(RuntimeError, "headroom"):
+            browsers.execute_group(self.runner, {}, self.state, 5713, group, [])
+        self.runner.run.assert_not_called()

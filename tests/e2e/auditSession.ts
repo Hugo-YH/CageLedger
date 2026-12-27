@@ -9,11 +9,13 @@ export async function authenticateAuditAdmin(page: Page, options?: { realAnnounc
     data: { username: "admin", password: "admin123" },
   });
   await expect(response).toBeOK();
-  if (options?.realAnnouncements) {
-    // A Playwright route disables the browser cache for every navigation.
-    await restoreAnnouncementRoutes(page);
-    await expect(await page.request.post(`/api/release-announcements/${APP_VERSION}/acknowledge`)).toBeOK();
-  }
+  if (options?.realAnnouncements) await acknowledgeCurrentRelease(page);
+}
+
+/** Keep the HTTP cache enabled during startup for sessions that can acknowledge the real notice. */
+export async function acknowledgeCurrentRelease(page: Page) {
+  await restoreAnnouncementRoutes(page);
+  await expect(await page.request.post(`/api/release-announcements/${APP_VERSION}/acknowledge`)).toBeOK();
 }
 
 /** Exercise the normal workspace restore path with only a view preference.

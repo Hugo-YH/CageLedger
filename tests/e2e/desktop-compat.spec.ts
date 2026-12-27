@@ -97,7 +97,11 @@ for (const viewport of desktopViewports) {
       await expect(enter).toBeFocused();
       await expectNoHorizontalOverflow(page);
 
-      await enter.press("Enter");
+      // Keep Firefox's trace snapshot on the old page until the new document has loaded its styles.
+      await Promise.all([
+        page.waitForURL(/\/app$/, { waitUntil: "load" }),
+        enter.press("Enter", { noWaitAfter: true }),
+      ]);
       await expect(page).toHaveURL(/\/app$/);
       await submitLoginForm(page);
       await expect(page.locator('[data-ui="workspace"]')).toBeVisible();

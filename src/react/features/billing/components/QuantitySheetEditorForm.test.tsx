@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../../test/IsolatedAntStyles";
 
 import { createQuantitySheet } from "../../../../domain/quantitySheets";
 import type { QuantitySheetEditor } from "../hooks/useQuantitySheetEditor";
@@ -72,7 +73,7 @@ function sourceField(label: string) {
 
 it("distinguishes matching, missing sources and manual values and exposes restore only for a differing current source", () => {
   const editor = editorFixture();
-  const view = render(form(editor));
+  const view = render(form(editor), { wrapper: IsolatedAntStyles });
   expect(screen.getByRole("textbox", { name: "项目名称" })).toHaveAttribute("placeholder", "待匹配");
   expect(sourceField("项目名称").queryByText("待匹配")).not.toBeInTheDocument();
   editor.draft = { ...editor.draft, project: "人工项目" };

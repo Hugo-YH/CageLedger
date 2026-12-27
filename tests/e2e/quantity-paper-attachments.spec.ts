@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
-  ensureTestInfrastructure,
+  seedTestInfrastructure,
   expect,
   openNavigationEntry,
   openQuantityEntry,
@@ -125,8 +125,8 @@ test("downloads single and selected paper sheets and settlement bundles, and pro
   expect(login.ok()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date("2026-12-05T12:00:00Z"));
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const secondRoom = await page.request.post("/api/rooms", {
     data: {
       item: { id: "room-paper-8015", name: "8015", roomManager: "测试管理员", defaultBillingItem: "mouse_standard" },

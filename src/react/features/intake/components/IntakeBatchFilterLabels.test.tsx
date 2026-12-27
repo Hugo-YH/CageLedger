@@ -1,3 +1,4 @@
+import { IsolatedAntStyles } from "../../../../test/IsolatedAntStyles";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfigProvider, type TableProps } from "antd";
 import type { ReactNode } from "react";
@@ -107,6 +108,7 @@ it("searches batch numbers across bracket styles and applies the original comple
         onPageSize={vi.fn()}
       />
     </ConfigProvider>,
+    { wrapper: IsolatedAntStyles },
   );
   fireEvent.click(screen.getByRole("button", { name: "筛选批次编号" }));
   const panel = await screen.findByRole("group", { name: "筛选批次编号选项" });

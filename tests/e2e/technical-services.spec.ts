@@ -3,19 +3,22 @@ import { writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ensureTestInfrastructure, expect, openNavigationEntry, openWorkflowCenter, test } from "./fixtures";
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 
-async function loginAndSeed(page: Page) {
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
+async function seedServiceProjects(page: Page) {
+  await authenticateAuditAdmin(page);
   const csv =
     "动物伦理编号,动物实验名称,项目负责人,实验负责人,项目来源\nZ2099001,技术服务验收项目（长名称布局验证）技术服务验收项目（长名称布局验证）技术服务验收项目（长名称布局验证）,技术服务验收负责人,验收实验负责人,验收经费\nZ2099002,服务分页项目,分页负责人,验收实验负责人,分页经费\nZ2099003,服务删除项目,删除负责人,验收实验负责人,删除经费\n";
   const upload = await page.request.post("/api/iacuc-index/upload", {
     multipart: { file: { name: "services.csv", mimeType: "text/csv", buffer: Buffer.from(csv) } },
   });
   expect(upload.ok(), await upload.text()).toBeTruthy();
+}
+
+async function openServiceWorkspace(page: Page) {
+  await seedServiceProjects(page);
+  await openAuditWorkspace(page);
+  await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
 }
 
 async function verifyCurrentPreviewPrint(page: Page) {
@@ -53,6 +56,11 @@ async function filterServiceColumn(page: Page, label: string, values: string[]) 
       name: isMonth ? new RegExp(`^${Number(value.slice(5))}月`) : value,
       exact: false,
     });
+    if (isMonth) {
+      // Expansion swaps the animated row for the final checkbox.
+      await expect(checkbox).toBeVisible();
+      await expect(panel.locator(".ant-tree-treenode-motion")).toHaveCount(0);
+    }
     await checkbox.click();
     await expect(checkbox).toBeChecked();
   }
@@ -62,7 +70,7 @@ async function filterServiceColumn(page: Page, label: string, values: string[]) 
 
 test("technical service UI saves 4 days / 10 eyes / 300 yuan and shares workflow", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
-  await loginAndSeed(page);
+  await openServiceWorkspace(page);
   await openNavigationEntry(page, "技术服务费管理", "录入技术服务明细");
   await expect(page.getByRole("heading", { name: "录入技术服务明细", exact: true })).toBeVisible();
   await page.locator("#service-month").fill("2026-10");
@@ -233,7 +241,7 @@ test("service HTTP validates versions, hourly quantity, delete replay and produc
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
-  await loginAndSeed(page);
+  await seedServiceProjects(page);
   const sheet = {
     id: "service-pdf-probe",
     month: "2026-10",
@@ -299,7 +307,7 @@ test("technical service registration, lock and withdrawal use real account permi
   page,
   playwright,
 }) => {
-  await loginAndSeed(page);
+  await seedServiceProjects(page);
   for (const username of ["tech-owner", "tech-other"]) {
     const response = await page.request.post("/api/users", {
       data: { username, displayName: "同名技术人员", password: "e2e-password", role: "room_admin", roomIds: [] },
@@ -408,7 +416,7 @@ test("technical service registration, lock and withdrawal use real account permi
 });
 
 test("saved service details edit, protect unsaved changes and delete through UI", async ({ page }) => {
-  await loginAndSeed(page);
+  await openServiceWorkspace(page);
   const sheet = {
     id: "service-ui-delete-probe",
     month: "2026-10",
@@ -451,7 +459,7 @@ test("saved service details edit, protect unsaved changes and delete through UI"
 
 test("service pages use the billing workspace style across desktop and mobile layouts", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
-  await loginAndSeed(page);
+  await openServiceWorkspace(page);
   const sheet = {
     id: "service-style-probe",
     month: "2026-10",
@@ -557,7 +565,7 @@ test("service column funnels filter all pages, combine selections, clear and res
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
-  await loginAndSeed(page);
+  await openServiceWorkspace(page);
   for (let index = 1; index <= 12; index++) {
     const month = `2025-${String(index).padStart(2, "0")}`;
     const sheet = {
@@ -629,7 +637,7 @@ test("service column funnels filter all pages, combine selections, clear and res
 test("shared menu and settlement list keep same-PI feeding and service bills separate", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
-  await loginAndSeed(page);
+  await openServiceWorkspace(page);
   await ensureTestInfrastructure(page);
   const month = "2027-01";
   const pi = "技术服务验收负责人";

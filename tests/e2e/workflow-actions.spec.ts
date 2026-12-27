@@ -547,12 +547,22 @@ test(
     await page.getByLabel("每页显示条数").click();
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
+    // The old rows stay read-only until the new page arrives. The pager can move
+    // as that placeholder is replaced, so wait for actual rows before clicking.
+    const rows = panel.locator(".ant-table-tbody > tr[data-row-key]");
+    const firstItem = (number: string) =>
+      panel.getByRole("checkbox", { name: `选择 分页负责人 ${number} 2026-08 结算流程`, exact: true });
+    await expect(panel.locator(".ant-pagination-options")).toContainText("10 条/页");
+    await expect(rows).toHaveCount(10);
+    await expect(firstItem("01")).toBeEnabled();
     await panel.locator(".ant-pagination-next").click();
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("2");
+    await expect(firstItem("11")).toBeEnabled();
     workflows.splice(2);
     await panel.locator(".ant-pagination-next").click();
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("1");
-    await expect(panel.locator(".ant-table-tbody > tr[data-row-key]")).toHaveCount(2);
+    await expect(rows).toHaveCount(2);
+    await expect(firstItem("01")).toBeEnabled();
   },
 );
 
@@ -583,6 +593,8 @@ test("lock operators select only eligible statuses and changing month clears sel
   const filter = page.locator(".table-filter-panel:visible");
   await filter.getByRole("searchbox").fill("2026-09");
   const month = filter.getByRole("checkbox", { name: /^9月/ });
+  await expect(month).toBeVisible();
+  await expect(filter.locator(".ant-tree-treenode-motion")).toHaveCount(0);
   await month.click();
   await expect(month).toBeChecked();
   await filter.getByRole("button", { name: "完成", exact: true }).click();

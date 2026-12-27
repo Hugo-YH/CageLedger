@@ -1,13 +1,13 @@
 import type { AssistantAnswer, AssistantContext, AssistantFeeMonth } from "../../src/contracts/assistant";
-import { ensureTestInfrastructure, expect, seedTestInfrastructure, test } from "./fixtures";
+import { expect, seedTestInfrastructure, test } from "./fixtures";
 
 test("administrator opens the assistant, queries business data and locates a slot", async ({ page }) => {
   const login = await page.request.post("/api/auth/login", {
     data: { username: "admin", password: "admin123" },
   });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
 
   // Substitute the external model's plan. Use the real authorized query API for
   // the result and its navigation identifiers.
@@ -273,8 +273,8 @@ test("mobile assistant clarifies the animal data source and keeps the same princ
     data: { username: "admin", password: "admin123" },
   });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
 
   const question = "王小明组目前养了多少只兔子";
   const scope: AssistantContext = { kind: "current_animals", person: "王小明", species: "rabbit" };
@@ -480,8 +480,8 @@ test("mobile assistant queries active cages by experiment owner", async ({ page 
     data: { username: "admin", password: "admin123" },
   });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const id = "occupancy-e2e-assistant-owner";
   const occupancy = await page.request.post("/api/occupancies", {
     data: {
@@ -648,8 +648,8 @@ test("mobile assistant answers a mouse headcount and a cage follow-up from two c
   await expect(
     await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
   ).toBeOK();
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const person = "测例乙";
   const sheetIds: string[] = [];
   try {

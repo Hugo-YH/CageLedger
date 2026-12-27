@@ -119,8 +119,11 @@ def command(args, cwd=ROOT, *, env=None, timeout=120):
     return result.stdout.strip()
 
 
-def source_fingerprint(repo):
-    names = command(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], repo).split("\0")
+def source_fingerprint(repo, *, exclude=()):
+    args = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    if exclude:
+        args.extend(["--", *[":(exclude,glob)" + pattern for pattern in exclude]])
+    names = command(args, repo).split("\0")
     return hashed(
         {name: digest(repo / name) if (repo / name).exists() else "missing" for name in sorted(set(names)) if name}
     )
@@ -167,19 +170,28 @@ def converter_identity():
     return cached_tool_validation("converter", bundle, verify, required=(path,), context=(str(path),))
 
 
-def browser_installations(repo):
+def browser_installations(repo, *, engines=None):
     # Resolve exactly the locked Playwright executables, including the headless
     # shell actually used by tests and ffmpeg used by traces/video. Do not hash
     # unrelated historical installations or overlook a missing headless shell.
+    names = ["chromium", "chromium-headless-shell", "firefox", "webkit", "ffmpeg"]
+    if engines is not None:
+        names = [
+            name
+            for name in names
+            if name in engines
+            or name in ("chromium", "ffmpeg")
+            or (name == "chromium-headless-shell" and "chromium" in engines)
+        ]
     script = """
 const {registry} = require('playwright-core/lib/coreBundle').registry;
-console.log(JSON.stringify(['chromium','chromium-headless-shell','firefox','webkit','ffmpeg'].map(name => {
+console.log(JSON.stringify(JSON.parse(process.argv[1]).map(name => {
   const item = registry.findExecutable(name);
   return {name, executable: item.executablePathOrDie('javascript'), directory: item.directory};
 })));
 """
-    paths = json.loads(command(["node", "-e", script], repo, env=isolation_environment()))
-    require(len(paths) == 5, "Incomplete locked Playwright runtime")
+    paths = json.loads(command(["node", "-e", script, json.dumps(names)], repo, env=isolation_environment()))
+    require(len(paths) == len(names), "Incomplete locked Playwright runtime")
     for item in paths:
         require(Path(item["executable"]).is_file() and os.access(item["executable"], os.X_OK), "Browser unavailable")
     return sorted({Path(item["directory"]) for item in paths})
@@ -507,10 +519,13 @@ def ports_available(port):
             sock.bind(("127.0.0.1", value))
 
 
-def database_probe(port, receipt):
+def database_probe(port, receipt, *, api_offset=1, temporary_root=None):
+    api_port = port + api_offset
+    root = Path(temporary_root or tempfile.gettempdir()).resolve()
+
     def probe(process):
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port + 1}/api/health", timeout=1) as response:
+            with urllib.request.urlopen(f"http://127.0.0.1:{api_port}/api/health", timeout=1) as response:
                 payload = json.load(response)
         except (OSError, ValueError):
             return
@@ -519,10 +534,10 @@ def database_probe(port, receipt):
             payload.get("ok") is True
             and database.name == "cageledger.sqlite"
             and database.parent.name.startswith("cageledger-e2e-")
-            and database.parent.parent == Path(tempfile.gettempdir()).resolve(),
+            and database.parent.parent == root,
             "Non-isolated browser database",
         )
-        listeners = command(["lsof", "-nP", f"-iTCP:{port + 1}", "-sTCP:LISTEN", "-t"])
+        listeners = command(["lsof", "-nP", f"-iTCP:{api_port}", "-sTCP:LISTEN", "-t"])
         require(
             listeners and all(int(pid) in process.release_ownership.live for pid in listeners.split()),
             "Browser listener is outside the owned process group",

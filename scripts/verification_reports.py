@@ -1,0 +1,232 @@
+"""Exact-once Playwright coverage and resumable evidence for managed, serial browser checks."""
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+from release_pipeline import verify_compatibility_catalog
+from release_runtime import atomic_json, cases, digest, hashed, require, specs
+from verification_cache import command_proof
+
+# These probes import real source modules or instrument development dependencies.
+DEV_PROBES = {"dashboard-performance.spec.ts", "scanner-focus.spec.ts", "intake-print-layout.spec.ts"}
+# Split receipts are historical records. The API rightly refuses a fixture DELETE.
+# Give each scenario its own disposable server so list ordering and counts stay independent.
+RECEIPT_HISTORY = {"husbandry.spec.ts", "intake-split-delivery.spec.ts"}
+# Leave margin under the unchanged one-hour per-process cap. Never split a fixture file.
+MAX_CASES = 64
+
+
+@dataclass(frozen=True)
+class Group:
+    engine: str
+    built: bool
+    files: tuple[str, ...]
+    ids: tuple[str, ...]
+
+    def key(self, inputs, command, catalog):
+        shared, contents = inputs
+        return hashed(
+            {
+                "schema": 2,
+                "fingerprint": shared,
+                "command": command,
+                "engine": self.engine,
+                "built": self.built,
+                "files": {name: contents[name] for name in self.files},
+                "ids": self.ids,
+                "catalog": {key: catalog[key] for key in self.ids},
+            }
+        )
+
+
+def catalog_cases(repo, report, engine):
+    cases(report, engine, False)
+    verify_compatibility_catalog(repo, report)
+    entries = {}
+    for spec in specs(report["suites"]):
+        file = spec["file"]
+        require(
+            re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.spec\.ts", file) and (repo / "tests/e2e" / file).is_file(),
+            "Unexpected browser spec file",
+        )
+        entries[spec["id"]] = (file, sorted(spec.get("tags", [])))
+    return entries
+
+
+def selected_cases(engine, catalog, targets):
+    if not targets:
+        return catalog
+    requested = {name.removeprefix("tests/e2e/") for name in targets}
+    if engine == "chromium":
+        missing = requested - {file for file, _ in catalog.values()}
+        require(not missing, f"未发现指定的浏览器测试文件：{sorted(missing)}")
+    return {key: value for key, value in catalog.items() if value[0] in requested}
+
+
+def groups(engine, selected, use_build, *, limit=MAX_CASES):
+    files = defaultdict(list)
+    for key, (file, _) in selected.items():
+        files[file].append(key)
+
+    # Retain WebKit's existing Vite compatibility surface, including React development diagnostics.
+    # Its production modulepreload warnings during login remain failures, never filtered in the fixture.
+    use_build = use_build and engine != "webkit"
+
+    def batch(built, names, ids):
+        return Group(engine, built, tuple(names), tuple(sorted(ids)))
+
+    for file in sorted(files.keys() & RECEIPT_HISTORY):
+        yield batch(use_build, [file], files.pop(file))
+
+    # Keep a stable order and distinct databases for the source probes and checked build.
+    for built in (False, True):
+        names, ids = [], []
+        for file in sorted(files):
+            if (use_build and file not in DEV_PROBES) != built:
+                continue
+            if names and len(ids) + len(files[file]) > limit:
+                yield batch(built, names, ids)
+                names, ids = [], []
+            names.append(file)
+            ids.extend(files[file])
+        if names:
+            yield batch(built, names, ids)
+
+
+def verify_report(group, report, catalog):
+    ids = sorted(case for case, _ in cases(report, group.engine, True))
+    require(tuple(ids) == group.ids and not report["config"].get("shard"), "Browser case set differs from plan")
+    for spec in specs(report["suites"]):
+        require(catalog[spec["id"]] == (spec["file"], sorted(spec.get("tags", []))), "Browser spec or tags changed")
+    return ids
+
+
+def verify_totals(selected, executed):
+    require(set(executed) <= set(selected), "Unexpected browser engine")
+    for engine, expected in selected.items():
+        actual = executed.get(engine, [])
+        require(sorted(actual) == sorted(expected), f"{engine} coverage is missing, duplicated or unexpected")
+
+
+def evidence_files(group):
+    directory = "chromium" if group.engine == "chromium" else "compat/" + group.engine
+    paths = [directory + "/results.json", "command.log", "command-cleanup.json", "isolation.json"]
+    if group.engine != "chromium":
+        paths.append("compat/run-summary.json")
+    return paths
+
+
+def inspect_group(directory, group, catalog):
+    files = evidence_files(group)
+    for name in files:
+        path = directory / name
+        require(path.is_file() and path.resolve() == path, "Missing or redirected browser evidence")
+    report = json.loads((directory / files[0]).read_text())
+    ids = verify_report(group, report, catalog)
+    for spec in specs(report["suites"]):
+        for test in spec["tests"]:
+            for item in test["results"][0].get("attachments", []):
+                if item.get("path"):
+                    path = Path(item["path"])
+                    require(
+                        path.is_relative_to(directory) and path.is_file() and path.resolve() == path,
+                        "Missing or redirected browser attachment",
+                    )
+                    files.append(str(path.relative_to(directory)))
+    cleanup = json.loads((directory / "command-cleanup.json").read_text())
+    require(cleanup["complete"] is True and cleanup["remaining"] == [], "Browser processes remained")
+    isolation = json.loads((directory / "isolation.json").read_text())
+    require(
+        isolation["owned_listener"] is True
+        and isolation["removed"] is True
+        and isolation["built"] is group.built
+        and not Path(isolation["database"]).exists(),
+        "Missing browser isolation evidence",
+    )
+    if group.engine != "chromium":
+        runs = json.loads((directory / "compat/run-summary.json").read_text())["runs"]
+        require(
+            len(runs) == 1 and runs[0]["browser"] == group.engine and runs[0]["exitCode"] == 0,
+            "Incomplete compatibility run",
+        )
+    return {
+        "ids": ids,
+        "directory": str(directory),
+        "report": str(directory / files[0]),
+        "sha256": {name: digest(directory / name) for name in files},
+        "duration_ms": report["stats"]["duration"],
+    }
+
+
+def save_group(cache, key, directory, evidence):
+    atomic_json(
+        cache / (key + ".json"),
+        {
+            "fingerprint": key,
+            "status": "passed",
+            "exit_code": 0,
+            "directory": str(directory),
+            "sha256": evidence["sha256"],
+        },
+    )
+
+
+def lookup_catalog(cache, key, state, repo, engine):
+    try:
+        receipt = cache / (key + ".json")
+        if receipt.is_symlink():
+            return None
+        record = json.loads(receipt.read_text())
+        path = Path(record["path"])
+        require(
+            record["fingerprint"] == key
+            and record["exit_code"] == 0
+            and path.is_relative_to(state.resolve())
+            and path.resolve() == path
+            and path.is_file()
+            and digest(path) == record["sha256"]
+            and command_proof(path.with_suffix(".log")) == record["proof"],
+            "Invalid browser catalog receipt",
+        )
+        return path, catalog_cases(repo, json.loads(path.read_text()), engine)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, IndexError):
+        return None
+
+
+def verify_files(report):
+    """Fail the combined run if earlier groups or source catalogs changed while later tests ran."""
+    for info in report["catalogs"].values():
+        path = Path(info["path"])
+        require(path.resolve() == path and digest(path) == info["sha256"], "Browser catalog changed")
+        require(command_proof(path.with_suffix(".log")) == info["proof"], "Catalog command evidence changed")
+    for item in report["groups"]:
+        directory = Path(item["directory"])
+        for name, expected in item["sha256"].items():
+            path = directory / name
+            require(path.resolve() == path and digest(path) == expected, "Browser evidence changed")
+
+
+def lookup_group(cache, key, state, group, catalog):
+    try:
+        path = cache / (key + ".json")
+        if path.is_symlink():
+            return None
+        record = json.loads(path.read_text())
+        directory = Path(record["directory"])
+        require(
+            record["fingerprint"] == key
+            and record["status"] == "passed"
+            and record["exit_code"] == 0
+            and directory.resolve() == directory
+            and directory.is_relative_to(state.resolve()),
+            "Invalid browser receipt",
+        )
+        result = inspect_group(directory, group, catalog)
+        if result["sha256"] == record["sha256"]:
+            return result
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, IndexError):
+        pass
+    return None

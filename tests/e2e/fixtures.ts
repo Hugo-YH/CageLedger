@@ -242,7 +242,7 @@ export async function openNavigationEntry(page: Page, group: string, label: stri
   const useMobileNavigation = await page.evaluate(() => window.matchMedia("(max-width: 767px)").matches);
   if (useMobileNavigation) {
     if (group === "动物管理") {
-      await page.getByRole("tab", { name: "动物" }).click();
+      await page.getByRole("tab", { name: "动物", exact: true }).click();
       return;
     }
     await page.getByRole("tab", { name: "更多" }).click();

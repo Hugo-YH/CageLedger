@@ -1,0 +1,209 @@
+"""One host admission for multiple independent, serial Playwright groups."""
+
+import json
+import os
+import re
+import tempfile
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import frontend_build
+import verification_cache
+from release_runtime import (
+    atomic_json,
+    browser_installations,
+    database_probe,
+    digest,
+    hashed,
+    ports_available,
+    require,
+    tool_tree,
+)
+from verification_reports import (
+    catalog_cases,
+    groups,
+    inspect_group,
+    lookup_catalog,
+    lookup_group,
+    save_group,
+    selected_cases,
+    verify_files,
+    verify_totals,
+)
+
+CLI = ["node", "node_modules/@playwright/test/cli.js", "test"]
+SERIAL = ["--workers=1", "--retries=0"]
+ENGINES = ("chromium", "firefox", "webkit")
+
+
+def browser_command(group):
+    # Playwright file arguments are regular expressions. Match only the selected files.
+    targets = [r"tests/e2e/" + re.escape(file) + "$" for file in group.files]
+    executable = CLI if group.engine == "chromium" else ["node", "scripts/test_desktop_compat.mjs"]
+    return [*executable, *targets, *SERIAL]
+
+
+def browser_inputs(repo, environment, engines, use_build):
+    base = verification_cache.inputs(repo, [], environment, category="browser")
+    installed = {str(d): tool_tree(d) for d in browser_installations(repo, engines=engines)}
+    extra = repo.parent / "tooling/browser-libs"
+    if "webkit" in engines and extra.is_dir():
+        installed[str(extra)] = tool_tree(extra)
+    build = None
+    if use_build:
+        # Validate against the entire checkout first. Only omit the redundant all-source hash
+        # from the group key; the exact built bytes, tools and common source remain required.
+        receipt = frontend_build.validate(repo, frontend_build.default_receipt(repo))
+        build = {**receipt, "inputs": {k: v for k, v in receipt["inputs"].items() if k != "source"}}
+    shared = hashed(
+        {
+            "check": base,
+            "installed": installed,
+            "build": build,
+            "platform": tuple(os.uname()),
+            "timezone": time.tzname,
+        }
+    )
+    root = repo / "tests/e2e"
+    files = {}
+    for path in root.rglob("*.spec.ts"):
+        require(path.is_file() and path.resolve() == path, "Missing or redirected browser test file")
+        files[path.relative_to(root).as_posix()] = digest(path)
+    return shared, files
+
+
+def discover(repo, runner, directory, environment, engine):
+    report = directory / "catalog" / (engine + ".json")
+    command = [*CLI, *SERIAL, "--list", "--reporter=json"]
+    if engine != "chromium":
+        command.extend(["--config", "playwright.compat.config.ts"])
+    runner.run(
+        command,
+        report.with_suffix(".log"),
+        env={**environment, "CAGELEDGER_COMPAT_BROWSER": engine, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)},
+        timeout_seconds=180,
+    )
+    return catalog_cases(repo, json.loads(report.read_text()), engine)
+
+
+def execute_group(runner, environment, directory, port, group, command):
+    require(runner.guard.check(admission=True), runner.guard.reason)
+    ports_available(port)
+    health = {}
+    with tempfile.TemporaryDirectory(prefix="cl-batch-") as scratch:
+        env = {
+            **environment,
+            "TMPDIR": scratch,
+            "CAGELEDGER_E2E_OUTPUT_DIR": str(directory / "chromium"),
+            "CAGELEDGER_COMPAT_OUTPUT_DIR": str(directory / "compat"),
+            "CAGELEDGER_E2E_PORT": str(port),
+            "CAGELEDGER_E2E_API_PORT": str(port + 1),
+            "CAGELEDGER_DOCS_PORT": str(port + 2),
+            "CAGELEDGER_E2E_BUILD": "1" if group.built else "0",
+        }
+        if group.engine != "chromium":
+            env.update(CAGELEDGER_COMPAT_PORT=str(port), CAGELEDGER_MANAGED_COMPAT_ENGINE=group.engine)
+        probe = database_probe(port, health, api_offset=0 if group.built else 1, temporary_root=scratch)
+        runner.run(command, directory / "command.log", env=env, probe=probe)
+        require(health.get("owned_listener") is True, "Missing isolated browser server receipt")
+    require(not Path(scratch).exists(), "Browser temporary directory remained")
+    atomic_json(directory / "isolation.json", {**health, "removed": True, "built": group.built})
+
+
+def run_batches(runner, environment, directory, cache, engines, *, use_build=False, targets=(), no_reuse=False):
+    repo = runner.repo
+    env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_")}
+    state = directory.parent
+    inputs = browser_inputs(repo, env, engines, use_build)
+    fingerprint = hashed(inputs)
+    report = {"input": fingerprint, "status": "running", "catalogs": {}, "engines": {}, "groups": []}
+    summary = directory / "browser-results.json"
+    executed = defaultdict(list)
+    selected = {}
+    try:
+        for engine in engines:
+            key = hashed(["catalog", fingerprint, engine])
+            cached = None if no_reuse else lookup_catalog(cache, key, state, repo, engine)
+            if cached is not None:
+                path, catalog = cached
+            else:
+                (cache / (key + ".json")).unlink(missing_ok=True)
+                catalog = discover(repo, runner, directory, env, engine)
+                path = directory / "catalog" / (engine + ".json")
+            report["catalogs"][engine] = {
+                "path": str(path),
+                "sha256": digest(path),
+                "proof": verification_cache.command_proof(path.with_suffix(".log")),
+                "count": len(catalog),
+                "fingerprint": key,
+                "reused": cached is not None,
+                "exit_code": 0,
+            }
+            selected[engine] = selected_cases(engine, catalog, targets)
+        require(any(selected.values()), "No browser tests selected")
+        require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed during discovery")
+        for info in report["catalogs"].values():
+            if not info["reused"]:
+                atomic_json(cache / (info["fingerprint"] + ".json"), info)
+        for engine, catalog in selected.items():
+            for group in groups(engine, catalog, use_build):
+                runner.healthy()
+                started = time.monotonic()
+                name = f"{engine}-{len(report['groups']) + 1:02d}"
+                command = browser_command(group)
+                key = group.key(inputs, command, catalog)
+                run = directory / name
+                entry = {
+                    "name": name,
+                    "engine": engine,
+                    "built": group.built,
+                    "command": command,
+                    "status": "running",
+                    "fingerprint": key,
+                    "count": len(group.ids),
+                }
+                report["groups"].append(entry)
+                atomic_json(summary, report)
+                kind = "构建" if group.built else "开发"
+                print(f"{name} · {kind} · {len(group.ids)} 项", flush=True)
+                evidence = None if no_reuse else lookup_group(cache, key, state, group, catalog)
+                if evidence is None:
+                    (cache / (key + ".json")).unlink(missing_ok=True)
+                    execute_group(runner, env, run, 5713 + len(report["groups"]) * 4, group, command)
+                    evidence = inspect_group(run, group, catalog)
+                    require(runner.guard.check(), runner.guard.reason)
+                    require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
+                    save_group(cache, key, run, evidence)
+                    entry["status"] = "passed"
+                else:
+                    entry["status"] = "reused"
+                executed[engine].extend(evidence["ids"])
+                entry.update(**evidence, elapsed_seconds=round(time.monotonic() - started, 3))
+                atomic_json(summary, report)
+                print(f"{name} {entry['status']} · {entry['elapsed_seconds']}s", flush=True)
+        verify_totals(selected, executed)
+        verify_files(report)
+        require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
+        for engine, catalog in selected.items():
+            if not catalog:
+                continue
+            report["engines"][engine] = {
+                "selected": len(catalog),
+                "verified": len(executed[engine]),
+                "reused": sum(
+                    g["count"] for g in report["groups"] if g["engine"] == engine and g["status"] == "reused"
+                ),
+            }
+        runner.healthy()
+        report["status"] = "passed"
+        return report["engines"]
+    except BaseException:
+        report["status"] = "failed"
+        if report["groups"] and report["groups"][-1]["status"] == "running":
+            report["groups"][-1].update(
+                status="failed", directory=str(run), elapsed_seconds=round(time.monotonic() - started, 3)
+            )
+        raise
+    finally:
+        atomic_json(summary, report)

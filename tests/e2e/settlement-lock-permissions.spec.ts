@@ -181,6 +181,8 @@ test("lock operator withdraws a foreign workflow from the list with a required r
   const filter = page.locator(".table-filter-panel:visible");
   await filter.getByRole("searchbox").fill(month);
   const option = filter.getByRole("checkbox", { name: new RegExp(`^${Number(month.slice(5))}月`) });
+  await expect(option).toBeVisible();
+  await expect(filter.locator(".ant-tree-treenode-motion")).toHaveCount(0);
   await option.click();
   await expect(option).toBeChecked();
   await filter.getByRole("button", { name: "完成", exact: true }).click();

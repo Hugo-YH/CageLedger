@@ -66,6 +66,16 @@ npm run test:e2e -- tests/e2e/login-navigation.spec.ts
 
 Linux 的受管检查使用 cgroup v2 有限内存配额、OOM 事件及 swap 监测，保留互斥锁、单 worker、独立数据库和进程清理。定向单元/API 测试只做一次准入；完整和浏览器检查保留稳定观察。日常与交付都按风险选范围；`check`、`verify:full` 仅在明确选择完整范围时执行；所有所需依赖和用例必须实际完成，不能将 dry-run 或单元测试通过描述为浏览器验收。
 
+需要在发布前跨浏览器验收时，使用一次受管入口汇总计划，避免把各组拆成多次命令。以下示例选择两份测试文件及其中命中的兼容性场景。
+
+```bash
+npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desktop-compat.spec.ts
+```
+
+明确需要跑完整浏览器目录时使用 `npm run verify:browser`。明确需要全量质量和回归时使用 `npm run verify:full`，其中已经包含共享构建和浏览器回归。它们不创建版本标签、不上传产物。检查失败后保留同级的验证目录和缓存，按[浏览器回归与续跑](testing-strategy.md#浏览器回归与续跑)核对哪些组已通过或复用。打包仍复核共享构建凭据。发布前另行执行 ARM64 产物验收。
+
+已备齐依赖、支持 bubblewrap 和用户命名空间的 Linux 云主机，完整验收优先使用 `npm run verify:cloud`。它调用相同的 `verify:full` 流程，用独立的 PID 和网络命名空间运行，避免逐秒扫描宿主历史进程并阻止测试访问外网。宿主文件锁、cgroup 资源保护、单 worker 以及进程归属和退出检查仍生效。打包及上传继续单独执行。
+
 ## 云端受管构建
 
 运行依赖固定在 `runtime-image.lock.json`：包含基础镜像、冻结 Python 依赖和构建片段的指纹，以及 ARM64 运行环境的不可变 OCI 摘要。受管应用构建从这个固定运行环境继续构建，跳过 apt/pip 安装；本地缓存经 SHA256 校验，缺失内容才从 Gitea 以固定小缓冲流式下载；服务支持 Range 时续传，不支持时核对已有前缀并顺序读取完整响应。即使 BuildKit 缓存丢失，也不会静默重新解析一套不同依赖。`requirements-runtime.txt` 固定生产 Python 直接与传递依赖，`requirements.txt` 保留开发约束；修改任一依赖输入都需要显式刷新运行环境。

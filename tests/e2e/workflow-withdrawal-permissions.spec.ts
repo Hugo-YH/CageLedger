@@ -108,6 +108,8 @@ test("房间管理员按账号撤回本人流程，按钮与接口权限一致�
   const settlementMonthOption = settlementMonthFilter.getByRole("checkbox", {
     name: new RegExp(`^${Number(month.slice(5))}月`),
   });
+  await expect(settlementMonthOption).toBeVisible();
+  await expect(settlementMonthFilter.locator(".ant-tree-treenode-motion")).toHaveCount(0);
   await settlementMonthOption.click();
   await expect(settlementMonthOption).toBeChecked();
   await settlementMonthFilter.getByRole("button", { name: "完成", exact: true }).click();

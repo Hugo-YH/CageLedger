@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import type { Locator } from "@playwright/test";
 import {
-  ensureTestInfrastructure,
   expect,
+  openAdminWorkspaceWithRooms,
   openBillingNavigation,
   quantityPaperPhoto,
   seedTestInfrastructure,
@@ -185,12 +185,8 @@ test("单据跟踪展示 IACUC/登记人员并支持筛选和撤回已发起", a
 
 test("已登记流程可补录报销单并更新状态标签", async ({ page }) => {
   test.setTimeout(100_000);
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   const pi = "E2E 补录报销单负责人";
   await page.request.post("/api/quantity-sheets", {
@@ -323,12 +319,8 @@ test("已登记流程可补录报销单并更新状态标签", async ({ page }) 
 
 test("改回已发起后重新登记，时间轴保留两次交回记录", async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   const pi = `E2E 重新登记负责人 ${Date.now()}`;
   const monthLabel = `${month.replace("-", "年")}月`;
@@ -543,12 +535,8 @@ test("改回已发起后重新登记，时间轴保留两次交回记录", async
 
 test("零元登记隐藏报销单开关，正数登记可同时交回两类单据且无需扫描件", async ({ page }) => {
   test.setTimeout(60_000);
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   for (const [id, pi, cageCount] of [
     [zeroSheetId, "E2E 零元结算负责人", 0],
@@ -631,12 +619,8 @@ test("零元登记隐藏报销单开关，正数登记可同时交回两类单�
 test("已登记流程支持锁定、批量锁定与解锁，并可组合筛选单据交回和归档", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await openAdminWorkspaceWithRooms(page);
   await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-  await ensureTestInfrastructure(page);
 
   const registeredPis = ["E2E 归档负责人 1", "E2E 归档负责人 2"];
   const sentPi = "E2E 待登记筛选负责人";

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render as renderBase, renderHook, screen, waitFor } from "@testing-library/react";
 import { Form } from "antd";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 
 import { UiProvider } from "../../state/ui";
 import { AntdProvider } from "../../components/ui";
@@ -151,9 +152,11 @@ it("finishes an initiated write and its attachments without opening a stale deta
 function render(ui: ReactElement) {
   return renderBase(ui, {
     wrapper: ({ children }) => (
-      <UiProvider>
-        <AntdProvider>{children}</AntdProvider>
-      </UiProvider>
+      <IsolatedAntStyles>
+        <UiProvider>
+          <AntdProvider>{children}</AntdProvider>
+        </UiProvider>
+      </IsolatedAntStyles>
     ),
   });
 }

@@ -16,7 +16,7 @@ const evidence = {
   fieldSources: { quantity: "预约.png", finalCardCount: "预约.png" },
 };
 
-async function login(page: Page) {
+async function enterThroughLoginForm(page: Page) {
   await loginIntakeAccount(page);
   await expect(page.getByLabel("用户名", { exact: true })).toBeHidden();
   await openIntakeEntry(page);
@@ -86,7 +86,7 @@ async function confirmDiscardDraft(page: Page) {
 }
 
 test("an approximate IACUC search result never supplies another project's responsible people", async ({ page }) => {
-  await login(page);
+  await enterThroughLoginForm(page);
   await page.route("**/api/iacuc-index?**", (route) =>
     finish(route, { items: [{ iacuc: "Z20261080", pi: "不应回填负责人", owner: "不应回填实验负责人" }] }),
   );
@@ -255,7 +255,7 @@ test("recognizes synthetic images and persists evidence and original bytes in th
 });
 
 test("failed recognition preserves inputs and changed images invalidate delayed responses", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   await addImage(page);
   await page.getByLabel("预约消息", { exact: true }).fill("请保留这段文字");
   await page.route("**/api/intake/ai-parse", (route) => route.fulfill({ status: 503, json: { error: "模拟失败" } }));
@@ -286,7 +286,7 @@ test("failed recognition preserves inputs and changed images invalidate delayed 
 });
 
 test("a late IACUC lookup cannot overwrite a new draft", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   let release = () => {};
   let started = () => {};
   let completed = () => {};
@@ -320,7 +320,7 @@ test("a late IACUC lookup cannot overwrite a new draft", async ({ page }) => {
 });
 
 test("saving stays disabled while a selected image is being read", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   await page.evaluate(() => {
     // Preserve the native method to release the intentionally delayed read.
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -339,7 +339,7 @@ test("saving stays disabled while a selected image is being read", async ({ page
 
 for (const action of ["save", "print"] as const) {
   test(`${action} duplicate confirmation keeps the selected image in both save requests`, async ({ page }) => {
-    await login(page);
+    await openIntakeAccountEntry(page);
     const suffix = Date.now();
     const existingId = `image-existing-${action}-${suffix}`;
     const batchNo = `E2E-IMAGE-DUP-${action}-${suffix}`;
@@ -447,7 +447,7 @@ for (const action of ["save", "print"] as const) {
 }
 
 test("closing the editor invalidates a pending recognition result", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   const id = `image-close-${Date.now()}`;
   const batchNo = `E2E-IMAGE-CLOSE-${Date.now()}`;
   expect(
@@ -494,7 +494,7 @@ test("closing the editor invalidates a pending recognition result", async ({ pag
 
 for (const change of ["text", "new"] as const) {
   test(`a late AI response cannot overwrite the draft after ${change}`, async ({ page }) => {
-    await login(page);
+    await openIntakeAccountEntry(page);
     await addImage(page);
     await page.getByLabel("预约消息", { exact: true }).fill("原始文字");
     let release = () => {};
@@ -539,7 +539,7 @@ for (const viewport of [
     page,
   }, info) => {
     await page.setViewportSize(viewport);
-    await login(page);
+    await enterThroughLoginForm(page);
     const message = page.getByLabel("预约消息", { exact: true });
     const picker = page.getByRole("button", { name: "选择预约图片", exact: true });
     await picker.focus();
@@ -557,7 +557,7 @@ for (const viewport of [
 }
 
 test("a delayed local strain lookup cannot overwrite a new draft", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   let release = () => {};
   let started = () => {};
   let completed = () => {};
@@ -588,7 +588,7 @@ test("a delayed local strain lookup cannot overwrite a new draft", async ({ page
 });
 
 test("a delayed local IACUC lookup cannot overwrite edited text", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   let release = () => {};
   let started = () => {};
   let completed = () => {};
@@ -618,7 +618,7 @@ test("a delayed local IACUC lookup cannot overwrite edited text", async ({ page 
 });
 
 test("a quantity conflict shows both sources and retains the purchase quantity", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   await page.route("**/api/intake/ai-parse", (route) =>
     finish(route, {
       item: { ...aiItem("QUANTITY-CONFLICT", "Z2026001"), quantity: 30 },
@@ -676,7 +676,7 @@ test("calculated purchase quantity and its facts survive save and reload", async
     status: "calculated",
     reason: "赠送属于当前商品",
   };
-  await login(page);
+  await openIntakeAccountEntry(page);
   await page.route("**/api/intake/ai-parse", (route) =>
     finish(route, {
       item: { ...aiItem(batchNo, "Z2026001"), quantity: 30, specification: "6-8w" },
@@ -726,7 +726,7 @@ test("calculated purchase quantity and its facts survive save and reload", async
 });
 
 test("review-required recognition clears an earlier quantity", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   await page.route("**/api/intake/ai-parse", (route) =>
     finish(route, {
       item: { ...aiItem("QUANTITY-REVIEW", "Z2026001"), quantity: null },
@@ -767,7 +767,7 @@ test("review-required recognition clears an earlier quantity", async ({ page }) 
 
 for (const width of [1237, 390]) {
   test(`recognition comparison columns fit their card at ${width}px`, async ({ page }) => {
-    await login(page);
+    await openIntakeAccountEntry(page);
     await page.setViewportSize({ width, height: 900 });
     await page.route("**/api/intake/ai-parse", (route) =>
       finish(route, {
@@ -800,7 +800,7 @@ for (const width of [1237, 390]) {
 }
 
 test("calendar-month period waits for a date and persists its actual day count", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   const batchNo = `E2E-CALENDAR-${Date.now()}`;
   await page.route("**/api/intake/ai-parse", (route) =>
     finish(route, {
@@ -844,7 +844,7 @@ test("calendar-month period waits for a date and persists its actual day count",
 });
 
 test("structured recognition review survives saving without depending on warning wording", async ({ page }) => {
-  await login(page);
+  await openIntakeAccountEntry(page);
   expect((await (await page.request.get("/api/health")).json()).database).toContain("cageledger-e2e-");
   const review = {
     version: 1,

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 
 import { FeedbackImportDrawer } from "./FeedbackImportDrawer";
 
@@ -76,7 +77,7 @@ afterEach(() => {
 });
 
 function open() {
-  render(<FeedbackImportDrawer onClose={vi.fn()} />);
+  render(<FeedbackImportDrawer onClose={vi.fn()} />, { wrapper: IsolatedAntStyles });
   fireEvent.click(screen.getByRole("checkbox", { name: "选择工单 #1" }));
 }
 it("keeps nonimportable rows disabled and blocks duplicate submits", async () => {

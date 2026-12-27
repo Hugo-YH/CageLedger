@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
 
 test("bulk receipt reviews per-batch dates, preserves drafts on failure and exposes actual dates in reception", async ({
   page,
@@ -164,8 +164,8 @@ test("a mistaken reception and print mark can both be undone from their lists", 
   test.setTimeout(60_000);
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const id = `undo-status-${Date.now()}`;
   const saved = await page.request.post("/api/intake-batches", {
     data: {

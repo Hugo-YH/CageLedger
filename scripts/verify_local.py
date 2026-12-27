@@ -6,8 +6,10 @@ import os
 import signal
 import subprocess
 import sys
-from contextlib import nullcontext
+import time
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import verification_cache
@@ -15,18 +17,32 @@ from frontend_build import default_receipt
 from linux_test_guard import LinuxTestGuard
 from release_browsers import managed_pdf_browser
 from release_host_guard import HostGuard
-from release_runtime import ROOT, Runner, atomic_json, isolation_environment, require
+from release_runtime import ROOT, Runner, atomic_json, isolation_environment, require, source_fingerprint
 from release_tools import release_converter
+from verification_browsers import ENGINES, run_batches
 from verification_host import host_task_lock
 
-MODES = ("quality", "check", "full", "all-unit", "all-python", "e2e", "compat", "unit", "related", "python", "package")
+MODES = (
+    "quality",
+    "check",
+    "full",
+    "browser",
+    "all-unit",
+    "all-python",
+    "e2e",
+    "compat",
+    "unit",
+    "related",
+    "python",
+    "package",
+)
 
 
 def commands(mode, targets, grep=None):
     explicit = mode in {"unit", "related", "python"}
     focused = explicit or (mode in {"all-unit", "all-python"} and bool(targets))
     require(not explicit or targets, "针对性测试必须提供文件/模块；缺少目标时不会退回全量测试。")
-    require(not targets or focused or mode in {"e2e", "compat"}, "此模式不接受测试文件参数")
+    require(not targets or focused or mode in {"e2e", "compat", "browser"}, "此模式不接受测试文件参数")
     require(all(not target.startswith("-") for target in targets), "请传入明确测试文件或模块，不接受资源参数覆盖。")
     require(not grep or mode in {"unit", "related", "e2e", "compat"}, "此模式不支持 --grep")
     if mode in {"unit", "related", "all-unit"}:
@@ -38,6 +54,8 @@ def commands(mode, targets, grep=None):
                 *(["--run"] if mode == "related" else []),
                 *targets,
                 "--maxWorkers=1",
+                # Agent environments otherwise hide successful cases approaching their timeout.
+                "--reporter=default",
                 "--passWithNoTests=false",
                 *(["--testNamePattern", grep] if grep else []),
             ]
@@ -78,8 +96,21 @@ def commands(mode, targets, grep=None):
         return [["npm", "run", "build:shared"], ["npm", "run", "package:offline"], ["npm", "run", "package:container"]]
     if mode == "quality":
         return [["npm", "run", "check:quality"]]
-    check = ["npm", "run", "check:steps"]
-    return [check] if mode == "check" else [check, ["npm", "run", "build:shared"], e2e, compat]
+    checks = [commands(scope, [])[0] for scope in ("quality", "all-unit", "all-python")]
+    if mode == "check":
+        return checks
+    return [*(checks if mode == "full" else []), ["npm", "run", "build:shared"], e2e, compat]
+
+
+def batch_engines(args):
+    if args.mode in {"full", "browser"}:
+        return ENGINES
+    if not args.targets and not args.grep:
+        if args.mode == "e2e":
+            return ("chromium",)
+        if args.mode == "compat":
+            return ("firefox", "webkit")
+    return ()
 
 
 def verification_guard(output):
@@ -97,6 +128,53 @@ def job_environment(mode, job, environment):
     return result
 
 
+@contextmanager
+def recorded_step(results, **details):
+    start = time.monotonic()
+    entry = {**details, "started": datetime.now(UTC).isoformat(), "status": "running"}
+    results.append(entry)
+    try:
+        yield entry
+        if entry["status"] == "running":
+            entry["status"] = "passed"
+    except BaseException:
+        entry["status"] = "failed"
+        raise
+    finally:
+        entry.update(ended=datetime.now(UTC).isoformat(), elapsed_seconds=round(time.monotonic() - start, 3))
+
+
+def run_step(runner, mode, job, log, environment, cache_directory, key, prior, entry):
+    if prior:
+        require(
+            verification_cache.cache_key(ROOT, job, environment) == key
+            and verification_cache.lookup(cache_directory, key, job) == prior,
+            "复用前检查输入或原始证据已变化",
+        )
+        entry.update(status="reused", evidence=prior["log"], fingerprint=key)
+        counts = verification_cache.test_counts(job, Path(prior["log"]))
+        if counts:
+            entry["tests"] = counts
+        print(f"复用已通过检查：{' '.join(job)}；原证据：{entry['evidence']}", flush=True)
+        return
+    if key is not None:
+        (cache_directory / (key + ".json")).unlink(missing_ok=True)
+    entry["evidence"] = str(log)
+    runner.run(job, log, env=job_environment(mode, job, environment))
+    require(runner.guard.check(), runner.guard.reason)
+    reusable = verification_cache.test_evidence(job, log)
+    if key is not None:
+        require(verification_cache.cache_key(ROOT, job, environment) == key, "检查输入已变化")
+        if reusable:
+            verification_cache.remember(cache_directory, key, job, log)
+        entry.update(fingerprint=key, reusable=reusable)
+    counts = verification_cache.test_counts(job, log)
+    if counts:
+        entry["tests"] = counts
+        if counts["skipped"]:
+            print(f"跳过 {counts['skipped']} 项，未计入通过，不复用本阶段。", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
@@ -111,13 +189,19 @@ def main():
     if args.dry_run:
         print(json.dumps(jobs, ensure_ascii=False, indent=2))
         return
+    started = time.monotonic()
     directory = (
         ROOT.parent
         / (ROOT.name + "-verify-state")
         / (datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8])
     )
-    converter = release_converter(ROOT) if args.mode in {"check", "full"} else nullcontext()
-    browser = managed_pdf_browser(ROOT) if args.mode in {"check", "full", "e2e", "compat"} else nullcontext()
+    engines = batch_engines(args)
+    if engines:
+        # The browser commands in the dry run are templates. Resolve their exact files
+        # from Playwright's catalog under the same host lock as the preceding checks.
+        jobs = jobs[:-2] if args.mode in {"full", "browser"} else []
+    converter = release_converter(ROOT) if args.mode in {"check", "full", "browser"} else nullcontext()
+    browser = managed_pdf_browser(ROOT) if args.mode in {"check", "full", "browser", "e2e", "compat"} else nullcontext()
     with host_task_lock(), converter, browser:
         guard = verification_guard(directory / "host")
         runner = Runner(ROOT, guard)
@@ -146,38 +230,62 @@ def main():
         environment["CAGELEDGER_E2E_OUTPUT_DIR"] = str(directory / "chromium")
         environment["CAGELEDGER_COMPAT_OUTPUT_DIR"] = str(directory / "compat")
         results = []
+        revision = source_fingerprint(ROOT) if args.mode in {"check", "full", "browser"} else None
         cache_directory = ROOT.parent / (ROOT.name + "-verify-cache")
         keys = [verification_cache.cache_key(ROOT, job, environment) for job in jobs]
         reused = [
             None if args.no_reuse else verification_cache.lookup(cache_directory, key, job)
-            for key, job in zip(keys, jobs, strict=False)
+            for key, job in zip(keys, jobs, strict=True)
         ]
-        if not all(reused):
-            require(guard.check(admission=True) if focused else guard.admit(), guard.reason)
         print(f"验证范围：{args.mode}；证据目录：{directory}", flush=True)
+        summary = {
+            "scope": args.mode,
+            "targets": args.targets,
+            "steps": results,
+            "status": "failed",
+            "admission_seconds": 0,
+        }
         try:
+            if engines or not all(reused):
+                admitting = time.monotonic()
+                require(guard.check(admission=True) if focused else guard.admit(), guard.reason)
+                summary["admission_seconds"] = round(time.monotonic() - admitting, 3)
             for index, job in enumerate(jobs):
-                entry = {"command": job, "status": "running", "started": datetime.now(UTC).isoformat()}
-                results.append(entry)
-                if reused[index]:
-                    entry.update(status="reused", evidence=reused[index]["log"], fingerprint=keys[index])
-                    entry["ended"] = datetime.now(UTC).isoformat()
-                    print(f"复用已通过检查：{' '.join(job)}；原证据：{entry['evidence']}", flush=True)
-                    continue
-                try:
-                    log = directory / f"step-{index + 1}" / "command.log"
-                    runner.run(job, log, env=job_environment(args.mode, job, environment))
-                    verification_cache.test_evidence(job, log)
-                    entry["status"] = "passed"
-                    if verification_cache.cache_key(ROOT, job, environment) == keys[index]:
-                        verification_cache.remember(cache_directory, keys[index], job, log)
-                except BaseException:
-                    entry["status"] = "failed"
-                    raise
-                finally:
-                    entry["ended"] = datetime.now(UTC).isoformat()
+                log = directory / f"step-{index + 1}" / "command.log"
+                print(f"[{index + 1}/{len(jobs)}] {' '.join(job)}", flush=True)
+                with recorded_step(results, command=job) as entry:
+                    run_step(
+                        runner, args.mode, job, log, environment, cache_directory, keys[index], reused[index], entry
+                    )
+                    entry["proof"] = verification_cache.command_proof(Path(entry["evidence"]))
+                print(f"{entry['status']} · {entry['elapsed_seconds']}s", flush=True)
+                atomic_json(directory / "results.json", {**summary, "status": "running"})
+            if engines:
+                with recorded_step(
+                    results, scope="browsers", evidence=str(directory / "browser-results.json")
+                ) as entry:
+                    entry["engines"] = run_batches(
+                        runner,
+                        environment,
+                        directory,
+                        cache_directory / "browser",
+                        engines,
+                        use_build=args.mode in {"browser", "full"},
+                        targets=args.targets,
+                        no_reuse=args.no_reuse,
+                    )
+            for item in results:
+                if "command" in item:
+                    require(
+                        verification_cache.command_proof(Path(item["evidence"])) == item["proof"],
+                        "验证期间检查日志或进程清理记录已变化",
+                    )
+            require(revision is None or source_fingerprint(ROOT) == revision, "验证期间源码已变化")
+            require(not runner.stopping.is_set(), "验证已中断")
+            summary["status"] = "completed"
         finally:
-            atomic_json(directory / "results.json", {"scope": args.mode, "targets": args.targets, "steps": results})
+            summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
+            atomic_json(directory / "results.json", summary)
         print("所选检查完成；此结果不等同于发布交付凭据。", flush=True)
 
 

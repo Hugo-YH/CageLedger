@@ -1,5 +1,5 @@
-/* Keep forms below floating pickers, confirmations and account-scoped feedback. */
-.cl-mobile-overlay,
+/* Lazy antd-mobile CSS must not lift form sheets above their own portaled suggestions. */
+.cl-mobile-overlay:is(.adm-popup, .adm-dialog),
 .cl-mobile-confirm {
   --z-index: var(--cl-z-modal);
   --cl-panel-height: var(--cl-visual-height, 100dvh);

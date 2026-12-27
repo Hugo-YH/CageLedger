@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, test } from "./fixtures";
+import { seedTestInfrastructure, expect, test } from "./fixtures";
 
 test("quantity saves preserve cross-room permission, transfer mirrors and stale-write rejection", async ({ page }) => {
   const login = async (username: string, password: string) => {
@@ -7,8 +7,8 @@ test("quantity saves preserve cross-room permission, transfer mirrors and stale-
     expect(response.ok()).toBeTruthy();
   };
   await login("admin", "admin123");
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const rooms = await (await page.request.get("/api/quantity-sheet-rooms")).json();
   const room = (rooms.items as Array<{ id: string; name: string }>).find((item) => item.id === "room-e2e-8014")!;
   const suffix = Date.now().toString();

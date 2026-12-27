@@ -244,6 +244,7 @@ class RuntimeLoggingTests(unittest.TestCase):
                 raise ValueError("private-exception-body")
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), ProbeHandler)
+        server.daemon_threads = False  # server_close waits for the final request log.
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -267,6 +268,8 @@ class RuntimeLoggingTests(unittest.TestCase):
             self.assertNotIn(value, text)
 
     def test_http_recognition_chain_uses_masked_flow_and_fixed_stage_sums_without_leaking_request_fields(self):
+        release_upload = threading.Event()
+
         class Probe(CageLedgerHttpHandler):
             def do_POST(self):
                 raw = self.read_raw_body()
@@ -279,15 +282,20 @@ class RuntimeLoggingTests(unittest.TestCase):
                     record_stage("intake_upload.store", 2.2)
                     record_stage(raw.decode(), 99)
                 self.send_json({"ok": True})
+                if self.path == "/api/intake/recognition-uploads":
+                    # Reproduce a request whose response reaches the client before its log is written.
+                    release_upload.wait(timeout=5)
 
             def do_GET(self):
                 self.send_json({"ok": True})
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Probe)
+        server.daemon_threads = False
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         token = "1234abcd" * 4
         secret = "private-query-or-header"
+        request_ids = []
         try:
             for method, path, flow in [
                 ("POST", "/api/intake/recognition-uploads", token),
@@ -303,17 +311,25 @@ class RuntimeLoggingTests(unittest.TestCase):
                 connection.request(method, path, secret.encode() if method == "POST" else None, headers)
                 response = connection.getresponse()
                 self.assertEqual(response.status, 200)
+                request_ids.append(response.getheader("X-Request-ID"))
                 response.read()
                 connection.close()
         finally:
+            release_upload.set()
             server.shutdown()
             server.server_close()
             worker.join(timeout=5)
-        requests = [row for row in self.records() if row["event"] == "http_request"]
-        self.assertEqual(len(requests), 7)
-        self.assertEqual(len({r["requestId"] for r in requests}), 7)
+        # A handler writes its log after sending the response, so later requests
+        # can finish logging first. Require one record per actual response ID.
+        records = [row for row in self.records() if row["event"] == "http_request"]
+        self.assertEqual(len(records), 7)
+        self.assertNotIn(None, request_ids)
+        self.assertEqual(len(set(request_ids)), 7)
+        self.assertCountEqual([row["requestId"] for row in records], request_ids)
+        by_id = {row["requestId"]: row for row in records}
+        requests = [by_id[request_id] for request_id in request_ids]
         self.assertEqual(
-            {r["action"] for r in requests[:4]}, {"intake.upload", "intake.recognize", "iacuc.search", "intake.review"}
+            [r["action"] for r in requests[:4]], ["intake.upload", "intake.recognize", "iacuc.search", "intake.review"]
         )
         self.assertEqual(len({r["flowId"] for r in requests[:4]}), 1)
         self.assertTrue(all(r["clientElapsedMs"] == 12 for r in requests[:4]))

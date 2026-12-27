@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
-  ensureTestInfrastructure,
+  seedTestInfrastructure,
   expect,
   openQuantityEntry,
   openSavedQuantitySheets,
@@ -28,8 +28,8 @@ test("手机数量表验证、轮转、合并照片、筛选与编辑保留原�
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   await openQuantityEntry(page);
   const save = page.getByRole("button", { name: "保存统计表", exact: true });
   const room = page.getByRole("button", { name: "房间号", exact: true });

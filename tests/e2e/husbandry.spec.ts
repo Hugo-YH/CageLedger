@@ -1,7 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { HusbandryReport } from "../../src/contracts/husbandry";
 import {
-  ensureTestInfrastructure,
   expect,
   openNavigationEntry,
   openQuantityEntry,
@@ -23,7 +22,7 @@ test("received purchase stays editable and month close, report and workbook agre
     await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
   ).toBeOK();
   expect((await (await page.request.get("/api/health")).json()).database).toContain("cageledger-e2e-");
-  await ensureTestInfrastructure(page);
+  await seedTestInfrastructure(page.request);
   const id = "husbandry-e2e-" + Date.now();
   const iacuc = "Z2026856";
   const intakeDate = "2026-11-04";
@@ -431,9 +430,14 @@ test("facility load, a partial delivery and room drill-down follow the same scop
     await region.getByRole("combobox", { name: "设施", exact: true }).click();
     await page.getByText("生物岛", { exact: true }).last().click();
     await expect(region.getByText(/生物岛 · 2026-10 月报/)).toBeVisible();
+
+    // A partial delivery owns issued cards. Only the isolated database is disposable.
+    const deletion = await api.delete(url + "/" + tag);
+    expect(deletion.ok()).toBe(false);
+    expect((await deletion.json()).error).toContain("分次接收批次已关联历史笼卡");
+    expect((await (await api.get(url + "/" + tag)).json()).item.receivedQuantity).toBe(37);
   } finally {
     for (const id of saved.reverse()) await api.delete("/api/quantity-sheets/" + id);
-    await api.delete("/api/intake-batches/" + tag);
     for (const id of added) await api.delete("/api/rooms/" + id);
   }
 });

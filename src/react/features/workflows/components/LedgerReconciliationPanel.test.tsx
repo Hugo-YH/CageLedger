@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { ReactNode } from "react";
 import type * as Antd from "antd";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { IsolatedAntStyles } from "../../../../test/IsolatedAntStyles";
 
 import type { SessionUser } from "../../../api/contracts";
 import { ReconciliationPanel } from "./LedgerReconciliationPanel";
@@ -128,7 +129,7 @@ afterEach(() => {
 });
 const user = { id: "admin", role: "admin" } as SessionUser;
 function openClaim() {
-  render(<ReconciliationPanel user={user} onOpenClaim={vi.fn()} />);
+  render(<ReconciliationPanel user={user} onOpenClaim={vi.fn()} />, { wrapper: IsolatedAntStyles });
   fireEvent.change(screen.getByRole("combobox", { name: "请选择报销单" }), { target: { value: "claim" } });
 }
 function chooseAmount() {

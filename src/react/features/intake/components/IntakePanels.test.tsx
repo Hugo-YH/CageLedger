@@ -1,3 +1,4 @@
+import { IsolatedAntStyles } from "../../../../test/IsolatedAntStyles";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -47,6 +48,7 @@ it.each([false, true])("keeps purchase and order inputs separate in the entry fo
       onAddImages={vi.fn()}
       onRemoveImage={vi.fn()}
     />,
+    { wrapper: IsolatedAntStyles },
   );
   expect(screen.getByRole("textbox", { name: "采购单号" })).toHaveValue("C2026110229486");
   fireEvent.click(screen.getByRole("button", { name: "补填IACUC 编号" }));

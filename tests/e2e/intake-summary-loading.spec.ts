@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
 
 test("intake lists summaries before room data, loads edit detail on demand and rejects stale print", async ({
   page,
@@ -7,8 +7,8 @@ test("intake lists summaries before room data, loads edit detail on demand and r
   expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).ok()).toBe(
     true,
   );
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const suffix = `${Date.now()}`;
   const id = `summary-read-${suffix}`;
   const batchNo = `SUMMARY-${suffix}`;

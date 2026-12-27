@@ -20,7 +20,9 @@ export async function installDashboardPlotProbe(page: Page) {
   });
   await page.route(/\/node_modules\/.*\/(?:makeChartComp[^/?]*|useChart)\.js(?:\?.*)?$/, async (route) => {
     const response = await route.fetch();
-    let body = await response.text();
+    // Instrumentation changes the generated offsets. Avoid copying and serving the
+    // now-invalid inline map with every replacement (over 8 MB for the Vite bundle).
+    let body = (await response.text()).replace(/\n\/\/# sourceMappingURL=data:application\/json;base64,[^\n]*$/, "\n");
     const changes = [
       [
         "var chartInstance = new ChartClass",

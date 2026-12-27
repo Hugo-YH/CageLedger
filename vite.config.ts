@@ -29,6 +29,12 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
+    // Compile the shared app shell while Playwright starts its isolated server.
+    // Keep normal development and all browser-side loading paths unchanged.
+    warmup:
+      process.env.CAGELEDGER_EPHEMERAL_DB === "1"
+        ? { clientFiles: ["./src/main.tsx", "./src/styles.css", "./src/react/features/shell/ReactWorkspace.tsx"] }
+        : undefined,
     allowedHosts: devOrigin ? [new URL(devOrigin).hostname] : [],
     fs: {
       // Overriding deny replaces Vite defaults; retain them and scope data to this project.

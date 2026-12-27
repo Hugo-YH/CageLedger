@@ -1,4 +1,4 @@
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
 
 test("intake keeps header number filters and legacy query compatibility without a separate number form", async ({
   page,
@@ -7,8 +7,8 @@ test("intake keeps header number filters and legacy query compatibility without 
   expect((await health.json()).database).toContain("cageledger-e2e-");
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   for (const [index, batchNo] of [
     "(Z2025137)2026101406",
     "（Z2025137)2026101506",

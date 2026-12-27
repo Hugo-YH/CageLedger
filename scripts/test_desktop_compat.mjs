@@ -49,7 +49,11 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     process.exitCode = 1;
   });
 }
-for (const [index, browser] of ["firefox", "webkit"].entries()) {
+// Managed release batches validate a separate report, database and exit status per engine.
+const selected = process.env.CAGELEDGER_MANAGED_COMPAT_ENGINE;
+const engines = selected ? [selected] : ["firefox", "webkit"];
+if (engines.some((name) => !["firefox", "webkit"].includes(name))) throw new Error("Unknown compatibility engine");
+for (const [index, browser] of engines.entries()) {
   if (process.exitCode) break;
   const port = firstPort + index * 10;
   const started = new Date().toISOString();
@@ -109,4 +113,4 @@ writeFileSync(
     2,
   ) + "\n",
 );
-if (runs.length !== 2 || runs.some((run) => run.exitCode !== 0)) process.exitCode = 1;
+if (runs.length !== engines.length || runs.some((run) => run.exitCode !== 0)) process.exitCode = 1;

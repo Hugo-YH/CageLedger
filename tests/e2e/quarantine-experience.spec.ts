@@ -135,7 +135,19 @@ for (const viewport of [
     });
     await expect(dialog.getByText("实验动物检疫检测报告", { exact: true })).toBeVisible();
     await dialog.getByText("实验动物自检检测报告", { exact: true }).click();
-    await expect(dialog.getByRole("radio", { name: "实验动物自检检测报告", exact: true })).toBeChecked();
+    const selfReport = dialog.getByRole("radio", { name: "实验动物自检检测报告", exact: true });
+    await expect(selfReport).toBeChecked();
+    if (viewport.width < 768) {
+      const quarantineReport = dialog.getByRole("radio", { name: "实验动物检疫检测报告", exact: true });
+      await quarantineReport.press("Space");
+      await expect(quarantineReport).toBeFocused();
+      await expect(quarantineReport).toBeChecked();
+      await expect(selfReport).not.toBeChecked();
+      await selfReport.press("Space");
+      await expect(selfReport).toBeFocused();
+      await expect(selfReport).toBeChecked();
+      await expect(quarantineReport).not.toBeChecked();
+    }
     const before = await page.request.get(`/api/quarantine/batches/${batchId}`);
     const original = await before.json();
     let failOnce = true;

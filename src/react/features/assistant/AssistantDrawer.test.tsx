@@ -1,8 +1,8 @@
-import { StyleProvider } from "@ant-design/cssinjs";
+import { IsolatedAntStyles } from "../../../test/IsolatedAntStyles";
 import { act, cleanup, fireEvent, render as renderDom, screen, waitFor } from "@testing-library/react";
 import type { DrawerProps } from "antd";
 import type { ReactElement } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import type { AssistantAnswer, AssistantContext, AssistantTarget } from "../../../contracts/assistant";
 import { askAssistant, loadAssistantPage } from "../../api/assistant";
@@ -51,6 +51,12 @@ class ResizeObserverMock {
 
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
 
+// Keep the test worker's first transform of Ant Design X and Markdown out of the
+// input interaction budget. Browser tests still exercise an unprimed drawer.
+beforeAll(async () => {
+  await import("./AssistantConversation");
+});
+
 beforeEach(() => {
   ask.mockReset();
   loadPage.mockReset();
@@ -79,16 +85,11 @@ afterEach(() => {
 
 async function open() {
   fireEvent.click(screen.getByRole("button", { name: "打开 CageLedger 助手" }));
-  // The first open loads Ant Design X and the Markdown renderer in the test worker.
   return await screen.findByRole("textbox", { name: "业务查询问题" }, { timeout: 3000 });
 }
 
 function render(ui: ReactElement) {
-  // Keep real component markup and accessibility queries while leaving stylesheet layout to the browser suite.
-  const styleContainer = document.createElement("div");
-  return renderDom(ui, {
-    wrapper: ({ children }) => <StyleProvider container={styleContainer}>{children}</StyleProvider>,
-  });
+  return renderDom(ui, { wrapper: IsolatedAntStyles });
 }
 
 it("fills a suggested question and submits only on plain Enter after Chinese composition", async () => {

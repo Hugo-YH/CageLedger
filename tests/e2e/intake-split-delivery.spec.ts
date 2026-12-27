@@ -1,5 +1,5 @@
 import type { IntakeBatch } from "../../src/contracts/intake";
-import { ensureTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openNavigationEntry, test } from "./fixtures";
 
 test("one reservation receives 37, 50 and 13 animals using distinct QR issues", async ({ page }, info) => {
   test.setTimeout(100000);
@@ -7,8 +7,7 @@ test("one reservation receives 37, 50 and 13 animals using distinct QR issues", 
   expect((await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).ok()).toBe(
     true,
   );
-  await page.goto("/app");
-  await ensureTestInfrastructure(page);
+  await seedTestInfrastructure(page.request);
   const id = "split-delivery-" + Date.now();
   const url = "/api/intake-batches";
   const response = await page.request.post(url, {
@@ -33,7 +32,7 @@ test("one reservation receives 37, 50 and 13 animals using distinct QR issues", 
     },
   });
   expect(response.ok(), await response.text()).toBe(true);
-  await page.reload();
+  await page.goto("/app");
   await openNavigationEntry(page, "笼卡管理", "待接收批次");
   const row = page.locator("tr", { hasText: id }).first();
   const select = page.getByRole("checkbox", { name: "选择 " + id, exact: true });

@@ -89,6 +89,7 @@ class VerificationScopeTests(unittest.TestCase):
             job = verify.commands(mode, ["src/target.test.ts"])[0]
             self.assertIn("src/target.test.ts", job)
             self.assertIn("--maxWorkers=1", job)
+            self.assertIn("--reporter=default", job)
             self.assertNotIn("--passWithNoTests", job)
         self.assertEqual(verify.commands("python", ["tests.test_example"])[0][-1], "tests.test_example")
         self.assertNotIn("discover", verify.commands("python", ["tests.test_example"])[0])
@@ -118,14 +119,77 @@ class VerificationScopeTests(unittest.TestCase):
 
     def test_full_and_browser_scope_preserve_serial_stages_single_worker(self):
         jobs = verify.commands("full", [])
-        self.assertEqual(len(jobs), 4)
-        self.assertEqual(jobs[0], ["npm", "run", "check:steps"])
-        self.assertEqual(jobs[1], ["npm", "run", "build:shared"])
-        for job in jobs[2:]:
+        self.assertEqual(len(jobs), 6)
+        self.assertEqual(jobs[:3], verify.commands("check", []))
+        self.assertEqual(jobs[:3], [verify.commands(mode, [])[0] for mode in ("quality", "all-unit", "all-python")])
+        self.assertEqual(jobs[3:], verify.commands("browser", []))
+        self.assertEqual(jobs[3], ["npm", "run", "build:shared"])
+        for job in jobs[4:]:
             self.assertIn("--workers=1", job)
             self.assertIn("--retries=0", job)
         with self.assertRaises(RuntimeError):
             verify.commands("e2e", ["--workers=4"])
+
+    def test_interrupted_check_reuses_completed_layers_across_failures(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(verify, "ROOT", Path(temporary) / "repo"),
+            patch.object(verify, "source_fingerprint", return_value="unmodified"),
+            patch.object(verify.signal, "signal"),
+            patch.object(verify, "host_task_lock", return_value=contextlib.nullcontext()),
+            patch.object(verify, "managed_pdf_browser", return_value=contextlib.nullcontext()),
+            patch.object(verify, "release_converter", return_value=contextlib.nullcontext()),
+            patch.object(verify, "verification_guard") as guard,
+            patch.object(
+                verify.verification_cache,
+                "cache_key",
+                side_effect=lambda repo, job, env: verify.verification_cache.kind(job),
+            ),
+            patch.object(verify, "Runner") as runner,
+            patch.object(sys, "argv", ["verify", "check"]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            guard.return_value.admit.return_value = True
+            runner.return_value.stopping.is_set.return_value = False
+            calls = []
+            alter_first_log = False
+
+            def run(job, log, env):
+                stage = verify.verification_cache.kind(job)
+                calls.append(stage)
+                log.parent.mkdir(parents=True)
+                if stage == "backend-unit" and calls.count(stage) == 1:
+                    raise RuntimeError("backend failed")
+                runtime.atomic_json(log.with_name("command-cleanup.json"), {"complete": True, "remaining": []})
+                if alter_first_log and stage == "backend-unit":
+                    (log.parent.parent / "step-1" / "command.log").write_text("changed during later checks")
+                log.write_text(
+                    {
+                        "quality": "lint ok",
+                        "frontend-unit": "Tests 17 passed (17)",
+                        "backend-unit": "Ran 3 tests in 1s\nOK",
+                    }[stage]
+                )
+
+            runner.return_value.run.side_effect = run
+            with self.assertRaisesRegex(RuntimeError, "backend failed"):
+                verify.main()
+            verify.main()
+            self.assertEqual(calls, ["quality", "frontend-unit", "backend-unit", "backend-unit"])
+            verify.main()
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(guard.return_value.admit.call_count, 2)
+            with patch.object(sys, "argv", ["verify", "check", "--no-reuse"]):
+                verify.main()
+            self.assertEqual(calls[4:], ["quality", "frontend-unit", "backend-unit"])
+            results = [json.loads(p.read_text()) for p in Path(temporary).rglob("results.json")]
+            self.assertIn(["reused", "reused", "passed"], [[s["status"] for s in r["steps"]] for r in results])
+            alter_first_log = True
+            with (
+                patch.object(sys, "argv", ["verify", "check", "--no-reuse"]),
+                self.assertRaisesRegex(RuntimeError, "验证期间检查日志"),
+            ):
+                verify.main()
 
     def test_all_unit_with_file_remains_targeted(self):
         job = verify.commands("all-unit", ["src/one.test.ts"])[0]

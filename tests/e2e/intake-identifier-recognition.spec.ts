@@ -1,5 +1,5 @@
 import type { IntakeBatch, IntakeDuplicateDetails, IntakeWriteResponse } from "../../src/contracts/intake";
-import { ensureTestInfrastructure, expect, openIntakeEntry, openNavigationEntry, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openIntakeEntry, openNavigationEntry, test } from "./fixtures";
 
 const purchase = "C2026100925690";
 const order = "DC202610092569007";
@@ -17,8 +17,8 @@ test("local intake recognition classifies C and DC identifiers and preserves rev
   expect((await health.json()).database).toContain("cageledger-e2e-");
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   await openIntakeEntry(page);
 
   const raw = page.getByLabel("预约消息", { exact: true });
@@ -82,8 +82,8 @@ test("one 60-animal appointment retains both orders and demands through duplicat
   await info.attach("isolated-health", { body: JSON.stringify(health, null, 2), contentType: "application/json" });
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   expect(login.ok()).toBe(true);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   await openIntakeEntry(page);
 
   const purchaseOrderNos = ["C2026092129265", "C2026092129234"];

@@ -1,15 +1,14 @@
 import type { RoomWorkspace } from "../../src/contracts/infrastructure";
-import { chooseCageRoom, ensureTestInfrastructure, expect, test } from "./fixtures";
+import { authenticateAuditAdmin } from "./auditSession";
+import { chooseCageRoom, expect, seedTestInfrastructure, test } from "./fixtures";
 
 test("mobile cage editor defaults a rabbit strain and keeps a different selection after saving", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await authenticateAuditAdmin(page);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
   const cages = page.getByRole("tab", { name: "笼位", exact: true });
   await expect(cages).toBeVisible();
-  await ensureTestInfrastructure(page);
   await cages.click();
   await chooseCageRoom(page, "8014");
 
@@ -81,13 +80,11 @@ test("mobile cage editor defaults a rabbit strain and keeps a different selectio
 
 test("desktop batch editor saves rabbit animal fields on both cages with their own codes", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await authenticateAuditAdmin(page);
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await page.getByLabel("用户名", { exact: true }).fill("admin");
-  await page.getByLabel("密码", { exact: true }).fill("admin123");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
   const cages = page.getByRole("menuitem", { name: /笼位管理/ });
   await expect(cages).toBeVisible();
-  await ensureTestInfrastructure(page);
   await cages.click();
   await chooseCageRoom(page, "8014");
 

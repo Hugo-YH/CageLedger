@@ -42,7 +42,7 @@ def animal_inspection_html(detail):
     body = f"""
 <section class=\"cover\"><div class=\"kicker\">CageLedger 实验动物中心</div><h1>实验动物巡检报告</h1>
 <table class=\"meta\"><tbody>
-<tr><th>巡检编号</th><td>{h(item.get("id"))}</td><th>巡检状态</th><td>{"已提交" if item.get("status") == "submitted" else "草稿"}</td></tr>
+<tr><th>巡检编号</th><td class="inspection-id">{h(item.get("id"))}</td><th>巡检状态</th><td>{"已提交" if item.get("status") == "submitted" else "草稿"}</td></tr>
 <tr><th>饲养间</th><td>{h(item.get("roomName"))}</td><th>设施</th><td>{h(item.get("facility"))}</td></tr>
 <tr><th>巡检人</th><td>{h(item.get("createdByName"))}</td><th>{"提交时间" if item.get("submittedAt") else "更新时间"}</th><td>{h(item.get("submittedAt") or item.get("updatedAt"))}</td></tr>
 <tr><th>IACUC</th><td>{h("、".join(snapshot.get("iacucs") or []))}</td><th>项目负责人</th><td>{h("、".join(snapshot.get("pis") or []))}</td></tr>
@@ -59,6 +59,7 @@ def animal_inspection_html(detail):
 def styles():
     return """
 @page { size: A4; margin: 14mm 12mm; }
+.inspection-id { font-variant-ligatures: none; }
 * { box-sizing: border-box; } body { color: #16262c; font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-size: 10pt; }
 h1 { margin: 3mm 0 7mm; font-size: 22pt; text-align: center; } h2 { margin: 8mm 0 3mm; color: #0b625d; font-size: 14pt; }
 .kicker { color: #0b7a71; font-size: 9pt; text-align: center; } table { border-collapse: collapse; width: 100%; table-layout: fixed; } th, td { border: 1px solid #304a4f; padding: 5px; vertical-align: top; word-break: break-word; } th { background: #eaf4f1; } .meta th { width: 14%; } .meta td { width: 36%; } .center { text-align: center; } .notice { margin-top: 8mm; color: #5d696d; font-size: 9pt; } .module { break-inside: avoid; }

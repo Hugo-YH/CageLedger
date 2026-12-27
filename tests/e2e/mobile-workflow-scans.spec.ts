@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { devices, type Locator } from "@playwright/test";
-import { ensureTestInfrastructure, expect, openWorkflowCenter, quantityPaperPhoto, test } from "./fixtures";
+import { seedTestInfrastructure, expect, openWorkflowCenter, quantityPaperPhoto, test } from "./fixtures";
 
 test.use({ hasTouch: true, userAgent: devices["iPhone 13"].userAgent });
 
@@ -9,8 +9,8 @@ test("单据跟踪手机通过单一入口上传照片或 PDF，支持追加、�
   await page.setViewportSize({ width: 390, height: 844 });
   const login = await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } });
   await expect(login).toBeOK();
+  await seedTestInfrastructure(page.request);
   await page.goto("/app");
-  await ensureTestInfrastructure(page);
   const month = new Date().toISOString().slice(0, 7);
   const pi = "手机扫描件测试";
   const sheet = await page.request.post("/api/quantity-sheets", {

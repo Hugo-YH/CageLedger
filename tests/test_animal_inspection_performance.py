@@ -331,7 +331,11 @@ class AnimalInspectionPerformanceTests(unittest.TestCase):
             self.assertEqual(handler.status, 404)
 
     def test_real_pdf_uses_display_projection_and_reuses_artifact(self):
-        item, _ = self.draft()
+        # Consecutive hex digits must survive copy/search even on fonts with an ff ligature.
+        inspection_id = "inspect-124093ff48754167"
+        with patch.object(service, "new_id", return_value=inspection_id):
+            item, _ = self.draft()
+        self.assertEqual(item["id"], inspection_id)
         service.submit_inspection(self.conn, ACTOR, item["id"])
         with (
             tempfile.TemporaryDirectory() as directory,

@@ -64,6 +64,11 @@ async function chooseMonth(page: Page, number: "08" | "09") {
   await expect(page.getByText(`当前统计月份：2026-${number}`, { exact: true })).toBeVisible();
 }
 
+async function expectThreeRenderedPlots(page: Page) {
+  await expect(page.locator(".ant-dashboard-chart-frame canvas")).toHaveCount(3);
+  expect((await readDashboardPlotCalls(page)).creates).toBe(3);
+}
+
 test("dashboard requests the chart runtime only after a populated chart enters the viewport", async ({ page }) => {
   await page.route("**/api/dashboard/overview*", (route) => route.fulfill({ json: overview() }));
   await page.setViewportSize({ width: 1280, height: 360 });
@@ -188,8 +193,8 @@ test("real dashboard plots respect reduced motion and update existing charts whe
   await page.setViewportSize({ width: 1440, height: 1400 });
   await login(page);
   await page.locator(".ant-dashboard-room-area").scrollIntoViewIfNeeded();
-  await expect.poll(async () => (await readDashboardPlotMotion(page)).initial).toEqual([false, false, false]);
-  await expect(page.locator(".ant-dashboard-chart-frame canvas")).toHaveCount(3);
+  await expectThreeRenderedPlots(page);
+  expect((await readDashboardPlotMotion(page)).initial).toEqual([false, false, false]);
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect.poll(async () => (await readDashboardPlotMotion(page)).updates.slice(-3)).toEqual([null, null, null]);
@@ -217,7 +222,7 @@ test("dashboard 304 refresh does not update or render stable real G2 plots", asy
   });
   await login(page);
   await page.locator(".ant-dashboard-room-area").scrollIntoViewIfNeeded();
-  await expect.poll(async () => (await readDashboardPlotCalls(page)).creates).toBe(3);
+  await expectThreeRenderedPlots(page);
   const before = await readDashboardPlotCalls(page);
   await page.clock.setFixedTime(new Date(Date.now() + 60_000));
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
@@ -256,7 +261,7 @@ test("initial empty charts create no G2 instances and populated charts survive l
   expect(geometry).toEqual([180, 280, 220]);
   await chooseMonth(page, "08");
   await page.locator(".ant-dashboard-room-area").scrollIntoViewIfNeeded();
-  await expect.poll(async () => (await readDashboardPlotCalls(page)).creates).toBe(3);
+  await expectThreeRenderedPlots(page);
   const populated = await readDashboardPlotCalls(page);
   await chooseMonth(page, "09");
   await expect(page.getByText("当前统计范围暂无接收记录", { exact: true })).toBeVisible();

@@ -272,14 +272,24 @@ describe("SavedServices", () => {
     const rendered = view();
     const initialTable = api.tableRenders;
     const initialCells = api.cellRenders;
-    expect(screen.getAllByLabelText(/^IACUC-\d+操作$/)).toHaveLength(100);
-    const actions = within(screen.getByLabelText("IACUC-0操作"));
+    // Check all action labels in a single pass. Limit interaction queries to their row or dialog.
+    const rows = rendered.container.querySelectorAll<HTMLElement>('[aria-label^="IACUC-"][aria-label$="操作"]');
+    expect(rows).toHaveLength(100);
+    expect(Array.from(rows, (row) => row.getAttribute("aria-label"))).toEqual(
+      api.items.map((item) => `${item.iacuc}操作`),
+    );
+    const closeModal = (title: string) => {
+      const modal = within(rendered.container.querySelector<HTMLElement>(".ant-modal")!);
+      expect(modal.getByText(title)).toBeInTheDocument();
+      fireEvent.click(modal.getByLabelText("关闭弹窗"));
+    };
+    const actions = within(rows[0]);
     fireEvent.click(actions.getByRole("button", { name: /预\s*览/ }));
     api.detailLoading = false;
     rendered.rerender(workspace(rendered.memory, rendered.client));
-    fireEvent.click(within(screen.getByText("技术服务明细预览").closest(".ant-modal")!).getByLabelText("关闭弹窗"));
+    closeModal("技术服务明细预览");
     fireEvent.click(actions.getByRole("button", { name: /删\s*除/ }));
-    fireEvent.click(within(screen.getByText("删除技术服务明细").closest(".ant-modal")!).getByLabelText("关闭弹窗"));
+    closeModal("删除技术服务明细");
     expect([api.tableRenders - initialTable, api.cellRenders - initialCells]).toEqual([0, 0]);
   });
 
