@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { Occupancy } from "../../../../contracts/infrastructure";
 import { emptyOccupancy } from "../../../../domain/cages";
+import { IsolatedAntStyles } from "../../../../test/IsolatedAntStyles";
 import type * as CageApi from "../../../api/cages";
 import type { ModalShell } from "../../../components/WorkspaceUi";
 import { SlotEditor } from "./SlotEditor";
@@ -68,6 +69,7 @@ function showEditor(occupancy: Partial<Occupancy> | null, strain?: string, roomS
         beginOperation={() => () => true}
       />
     </QueryClientProvider>,
+    { wrapper: IsolatedAntStyles },
   );
 }
 
