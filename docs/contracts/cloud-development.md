@@ -74,7 +74,7 @@ npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desk
 
 明确需要跑完整浏览器目录时使用 `npm run verify:browser`。明确需要全量质量和回归时使用 `npm run verify:full`，其中已经包含共享构建和浏览器回归。它们不创建版本标签、不上传产物。检查失败后保留同级的验证目录和缓存，按[浏览器回归与续跑](testing-strategy.md#浏览器回归与续跑)核对哪些组已通过或复用。打包仍复核共享构建凭据。发布前另行执行 ARM64 产物验收。
 
-已备齐依赖、支持 bubblewrap 和用户命名空间的 Linux 云主机，完整验收优先使用 `npm run verify:cloud`。它调用相同的 `verify:full` 流程，用独立的 PID 和网络命名空间运行，避免逐秒扫描宿主历史进程并阻止测试访问外网。宿主文件锁、cgroup 资源保护、单 worker 以及进程归属和退出检查仍生效。打包及上传继续单独执行。
+已备齐依赖、支持 bubblewrap 和用户命名空间的 Linux 云主机，完整验收优先使用 `npm run verify:cloud`。它调用相同的 `verify:full` 流程，用独立的 PID 和网络命名空间运行，避免逐秒扫描宿主历史进程并阻止测试访问外网。通过独立的 UTS 命名空间将测试主机名固定为 `cageledger-verify`，云主机重启时临时名称变更不再单独导致已通过的组失效。浏览器仍核验内核、架构、工具、渲染设置及构建内容，并核对 Linux 发行版、可用的 Debian 软件包清单、系统和用户字体目录与配置。宿主文件锁、cgroup 资源保护、单 worker 以及进程归属和退出检查仍生效。打包及上传继续单独执行。
 
 ## 云端受管构建
 

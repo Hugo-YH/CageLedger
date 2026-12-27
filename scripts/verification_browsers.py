@@ -44,12 +44,34 @@ def browser_command(group):
     return [*executable, *targets, *SERIAL]
 
 
+def rendering_paths(environment):
+    if os.uname().sysname != "Linux":
+        return ()
+    home = Path.home()
+    return (
+        Path("/etc/os-release"),
+        Path("/var/lib/dpkg/status"),
+        Path("/etc/fonts"),
+        Path("/usr/share/fontconfig"),
+        Path("/usr/share/fonts"),
+        Path("/usr/local/share/fonts"),
+        home / ".fonts",
+        Path(environment.get("XDG_DATA_HOME") or home / ".local/share") / "fonts",
+        Path(environment.get("XDG_CONFIG_HOME") or home / ".config") / "fontconfig",
+    )
+
+
 def browser_inputs(repo, environment, engines, use_build):
     base = verification_cache.inputs(repo, [], environment, category="browser")
     installed = {str(d): tool_tree(d) for d in browser_installations(repo, engines=engines)}
     extra = repo.parent / "tooling/browser-libs"
     if "webkit" in engines and extra.is_dir():
         installed[str(extra)] = tool_tree(extra)
+    # The cloud runner has a private hostname. Check the underlying OS and font
+    # contents as well as the kernel and architecture when resuming after a restart.
+    for path in rendering_paths(environment):
+        if path.exists():
+            installed[str(path)] = tool_tree(path.resolve(strict=True))
     build = None
     if use_build:
         # Validate against the entire checkout first. Only omit the redundant all-source hash

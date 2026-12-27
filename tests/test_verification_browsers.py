@@ -275,6 +275,7 @@ class BrowserReuseTests(unittest.TestCase):
         with (
             patch.object(browsers.verification_cache, "inputs", return_value="shared") as shared,
             patch.object(browsers, "browser_installations", return_value=[]),
+            patch.object(browsers, "rendering_paths", return_value=[self.root / "fonts"]),
             patch.object(browsers.frontend_build, "validate", return_value=receipt) as validate,
         ):
 
@@ -287,6 +288,16 @@ class BrowserReuseTests(unittest.TestCase):
             same, changed = fingerprint()
             self.assertEqual(base, same)
             self.assertNotEqual(files, changed)
+            font = self.root / "fonts" / "fallback.ttf"
+            font.parent.mkdir()
+            font.write_bytes(b"first")
+            with_font = fingerprint()[0]
+            self.assertNotEqual(base, with_font)
+            font.write_bytes(b"other")
+            self.assertNotEqual(with_font, fingerprint()[0])
+            font.unlink()
+            font.parent.rmdir()
+            self.assertEqual(base, fingerprint()[0])
             receipt["outputs"]["app.js"] = "v2"
             self.assertNotEqual(base, fingerprint()[0])
             receipt["outputs"]["app.js"] = "v1"
