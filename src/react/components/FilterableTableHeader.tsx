@@ -230,7 +230,13 @@ function DesktopColumnTitle({
           content={<FilterPanel render={content} />}
           open={open}
           placement="bottomLeft"
-          align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
+          align={{
+            offset: [0, 0],
+            // Refreshing a wide table can scroll the trigger offscreen. A zero
+            // threshold (shiftX: true) then follows it past the viewport edge.
+            // Allow the panel to shift into view regardless of trigger distance.
+            overflow: { adjustX: true, adjustY: true, shiftX: Number.NEGATIVE_INFINITY, shiftY: true },
+          }}
           trigger="click"
           onOpenChange={setPopoverOpen}
           afterOpenChange={(opened) => {

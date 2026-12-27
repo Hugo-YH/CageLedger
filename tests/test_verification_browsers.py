@@ -62,13 +62,30 @@ class BrowserPlanTests(unittest.TestCase):
             self.assertIn("--workers=1", args)
             self.assertIn("--retries=0", args)
         self.assertIn(r"tests/e2e/first\.spec\.ts$", browsers.browser_command(groups[1]))
-        self.assertTrue(all(not g.built for g in reports.groups("chromium", self.catalog, False)))
-        self.assertTrue(all(not g.built for g in reports.groups("webkit", self.catalog, True)))
         ids = [key for group in groups for key in group.ids]
         reports.verify_totals({"chromium": self.catalog}, {"chromium": ids})
         for faulty in (ids[:-1], ids + ids[:1], ids + ["extra"]):
             with self.assertRaises(RuntimeError):
                 reports.verify_totals({"chromium": self.catalog}, {"chromium": faulty})
+
+    def test_all_engines_use_the_checked_build_except_for_explicit_development_probes(self):
+        catalog = {
+            "scan": ("scanner-focus.spec.ts", []),
+            "chart": ("dashboard-performance.spec.ts", []),
+            "print": ("intake-print-layout.spec.ts", []),
+            "login": ("desktop-compat.spec.ts", ["compat-desktop-login-1180"]),
+            "dates": ("date-column-filters.spec.ts", ["compat-date-tree-keyboard"]),
+        }
+        for engine in browsers.ENGINES:
+            with self.subTest(engine=engine):
+                groups = list(reports.groups(engine, catalog, True))
+                expected = {"scan", "chart", "print"}
+                self.assertEqual({key for group in groups if not group.built for key in group.ids}, expected)
+                built = {key for group in groups if group.built for key in group.ids}
+                self.assertEqual(built, catalog.keys() - expected)
+                development = list(reports.groups(engine, catalog, False))
+                self.assertTrue(all(not group.built for group in development))
+                self.assertCountEqual([key for group in development for key in group.ids], catalog.keys())
 
     def test_persistent_receipts_never_share_a_database_with_list_or_other_receipt_checks(self):
         catalog = {
@@ -150,11 +167,11 @@ class BrowserReuseTests(unittest.TestCase):
         self.runner = Mock(repo=self.root)
         self.runner.guard.check.return_value = True
         self.calls = []
-        self.fail = None
+        self.fail_group = None
         self.fingerprint = "source-a"
         self.contents = {file: "original" for file, _ in self.catalog.values()}
 
-    def run_groups(self, attempt, *, no_reuse=False):
+    def run_groups(self, attempt, *, no_reuse=False, environment=None):
         def discover(repo, runner, directory, env, engine):
             values = self.catalog if engine == "chromium" else {"other": self.catalog["two"]}
             atomic_json(directory / "catalog" / (engine + ".json"), report(engine, values))
@@ -164,7 +181,7 @@ class BrowserReuseTests(unittest.TestCase):
 
         def execute(runner, env, directory, port, group, command):
             self.calls.append((group.engine, group.built))
-            if self.fail == (group.engine, group.built):
+            if self.fail_group == (group.engine, group.built):
                 raise RuntimeError("batch interrupted")
             catalog = self.catalog if group.engine == "chromium" else {"other": self.catalog["two"]}
             write_evidence(directory, group, catalog)
@@ -175,11 +192,39 @@ class BrowserReuseTests(unittest.TestCase):
             patch.object(browsers, "execute_group", side_effect=execute),
         ):
             return browsers.run_batches(
-                self.runner, {}, self.state / attempt, self.cache, browsers.ENGINES, use_build=True, no_reuse=no_reuse
+                self.runner,
+                environment or {},
+                self.state / attempt,
+                self.cache,
+                browsers.ENGINES,
+                use_build=True,
+                no_reuse=no_reuse,
             )
 
+    def test_rendering_overrides_invalidate_only_the_affected_engines(self):
+        self.run_groups("baseline")
+        self.calls.clear()
+        webkit = {"WEBKIT_SKIA_GPU_PAINTING_THREADS": "1"}
+        self.run_groups("webkit", environment=webkit)
+        self.assertEqual(self.calls, [("webkit", True)])
+        self.calls.clear()
+        self.run_groups("same", environment={**webkit, "TMPDIR": "/other-scratch"})
+        self.assertEqual(self.calls, [])
+        self.run_groups("firefox", environment={**webkit, "MOZ_WEBRENDER": "1"})
+        self.assertEqual(self.calls, [("firefox", True)])
+        self.calls.clear()
+        software = {**webkit, "LP_NUM_THREADS": "4"}
+        self.run_groups("software", environment=software)
+        self.assertEqual(self.calls, [("chromium", False), ("chromium", True), ("firefox", True), ("webkit", True)])
+        self.calls.clear()
+        self.run_groups("software-changed", environment={**software, "LP_NUM_THREADS": "2"})
+        self.assertEqual(len(self.calls), 4)
+        self.calls.clear()
+        self.run_groups("restore")
+        self.assertEqual(self.calls, [])
+
     def test_resume_only_completed_groups_and_rehash_all_evidence(self):
-        self.fail = ("firefox", True)
+        self.fail_group = ("firefox", True)
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             self.run_groups("first")
         summary = json.loads((self.state / "first/browser-results.json").read_text())
@@ -188,11 +233,11 @@ class BrowserReuseTests(unittest.TestCase):
         failed = summary["groups"][-1]
         self.assertGreaterEqual(failed["elapsed_seconds"], 0)
         self.assertEqual(Path(failed["directory"]), self.state / "first" / failed["name"])
-        self.fail = None
+        self.fail_group = None
         self.calls.clear()
         result = self.run_groups("resume")
         self.assertEqual(result["chromium"], {"selected": 2, "verified": 2, "reused": 2})
-        self.assertEqual(self.calls, [("firefox", True), ("webkit", False)])
+        self.assertEqual(self.calls, [("firefox", True), ("webkit", True)])
         self.calls.clear()
         totals = self.run_groups("warm")
         self.assertEqual(self.calls, [])
@@ -216,7 +261,7 @@ class BrowserReuseTests(unittest.TestCase):
         self.calls.clear()
         self.contents["other.spec.ts"] = "changed"
         self.run_groups("edited")
-        self.assertEqual(self.calls, [("chromium", True), ("firefox", True), ("webkit", False)])
+        self.assertEqual(self.calls, [("chromium", True), ("firefox", True), ("webkit", True)])
         self.calls.clear()
         self.contents["scanner-focus.spec.ts"] = "changed"
         self.run_groups("edit-probe")
@@ -253,10 +298,10 @@ class BrowserReuseTests(unittest.TestCase):
 
     def test_a_forced_failure_never_leaves_old_success_usable(self):
         self.run_groups("cold")
-        self.fail = ("chromium", False)
+        self.fail_group = ("chromium", False)
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             self.run_groups("forced", no_reuse=True)
-        self.fail = None
+        self.fail_group = None
         self.calls.clear()
         self.run_groups("again")
         self.assertEqual(self.calls, [("chromium", False)])

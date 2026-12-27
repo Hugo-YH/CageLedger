@@ -152,7 +152,7 @@ def run_batches(runner, environment, directory, cache, engines, *, use_build=Fal
                 started = time.monotonic()
                 name = f"{engine}-{len(report['groups']) + 1:02d}"
                 command = browser_command(group)
-                key = group.key(inputs, command, catalog)
+                key = group.key(inputs, command, catalog, env)
                 run = directory / name
                 entry = {
                     "name": name,

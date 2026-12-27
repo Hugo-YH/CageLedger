@@ -760,6 +760,14 @@ button.app-mobile-page-actions-trigger[data-ui="mobile-page-actions"] {
   margin: var(--cl-space-2) 0;
 }
 
+@media (width >= 768px) and (height <= 500px) {
+  /* Let Popover align to the full compact DateFilterTree before the first
+   * year expands. Otherwise the action row can move below the viewport. */
+  [data-ui="data-table-filter"] .table-date-filter-options {
+    min-height: 132px;
+  }
+}
+
 [data-ui="data-table-filter"] .table-date-filter-title {
   display: flex;
   align-items: center;

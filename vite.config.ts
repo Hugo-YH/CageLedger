@@ -15,7 +15,29 @@ const devOrigin = process.env.CAGELEDGER_DEV_ORIGIN;
 let appEntry: string | undefined;
 
 export default defineConfig({
-  plugins: [react(), process.env.CAGELEDGER_DESKTOP_PROFILE === "1" && desktopProfilePlugin()],
+  plugins: [
+    react(),
+    process.env.CAGELEDGER_DESKTOP_PROFILE === "1" && desktopProfilePlugin(),
+    {
+      name: "webkit-native-lazy-imports",
+      apply: "build",
+      transform(code, id) {
+        if (id !== "\0vite/preload-helper.js") return null;
+
+        // WebKit can flag script preloads as unused while route CSS is
+        // still loading. Keep Vite's CSS/error handling and HTML entry preloads.
+        // Only late JS dependencies on WebKit use the native import graph.
+        const signature = "function preload(baseModule, deps, importerUrl) {";
+        if (!code.includes(signature)) throw new Error("Review Vite preload helper compatibility");
+        return {
+          code: `const webkit = typeof navigator !== "undefined" &&
+            navigator.userAgent.includes("AppleWebKit/") && !/Chrom(e|ium)\\//.test(navigator.userAgent);
+            ${code.replace(signature, `${signature}\nif (webkit && deps) deps = deps.filter(dep => dep.endsWith(".css"));`)}`,
+          map: null,
+        };
+      },
+    },
+  ],
   publicDir: "assets",
   // Pre-bundle the lazy report marks together so opening a chart does not restart the dev page.
   optimizeDeps: {
@@ -72,6 +94,14 @@ export default defineConfig({
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)/ },
             { name: "vendor-query", test: /node_modules[\\/]@tanstack/ },
+            // Batch tiny SVG imports by when they are needed. Keep the mobile
+            // control icons out of the initial desktop script graph.
+            {
+              name: "initial-icons",
+              test: /node_modules[\\/]@ant-design[\\/]icons[\\/]es[\\/]icons[\\/]/,
+              tags: ["$initial"],
+            },
+            { name: "mobile-icons", test: /node_modules[\\/]antd-mobile-icons[\\/]es[\\/]/, minShareCount: 2 },
           ],
         },
       },

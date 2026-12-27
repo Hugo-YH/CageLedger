@@ -18,6 +18,14 @@ RECEIPT_HISTORY = {"husbandry.spec.ts", "intake-split-delivery.spec.ts"}
 # Leave margin under the unchanged one-hour per-process cap. Never split a fixture file.
 MAX_CASES = 64
 
+# A renderer override can change layout, animation timing or screenshots.
+# Mesa, llvmpipe and font settings also affect engines other than WebKit.
+RENDER_PREFIXES = {
+    "chromium": ("CHROME_", "CHROMIUM_"),
+    "firefox": ("MOZ_",),
+    "webkit": ("WEBKIT_", "WPE_"),
+}
+
 
 @dataclass(frozen=True)
 class Group:
@@ -26,12 +34,15 @@ class Group:
     files: tuple[str, ...]
     ids: tuple[str, ...]
 
-    def key(self, inputs, command, catalog):
+    def key(self, inputs, command, catalog, environment):
         shared, contents = inputs
+        prefixes = ("LIBGL_", "MESA_", "GALLIUM_", "FONTCONFIG_") + RENDER_PREFIXES[self.engine]
+        rendering = {k: v for k, v in environment.items() if k.startswith(prefixes) or k == "LP_NUM_THREADS"}
         return hashed(
             {
-                "schema": 2,
+                "schema": 3,
                 "fingerprint": shared,
+                "rendering": rendering,
                 "command": command,
                 "engine": self.engine,
                 "built": self.built,
@@ -70,10 +81,6 @@ def groups(engine, selected, use_build, *, limit=MAX_CASES):
     files = defaultdict(list)
     for key, (file, _) in selected.items():
         files[file].append(key)
-
-    # Retain WebKit's existing Vite compatibility surface, including React development diagnostics.
-    # Its production modulepreload warnings during login remain failures, never filtered in the fixture.
-    use_build = use_build and engine != "webkit"
 
     def batch(built, names, ids):
         return Group(engine, built, tuple(names), tuple(sorted(ids)))

@@ -1,23 +1,15 @@
 import { compatibilityCase } from "./compatibilityCases";
 import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-import {
-  expect,
-  openAdminWorkspaceWithRooms,
-  openNavigationEntry,
-  openSavedQuantitySheets,
-  openWorkflowCenter,
-  seedTestInfrastructure,
-  test,
-} from "./fixtures";
+import { expect, openNavigationEntry, openWorkflowCenter, seedTestInfrastructure, test } from "./fixtures";
 
 const months = ["2026-10", "2026-09", "2025-10"];
 const timestamps = ["2026-10-27T17:00:00.000Z", "2026-10-28T01:00:00.000Z"];
 test.use({ timezoneId: "Asia/Shanghai" });
 
-async function prepareIntake(page: Page) {
+async function prepareDateFilters(page: Page) {
   await authenticateAuditAdmin(page, { realAnnouncements: true });
   await seedTestInfrastructure(page.request);
 }
@@ -36,11 +28,19 @@ async function openTree(page: Page, label: string, mobile = false) {
   return panel;
 }
 
-async function expandYear(panel: ReturnType<Page["getByRole"]>, year = "2026年") {
+async function expandYear(panel: Locator, year = "2026年") {
   const treeitem = panel.getByRole("treeitem", { name: new RegExp(`^${year}`) });
   if ((await treeitem.getAttribute("aria-expanded")) !== "true") await treeitem.locator(".ant-tree-switcher").click();
   await expect(treeitem).toHaveAttribute("aria-expanded", "true");
   await expect(panel.locator(".ant-tree-treenode-motion")).toHaveCount(0);
+}
+
+async function finishFilter(panel: Locator) {
+  const done = panel.getByRole("button", { name: "完成", exact: true });
+  await expect(done).toBeInViewport({ ratio: 1 });
+  await expect(done).toBeEnabled();
+  await done.click();
+  await expect(panel).toBeHidden();
 }
 
 async function installDateOptionMocks(page: Page) {
@@ -73,7 +73,7 @@ test(
   async ({ page }) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await prepareIntake(page);
+    await prepareDateFilters(page);
     const stamp = Date.now();
     const ids = [`date-tree-${stamp}-a`, `date-tree-${stamp}-b`, `date-tree-${stamp}-c`, `date-tree-${stamp}-pending`];
     const dates = ["2026-10-28", "2026-10-29", "2025-10-28", ""];
@@ -178,13 +178,14 @@ test(
 test(
   "month and datetime column trees use mock options and preserve source values",
   compatibilityCase("date-source-values"),
-  async ({ page }) => {
+  async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await openAdminWorkspaceWithRooms(page);
+    await prepareDateFilters(page);
+    await openAuditWorkspace(page, "billing-quantity-saved");
+    await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
     await installDateOptionMocks(page);
 
-    await openSavedQuantitySheets(page);
     const monthPanel = await openTree(page, "月份");
     await expandYear(monthPanel);
     const quantityMonth = page.waitForRequest(
@@ -193,7 +194,7 @@ test(
     );
     await monthPanel.getByRole("checkbox", { name: /10月/ }).click();
     expect(columnFilters(await quantityMonth).month).toEqual(["2026-10"]);
-    await monthPanel.getByRole("button", { name: "完成", exact: true }).click();
+    await finishFilter(monthPanel);
 
     const timePanel = await openTree(page, "更新时间");
     await expect(timePanel.getByRole("checkbox", { name: /2026年/ })).toBeVisible();
@@ -206,7 +207,7 @@ test(
     );
     await timePanel.getByRole("checkbox", { name: /^28日/ }).click();
     expect(columnFilters(await quantityTime).updatedAt).toEqual(timestamps);
-    await timePanel.getByRole("button", { name: "完成", exact: true }).click();
+    await finishFilter(timePanel);
 
     await openNavigationEntry(page, "结算管理", "结算列表");
     const settlementPanel = await openTree(page, "结算月份");
@@ -218,7 +219,7 @@ test(
     );
     await settlementPanel.getByRole("checkbox", { name: /10月/ }).click();
     expect(columnFilters(await settlement).month).toEqual(["2026-10"]);
-    await settlementPanel.getByRole("button", { name: "完成", exact: true }).click();
+    await finishFilter(settlementPanel);
 
     await openNavigationEntry(page, "技术服务费管理", "已保存技术服务明细");
     const servicePanel = await openTree(page, "月份");
@@ -230,7 +231,7 @@ test(
     );
     await servicePanel.getByRole("checkbox", { name: /10月/ }).click();
     expect(columnFilters(await service).month).toEqual(["2026-10"]);
-    await servicePanel.getByRole("button", { name: "完成", exact: true }).click();
+    await finishFilter(servicePanel);
 
     await openWorkflowCenter(page);
     const workflowPanel = await openTree(page, "结算月份");
@@ -241,7 +242,7 @@ test(
     );
     await workflowPanel.getByRole("checkbox", { name: /10月/ }).click();
     expect(columnFilters(await workflow).month).toEqual(["2026-10"]);
-    await workflowPanel.getByRole("button", { name: "完成", exact: true }).click();
+    await finishFilter(workflowPanel);
 
     await page.getByRole("menuitem", { name: /帮助与反馈/ }).click();
     const feedbackPanel = await openTree(page, "提出时间");
@@ -253,8 +254,13 @@ test(
         columnFilters(request).createdAt?.includes(timestamps[0]),
     );
     await feedbackPanel.getByRole("checkbox", { name: /^28日/ }).click();
-    expect(columnFilters(await feedback).createdAt).toEqual(timestamps);
-    await feedbackPanel.getByRole("button", { name: "完成", exact: true }).click();
+    const request = await feedback;
+    expect(columnFilters(request).createdAt).toEqual(timestamps);
+    expect((await request.response())?.ok()).toBe(true);
+    await expect(page.getByRole("button", { name: "清空筛选", exact: true })).toBeVisible();
+    await expect(feedbackPanel).toBeInViewport({ ratio: 1 });
+    await testInfo.attach("feedback-date-filter", { body: await page.screenshot(), contentType: "image/png" });
+    await finishFilter(feedbackPanel);
   },
 );
 
@@ -263,7 +269,7 @@ test(
   compatibilityCase("date-tree-keyboard"),
   async ({ page }, testInfo) => {
     test.setTimeout(60_000);
-    await prepareIntake(page);
+    await prepareDateFilters(page);
     await page.route("**/api/filter-options?*", (route) =>
       route.fulfill({
         json: {
@@ -324,6 +330,9 @@ test(
       expect(geometry.top).toBeGreaterThanOrEqual(0);
       expect(geometry.bottom).toBeLessThanOrEqual(height);
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+      if (width === 844) {
+        await expect(panel.getByRole("button", { name: "完成", exact: true })).toBeInViewport({ ratio: 1 });
+      }
       const checkboxOffset = await panel.getByRole("treeitem", { name: /^10月/ }).evaluate((element) => {
         const checkbox = element.querySelector(".ant-tree-checkbox")!.getBoundingClientRect();
         const title = element.querySelector(".table-date-filter-title")!.getBoundingClientRect();
