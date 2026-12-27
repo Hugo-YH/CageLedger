@@ -399,28 +399,35 @@ test(
     await expect(compact).toBeChecked();
     await compact.press("Escape");
     await page.getByRole("button", { name: "项目负责人，点击切换排序", exact: true }).press("Enter");
+    // The pager is disabled while the sorted rows are loading. A key press
+    // can reach the previous sort button and put row 21 on the first page.
     await panel.locator(".ant-pagination-next").click();
-    await page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true }).check();
-    await page.getByRole("menuitem", { name: /总览/ }).click();
+    await expect(panel.locator(".ant-pagination-item-active")).toHaveText("2");
+    const selected = page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true });
+    await selected.check();
+    await expect(selected).toBeChecked();
+    const overview = page.getByRole("menuitem", { name: /总览/ });
+    await overview.press("Enter");
+    await expect(panel).toBeHidden();
     await openWorkflowCenter(page);
-    await expect(
-      page.getByRole("checkbox", { name: "选择 分页负责人 21 2026-08 结算流程", exact: true }),
-    ).not.toBeChecked();
+    await expect(selected).toBeVisible();
+    await expect(selected).not.toBeChecked();
     await expect(page.locator(".ant-table-small").first()).toBeVisible();
     await expect(panel.locator(".ant-table")).toHaveClass(/ant-table-small/);
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("2");
-    await page.getByRole("button", { name: "筛选项目负责人", exact: true }).click();
+    await page.getByRole("button", { name: "筛选项目负责人", exact: true }).press("Enter");
     const filter = page.locator(".table-filter-panel:visible");
     const ownerFilter = filter.getByRole("checkbox", { name: /分页负责人 22/ });
     await ownerFilter.press("Space");
     await expect(ownerFilter).toBeChecked();
     await filter.getByRole("button", { name: "完成", exact: true }).press("Enter");
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 22");
-    await page.getByRole("menuitem", { name: /总览/ }).click();
+    await overview.press("Enter");
+    await expect(panel).toBeHidden();
     await openWorkflowCenter(page);
     await expect(page.getByLabel("已应用筛选")).toContainText("负责人：分页负责人 22");
     await expect(panel.locator(".ant-pagination-item-active")).toHaveText("1");
-    await page.getByRole("button", { name: "清除列筛选", exact: true }).click();
+    await page.getByRole("button", { name: "清除列筛选", exact: true }).press("Enter");
     await expect(page.getByLabel("已应用筛选")).toHaveCount(0);
     await expect(panel.getByRole("checkbox", { name: /选择 分页负责人/ })).toHaveCount(20);
   },

@@ -36,11 +36,20 @@ test(
     await expect(tree.getByText("基础评估", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "新增条目", exact: true }).click();
     const add = page.getByRole("dialog", { name: "新增巡检条目", exact: true });
-    await add.getByRole("combobox", { name: "所属分类 / 子分类", exact: true }).fill("环境条件");
-    await page
+    // The tree is portalled outside the modal. Opening it during the zoom can
+    // move the option between pointer down and pointer up in Firefox.
+    await expect(add).toBeVisible();
+    await expect(add).not.toHaveClass(/ant-zoom-(?:appear|enter)/);
+    const category = add.getByRole("combobox", { name: "所属分类 / 子分类", exact: true });
+    await category.fill("环境条件");
+    const popup = page.locator(".ant-tree-select-dropdown:visible");
+    await expect(popup).toBeVisible();
+    await expect(popup).not.toHaveClass(/ant-slide-(?:up|down)-(?:appear|enter)/);
+    await popup
       .locator(".ant-select-tree-title")
       .filter({ hasText: /^环境条件$/ })
       .click();
+    await expect(category).toHaveAttribute("aria-expanded", "false");
     await add.getByRole("button", { name: "下一步", exact: true }).click();
     const newItem = page.getByRole("dialog", { name: /新增条目/ });
     await expect(newItem.getByLabel("条目编号", { exact: true })).toHaveValue(/^basic_01/);

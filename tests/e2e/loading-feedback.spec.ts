@@ -1,3 +1,4 @@
+import { authenticateAuditAdmin, openAuditWorkspace } from "./auditSession";
 import { compatibilityCase } from "./compatibilityCases";
 import { expect, openNavigationEntry, test } from "./fixtures";
 import { randomUUID } from "node:crypto";
@@ -6,11 +7,7 @@ test(
   "batch search retains rows, recovers from failure, and loads the catalog when creating a record",
   compatibilityCase("batch-loading-retry"),
   async ({ page }) => {
-    await page.goto("/app");
-    await page.getByLabel("用户名", { exact: true }).fill("admin");
-    await page.getByLabel("密码", { exact: true }).fill("admin123");
-    await page.getByRole("button", { name: "登录", exact: true }).click();
-    await expect(page.getByLabel("用户名", { exact: true })).toBeHidden();
+    await authenticateAuditAdmin(page, { realAnnouncements: true });
     const batchName = `refresh-${randomUUID()}`;
     const created = await page.request.post("/api/quarantine/batches", {
       data: {
@@ -18,7 +15,8 @@ test(
       },
     });
     expect(created.ok()).toBe(true);
-    await openNavigationEntry(page, "检疫管理", "检疫批次");
+    await openAuditWorkspace(page, "quarantine-batches");
+    await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "检疫批次列表", exact: true }).click();
     const row = page.getByRole("row").filter({ hasText: batchName });
     await expect(row).toBeVisible();

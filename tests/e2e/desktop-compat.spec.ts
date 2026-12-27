@@ -1,5 +1,6 @@
+import { openAuthenticatedAuditPage } from "./auditSession";
 import { compatibilityCase } from "./compatibilityCases";
-import { expect, openNavigationEntry, openQuantityEntry, test } from "./fixtures";
+import { expect, openQuantityEntry, test } from "./fixtures";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
@@ -168,8 +169,12 @@ test(
   compatibilityCase("desktop-scanner"),
   async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await login(page);
-    await openNavigationEntry(page, "笼卡管理", "二维码扫描");
+    // The desktop viewport cases above cover login and the dashboard. Restore
+    // the scanner before intercepting requests, so its real modules can load normally.
+    await openAuthenticatedAuditPage(page, { realAnnouncements: true, initialView: "cage-card-scanner" });
+    await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+    const code = page.getByLabel("笼卡识别码", { exact: true });
+    await expect(code).toBeVisible();
 
     let retryAttempts = 0;
     await page.route("**/api/public/cage-card/DESKTOP-RETRY", (route) => {
@@ -185,7 +190,6 @@ test(
       route.fulfill({ json: { item: { ...publicCageCard, qrId: "DESKTOP-OK", batchNo: "手动查询静态笼卡" } } }),
     );
 
-    const code = page.getByLabel("笼卡识别码", { exact: true });
     const resultTitle = page.locator(".scanner-result-card .ant-card-head-title");
     await expect(code).toBeFocused();
     await code.fill("desktop-ok");

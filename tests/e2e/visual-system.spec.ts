@@ -10,19 +10,34 @@ test(
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let entryHeld = false;
     await page.route(/\/(?:src\/main\.tsx|assets\/index-[\w-]+\.js)$/, async (route) => {
+      entryHeld = true;
       await gate;
       await route.continue();
     });
+    // Returning from goto at commit makes Playwright snapshot scroll positions
+    // while CSS is still loading in Firefox. Start observing on the blank page
+    // and keep navigation pending until the real entry script is released.
+    const stylesReady = page.waitForFunction(
+      () =>
+        document.readyState !== "loading" &&
+        document.getElementById("root") !== null &&
+        Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).every(
+          (link) => link.sheet !== null,
+        ),
+    );
+    const loaded = page.goto("/app");
     try {
-      await page.goto("/app", { waitUntil: "commit" });
+      await Promise.race([stylesReady, loaded]);
+      await expect.poll(() => entryHeld).toBe(true);
       const startup = page.locator("#root > main[aria-busy='true']");
       await expect(startup.getByText("CageLedger", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "登录", exact: true })).toHaveCount(0);
     } finally {
       release();
+      await loaded;
     }
-    await page.waitForLoadState("load");
     await expect(page.getByLabel("用户名", { exact: true })).toBeVisible();
   },
 );
