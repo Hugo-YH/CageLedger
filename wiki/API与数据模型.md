@@ -98,7 +98,7 @@
 
 [饲养运行报表](/guide/quantity-sheets#饲养运行报表)通过 `POST /api/husbandry/report` 查询月度笼数。传 `view: "monthlyCages"`、`period`（`YYYY-MM`）以及可选的 `facilities`、`roomIds` 数组。只读取所选月份的 `quantity_sheets` 和关联的 `rooms`。日笼数沿用数量表 PDF 的日历算法，未知值为 `null`，明确登记的零保留。接口可查当月截至北京时间今天的数据，工作台提供已结束月份。
 
-`options.rooms` 包含当月全部候选房间。`days` 与各 `principals[].days` 按 1 日至 `asOf` 排列。合计与负责人分别返回 `average`、`closing` 和 `cageDays`，负责人的 `share` 表示笼日占比。切换趋势直接使用已返回的数据。
+`options.rooms` 包含当月全部候选房间。`days` 与各 `principals[].days` 按 1 日至 `asOf` 排列。合计与负责人分别返回 `average`、`closing` 和 `cageDays`，负责人的 `share` 表示笼日占比。每位负责人的 `protocols[]` 按伦理编号 `iacuc` 汇总上述指标，`share` 表示该伦理占这位负责人笼日的比例。切换趋势直接使用已返回的数据。
 
 `POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。省略 `view` 时，查询和导出兼容原月报、年报及分表。
 

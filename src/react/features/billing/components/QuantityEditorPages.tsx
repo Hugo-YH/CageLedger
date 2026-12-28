@@ -35,6 +35,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   defaultFirstDate,
   openingBalance,
   openingAnimalDetails,
+  singleHousing,
   onOpeningApplied,
   animalDetails,
   showCalculatedPlaceholders,
@@ -47,6 +48,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
   defaultFirstDate?: string;
   openingBalance?: QuantitySheetOpeningBalance;
   openingAnimalDetails?: boolean;
+  singleHousing?: boolean;
   onOpeningApplied?: (opening?: QuantitySheetOpeningBalance) => void;
   animalDetails: boolean;
   showCalculatedPlaceholders: boolean;
@@ -109,6 +111,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                             defaultDate={leftIndex === 0 ? defaultFirstDate : undefined}
                             openingBalance={leftIndex === 0 ? openingBalance : undefined}
                             openingAnimalDetails={openingAnimalDetails}
+                            singleHousing={singleHousing}
                             onOpeningApplied={leftIndex === 0 ? onOpeningApplied : undefined}
                             animalDetails={animalDetails}
                             month={month}
@@ -126,6 +129,7 @@ export const QuantityEditorPages = memo(function QuantityEditorPages({
                           }}
                           row={rows[rightIndex]}
                           index={rightIndex}
+                          singleHousing={singleHousing}
                           animalDetails={animalDetails}
                           month={month}
                           shortViewport={shortViewport}

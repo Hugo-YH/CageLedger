@@ -808,7 +808,44 @@ class HusbandryIntegrationTests(unittest.TestCase):
         zero = self.confirm(draft("empty", opening=0, cages=0))
         self.assertEqual(zero["husbandry"]["animals"], 0)
 
-    def test_island_conversion_is_read_only_and_applies_to_daily_weekly_and_closing_stats(self):
+    def test_single_housing_is_limited_to_island_rabbits_monkeys_and_dogs_in_animal_units(self):
+        for key, facility, species, expected in (
+            ("dog", "bioisland", "dog", 4),
+            ("monkeys", "bioisland", "monkey", 4),
+            ("pig", "bioisland", "pig", None),
+            ("guinea", "bioisland", "guinea_pig", None),
+            ("other", "zhujiang", "rabbit", None),
+        ):
+            with self.subTest(room=key):
+                with self.conn:
+                    self.add_room(key, key, facility, species)
+                record = draft(key, roomId=key, billingUnit="animal_day", opening=4, cages=None)
+                self.assertEqual(self.save(record)["rows"][0]["cageCount"], expected)
+        cages_only = draft(roomId="room-rabbit", animalDetailEnabled=False, opening=4, cages=None)
+        self.assertIsNone(self.save(cages_only)["rows"][0]["cageCount"])
+
+    def test_single_housing_requires_a_known_balance_and_keeps_explicit_zero_and_mirrors(self):
+        record = draft(
+            roomId="room-monkey",
+            billingUnit="animal_day",
+            opening=None,
+            cages=None,
+            rows=[
+                {"date": "02", "addedCount": 3},
+                {"date": "03", "animalCount": 4, "cageCount": 0},
+                {"date": "04", "notes": "检查"},
+                {"date": "05", "removedCount": 1},
+                {"date": "06", "removedCount": 5},
+                {"date": "07", "addedCount": 1},
+                {"date": "08", "animalCount": 2},
+                {"date": "09", "addedCount": 1, "transferSourceSheetId": "prior"},
+                {"date": "10", "removedCount": 1},
+            ],
+        )
+        saved = self.save(record)
+        self.assertEqual([r["cageCount"] for r in saved["rows"]], [None, None, 0, None, 3, None, None, 2, None, None])
+
+    def test_island_conversion_fills_missing_cages_before_confirmation_and_reports_remain_read_only(self):
         record = draft(
             roomId="room-rabbit",
             roomName="兔一室",
@@ -821,9 +858,10 @@ class HusbandryIntegrationTests(unittest.TestCase):
                 {"id": "out", "date": "2027-01-22", "removedType": "取材", "removedCount": 8, "animalCount": 0},
             ],
         )
-        self.assertEqual(self.check(record)["cages"], 2)
+        self.assertEqual(self.check(record)["cages"], 0)
         saved = self.confirm(record)
-        self.assertEqual((saved["husbandry"]["animals"], saved["husbandry"]["cages"]), (0, 2))
+        self.assertEqual([r["cageCount"] for r in saved["rows"]], [6, 8, 2, 0])
+        self.assertEqual((saved["husbandry"]["animals"], saved["husbandry"]["cages"]), (0, 0))
         report = self.report("daily", facility="bioisland")
         row = section(report, "overview")["rows"][0]
         self.assertEqual((row["completeDays"], row["recordedDays"], row["missingDays"]), (31, 31, 0))

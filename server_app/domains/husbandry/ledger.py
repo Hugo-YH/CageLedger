@@ -38,6 +38,36 @@ def _species(room, *, strict=False):
     return animal_label(configured or item) or ""
 
 
+def single_housing_room(room) -> bool:
+    return room.get("facility") == "bioisland" and _species(room, strict=True) in ("兔", "猴", "犬")
+
+
+def fill_single_housing_cages(sheet, room):
+    """Complete only the normalized draft, in its saved date and row order."""
+    if not single_housing_room(room) or movement_field(sheet) != "animalCount":
+        return
+    # Opening zero is a form default. A dated animal balance of zero is explicit.
+    animals = row_count(sheet.get("initialAnimalCount")) or None
+    for row in sheet["rows"]:
+        if row.get("transferSourceSheetId") or row.get("transferMirrorContrib"):
+            # A mirror can come from a different counting unit.
+            animals = None
+            continue
+        if row.get("animalCount") is not None:
+            animals = row_count(row["animalCount"])
+        else:
+            added = row_count(row.get("addedCount") or 0)
+            removed = row_count(row.get("removedCount") or 0)
+            if added is None or removed is None:
+                animals = None
+                continue
+            if animals is None or not (added or removed):
+                continue
+            animals = row_count(animals + added - removed)
+        if animals is not None and row.get("cageCount") is None:
+            row["cageCount"] = animals
+
+
 def _balance(old, raw, delta, issues):
     next_value = old + delta if old is not None else None
     if next_value is not None and next_value < 0:

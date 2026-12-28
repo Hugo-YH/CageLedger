@@ -106,7 +106,8 @@ export async function listAllQuantitySheetIds(params: QuantitySheetListParams, s
 export function useQuantitySheetRooms(enabled = true) {
   return useQuery({
     queryKey: queryKeys.quantitySheetRooms,
-    queryFn: ({ signal }) => requestJson<{ items: CageRoom[] }>("/api/quantity-sheet-rooms", { signal }),
+    queryFn: ({ signal }) =>
+      requestJson<{ items: (CageRoom & { singleHousing: boolean })[] }>("/api/quantity-sheet-rooms", { signal }),
     enabled,
   });
 }

@@ -419,6 +419,7 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 - `options.rooms[]` 按房间标识列出当月所有已保存数量表涉及的房间，字段为 `id`、`name`、`facility`、`facilityName`。当前房间映射提供设施和房名，缺少映射时保留原房名。设施编码为 `zhujiang`、`bioisland` 或 `unknown`。缺少房间 ID 时按原房名生成可筛选的标识，调用方使用响应中的 `id`。
 - `period`、`asOf` 和 `sheetCount` 分别表示月份、截止日和筛选后的数量表张数。`days` 从 1 日起按日排列至截止日，取各表结余笼数的已知小计。`recordedDays` 计至少一张表有笼数的天数，其中仅部分表有笼数的天数为 `partialDays`。
 - `cageDays` 为已知笼数逐日合计，`average` 为笼日除以 `recordedDays`，`closing` 取截止日小计。`principals[]` 按去除首尾空白的 `pi` 组合分组，缺名用空字符串。每组包含同名的三个指标和 `days`，日均共用所选范围的 `recordedDays`。`share` 用该组笼日除以范围内总笼日，返回 0 到 1 之间的比值，分母为零或缺值时返回 `null`。按已知笼日降序列出全部组，缺值排最后。
+- 每个负责人下的 `protocols[]` 按规范化的 `iacuc` 分组，去除括号备注并转大写，空编号独立归组。每项返回 `average`、`closing`、`cageDays` 和 `share`，按笼日降序排列。日均同用所选范围的 `recordedDays`，占比只以该负责人总笼日为分母。页面与 Excel 的日均四舍五入显示整笼，计算使用原值。
 
 逐表复用数量表 PDF 的 `sheet_calendar`，同日按已保存顺序处理全部明细，有明确结余时优先采用。无变动日结转已知结余。按只登记的增减不影响笼数，也不按物种折算。没有可用值时返回 `null`，明确登记 0 参与合计与日均。数量表逐张计算，不额外添加转移、接收或隔离记录。
 
@@ -479,6 +480,7 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 ### 纸质数量统计表
 
 - 纸质附件选填。新建、编辑均可不附文件，未重新上传时保留原件。录入页面不再发送 `requirePaperAttachment`，兼容旧客户端的布尔值，传 `true` 也不会强制上传。
+- `GET /api/quantity-sheet-rooms` 的 `items[].singleHousing` 标识生物岛兔、猴、犬房。结余核对和保存均按服务端房间配置判断，物种冲突时不补。按只记录时，对空白 `cageCount` 按明细 `animalCount` 或已知只数增减后的结余补齐。保留明确的零和手填笼数。只数未知、推算为负或遇转移镜像时停止推算，直至再次明确登记只数。只读查询不改历史表。
 - `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 接受原 JSON。上传多个附件时使用 multipart，`payload` 为原 JSON 字符串，按页面顺序追加多个同名 `file`。每张表接受 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计 30 MiB。照片需为单张静态图片。服务端校验内容并合成为一份 PDF，保留原 PDF 页数。补传替换已有 PDF。未提供文件或删除操作时保留已有附件。
 - `PUT /api/quantity-sheets/{id}` 传 `removePaperAttachment: true` 和准确的 `expectedUpdatedAt` 时移除已保存的整份合并 PDF，统计表仍保留。缺少版本、版本过期或统计表被结算锁定时返回 409。删除与上传不能在同一个请求提交，冲突返回 400。附件记录与审计在同一事务提交，旧文件在提交成功后清理，已固定附件版本的 ZIP 可继续完成。
 - `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算预览通过 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement&documentVersion=…` 下载本次预览对应来源表的纸质附件 ZIP，预览版本过期返回 409。省略 `documentVersion` 时，`scope=statement` 按有效结算快照或当前月份及负责人范围读取。省略 `scope` 时兼容旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。

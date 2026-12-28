@@ -10,7 +10,7 @@ from server_app.shared.quantity_balances import movement_field, row_count
 
 from . import repository as repo
 from .arrivals import arrivals, norm, today
-from .ledger import review
+from .ledger import fill_single_housing_cages, review
 
 
 def _purchases(conn, sheet, raw, as_of):
@@ -85,6 +85,7 @@ def prepare(conn, sheet, payload, room, actor, now, previous=None, *, preview=Fa
     as_of = today()
     if any(r.get("purchase") for r in raw.get("rows", [])):
         _purchases(conn, sheet, raw, as_of)
+    fill_single_housing_cages(sheet, room)
     summary = review(sheet, room, as_of)
     if preview:
         return summary

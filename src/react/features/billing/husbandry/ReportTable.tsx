@@ -1,10 +1,16 @@
 import { Card, Flex, Progress, Table, Typography, type TableProps } from "antd";
 import { useState } from "react";
-import type { PrincipalCages } from "../../../../contracts/husbandry";
+import type { PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { count, principalName, shareLabel } from "./model";
+
+type UsageRow = PrincipalCages | ProtocolCages;
+
+function rowName(row: UsageRow) {
+  return "pi" in row ? principalName(row.pi) : row.iacuc || "伦理编号待核对";
+}
 
 export function ReportTable({
   rows,
@@ -12,28 +18,37 @@ export function ReportTable({
   onSelect,
 }: {
   rows: PrincipalCages[];
-  selected?: string;
-  onSelect: (pi: string | null) => void;
+  selected?: PrincipalCages;
+  onSelect: (pi: string) => void;
 }) {
   const mobile = useIsMobileLayout();
-  const [search, setSearch] = useState("");
+  const [principalSearch, setPrincipalSearch] = useState("");
+  const [protocolSearch, setProtocolSearch] = useState("");
+  const search = selected ? protocolSearch : principalSearch;
+  const label = selected ? "伦理编号" : "项目负责人";
+  const entries = selected ? selected.protocols : rows;
   const term = search.trim().toLowerCase();
-  const visible = term ? rows.filter((row) => principalName(row.pi).toLowerCase().includes(term)) : rows;
-  const columns: TableProps<PrincipalCages>["columns"] = [
+  const visible = term ? entries.filter((row) => rowName(row).toLowerCase().includes(term)) : entries;
+  const columns: TableProps<UsageRow>["columns"] = [
     {
-      title: "项目负责人",
-      dataIndex: "pi",
-      render: (pi: string) => (
-        <Button
-          type="link"
-          className="husbandry-name"
-          aria-label={"查看" + principalName(pi) + "的在养趋势"}
-          aria-pressed={pi === selected}
-          onClick={() => onSelect(pi === selected ? null : pi)}
-        >
-          <span>{principalName(pi)}</span>
-        </Button>
-      ),
+      title: label,
+      key: selected ? "iacuc" : "pi",
+      render: (_, row) =>
+        "pi" in row ? (
+          <Button
+            type="link"
+            className="husbandry-name"
+            aria-label={"查看" + rowName(row) + "的在养趋势和伦理用笼情况"}
+            onClick={() => {
+              setProtocolSearch("");
+              onSelect(row.pi);
+            }}
+          >
+            <span>{rowName(row)}</span>
+          </Button>
+        ) : (
+          rowName(row)
+        ),
     },
     {
       title: mobile ? "日均" : "日均（笼）",
@@ -67,34 +82,33 @@ export function ReportTable({
       <Flex wrap gap="small" align="center" justify="space-between" className="husbandry-heading">
         <Flex gap="small" align="center" wrap>
           <Typography.Text strong className="husbandry-title">
-            负责人用笼情况
+            {selected ? "伦理用笼情况" : "负责人用笼情况"}
           </Typography.Text>
           <Typography.Text type="secondary" className="husbandry-note">
-            点姓名查看个人趋势
+            {selected ? `占比按${principalName(selected.pi)}的总笼日计算` : "点姓名查看个人趋势和伦理明细"}
           </Typography.Text>
         </Flex>
-        {rows.length > 10 && (
+        {entries.length > 10 && (
           <ResponsiveSearch
-            aria-label="搜索项目负责人"
-            placeholder="搜索项目负责人"
+            aria-label={"搜索" + label}
+            placeholder={"搜索" + label}
             className="husbandry-search"
             allowClear
             value={search}
-            onChange={setSearch}
+            onChange={selected ? setProtocolSearch : setPrincipalSearch}
           />
         )}
       </Flex>
-      <Table<PrincipalCages>
+      <Table<UsageRow>
         size="small"
         className="husbandry-table"
         classNames={{ body: { cell: "husbandry-cell" }, header: { cell: "husbandry-cell" } }}
         tableLayout="fixed"
         pagination={false}
-        rowKey="pi"
-        locale={{ emptyText: "没有匹配的项目负责人" }}
+        rowKey={selected ? "iacuc" : "pi"}
+        locale={{ emptyText: "没有匹配的" + label }}
         columns={columns}
         dataSource={visible}
-        rowClassName={(row) => (row.pi === selected ? "husbandry-selected" : "")}
       />
     </Card>
   );

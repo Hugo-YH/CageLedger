@@ -9,7 +9,7 @@ from . import repository
 from .arrivals import today
 from .ledger import last_date
 from .projection import digest
-from .report_daily import FACILITIES, known_sum
+from .report_daily import FACILITIES, known_sum, location
 
 VIEW = "monthlyCages"
 
@@ -42,6 +42,16 @@ def _totals(days, recorded):
     }
 
 
+def _contribution(days, recorded, total):
+    measures = _totals(days, recorded)
+    part = measures["cageDays"]
+    return {**measures, "share": part / total if total and part is not None else None}
+
+
+def _usage_order(row, key):
+    return (row["cageDays"] is None, -(row["cageDays"] or 0), row[key])
+
+
 def snapshot(conn, body, *, export=False):
     period = body.get("period")
     current = today()
@@ -63,8 +73,8 @@ def snapshot(conn, body, *, export=False):
             continue
         sheet = json.loads(row["payload"])
         sources.append(digest([row["id"], room["id"], sheet]))
-        pi = (sheet.get("pi") or "").strip()
-        group = by_pi.setdefault(pi, [None] * length)
+        place = location(sheet)
+        group = by_pi.setdefault(place["pi"], {}).setdefault(place["iacuc"], [None] * length)
         for index, (_, _, cages) in enumerate(sheet_calendar(sheet, length)):
             if cages is not None:
                 coverage[index] += 1
@@ -79,14 +89,17 @@ def snapshot(conn, body, *, export=False):
     recorded = sum(n > 0 for n in coverage)
     totals = _totals(days, recorded)
     principals = []
-    for pi, values in by_pi.items():
-        # A common denominator keeps PI contributions additive even with different first entries.
-        measures = _totals(values, recorded)
-        part, total = measures["cageDays"], totals["cageDays"]
-        principals.append(
-            {"pi": pi, "days": values, **measures, "share": part / total if total and part is not None else None}
-        )
-    principals.sort(key=lambda r: (r["cageDays"] is None, -(r["cageDays"] or 0), r["pi"]))
+    for pi, by_iacuc in by_pi.items():
+        # All averages use the same recorded days, but each share is relative to its parent.
+        values = [known_sum(day) for day in zip(*by_iacuc.values(), strict=True)]
+        measures = _contribution(values, recorded, totals["cageDays"])
+        protocols = [
+            {"iacuc": code, **_contribution(series, recorded, measures["cageDays"])}
+            for code, series in by_iacuc.items()
+        ]
+        protocols.sort(key=lambda row: _usage_order(row, "iacuc"))
+        principals.append({"pi": pi, "days": values, **measures, "protocols": protocols})
+    principals.sort(key=lambda row: _usage_order(row, "pi"))
     result = {
         "period": period,
         "asOf": cutoff,

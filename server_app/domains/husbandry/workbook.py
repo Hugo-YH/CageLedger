@@ -38,13 +38,9 @@ def _data_cell(sheet, key, value):
         cell = WriteOnlyCell(sheet, value=value)
         cell.number_format = "0.0%"
         return cell
-    if value is not None and key in ("recordedAvgCages", "avgCages", "recordedAvgAnimals"):
+    if value is not None and key in ("recordedAvgCages", "avgCages", "recordedAvgAnimals", "average"):
         cell = WriteOnlyCell(sheet, value=value)
         cell.number_format = "#,##0"
-        return cell
-    if value is not None and key == "average":
-        cell = WriteOnlyCell(sheet, value=value)
-        cell.number_format = "#,##0.00"
         return cell
     return value
 

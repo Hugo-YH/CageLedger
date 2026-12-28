@@ -47,7 +47,8 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       for (const month of ["2026-09", "2026-10"]) {
         const prior = month.endsWith("09");
         const size = 4;
-        const opening = room.base - (prior ? 3 : 0);
+        const split = !prior && i === 0;
+        const opening = room.base - (prior ? 3 : split ? 10 : 0);
         const rows = [
           { date: month + "-01", animalCount: opening * size, cageCount: opening },
           ...(!prior
@@ -70,11 +71,22 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
           animalDetailEnabled: true,
           rows,
         };
-        const response = await api.post("/api/quantity-sheets", {
-          multipart: { payload: JSON.stringify({ sheet }), file: quantityPaperPhoto("sample.png") },
-        });
-        expect(response.ok(), await response.text()).toBeTruthy();
-        saved.push((await response.json()).item.id);
+        const sheets = [sheet];
+        if (split) {
+          sheets.push({
+            ...sheet,
+            id: sheet.id + "-second",
+            iacuc: "Z2026736",
+            rows: [{ date: month + "-01", animalCount: 10 * size, cageCount: 10 }],
+          });
+        }
+        for (const item of sheets) {
+          const response = await api.post("/api/quantity-sheets", {
+            multipart: { payload: JSON.stringify({ sheet: item }), file: quantityPaperPhoto("sample.png") },
+          });
+          expect(response.ok(), await response.text()).toBeTruthy();
+          saved.push((await response.json()).item.id);
+        }
       }
     }
     for (let i = 0; i < 6; i++) {
@@ -123,11 +135,11 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       release();
     }
     const report: MonthlyCages = await (await reportRequest).json();
-    expect(report).toMatchObject({ period: "2026-10", sheetCount: 5, closing: 104, cageDays: 3514, recordedDays: 31 });
+    expect(report).toMatchObject({ period: "2026-10", sheetCount: 6, closing: 104, cageDays: 3514, recordedDays: 31 });
     expect(report.days[0]).toBe(99);
     expect(report.principals[0]).toMatchObject({ pi, average: 39, closing: 37, cageDays: 1209, share: 1209 / 3514 });
     await expect(download).toBeEnabled();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113.35", "104"]);
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113", "104"]);
     const primary = region.getByRole("button", { name: "查看" + pi + "的在养趋势" });
     const firstRow = region.getByRole("row").filter({ hasText: pi });
     await expect(firstRow).toContainText("34.4%");
@@ -201,9 +213,13 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
         await page.screenshot({ path: info.outputPath("husbandry-people-mobile.png") });
         await longName.click();
         await expect(region.getByRole("region", { name: rooms[3].pi + "的每日在养趋势" })).toBeInViewport();
+        await expect(region.getByRole("row").filter({ hasText: rooms[3].iacuc })).toContainText("100.0%");
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await region.getByRole("button", { name: "返回总趋势" }).click();
         await primary.click();
         await expect(region.getByRole("region", { name: pi + "的每日在养趋势" })).toBeInViewport();
+        await expect(region.getByRole("columnheader", { name: "伦理编号" })).toBeVisible();
+        await page.screenshot({ path: info.outputPath("husbandry-protocols-mobile.png"), fullPage: true });
         await region.getByRole("button", { name: "返回总趋势" }).click();
       }
     }
@@ -214,11 +230,15 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await page.keyboard.press("Enter");
     await expect(region.getByRole("region", { name: pi + "的每日在养趋势" })).toContainText("31日 37 笼");
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["39", "37"]);
-    await expect(firstRow).toContainText("34.4%");
+    await expect(firstRow).toHaveCount(0);
+    await expect(region.getByText("伦理用笼情况", { exact: true })).toBeVisible();
+    await expect(region.getByRole("cell")).toHaveText([ref, "29", "27", "74.4%", "Z2026736", "10", "10", "25.6%"]);
+    await page.screenshot({ path: info.outputPath("husbandry-protocols.png"), fullPage: true });
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.screenshot({ path: info.outputPath("husbandry-principal.png") });
     await region.getByRole("button", { name: "返回总趋势" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113.35", "104"]);
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113", "104"]);
+    await expect(firstRow).toContainText("34.4%");
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     async function choose(name: string, label: string) {
       const response = page.waitForResponse((r) => r.url().endsWith("/api/husbandry/report"));
@@ -240,7 +260,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await page.screenshot({ path: info.outputPath("husbandry-combined.png") });
     expect((await choose("设施", "珠江新城")).closing).toBe(9);
     await region.getByRole("button", { name: "重置筛选" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113.35", "104"]);
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113", "104"]);
     await choose("设施", "生物岛");
     const month = region.getByLabel("报表月份", { exact: true });
     await month.fill("2026-09");
@@ -249,11 +269,14 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     const search = region.getByLabel("搜索项目负责人", { exact: true });
     await search.fill("检索示例5");
     const cleared = region.getByRole("row").filter({ hasText: "检索示例5" });
-    await expect(cleared.getByRole("cell")).toHaveText(["检索示例5", "0.5", "0", "0.6%"]);
+    await expect(cleared.getByRole("cell")).toHaveText(["检索示例5", "1", "0", "0.6%"]);
     await expect(primary).toHaveCount(0);
     await cleared.getByRole("button").click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["0.5", "0"]);
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "0"]);
     await expect(region.getByRole("region", { name: "检索示例5的每日在养趋势" })).toContainText("16日 0 笼");
+    await expect(region.getByRole("cell")).toHaveText(["Z2026745", "1", "0", "100.0%"]);
+    await region.getByRole("button", { name: "返回总趋势" }).click();
+    await expect(search).toHaveValue("检索示例5");
     await search.fill("");
     await expect(primary).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });

@@ -15,7 +15,7 @@ export function selectFacilities(filters: CageMonthFilters, facilities: string[]
 }
 
 export function count(value: number | null) {
-  return value == null ? "—" : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  return value == null ? "—" : value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
 }
 
 export function shareLabel(share: number | null) {

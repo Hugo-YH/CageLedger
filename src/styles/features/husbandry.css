@@ -86,12 +86,8 @@
   overflow-wrap: anywhere;
 }
 
-[data-feature="billing"] .husbandry-name[aria-pressed="true"] {
-  font-weight: var(--weight-strong);
-}
-
-[data-feature="billing"] .husbandry-selected {
-  background: var(--primary-soft);
+[data-feature="billing"] .husbandry-table .husbandry-cell {
+  overflow-wrap: anywhere;
 }
 
 [data-feature="billing"] .husbandry-search {
@@ -147,7 +143,6 @@
   [data-feature="billing"] .husbandry-table .husbandry-cell {
     padding-inline: var(--space-1);
     font-size: var(--text-xs);
-    overflow-wrap: anywhere;
   }
 
   [data-feature="billing"] .husbandry-table .husbandry-name {

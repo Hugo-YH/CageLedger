@@ -109,7 +109,15 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(
             result["principals"],
             [
-                {"pi": "甲", "days": [None, 10, 11, 0], "average": 7, "closing": 0, "cageDays": 21, "share": 21 / 25},
+                {
+                    "pi": "甲",
+                    "days": [None, 10, 11, 0],
+                    "average": 7,
+                    "closing": 0,
+                    "cageDays": 21,
+                    "share": 21 / 25,
+                    "protocols": [{"iacuc": "Z2024001", "average": 7, "closing": 0, "cageDays": 21, "share": 1}],
+                },
                 {
                     "pi": "乙、丙",
                     "days": [None, None, 2, 2],
@@ -117,8 +125,33 @@ class MonthlyCagesTests(unittest.TestCase):
                     "closing": 2,
                     "cageDays": 4,
                     "share": 4 / 25,
+                    "protocols": [{"iacuc": "Z2024001", "average": 4 / 3, "closing": 2, "cageDays": 4, "share": 1}],
                 },
             ],
+        )
+
+    def test_protocols_group_within_principal_and_use_filtered_parent_cage_days(self):
+        self.sheet("one", iacuc="z2024001（备注）", initialCageCount=2)
+        self.sheet("two", "b", " 甲 ", iacuc="Z2024001", initialCageCount=1)
+        self.sheet("later", iacuc="Z2024002", rows=[{"date": "2024-03-03", "cageCount": 4}])
+        self.sheet("unknown", "b", iacuc="", initialCageCount=1)
+        self.sheet("zero", iacuc="Z2024003", rows=[{"date": "2024-03-01", "cageCount": 0}])
+        self.sheet("other", "b", "乙", iacuc="Z2024001", initialCageCount=4)
+        first, second = self.query()["principals"]
+        self.assertEqual((first["pi"], first["share"], first["days"]), ("甲", 24 / 40, [4, 4, 8, 8]))
+        self.assertEqual(
+            first["protocols"],
+            [
+                {"iacuc": "Z2024001", "average": 3, "closing": 3, "cageDays": 12, "share": 12 / 24},
+                {"iacuc": "Z2024002", "average": 2, "closing": 4, "cageDays": 8, "share": 8 / 24},
+                {"iacuc": "", "average": 1, "closing": 1, "cageDays": 4, "share": 4 / 24},
+                {"iacuc": "Z2024003", "average": 0, "closing": 0, "cageDays": 0, "share": 0},
+            ],
+        )
+        self.assertEqual(second["protocols"][0]["cageDays"], 16)
+        subset = self.query(roomIds=["a"])["principals"][0]["protocols"]
+        self.assertEqual(
+            [(p["iacuc"], p["share"]) for p in subset], [("Z2024001", 0.5), ("Z2024002", 0.5), ("Z2024003", 0)]
         )
 
     def test_calendar_month_total_daily_series_and_shares_use_raw_cage_days(self):
@@ -170,6 +203,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 "cageDays": 6,
                 "share": 1 / 3,
                 "closing": 0,
+                "protocols": [{"iacuc": "Z2024001", "average": 1.5, "closing": 0, "cageDays": 6, "share": 1}],
             },
         )
 
@@ -199,7 +233,15 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(result["principals"][0]["share"], 1)
         self.assertEqual(
             result["principals"][1],
-            {"pi": "甲", "days": [None] * 4, "average": None, "closing": None, "cageDays": None, "share": None},
+            {
+                "pi": "甲",
+                "days": [None] * 4,
+                "average": None,
+                "closing": None,
+                "cageDays": None,
+                "share": None,
+                "protocols": [{"iacuc": "Z2024001", "average": None, "closing": None, "cageDays": None, "share": None}],
+            },
         )
 
     def test_facility_and_room_intersection_keeps_unfiltered_month_options(self):
@@ -242,6 +284,7 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual((february["recordedDays"], february["partialDays"]), (1, 0))
         self.assertEqual((february["closing"], february["average"], february["cageDays"]), (0, 0, 0))
         self.assertIsNone(february["principals"][0]["share"])
+        self.assertIsNone(february["principals"][0]["protocols"][0]["share"])
         result = self.query()
         self.assertEqual(result["days"], [None] * 4)
         self.assertEqual((result["recordedDays"], result["partialDays"]), (0, 0))
@@ -329,7 +372,9 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertIn("一室", summary["A2"].value)
         self.assertEqual(summary["C5"].value, "截止日笼数")
         self.assertEqual((summary["A7"].value, summary["A7"].data_type), ("=1+2", "s"))
-        self.assertAlmostEqual(summary["B7"].value, 2 / 3)
+        for cell in (summary["B6"], summary["B7"]):
+            self.assertEqual(cell.number_format, "#,##0")
+            self.assertAlmostEqual(cell.value, 2 / 3)
         self.assertEqual([summary[k].value for k in ("C7", "D7", "E7")], [0, 2, 1])
         trend = book["逐日趋势"]
         self.assertEqual((trend["A5"].value, trend["A5"].data_type), ("=1+2", "s"))

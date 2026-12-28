@@ -71,9 +71,11 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
               只统计所选月份已保存的数量统计表。每天取各表最后的结余笼数，无变动时沿用已知结余。明确登记的 0 也计入。
             </p>
             <p>
-              日均笼数等于累计笼日除以所选范围有笼数的天数。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
+              日均笼数用累计笼日除以有笼数记录的天数，四舍五入显示为整笼。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
             </p>
-            <p>点姓名只切换上方趋势。导出包含所选范围全部负责人的汇总和逐日笼数。</p>
+            <p>
+              点姓名查看个人趋势和各伦理的用笼情况。伦理占比按该负责人的总笼日计算。导出包含所选范围全部负责人的汇总和逐日笼数。
+            </p>
           </HelpPopover>
         }
         primaryAction={
@@ -174,12 +176,7 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
               />
             )}
             <TrendCard report={report} selected={selected} onReset={() => setPrincipal(null)} />
-            <ReportTable
-              key={report.version}
-              rows={report.principals}
-              selected={selected?.pi}
-              onSelect={setPrincipal}
-            />
+            <ReportTable key={report.version} rows={report.principals} selected={selected} onSelect={setPrincipal} />
           </>
         )
       ) : (

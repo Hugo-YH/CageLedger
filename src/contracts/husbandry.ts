@@ -56,10 +56,15 @@ interface CageTotals {
   closing: number | null;
   cageDays: number | null;
 }
+export interface ProtocolCages extends CageTotals {
+  iacuc: string;
+  share: number | null;
+}
 export interface PrincipalCages extends CageTotals {
   days: (number | null)[];
   pi: string;
   share: number | null;
+  protocols: ProtocolCages[];
 }
 export interface MonthlyCages extends CageTotals {
   period: string;

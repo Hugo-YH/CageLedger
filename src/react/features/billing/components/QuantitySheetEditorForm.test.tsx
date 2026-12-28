@@ -112,7 +112,7 @@ it("groups basic fields in reading order and distinguishes the room administrato
   expect(roomManager).toBeDisabled();
   expect(roomManager).toHaveAttribute("placeholder", "请先选择房间");
   editor.draft = { ...editor.draft, roomId: "room" };
-  editor.selectedRoom = { id: "room", name: "未配置管理员的房间" };
+  editor.selectedRoom = { id: "room", name: "未配置管理员的房间", singleHousing: false };
   view.rerender(form(editor));
   expect(roomManager).toHaveAttribute("placeholder", "该房间未配置管理员");
 });
@@ -173,7 +173,7 @@ function mobileViewport() {
 it("focuses the mobile metadata picker without nesting forms or shadowing the editor draft", () => {
   mobileViewport();
   const editor = editorFixture();
-  editor.rooms = [{ id: "r1", name: "8014" }];
+  editor.rooms = [{ id: "r1", name: "8014", singleHousing: false }];
   editor.validationIssues = [{ field: "roomId", message: "请选择房间" }];
   const { container } = render(form(editor));
   const room = screen.getByRole("button", { name: "房间号" });

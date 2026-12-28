@@ -23,7 +23,6 @@ describe("月度在养笼数", () => {
     expect(count(null)).toBe("—");
     expect(count(0)).toBe("0");
     expect(count(450 / 30)).toBe("15");
-    expect(count(450 / 31)).toBe("14.52");
     expect([null, 0, 0.0001, 0.5, 0.9999, 1].map(shareLabel)).toEqual([
       "—",
       "0.0%",
@@ -32,5 +31,11 @@ describe("月度在养笼数", () => {
       ">99.9%",
       "100.0%",
     ]);
+  });
+  it("日均在养四舍五入显示整笼", () => {
+    expect(count(3514 / 31)).toBe("113");
+    expect(count(450 / 31)).toBe("15");
+    expect(count(0.5)).toBe("1");
+    expect(count(0.49)).toBe("0");
   });
 });

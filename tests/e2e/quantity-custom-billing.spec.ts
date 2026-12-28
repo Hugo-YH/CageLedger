@@ -58,6 +58,8 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
   await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill("E2E-ALL-CUSTOM");
   await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("E2E 全部自定义负责人");
   await page.getByLabel("第 1 行结余总数", { exact: true }).fill("47");
+  await expect(page.getByText("笼数留空时按一只一笼补齐")).toBeVisible();
+  await expect(page.getByLabel("第 1 行结余笼数", { exact: true })).toHaveAttribute("placeholder", "47");
   await page.getByRole("button", { name: /计费扩展选项/ }).click();
   await page.getByRole("button", { name: "新增区间", exact: true }).click();
   const segment = page.locator(".custom-billing-segment");
@@ -77,6 +79,7 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
   await page.getByRole("button", { name: "保存统计表", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
   await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("结余 47 只 · 47 笼");
   const savedResponse = page.waitForResponse(
     (response) => response.url().endsWith("/api/quantity-sheets") && response.request().method() === "POST",
   );
@@ -85,6 +88,7 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
   expect(response.status()).toBe(201);
   const { item } = await response.json();
   generatedSheetId = item.id;
+  expect(item.rows[0]).toMatchObject({ animalCount: 47, cageCount: 47 });
   expect(item.customBillingSegments[0]).toMatchObject({ quantityMode: "all", quantity: null, unitPrice: 3 });
   await expect(page.getByRole("status").filter({ hasText: "统计表已保存" })).toBeVisible();
   const read = await page.request.get(`/api/quantity-sheets/${item.id}`);
@@ -119,5 +123,6 @@ test("full-balance custom pricing saves without a fixed count and restores on ed
     .getByRole("button", { name: "编辑", exact: true })
     .click();
   await expect(page.getByRole("switch", { name: "区间 1 全部动物按自定义收费", exact: true })).toBeChecked();
+  await expect(page.getByLabel("第 1 行结余笼数", { exact: true })).toHaveValue("47");
   await expect(page.getByPlaceholder("每日数量")).toHaveCount(0);
 });

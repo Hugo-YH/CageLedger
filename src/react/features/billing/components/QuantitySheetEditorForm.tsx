@@ -181,6 +181,7 @@ export function QuantitySheetEditorForm({
                       <Tag color="blue">
                         {editor.unit === "animal_day" ? "按只/天计费，动物数量必填" : "按笼/天计费"}
                       </Tag>
+                      {selectedRoom.singleHousing && animalDetails && <span>笼数留空时按一只一笼补齐</span>}
                     </>
                   ) : (
                     <span>{draft.roomId ? "未找到房间配置" : "选择房间后显示计费项目和单位"}</span>
@@ -320,6 +321,7 @@ export function QuantitySheetEditorForm({
           defaultFirstDate={mode === "entry" ? (draft.month ? `${draft.month}-01` : "") : undefined}
           openingBalance={openingBalance}
           openingAnimalDetails={animalDetails}
+          singleHousing={selectedRoom?.singleHousing && animalDetails}
           onOpeningApplied={setAppliedOpening}
           animalDetails={animalDetails || validationRowsExpanded}
           showCalculatedPlaceholders={mode === "entry"}

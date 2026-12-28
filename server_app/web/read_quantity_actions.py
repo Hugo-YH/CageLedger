@@ -11,6 +11,7 @@ from server_app.db import connect_db
 from server_app.domains.billing.document_revision import settlement_document_revision
 from server_app.domains.billing.frozen import frozen_statement
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
+from server_app.domains.husbandry.ledger import single_housing_room
 from server_app.domains.quantity.facade import (
     get_quantity_sheet,
     list_quantity_sheet_filter_options,
@@ -99,7 +100,7 @@ class ReadQuantityActionsMixin:
             return
         with connect_db() as conn:
             rooms = read_payloads(conn, "rooms", "rowid")
-        self.send_json({"items": rooms})
+        self.send_json({"items": [{**room, "singleHousing": single_housing_room(room)} for room in rooms]})
         return
 
     def get_quantity_sheet_pdf(self, path, sheet_id):

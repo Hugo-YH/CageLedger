@@ -576,9 +576,9 @@
         {
           "method": "POST",
           "path": "/api/husbandry/report",
-          "purpose": "按月查询整体和各负责人逐日笼数及笼日占比",
+          "purpose": "按月查询笼数、负责人占比及其伦理用笼明细",
           "request": "view=monthlyCages,period,facilities?,roomIds?。省略 view 兼容原月报和年报的 period,section,page,facility,roomId,species,pi,iacuc",
-          "response": "{period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。兼容响应保留 sections,pageSize,charts",
+          "response": "{period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。principals[].protocols 按伦理汇总。兼容响应保留 sections,pageSize,charts",
           "protection": "read"
         },
         {
@@ -1811,7 +1811,7 @@
           "path": "/api/quantity-sheet-rooms",
           "purpose": "计费房间列表",
           "request": "无",
-          "response": "{items}",
+          "response": "{items}，含房间单笼饲养标记 singleHousing",
           "protection": "read"
         }
       ]

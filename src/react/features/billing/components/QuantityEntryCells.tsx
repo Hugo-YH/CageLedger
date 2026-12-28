@@ -36,6 +36,7 @@ export const QuantityEntryCells = memo(
       defaultDate?: string;
       openingBalance?: QuantitySheetOpeningBalance;
       openingAnimalDetails?: boolean;
+      singleHousing?: boolean;
       onOpeningApplied?: (opening?: QuantitySheetOpeningBalance) => void;
       animalDetails: boolean;
       month: string;
@@ -52,6 +53,7 @@ export const QuantityEntryCells = memo(
       defaultDate,
       openingBalance,
       openingAnimalDetails = false,
+      singleHousing = false,
       onOpeningApplied,
       animalDetails,
       month,
@@ -90,7 +92,12 @@ export const QuantityEntryCells = memo(
     const opening = date === `${month}-01` ? openingBalance : undefined;
     const openingAnimals =
       openingAnimalDetails && !balanceEdited.animalCount && row.animalCount == null ? opening?.animalCount : undefined;
-    const openingCages = !balanceEdited.cageCount && row.cageCount == null ? opening?.cageCount : undefined;
+    const autoCages =
+      singleHousing && !row.transferSourceSheetId && !Object.keys(row.transferMirrorContrib ?? {}).length;
+    const openingCages =
+      !balanceEdited.cageCount && row.cageCount == null && !(autoCages && balanceEdited.animalCount)
+        ? opening?.cageCount
+        : undefined;
     const appliedOpening = openingAnimals != null || openingCages != null ? opening : undefined;
     const animalCount = row.animalCount ?? openingAnimals ?? null;
     const cageCount = row.cageCount ?? openingCages ?? null;
@@ -178,7 +185,12 @@ export const QuantityEntryCells = memo(
         "data-quantity-field": field,
         ...(field === "animalCount" ? validation(field) : {}),
       };
-      const placeholder = balance !== undefined && showCalculatedPlaceholders && balance > 0 ? String(balance) : "";
+      const placeholder =
+        field === "cageCount" && autoCages
+          ? String(animalCount ?? "")
+          : balance !== undefined && showCalculatedPlaceholders && balance > 0
+            ? String(balance)
+            : "";
       const className = balance === undefined ? undefined : "quantity-balance-input";
       if (mobile)
         return (

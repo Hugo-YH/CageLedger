@@ -161,7 +161,7 @@ it("does not apply an opening animal count until the sheet enables animal detail
   const opening = { date: "2026-09-28", animalCount: 8, cageCount: 2 };
   const onOpeningApplied = vi.fn();
   const changed = vi.fn();
-  const editor = (animalDetails: boolean, openingAnimalDetails = animalDetails) => (
+  const editor = (animalDetails: boolean, openingAnimalDetails = animalDetails, singleHousing = false) => (
     <table>
       <tbody>
         <tr>
@@ -172,6 +172,7 @@ it("does not apply an opening animal count until the sheet enables animal detail
             month="2026-10"
             openingBalance={opening}
             openingAnimalDetails={openingAnimalDetails}
+            singleHousing={singleHousing}
             onOpeningApplied={onOpeningApplied}
             animalDetails={animalDetails}
             shortViewport={false}
@@ -197,6 +198,14 @@ it("does not apply an opening animal count until the sheet enables animal detail
   rerender(editor(false));
   rerender(editor(true));
   expect(screen.getByLabelText("第 1 行结余总数")).toHaveValue(4);
+  expect(ref.current?.getRow().cageCount).toBe(2);
+  rerender(editor(true, true, true));
+  const cages = screen.getByLabelText("第 1 行结余笼数");
+  expect(cages).toHaveAttribute("placeholder", "4");
+  expect(ref.current?.getRow().cageCount).toBeNull();
+  fireEvent.change(cages, { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("第 1 行结余总数"), { target: { value: "5" } });
+  expect(ref.current?.getRow()).toMatchObject({ animalCount: 5, cageCount: 0 });
 });
 
 it("keeps date and transfer edits local while only numeric changes notify balance propagation", () => {
