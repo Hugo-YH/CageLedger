@@ -9,6 +9,7 @@ from pathlib import Path
 from release_runtime import require
 from verification_dependencies import Consumers, shared_kind
 from verification_image import image_plan
+from verification_selection import CAPTURES, DISPLAY_AREAS, FEATURES, HELPERS, browser_edits, display_edits, label_tests
 
 STABLE = re.compile(r"v\d+\.\d+\.\d+")
 VERSION_FILES = {"src/react/version.ts", "src/react/releaseNotesDocs.ts", "src/react/releaseNotesVersions.ts"}
@@ -37,6 +38,11 @@ AREAS = {
     "navigation": Area(
         "features/shell/ReactWorkspace state/workspace", "", "desktop-compat login-navigation", "desktop-compat"
     ),
+    "feature-labels": Area(
+        "features/settings/SystemFeaturesView api/systemFeatures", "system_features", "system-features"
+    ),
+    "feedback-labels": Area("", "", "feedback-diagnostics"),
+    "billing-title": Area("features/billing/billingViews", "", "billing-toolbar"),
     "quantity-calendar": Area(
         "print/quantity domain/quantity",
         "quantity_balance quantity_export quantity_opening pdf_exports husbandry_monthly",
@@ -414,14 +420,26 @@ def select_tests(repo, requested, *, force_full):
     files = set(git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0"))
     files = {path for path in files if path and (repo / path).is_file()}
     consumers = Consumers(repo, base, files)
+    try:
+        labels = display_edits(repo, base, paths & files)
+        for path in (paths & files).union(label_tests(repo, files, labels)):
+            if layer := test_layer(path):
+                direct[layer].add(path)
+        direct["browser"], traces, opt_in = browser_edits(repo, base, files, paths, direct["browser"])
+        dependencies.update(traces)
+    except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as error:
+        reasons.append(f"无法确认文案或浏览器测试的影响范围：{type(error).__name__}")
+        return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
     for path in sorted(paths):
         if path.endswith(".md"):
             continue
-        layer = test_layer(path)
-        if layer:
-            if (repo / path).is_file():
-                direct[layer].add(path)
-            else:
+        if path in traces or path in opt_in:
+            continue
+        if path in HELPERS | CAPTURES:
+            reasons.append(f"共享测试文件超出可追踪的范围或已删除：{path}")
+            continue
+        if test_layer(path):
+            if path not in files:
                 reasons.append(f"删除测试：{path}")
             continue
         if path.startswith("src/") and path.endswith((".ts", ".tsx")):
@@ -429,7 +447,9 @@ def select_tests(repo, requested, *, force_full):
                 sibling = str(Path(path).with_suffix(suffix))
                 if (repo / sibling).is_file():
                     direct["frontend"].add(sibling)
-        if path in {"package.json", "package-lock.json"}:
+        if path in labels and path in DISPLAY_AREAS:
+            affected = {DISPLAY_AREAS[path]}
+        elif path in {"package.json", "package-lock.json"}:
             area = package_change(repo, base, path)
             affected = {area} if area else set()
         else:
@@ -452,7 +472,7 @@ def select_tests(repo, requested, *, force_full):
                 else:
                     affected.update(related)
                     resolved[caller] = sorted(related)
-        elif affected:
+        elif affected and path not in labels:
             resolved[path] = sorted(affected)
         if not affected:
             reasons.append(f"未找到可验证的业务范围：{path}")
@@ -463,10 +483,15 @@ def select_tests(repo, requested, *, force_full):
         return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
     if not paths:
         areas.add("version")
-    if not areas and not any(direct.values()):
+    if not areas and not any(direct.values()) and not opt_in:
         return dict(plan, scope="docs", reasons=["仅 Markdown 文档"]), resolved
-    # Styling never adds a domain's backend suite, even in a mixed release.
-    backend_areas = {area for path, names in mapping.items() if not path.endswith(".css") for area in names}
+    # A logic change in another file of the same domain still selects its full backend coverage.
+    backend_areas = {
+        area
+        for path, names in mapping.items()
+        if not path.endswith(".css") and (path not in labels or path == FEATURES)
+        for area in names
+    }
     tests = expand_tests(files, areas, backend_areas=backend_areas)
     for key, targets in direct.items():
         tests[key].update(targets)
@@ -479,7 +504,9 @@ def select_tests(repo, requested, *, force_full):
         scope="affected",
         areas=sorted(areas),
         mapping=mapping,
-        changed_tests=sorted(path for path in paths if test_layer(path)),
+        changed_tests=sorted(path for path in paths if test_layer(path) and path not in opt_in),
+        display_only=sorted(labels),
+        opt_in=opt_in,
         dependencies=dependencies,
         **{k: sorted(v) for k, v in tests.items()},
     ), resolved

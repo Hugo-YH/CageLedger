@@ -269,6 +269,17 @@ class BrowserReuseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "preflight evidence"):
             reports.verify_files(summary)
 
+    def test_ordinary_catalog_excludes_inherited_mobile_and_desktop_capture_flags(self):
+        with patch.object(browsers, "browser_inputs", side_effect=RuntimeError("fingerprint")) as fingerprint:
+            with self.assertRaisesRegex(RuntimeError, "fingerprint"):
+                browsers.run_batches(
+                    self.runner,
+                    {"UI_MOBILE_CAPTURE": "1", "UI_DESKTOP_CAPTURE": "1", "TZ": "UTC"},
+                    self.state,
+                    self.cache,
+                )
+        self.assertEqual(fingerprint.call_args.args[1], {"TZ": "UTC"})
+
     def test_failed_preflight_records_engine_before_discovery(self):
         self.runner.run.side_effect = RuntimeError("missing dependencies")
         with (

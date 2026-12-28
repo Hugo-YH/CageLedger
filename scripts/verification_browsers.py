@@ -169,7 +169,7 @@ def run_batches(
     require(chosen and len(chosen) == len(engines) and chosen <= set(ALL_ENGINES), "Invalid browser engines")
     require(not compat_targets or chosen - {"chromium"}, "指定兼容性测试时需选择 WebKit 或 Firefox")
     repo = runner.repo
-    env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_")}
+    env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_") and k != "UI_MOBILE_CAPTURE"}
     state = directory.parent
     report = {
         "preflight": {},

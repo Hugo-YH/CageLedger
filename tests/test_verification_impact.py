@@ -121,6 +121,178 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(impact.release_plan(self.repo)["scope"], "full")
         self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "affected")
 
+    def test_heading_rename_checks_old_and_new_labels_without_business_suites(self):
+        view = "src/react/features/billing/BillingView.tsx"
+        original = 'function billingTitle(mode: string) { if (mode === "husbandry") return "饲养运行报表"; return "结算列表"; }'
+        self.write(view, original)
+        self.write("src/react/features/billing/billingViews.test.tsx")
+        self.write("tests/e2e/billing-toolbar-alignment.spec.ts")
+        self.write("tests/e2e/old-heading.spec.ts", 'test("check", () => open("饲养运行报表"));')
+        self.write("tests/e2e/new-heading.spec.ts", 'test("check", () => open("饲养运行数据"));')
+        self.write("tests/test_billing_logic.py")
+        self.save()
+        self.write(view, original.replace("饲养运行报表", "饲养运行数据"))
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["display_only"], [view])
+        self.assertEqual(plan["areas"], ["billing-title"])
+        self.assertFalse(plan["backend"])
+        self.assertEqual(plan["frontend"], ["src/react/features/billing/billingViews.test.tsx"])
+        self.assertEqual(
+            set(plan["browser"]),
+            {
+                "tests/e2e/billing-toolbar-alignment.spec.ts",
+                "tests/e2e/old-heading.spec.ts",
+                "tests/e2e/new-heading.spec.ts",
+                impact.SMOKE,
+            },
+        )
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        self.assertEqual(impact.release_plan(self.repo, "HEAD", force_full=True)["scope"], "full")
+
+    def test_display_only_is_per_file_and_never_masks_a_logic_change(self):
+        view = "src/react/features/billing/HusbandryView.tsx"
+        original = 'const view = <section aria-label="旧标题" data-key="id"><h1>旧标题</h1></section>;'
+        self.write(view, original)
+        self.save()
+        renamed = original.replace("旧标题", "新标题")
+        self.write(view, renamed)
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["display_only"], [view])
+        self.assertEqual(plan["backend"], [])
+        self.assertIn("tests/e2e/husbandry.spec.ts", plan["browser"])
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        self.write(view, renamed.replace('data-key="id"', 'data-key="other"'))
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertFalse(plan["display_only"])
+        self.assertIn("tests/test_husbandry_reports.py", plan["backend"])
+        self.assertIn("monthly", plan["image"]["scenarios"])
+        self.write(view, renamed)
+        self.write("server_app/domains/husbandry/monthly_cages.py", "def cages(): return 1")
+        mixed = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(mixed["display_only"], [view])
+        self.assertIn("tests/test_husbandry_reports.py", mixed["backend"])
+        self.assertEqual(mixed["image"]["reasons"]["monthly"], ["server_app/domains/husbandry/monthly_cages.py"])
+        self.write("server_app/db.py")
+        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+
+    def test_feature_display_values_keep_audit_checks_but_changed_keys_expand_to_settings(self):
+        path = "server_app/domains/system_features/service.py"
+        self.write(path, 'MODULES = {"billing": "饲养费管理"}')
+        for item in (
+            "src/react/features/settings/SystemFeaturesView.test.tsx",
+            "tests/test_system_features.py",
+            "tests/test_audit_storage.py",
+            "tests/e2e/system-features.spec.ts",
+            "tests/e2e/permissions.spec.ts",
+        ):
+            self.write(item)
+        self.save()
+        self.write(path, 'MODULES = {"billing": "饲养管理"}')
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["areas"], ["feature-labels"])
+        self.assertEqual(plan["backend"], ["tests/test_system_features.py"])
+        self.assertIn("tests/e2e/system-features.spec.ts", plan["browser"])
+        self.write(path, 'MODULES = {"billing2": "饲养管理"}')
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["areas"], ["settings"])
+        self.assertIn("tests/test_audit_storage.py", plan["backend"])
+
+    def test_menu_and_fixture_rename_share_one_plan_with_direct_tests_and_version(self):
+        menu = "src/react/features/shell/workspaceNavigation.ts"
+        fixture = "tests/e2e/fixtures.ts"
+        labels = 'export const entry = { view: "billing", label: "饲养费管理" };'
+        helper = 'export function openList(page) { return openNavigationEntry(page, "饲养费管理", "已保存"); }'
+        self.write(menu, labels)
+        self.write(fixture, helper)
+        self.write("src/react/features/shell/ReactWorkspace.test.tsx")
+        self.write("tests/e2e/login-navigation.spec.ts", 'import {test} from "./fixtures";')
+        self.write("tests/e2e/list.spec.ts", 'import {openList} from "./fixtures";')
+        self.save()
+        self.write(menu, labels.replace("饲养费管理", "饲养管理"))
+        self.write(fixture, helper.replace("饲养费管理", "饲养管理"))
+        self.write("src/react/version.ts", 'export const APP_VERSION = "1.0.1";')
+        self.write("tests/e2e/extra.spec.ts", 'test("extra", run);')
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["areas"], ["navigation", "version"])
+        self.assertEqual(plan["display_only"], [menu])
+        self.assertEqual(plan["dependencies"][fixture]["consumers"], ["tests/e2e/list.spec.ts"])
+        self.assertEqual(plan["changed_tests"], ["tests/e2e/extra.spec.ts"])
+        self.assertTrue(
+            {"tests/e2e/list.spec.ts", "tests/e2e/extra.spec.ts", "tests/e2e/release-announcement.spec.ts"}
+            <= set(plan["browser"])
+        )
+        self.assertFalse(plan["backend"])
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        self.assertNotIn("tests/e2e/feedback-diagnostics.spec.ts", plan["browser"])
+
+    def test_fixture_navigation_rename_traces_named_indirect_and_wildcard_consumers(self):
+        fixture = "tests/e2e/fixtures.ts"
+        text = """
+        export const test = base.extend({ page: setup });
+        function openGroup(page) { return openNavigationGroup(page, "饲养费管理", "#nav-billing"); }
+        export function openBilling(page) { return openGroup(page); }
+        export function openOther(page) { return openSettingsView(page, "设置"); }
+        """
+        self.write(fixture, text)
+        self.write("tests/e2e/alias.spec.ts", 'import {openBilling as go} from "./fixtures"; go();')
+        self.write("tests/e2e/barrel.ts", 'export { openBilling as open } from "./fixtures";')
+        self.write("tests/e2e/indirect.spec.ts", 'import { open } from "./barrel"; open();')
+        self.write("tests/e2e/namespace.spec.ts", 'import * as all from "./fixtures"; all.openBilling();')
+        self.write("tests/e2e/lazy.spec.ts", 'const load = () => import("./fixtures");')
+        self.write("tests/e2e/unrelated.spec.ts", 'import {test, openOther} from "./fixtures";')
+        self.save()
+        renamed = text.replace("饲养费管理", "饲养管理")
+        self.write(fixture, renamed)
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["scope"], "affected")
+        self.assertEqual(plan["dependencies"][fixture]["symbols"], ["openBilling"])
+        self.assertEqual(
+            set(plan["browser"]),
+            {
+                "tests/e2e/alias.spec.ts",
+                "tests/e2e/indirect.spec.ts",
+                "tests/e2e/namespace.spec.ts",
+                "tests/e2e/lazy.spec.ts",
+                impact.SMOKE,
+            },
+        )
+        self.assertEqual(plan["backend"], [])
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        for change in (renamed.replace("#nav-billing", "#other"), renamed.replace("page: setup", "page: unsafe")):
+            self.write(fixture, change)
+            self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+        self.write(fixture, renamed)
+        self.write("tests/e2e/unknown.spec.ts", "function load(name) { return import(name); }")
+        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+
+    def test_capture_and_benchmark_are_static_only_and_never_mask_a_regular_registration(self):
+        scripts = {
+            "tests/e2e/desktopTiming.ts": "export const route = '管理';",
+            "tests/e2e/desktop-benchmark.spec.ts": """
+                import { route } from "./desktopTiming";
+                const mode = process.env.UI_DESKTOP_BENCH;
+                if (mode && process.env.UI_DESKTOP_BUILD) test(route, () => {});
+            """,
+            "tests/e2e/desktop-navigation.spec.ts": 'if (process.env.UI_DESKTOP_CAPTURE === "1") test("a", fn);',
+            "tests/e2e/mobile-coverage.spec.ts": 'if (process.env.UI_MOBILE_CAPTURE === "1") test("a", fn);',
+            "tests/e2e/documentation-capture.capture.ts": 'test("docs", fn);',
+            "tests/e2e/ui-ux-review.capture.ts": 'test("review", fn);',
+        }
+        for path, source in scripts.items():
+            self.write(path, source)
+        plan = impact.release_plan(self.repo)
+        self.assertEqual(plan["scope"], "affected")
+        self.assertEqual(set(plan["opt_in"]), scripts.keys() - {"tests/e2e/desktopTiming.ts"})
+        self.assertFalse(plan["browser"])
+        self.assertEqual(verify.planned_commands(plan), [["npm", "run", "check:quality"]])
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        regular = "tests/e2e/desktop-navigation.spec.ts"
+        self.write(regular, scripts[regular] + '\ntest("ordinary", fn);')
+        plan = impact.release_plan(self.repo)
+        self.assertNotIn(regular, plan["opt_in"])
+        self.assertEqual(set(plan["browser"]), {regular, impact.SMOKE})
+        self.assertEqual(plan["changed_tests"], [regular])
+
     def test_explicit_non_ancestor_is_rejected(self):
         self.write("tests/test_change.py")
         self.save()

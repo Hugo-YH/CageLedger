@@ -304,6 +304,10 @@ def main():
             print(f"比对 {plan['base'] or '无基线'}，变更 {len(plan['changed'])} 个文件，范围 {plan['scope']}")
             for reason in plan.get("reasons", []):
                 print(f"  {reason}")
+            for path in plan.get("display_only", ()):
+                print("  仅显示文案 · " + path)
+            for path, flag in plan.get("opt_in", {}).items():
+                print(f"  专项采集 · {path}（{flag}，本次只做静态检查）")
             for path in plan.get("changed_tests", ()):
                 print("  直接改动的测试 · " + path)
             for key in ("frontend", "backend", "browser", "compatibility"):
