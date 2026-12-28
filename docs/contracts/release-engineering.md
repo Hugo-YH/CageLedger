@@ -29,7 +29,7 @@ npm run release:local -- --version X.Y.Z --push
 
 `doctor` 汇总 Node、Python、Git 身份、隔离检出、内存压力、锁定版本浏览器、Docker 和转换器的就绪状态。`--online` 额外只读检查 Git 远端与 Gitea API 仓库权限，不上传制品。它不是测试通过证明，也不能提前保证 Registry 写权限或未来网络可用。正式入口仍校验分支、版本占用、完整门禁和发布后的制品。
 
-云端先冻结源码与版本，在打标签前用 `npm run verify:plan` 核对基线、测试文件及扩大范围的原因，再执行 `npm run verify:cloud` 复用有效检查并补齐受影响范围。随后共享构建应用和文档，打包源码与 ARM64 镜像，完成新产物冒烟，推送代码及附注标签，并核验 Packages 版本镜像。随后为正式草稿上传并回读附件，发表 Release，再更新并回读核验 `latest`。涉及应用的云端验收默认选 Chromium 与 WebKit。Firefox 通过 `--with-firefox` 加测。Writer/PDF 和完整回归按改动风险或显式要求触发。上传权限与草稿身份在首尾复核，可信续传复用已验证的附件。全面存储审计使用 `--audit-remote`。
+云端先冻结源码与版本，在打标签前用 `npm run verify:plan` 核对基线、测试文件及扩大范围的原因，再执行 `npm run verify:cloud` 复用有效检查并补齐受影响范围。随后共享构建应用和文档，打包源码与 ARM64 镜像，按[镜像验收](cloud-development.md#arm64-镜像验收)运行 `verify:cloud` 输出的 `verify:image` 命令，核对场景、归档摘要和清理结果，推送代码及附注标签，并核验 Packages 版本镜像。随后为正式草稿上传并回读附件，发表 Release，再更新并回读核验 `latest`。涉及应用的云端验收默认选 Chromium 与 WebKit。Firefox 通过 `--with-firefox` 加测。Writer/PDF 和完整回归按改动风险或显式要求触发。上传权限与草稿身份在首尾复核，可信续传复用已验证的附件。全面存储审计使用 `--audit-remote`。
 
 下方 Mac 完整正式发布配置仍使用：环境预检 → 版本和更新记录 → 转换器 → 基础检查 → 一次应用/文档构建 → 完整浏览器门禁 → 源码包 → 提交/标签及交付。基础check不再单独构建文档，打包继续复用有效build凭据；浏览器目录与成功结果复用不受调度上限改变影响。它不是云端默认测试范围。
 

@@ -48,6 +48,47 @@ def configured_proxies():
     return proxies.get(SOCKET, proxies.get("default", {}))
 
 
+def create_builder(name, *, fuse=False):
+    with tempfile.TemporaryDirectory(prefix="cageledger-buildkit-config-") as directory:
+        config = Path(directory) / "buildkitd.toml"
+        bundle = Path(os.environ.get("CAGELEDGER_BUILD_CA_BUNDLE", "/etc/ssl/certs/ca-certificates.crt")).resolve()
+        if not bundle.is_file():
+            raise RuntimeError("The configured CA bundle is missing.")
+        config.write_text('[registry."docker.io"]\n  ca = [' + json.dumps(str(bundle)) + "]\n")
+        arguments = [
+            "buildx",
+            "create",
+            "--name",
+            name,
+            "--driver",
+            "docker-container",
+            "--driver-opt",
+            f"image={BUILDKIT_IMAGE}",
+            "--driver-opt",
+            "network=bridge",
+            "--buildkitd-config",
+            str(config),
+            "--buildkitd-flags=--log-format=json" + (" --oci-worker-snapshotter=fuse-overlayfs" if fuse else ""),
+        ]
+        proxies = configured_proxies()
+        for key, variable in (("httpProxy", "HTTP_PROXY"), ("httpsProxy", "HTTPS_PROXY"), ("noProxy", "NO_PROXY")):
+            value = proxies.get(key)
+            if value:
+                for alias in (variable, variable.lower()):
+                    arguments.extend(("--driver-opt", driver_option(f"env.{alias}={value}")))
+        arguments.extend(
+            (
+                "--driver-opt",
+                f"env.SSL_CERT_FILE=/etc/buildkit/certs/docker.io/{bundle.name}",
+                SOCKET,
+            )
+        )
+        # Capture output so builder options never print proxy credentials or CA contents.
+        result = docker(*arguments, capture=True)
+        if result.returncode:
+            raise RuntimeError("Could not create the cloud builder; check local Docker and its proxy configuration.")
+
+
 def ensure_builder(name):
     existing = docker("buildx", "inspect", name, capture=True)
     if existing.returncode == 0:
@@ -56,50 +97,7 @@ def ensure_builder(name):
         if not driver or driver.group(1) != "docker-container" or endpoints != [SOCKET]:
             raise RuntimeError("The builder name is already used by another configuration; choose --name.")
     else:
-        with tempfile.TemporaryDirectory(prefix="cageledger-buildkit-config-") as directory:
-            config = Path(directory) / "buildkitd.toml"
-            bundle = Path(os.environ.get("CAGELEDGER_BUILD_CA_BUNDLE", "/etc/ssl/certs/ca-certificates.crt")).resolve()
-            if not bundle.is_file():
-                raise RuntimeError("The configured CA bundle is missing.")
-            config.write_text('[registry."docker.io"]\n  ca = [' + json.dumps(str(bundle)) + "]\n")
-            arguments = [
-                "buildx",
-                "create",
-                "--name",
-                name,
-                "--driver",
-                "docker-container",
-                "--driver-opt",
-                f"image={BUILDKIT_IMAGE}",
-                "--driver-opt",
-                "network=bridge",
-                "--buildkitd-config",
-                str(config),
-                "--buildkitd-flags=--log-format=json",
-            ]
-            proxies = configured_proxies()
-            for key, variable in (("httpProxy", "HTTP_PROXY"), ("httpsProxy", "HTTPS_PROXY"), ("noProxy", "NO_PROXY")):
-                value = proxies.get(key)
-                if value:
-                    for alias in (variable, variable.lower()):
-                        arguments.extend(("--driver-opt", driver_option(f"env.{alias}={value}")))
-            arguments.extend(
-                (
-                    "--driver-opt",
-                    f"env.SSL_CERT_FILE=/etc/buildkit/certs/docker.io/{bundle.name}",
-                    SOCKET,
-                )
-            )
-            # Capture output so builder options never print proxy credentials or CA contents.
-            result = docker(*arguments, capture=True)
-            if result.returncode:
-                raise RuntimeError(
-                    "Could not create the cloud builder; check local Docker and its proxy configuration."
-                )
-            result = docker("buildx", "inspect", name, "--bootstrap", capture=True)
-            if result.returncode:
-                raise RuntimeError("Could not start the cloud builder; inspect its container logs.")
-            return
+        create_builder(name)
     result = docker("buildx", "inspect", name, "--bootstrap", capture=True)
     if result.returncode:
         raise RuntimeError("Could not start the existing cloud builder; inspect its container logs.")

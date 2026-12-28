@@ -14,7 +14,7 @@ from verification_cache import command_proof
 DEV_PROBES = {"dashboard-performance.spec.ts", "scanner-focus.spec.ts", "intake-print-layout.spec.ts"}
 # Split receipts are historical records. The API rightly refuses a fixture DELETE.
 # Give each scenario its own disposable server so list ordering and counts stay independent.
-RECEIPT_HISTORY = {"husbandry.spec.ts", "intake-split-delivery.spec.ts"}
+ISOLATED_SPECS = {"husbandry.spec.ts", "intake-split-delivery.spec.ts", "quantity-purchase.spec.ts"}
 # Leave margin under the unchanged one-hour per-process cap. Never split a fixture file.
 MAX_CASES = 64
 
@@ -91,7 +91,7 @@ def groups(engine, selected, use_build, *, limit=MAX_CASES):
     def batch(built, names, ids):
         return Group(engine, built, tuple(names), tuple(sorted(ids)))
 
-    for file in sorted(files.keys() & RECEIPT_HISTORY):
+    for file in sorted(files.keys() & ISOLATED_SPECS):
         yield batch(use_build, [file], files.pop(file))
 
     # Keep a stable order and distinct databases for the source probes and checked build.

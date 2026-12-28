@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -114,6 +115,8 @@ def planned_commands(plan):
             jobs.append(["node", "node_modules/prettier/bin/prettier.cjs", "--check", "--", *paths])
         return jobs
     jobs = commands("quality", [])
+    if "frontend-contract" in plan.get("areas", ()):
+        jobs.append(["node", "--test", "scripts/tests/frontend_lifecycle.test.mjs"])
     if plan["frontend"]:
         jobs.extend(commands("unit", plan["frontend"]))
     if plan["backend"]:
@@ -284,9 +287,12 @@ def main():
             print(f"比对 {plan['base'] or '无基线'}，变更 {len(plan['changed'])} 个文件，范围 {plan['scope']}")
             for reason in plan.get("reasons", []):
                 print(f"  {reason}")
+            for path in plan.get("changed_tests", ()):
+                print("  直接改动的测试 · " + path)
             for key in ("frontend", "backend", "browser", "compatibility"):
                 if plan.get(key):
                     print(f"  {key} · {len(plan[key])} 个测试文件")
+            print("打包后镜像验收：" + ", ".join(plan["image"]["scenarios"]))
             if engines:
                 print("浏览器：" + ", ".join(engines))
         cache_directory = ROOT.parent / (ROOT.name + "-verify-cache")
@@ -349,6 +355,13 @@ def main():
             summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
             atomic_json(directory / "results.json", summary)
         print("所选检查完成；此结果不等同于发布交付凭据。", flush=True)
+        if plan:
+            cmd = ["npm", "run", "verify:image", "--", "--verification", str(directory / "results.json")]
+            if args.base:
+                cmd.extend(["--base", args.base])
+            if args.full:
+                cmd.append("--full")
+            print("如需发布，提交并打包后、打标签前执行 " + shlex.join(cmd), flush=True)
 
 
 if __name__ == "__main__":

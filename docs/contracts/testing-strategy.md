@@ -172,7 +172,10 @@ npm run verify:cloud
 - 基线取当前提交可达、版本号最高的 `vX.Y.Z` 正式标签，排除 beta 与 rc。比较基线到工作区，包括已提交、暂存、未暂存及未忽略的新文件。重命名按原路径和新路径一起分析。用 `--base <祖先提交或标签>` 可显式指定比较起点，例如 `npm run verify:plan -- --base v1.44.0`。发布前核对基线与上次正式发布是否相符。
 - `scripts/verification_impact.py` 按模块选择 Vitest、Python 和浏览器文件。加入已改测试和同名组件测试，按跨语言调用补齐 API、持久化、权限和打印。新增模块同时维护映射和回归用例。对照计划补测自动映射没有表达的跨模块关系。代码变更保留静态质量检查。只有 Markdown 变化时只检查文档，只有单元测试变化时运行相关测试和静态质量检查。
 - 改版本号、构建号或更新记录时增加版本及发布公告验证，不因这些字段变化触发全部业务回归。没有文件变化时检查版本与启动。结算等变更扩大到关联工作流、权限和打印，样式改动不单独触发后端回归。
-- 变更依赖、引入未知路径、删除测试、修改数据库基础设施、共享测试夹具或没有可信基线时执行全量，计划列明原因。明确要求全量时使用 `npm run verify:cloud -- --full`。自动回退和显式全量都已包含基础检查和浏览器阶段，无需再串行运行 `check`、`test:e2e` 或 `verify:full`。
+- 共享文件按调用方取并集。对 `server_app/shared/` 的普通函数，比较基线和当前语法树，沿文件内调用、直接导入和共享模块转出查找受影响业务。模块级改动按全部导入方处理。前端未显式映射的公共 Hook、工具、状态、领域与契约通过 TypeScript 解析静态、类型、懒加载及转出引用。计划的 `dependencies` 记录变更符号和调用方，`mapping` 记录选中的模块。
+- API 清单和前端生命周期登记分别验证契约与可达性，单独改登记文件不启动浏览器。工作区导航检查工作区、登录跳转及桌面兼容。数量表的 `sheet_calendar` 同时覆盖月报与数量表打印。月报页面用例只使用数量表，接收对结余的影响及历史保护归入 `quantity-purchase.spec.ts`。直接改动的测试文件仍须运行。
+- 计划的 `image.scenarios` 和 `image.reasons` 列出打包后的镜像检查及选入依据。基础检查固定执行，按受影响的生产路径追加月报、旧报表、分批接收和单图上传。单独改测试用例不会给镜像新增相应业务数据。详见[镜像验收](cloud-development.md#arm64-镜像验收)。
+- 变更依赖、无法识别路径或共享调用方、删除测试、修改数据库基础设施、共享测试夹具或没有可信基线时执行全量，计划列明原因。明确要求全量时使用 `npm run verify:cloud -- --full`。自动回退和显式全量都已包含基础检查和浏览器阶段，无需再串行运行 `check`、`test:e2e` 或 `verify:full`。
 - 运行应用时，Chromium 验证受影响的完整测试文件，WebKit 运行命中的 `@compat-*` 场景及显式关联的兼容文件。两个引擎都验证启动。WebKit 可检查 Safari 使用的浏览器引擎，不能代替真实设备。Firefox 有明确兼容需求时用 `npm run verify:cloud -- --with-firefox`。三引擎全量使用 `npm run verify:cloud -- --full --with-firefox`。仅本机运行用 `npm run verify:affected`，不含云端网络命名空间。
 - 在 `results.json` 核对基线提交、源码指纹、选测计划、引擎和实际通过数。在 `browser-results.json` 核对所选用例、结果和复用来源。未选引擎和跳过用例不计通过。计划、源码或测试证据中途变化需重新验收。打包、新镜像冒烟、标签和远端摘要校验沿用[发布工程](release-engineering.md)。
 - 选择方法参考 [Nx 的变更基线](https://nx.dev/docs/features/ci-features/affected) 和 [GitHub Actions 路径过滤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)。[Vitest related](https://vitest.dev/guide/cli.html#vitest-related) 和 [Playwright 变更选测](https://playwright.dev/docs/ci#fail-fast) 依赖静态导入或启发式推断，单独使用可能遗漏动态路由和跨语言调用。[Playwright 浏览器说明](https://playwright.dev/docs/browsers) 区分引擎和品牌浏览器。

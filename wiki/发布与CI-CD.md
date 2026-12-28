@@ -19,13 +19,13 @@
 
 版本与 build 的唯一源是 `package.json`。使用 `scripts/set_version.mjs` 同步版本，维护 `wiki/更新日志.md`，再运行 `npm run release:notes:sync`。Git 标签为 `v<version>`，镜像为 `<version>`／`<version>-arm64`，数字 build 仅用于系统展示。
 
-打标签前运行 `npm run verify:plan` 核对自上一正式版起的改动，再用 `npm run verify:cloud` 执行关联检查。应用变更默认验证 Chromium 和 WebKit，Firefox 通过 `--with-firefox` 加测。共享基础变化或无法判定影响时扩大范围。按仓库 `docs/contracts/testing-strategy.md` 补齐跨模块风险，保留与输入相符的证据。
+打标签前运行 `npm run verify:plan` 核对自上一正式版起的改动，再用 `npm run verify:cloud` 执行关联检查。应用变更默认验证 Chromium 和 WebKit，Firefox 通过 `--with-firefox` 加测。共享文件按实际调用方选测，无法判定影响时扩大范围并列出原因。按仓库 `docs/contracts/testing-strategy.md` 补齐跨模块风险，保留与输入相符的证据。
 
 随后提交并推送最终代码。源码发生变化时重新评估受影响验证和构建凭据，不能把脏工作区产物标记成旧提交的产物。
 
 ## 2. 构建 ARM64 产物并准备标签
 
-明确交付任务中使用 `npm run package:managed`。该命令在宿主锁和资源保护下，共享构建应用与文档，生成本地源码归档及 ARM64 镜像归档，并校验归档身份。构建后还需完成最终产物冒烟，保存对应凭据。
+明确交付任务中使用 `npm run package:managed`。该命令在宿主锁和资源保护下，共享构建应用与文档，生成本地源码归档及 ARM64 镜像归档，并校验归档身份。打包后执行 `verify:cloud` 打印的 `npm run verify:image` 命令，在实际 ARM64 归档中验证启动、登录、静态资源及选中的业务场景，保存本次计划和结果。
 
 源码归档可用于构建来源核验，Codex 不上传离线源码包；离线源码包由 Gitea 本地另行配置构建，Gitea 自带源码下载不变。当前仅构建新 ARM64 镜像，历史 AMD64 制品保留。
 

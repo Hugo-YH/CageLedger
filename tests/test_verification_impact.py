@@ -76,9 +76,11 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(plan["scope"], "affected")
         self.assertIn("tests/test_husbandry_reports.py", plan["backend"])
         self.assertIn("tests/test_local.py", plan["backend"])
+        self.assertNotIn("tests/test_feedback_api.py", plan["backend"])
         self.assertIn("tests/e2e/local.spec.ts", plan["browser"])
         self.assertIn("tests/e2e/husbandry.spec.ts", plan["browser"])
-        self.assertIn("tests/e2e/date-column-filters.spec.ts", plan["compatibility"])
+        self.assertNotIn("tests/e2e/date-column-filters.spec.ts", plan["compatibility"])
+        self.assertNotIn("tests/test_intake_arrival_rounds.py", plan["backend"])
         self.assertIn(impact.SMOKE, plan["compatibility"])
         self.assertNotIn("src/react/api/releaseAnnouncement.test.ts", plan["frontend"])
         self.assertEqual(verify.planned_commands(plan)[-1], ["npm", "run", "build:shared"])
@@ -149,10 +151,10 @@ class ImpactTests(unittest.TestCase):
         self.assertIn("tests/test_feedback_api.py", impact.release_plan(self.repo)["backend"])
 
     def test_missing_explicit_compatibility_file_blocks_the_plan(self):
-        self.git("rm", "-q", "tests/e2e/date-column-filters.spec.ts")
+        self.git("rm", "-q", "tests/e2e/desktop-compat.spec.ts")
         self.save()
         self.git("tag", "v1.0.1")
-        self.write("src/react/features/billing/husbandry/model.ts", "new")
+        self.write("src/react/features/feedback/FeedbackView.tsx", "new")
         with self.assertRaisesRegex(RuntimeError, "兼容测试缺失"):
             impact.release_plan(self.repo)
 
@@ -182,7 +184,10 @@ class ImpactTests(unittest.TestCase):
         self.assertIn("tests/e2e/mobile-quantity.spec.ts", layout["browser"])
         for area in ("billing-layout", "billing"):
             self.assertNotIn("tests/e2e/mobile-billing-flow.spec.ts", impact.expand_tests(files, {area})["browser"])
+        self.assertNotIn("tests/e2e/desktop-navigation.spec.ts", impact.expand_tests(files, {"navigation"})["browser"])
+        self.assertNotIn("tests/e2e/quantity-purchase.spec.ts", impact.expand_tests(files, {"husbandry"})["browser"])
         for path, key in (
+            ("server_app/domains/state/intake_commands.py", "tests/e2e/quantity-purchase.spec.ts"),
             ("server_app/pdf/animal_inspection.py", "tests/test_animal_inspection_performance.py"),
             ("server_app/domains/administration/audit.py", "tests/test_audit_storage.py"),
             ("server_app/domains/administration/performance_history.py", "tests/test_performance_history.py"),
@@ -194,3 +199,109 @@ class ImpactTests(unittest.TestCase):
             suites = impact.expand_tests(files, impact.areas_for(path))
             self.assertIn(key, set().union(*suites.values()), path)
         self.assertNotIn("security", impact.areas_for("server_app/domains/intake/recognition_image_authority.py"))
+
+    def test_calendar_function_and_contracts_do_not_select_receipts(self):
+        shared = "server_app/shared/quantity_balances.py"
+        for path in (
+            "tests/test_api_contracts.py",
+            "tests/test_api_inventory.py",
+            "src/react/features/shell/ReactWorkspace.test.tsx",
+            "tests/e2e/login-navigation.spec.ts",
+            "tests/e2e/intake-split-delivery.spec.ts",
+            "tests/e2e/quantity.spec.ts",
+            "src/react/print/quantitySheetsPrint.test.ts",
+            "tests/test_quantity_balance_reconciliation.py",
+        ):
+            self.write(path)
+        self.write(shared, "def other(): return 1")
+        self.write(
+            "server_app/domains/intake/arrival_rounds.py", "from server_app.shared.quantity_balances import other"
+        )
+        self.save()
+        base = self.git("rev-parse", "HEAD")
+        self.write(shared, "def other(): return 1\ndef sheet_calendar(): return 3")
+        for caller in ("server_app/domains/husbandry/monthly_cages.py", "server_app/pdf/quantity_document.py"):
+            self.write(caller, "from server_app.shared.quantity_balances import sheet_calendar as calendar")
+        self.write("server_app/domains/husbandry/workbook.py", "def export(): pass")
+        self.write("docs/contracts/api-inventory.json", "{}")
+        self.write("docs/contracts/frontend-lifecycle.json", "{}")
+        self.write("src/react/features/shell/workspaceNavigation.ts")
+        plan = impact.release_plan(self.repo, base)
+        self.assertEqual(plan["scope"], "affected")
+        self.assertEqual(plan["dependencies"][shared]["symbols"], ["sheet_calendar"])
+        self.assertEqual(plan["mapping"][shared], ["husbandry", "quantity-calendar"])
+        self.assertEqual(plan["image"]["scenarios"], ["core", "monthly", "reports"])
+        self.assertIn("tests/test_api_inventory.py", plan["backend"])
+        self.assertIn("tests/test_quantity_balance_reconciliation.py", plan["backend"])
+        self.assertIn("tests/e2e/login-navigation.spec.ts", plan["browser"])
+        self.assertIn("tests/e2e/husbandry.spec.ts", plan["browser"])
+        self.assertNotIn("tests/e2e/intake-split-delivery.spec.ts", plan["browser"])
+        self.assertNotIn("tests/test_intake_arrival_rounds.py", plan["backend"])
+        self.assertIn(["node", "--test", "scripts/tests/frontend_lifecycle.test.mjs"], verify.planned_commands(plan))
+        self.write("tests/e2e/intake-split-delivery.spec.ts", "edited test")
+        after = impact.release_plan(self.repo, base)
+        self.assertIn("tests/e2e/intake-split-delivery.spec.ts", after["browser"])
+        self.assertIn("tests/e2e/intake-split-delivery.spec.ts", after["changed_tests"])
+        self.assertEqual(after["image"], plan["image"])
+
+    def test_shared_helper_tracks_transitive_callers_aliases_and_unknowns(self):
+        shared = "server_app/shared/demo.py"
+        initial = "def _private(): return 1\ndef exported(): return _private()\ndef unrelated(): return 5"
+        self.write(shared, initial)
+        self.write("server_app/domains/husbandry/monthly_cages.py", "from ...shared.demo import exported as use")
+        self.write("server_app/domains/feedback/service.py", "from server_app.shared.demo import unrelated")
+        self.write("tests/test_direct.py", "from server_app.shared import demo")
+        self.save()
+        base = self.git("rev-parse", "HEAD")
+        self.write(shared, initial.replace("return 1", "return 2"))
+        plan = impact.release_plan(self.repo, base)
+        self.assertEqual(plan["areas"], ["husbandry"])
+        self.assertEqual(plan["image"]["scenarios"], ["core", "monthly"])
+        self.assertIn("tests/test_direct.py", plan["backend"])
+        self.write(shared, "VALUE = 1\n" + initial)
+        self.assertEqual(impact.release_plan(self.repo, base)["areas"], ["feedback", "husbandry"])
+        self.write("server_app/unmapped.py", "import server_app.shared.demo as shared")
+        self.save()
+        base = self.git("rev-parse", "HEAD")
+        self.write(shared, initial)
+        plan = impact.release_plan(self.repo, base)
+        self.assertEqual(plan["scope"], "full")
+        self.assertIn("server_app/unmapped.py", str(plan["reasons"]))
+        self.assertEqual(plan["image"]["scenarios"], ["core", "monthly", "receipts", "reports", "upload"])
+
+    def test_shared_typescript_reexports_and_lazy_callers_are_resolved(self):
+        self.write("tsconfig.json", "{}")
+        self.write("src/react/utils/shared.ts", "export const label = () => 1;")
+        self.write("src/react/hooks/useShared.ts", 'export {label} from "../utils/shared";')
+        self.write(
+            "src/react/features/feedback/Action.ts", 'export const load = () => import("../../hooks/useShared");'
+        )
+        self.write("src/react/features/feedback/Action.test.ts", 'import "../../utils/shared";')
+        self.save()
+        self.write("src/react/utils/shared.ts", "export const label = () => 2;")
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["areas"], ["feedback"])
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        self.assertIn("src/react/features/feedback/Action.test.ts", plan["frontend"])
+        self.assertIn(
+            "src/react/features/feedback/Action.ts", plan["dependencies"]["src/react/utils/shared.ts"]["consumers"]
+        )
+
+    def test_contract_only_does_not_request_a_business_browser_or_image_suite(self):
+        self.write("docs/contracts/frontend-lifecycle.json", "{}")
+        plan = impact.release_plan(self.repo)
+        self.assertEqual(plan["browser"], [])
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+        self.assertNotIn("build:shared", str(verify.planned_commands(plan)))
+        self.assertEqual(impact.release_plan(self.repo, force_full=True)["scope"], "full")
+
+    def test_package_reexports_cannot_hide_second_consumer(self):
+        self.write("server_app/shared/text.py", "def clean(): return 1")
+        self.write("server_app/shared/__init__.py", "from .text import clean")
+        self.write("server_app/domains/feedback/helpers.py", "from server_app.shared import clean")
+        self.write("server_app/domains/husbandry/monthly_cages.py", "from server_app.shared.text import clean")
+        self.save()
+        self.write("server_app/shared/text.py", "def clean(): return 2")
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["areas"], ["feedback", "husbandry"])
+        self.assertEqual(plan["image"]["scenarios"], ["core", "monthly"])

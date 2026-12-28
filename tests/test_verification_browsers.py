@@ -90,7 +90,7 @@ class BrowserPlanTests(unittest.TestCase):
     def test_persistent_receipts_never_share_a_database_with_list_or_other_receipt_checks(self):
         catalog = {
             "report": ("husbandry.spec.ts", []),
-            "partial": ("husbandry.spec.ts", []),
+            "partial": ("quantity-purchase.spec.ts", []),
             "history": ("intake-split-delivery.spec.ts", []),
             "order": ("intake-default-order.spec.ts", []),
             "selection": ("intake-cages-toolbar.spec.ts", []),
@@ -98,7 +98,7 @@ class BrowserPlanTests(unittest.TestCase):
         for built in (True, False):
             batches = list(reports.groups("chromium", catalog, built))
             self.assertEqual(
-                [group.ids for group in batches], [("partial", "report"), ("history",), ("order", "selection")]
+                [group.ids for group in batches], [("report",), ("history",), ("partial",), ("order", "selection")]
             )
             self.assertTrue(all(group.built == built for group in batches))
 

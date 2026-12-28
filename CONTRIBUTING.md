@@ -74,7 +74,7 @@ Vite开发服务拒绝通过静态文件或raw模块读取本工程的`data/`目
 
 ### 云端发布前
 
-先用 `npm run verify:plan` 查看自上一正式版以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。需要浏览器时默认验证 Chromium 和 WebKit，Firefox 按需追加 `-- --with-firefox`。自动回退条件见[云端发布按改动验收](docs/contracts/testing-strategy.md#云端发布按改动验收)。
+先用 `npm run verify:plan` 查看自上一正式版以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。共享文件按调用方选测，计划列出镜像场景及原因。交付时在打包后、打标签前按输出运行 [`verify:image`](docs/contracts/cloud-development.md#arm64-镜像验收)。需要浏览器时默认验证 Chromium 和 WebKit，Firefox 按需追加 `-- --with-firefox`。自动回退条件见[云端发布按改动验收](docs/contracts/testing-strategy.md#云端发布按改动验收)。
 
 ### 其他受管入口
 

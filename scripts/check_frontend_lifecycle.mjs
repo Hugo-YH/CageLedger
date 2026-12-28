@@ -116,16 +116,21 @@ function typesOnly(filename) {
   );
 }
 
-/** Static module paths are evidence of a possible runtime dependency, not menu visibility. */
-export function inspectFrontendLifecycle(root, manifest) {
-  root = path.resolve(root);
-  const relative = (filename) => path.relative(root, filename).split(path.sep).join("/");
+export function frontendGraph(root) {
   const files = walk(path.join(root, "src"));
   const config = ts.readConfigFile(path.join(root, "tsconfig.json"), ts.sys.readFile);
   const options = ts.convertCompilerOptionsFromJson(config.config?.compilerOptions ?? {}, root).options;
   options.moduleResolution ??= ts.ModuleResolutionKind.Bundler;
   options.allowJs = true;
-  const graph = new Map(files.map((filename) => [filename, dependencies(filename, options)]));
+  return new Map(files.map((filename) => [filename, dependencies(filename, options)]));
+}
+
+/** Static module paths are evidence of a possible runtime dependency, not menu visibility. */
+export function inspectFrontendLifecycle(root, manifest) {
+  root = path.resolve(root);
+  const relative = (filename) => path.relative(root, filename).split(path.sep).join("/");
+  const graph = frontendGraph(root);
+  const files = [...graph.keys()];
   const entries = moduleEntries(root);
   const runtime = reachable(graph, entries, "runtime");
   const withTypes = reachable(graph, entries, "all");

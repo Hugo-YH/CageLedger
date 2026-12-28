@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from release_runtime import require
+from verification_dependencies import Consumers, shared_kind
+from verification_image import image_plan
 
 STABLE = re.compile(r"v\d+\.\d+\.\d+")
 VERSION_FILES = {"src/react/version.ts", "src/react/releaseNotesDocs.ts", "src/react/releaseNotesVersions.ts"}
@@ -27,7 +29,20 @@ class Area:
 # select multiple suites, e.g. intake includes split delivery, recognition and printing.
 AREAS = {
     "version": Area("api/releaseAnnouncement features/shell/releaseAnnouncement", "", "release-announcement"),
-    "verification": Area("", "verification_ linux_test_guard release_environment release_pipeline", "visual-system"),
+    "verification": Area("", "verification_ linux_test_guard release_environment release_pipeline", ""),
+    "catalog": Area("", "verification_browsers", "visual-system"),
+    "image-check": Area("", "release_smoke cloud_registry docker_local", ""),
+    "api-contract": Area("", "api_contracts api_inventory", ""),
+    "frontend-contract": Area("", "", ""),
+    "navigation": Area(
+        "features/shell/ReactWorkspace state/workspace", "", "desktop-compat login-navigation", "desktop-compat"
+    ),
+    "quantity-calendar": Area(
+        "print/quantity domain/quantity",
+        "quantity_balance quantity_export quantity_opening pdf_exports husbandry_monthly",
+        "quantity.spec.ts",
+        "quantity",
+    ),
     "delivery": Area(
         "", "release_ cloud_ gitea_ container_package offline_package runtime_image frontend_build docker_local", ""
     ),
@@ -35,12 +50,12 @@ AREAS = {
     "receipts": Area(
         "features/intake/components/IntakeReceipt features/intake/hooks/useIntakeBatch features/intake/hooks/useIntakePrint print/intake api/intakeFlow",
         "intake_arrival intake_code intake_transaction cage_card reception",
-        "intake-split-delivery intake-receipt intake-print reception husbandry",
+        "intake-split-delivery intake-receipt intake-print reception quantity-purchase",
         "loading-feedback",
     ),
     "recognition": Area(
         "features/intake api/intakeImage domain/intake",
-        "intake_ai intake_recognition intake_identifier intake_field intake_reconciliation intake_incoming",
+        "intake_ai intake_recognition intake_identifier intake_field intake_reconciliation intake_incoming multipart",
         "intake-identifier intake-image intake-recognition intake-duplicates",
         "loading-feedback",
     ),
@@ -53,7 +68,7 @@ AREAS = {
     "intake": Area(
         "features/intake api/intake domain/intake print/intake",
         "intake_ cage_card candidate_ reception",
-        "intake reception husbandry",
+        "intake reception quantity-purchase",
         "date-column-filters loading-feedback",
     ),
     "cages": Area(
@@ -68,7 +83,7 @@ AREAS = {
         "reception intake-receipt intake-split-delivery",
         "loading-feedback",
     ),
-    "husbandry": Area("features/billing/husbandry", "husbandry_ intake_arrival", "husbandry", "date-column-filters"),
+    "husbandry": Area("features/billing/husbandry", "husbandry_", "husbandry"),
     "quarantine": Area("features/quarantine api/quarantine", "quarantine", "quarantine", "quarantine-experience"),
     "inspection": Area(
         "features/animal-management api/animalManagement domain/inspection",
@@ -214,6 +229,30 @@ def package_change(repo, base, path):
 
 
 def areas_for(path):
+    if path in {"docs/contracts/api-inventory.json", "scripts/api_inventory.py"}:
+        return {"api-contract"}
+    if path in {
+        "docs/contracts/frontend-lifecycle.json",
+        "scripts/check_frontend_lifecycle.mjs",
+        "scripts/tests/frontend_lifecycle.test.mjs",
+    }:
+        return {"frontend-contract"}
+    if path.startswith(("scripts/release_smoke", "scripts/setup_cloud_builder.")):
+        return {"image-check"}
+    if path.startswith(("src/react/features/shell/", "src/react/state/workspace", "src/react/state/WorkspaceMemory")):
+        return {"version"} if "announcement" in path.lower() else {"navigation"}
+    if path == "server_app/pdf/quantity_document.py":
+        return {"quantity-calendar"}
+    if path == "server_app/web/multipart.py":
+        return {"recognition", "workflows", "billing"}
+    if path in {"server_app/web/intake_ai.py", "server_app/web/intake_recognition_merge.py"}:
+        return {"recognition"}
+    if path == "server_app/domains/state/intake_commands.py":
+        return {"intake", "receipts"}
+    if path in {"server_app/repositories/intake_codes.py", "server_app/repositories/intake_transactions.py"}:
+        return {"receipts"}
+    if path == "tests/e2e/compatibility-catalog.json":
+        return {"catalog"}
     if path in VERSION_FILES:
         return {"version"}
     if path.startswith(
@@ -297,12 +336,12 @@ def areas_for(path):
     return result
 
 
-def expand_tests(files, areas):
+def expand_tests(files, areas, *, backend_areas=None):
     selected = {"frontend": set(), "backend": set(), "browser": set(), "compatibility": set()}
     for name in sorted(areas):
         area = AREAS[name]
         for layer, tokens in vars(area).items():
-            if not tokens:
+            if not tokens or (layer == "backend" and backend_areas is not None and name not in backend_areas):
                 continue
             if layer == "compatibility":
                 matches = {"tests/e2e/" + token + ".spec.ts" for token in tokens.split()}
@@ -337,7 +376,22 @@ def expand_tests(files, areas):
     return selected
 
 
+def test_layer(path):
+    if path.endswith((".test.ts", ".test.tsx")):
+        return "frontend"
+    if path.startswith("tests/test_") and path.endswith(".py"):
+        return "backend"
+    if path.startswith("tests/e2e/") and path.endswith(".spec.ts"):
+        return "browser"
+    return None
+
+
 def release_plan(repo: Path, requested=None, *, force_full=False):
+    plan, resolved = select_tests(repo, requested, force_full=force_full)
+    return {**plan, "image": image_plan(plan, resolved)}
+
+
+def select_tests(repo, requested, *, force_full):
     name, base = baseline(repo, requested)
     head = git(repo, "rev-parse", "HEAD").strip()
     # --no-renames makes both sides of moves participate in selection.
@@ -353,19 +407,17 @@ def release_plan(repo: Path, requested=None, *, force_full=False):
     areas = set()
     direct = {"frontend": set(), "backend": set(), "browser": set()}
     mapping = {}
+    dependencies = {}
+    resolved = {}
     if reasons:
-        return dict(plan, scope="full", reasons=reasons)
+        return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
+    files = set(git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0"))
+    files = {path for path in files if path and (repo / path).is_file()}
+    consumers = Consumers(repo, base, files)
     for path in sorted(paths):
         if path.endswith(".md"):
             continue
-        if path.endswith((".test.ts", ".test.tsx")):
-            layer = "frontend"
-        elif path.startswith("tests/test_") and path.endswith(".py"):
-            layer = "backend"
-        elif path.startswith("tests/e2e/") and path.endswith(".spec.ts"):
-            layer = "browser"
-        else:
-            layer = None
+        layer = test_layer(path)
         if layer:
             if (repo / path).is_file():
                 direct[layer].add(path)
@@ -382,30 +434,52 @@ def release_plan(repo: Path, requested=None, *, force_full=False):
             affected = {area} if area else set()
         else:
             affected = areas_for(path)
+        kind = shared_kind(path)
+        if not affected and kind:
+            try:
+                trace = consumers.resolve(path, kind, areas_for)
+            except (OSError, SyntaxError, ValueError, ImportError, subprocess.CalledProcessError):
+                reasons.append(f"无法解析共享依赖：{path}")
+                continue
+            dependencies[path] = trace
+            for caller in trace["consumers"]:
+                if layer := test_layer(caller):
+                    direct[layer].add(caller)
+                    continue
+                related = areas_for(caller)
+                if not related:
+                    reasons.append(f"共享文件的调用方尚未映射：{path} → {caller}")
+                else:
+                    affected.update(related)
+                    resolved[caller] = sorted(related)
+        elif affected:
+            resolved[path] = sorted(affected)
         if not affected:
-            reasons.append(f"跨模块或尚未映射：{path}")
+            reasons.append(f"未找到可验证的业务范围：{path}")
         else:
             areas.update(affected)
             mapping[path] = sorted(affected)
     if reasons:
-        return dict(plan, scope="full", reasons=reasons)
+        return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
     if not paths:
         areas.add("version")
     if not areas and not any(direct.values()):
-        return dict(plan, scope="docs", reasons=["仅 Markdown 文档"])
-    files = set(git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0"))
-    files = {path for path in files if path and (repo / path).is_file()}
-    tests = expand_tests(files, areas)
-    # Pure styling does not change server behavior. Mixed changes keep every
-    # server suite selected by code, including any directly edited test files.
-    if mapping and all(path.endswith(".css") or affected == ["version"] for path, affected in mapping.items()):
-        tests["backend"].clear()
+        return dict(plan, scope="docs", reasons=["仅 Markdown 文档"]), resolved
+    # Styling never adds a domain's backend suite, even in a mixed release.
+    backend_areas = {area for path, names in mapping.items() if not path.endswith(".css") for area in names}
+    tests = expand_tests(files, areas, backend_areas=backend_areas)
     for key, targets in direct.items():
         tests[key].update(targets)
-    if areas or tests["browser"]:
+    if tests["browser"] or tests["compatibility"]:
         require(SMOKE in files, "缺少启动冒烟用例")
         tests["browser"].add(SMOKE)
         tests["compatibility"].add(SMOKE)
     return dict(
-        plan, scope="affected", areas=sorted(areas), mapping=mapping, **{k: sorted(v) for k, v in tests.items()}
-    )
+        plan,
+        scope="affected",
+        areas=sorted(areas),
+        mapping=mapping,
+        changed_tests=sorted(path for path in paths if test_layer(path)),
+        dependencies=dependencies,
+        **{k: sorted(v) for k, v in tests.items()},
+    ), resolved

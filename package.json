@@ -43,6 +43,7 @@
     "check": "node scripts/run_python.mjs scripts/verify_local.py check",
     "verify:browser": "node scripts/run_python.mjs scripts/verify_local.py browser",
     "verify:full": "node scripts/run_python.mjs scripts/verify_local.py full",
+    "verify:image": "node scripts/run_python.mjs scripts/release_smoke.py",
     "verify:plan": "node scripts/run_python.mjs scripts/verify_local.py affected --dry-run",
     "verify:affected": "node scripts/run_python.mjs scripts/verify_local.py affected",
     "verify:cloud": "bwrap --unshare-user --unshare-net --unshare-pid --unshare-uts --hostname cageledger-verify --die-with-parent --bind / / --dev /dev --proc /proc -- node scripts/run_python.mjs scripts/verify_local.py affected",

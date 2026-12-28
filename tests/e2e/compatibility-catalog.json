@@ -20,6 +20,7 @@
   "@compat-drawer-motion",
   "@compat-batch-loading-retry",
   "@compat-room-permissions",
+  "@compat-monthly-cages",
   "@compat-quantity-refresh",
   "@compat-quantity-field-variants",
   "@compat-quantity-write",

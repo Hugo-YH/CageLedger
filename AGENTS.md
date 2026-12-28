@@ -50,7 +50,7 @@
 - **日常修改** 先看本次任务的提交、暂存和未暂存差异及未跟踪文件，按[测试策略](docs/contracts/testing-strategy.md)集中验证受影响行为，最后运行 `git diff --check`。纯 Markdown 或代理说明只查格式、链接和引用。提交、推送不追加全量回归、构建或打包。
 - **定向检查** 用 `test:target`、`test:related`、`test:python:target` 指定目标，补齐动态加载和跨语言调用。局部 UI 修改确认相关页面和交互，结构性改动做四档验收。需要验证实际构建时给 `verify:browser` 指定 spec，省略文件会运行整个目录。
 - **扩大范围** 按实际调用链补测关联模块。涉及结算汇总表时核对 `src/react/print/settlement.ts` 和 `server_app/pdf/documents.py`，保留两端等价回归和跨页断言。
-- **云端发布** 打标签前用 `npm run verify:plan` 核对从上一正式版到工作区的范围，再用 `npm run verify:cloud` 执行。按[发布选测规则](docs/contracts/testing-strategy.md#云端发布按改动验收)处理基线缺失、未知路径等全量情形。明确要求全量时用 `npm run verify:cloud -- --full`，无需叠加 `check` 或 `verify:full`。浏览器默认 Chromium 和 WebKit，Firefox 仅按需加 `--with-firefox`。WebKit 结果不能标为 Safari 真机实测。
+- **云端发布** 打标签前用 `npm run verify:plan` 核对从上一正式版到工作区的范围，再用 `npm run verify:cloud` 执行。共享文件按实际调用方选测，核对计划中的 `dependencies` 和 `image`。依照[发布选测规则](docs/contracts/testing-strategy.md#云端发布按改动验收)处理基线缺失或无法确定影响的情况。明确要求全量时用 `npm run verify:cloud -- --full`，无需叠加 `check` 或 `verify:full`。浏览器默认 Chromium 和 WebKit，Firefox 仅按需加 `--with-firefox`。WebKit 结果不能标为 Safari 真机实测。
 - **执行与证据** 完整检查及浏览器使用受管入口，保留宿主锁、隔离数据、单组浏览器及单 worker、资源保护和退出证据。跨浏览器覆盖按稳定标签和清单核对。失败先定位原因，复用仍有效的结果。交付时区分实测、复用和未覆盖范围，零用例、跳过和资源中止均不计通过。
 
 ## Skill 与代理分工
@@ -61,6 +61,6 @@
 
 ## 发布与部署边界
 
-- 日常推送属于代码备份。构建、标签、发布和生产部署按各自授权执行。正式发布使用同一源码的验收、产物和凭据。发布最新正式版时，确认 Gitea 的最新正式版本，再更新 `latest` 并回读核验其 ARM64 索引。具体步骤见[云端交付](docs/contracts/cloud-development.md)和[发布工程](docs/contracts/release-engineering.md)。
+- 日常推送属于代码备份。构建、标签、发布和生产部署按各自授权执行。正式发布使用同一源码的验收、产物和凭据。打包后、打标签前执行 `verify:cloud` 输出的 `npm run verify:image` 命令，按本次计划验收实际 ARM64 归档。发布最新正式版时，确认 Gitea 的最新正式版本，再更新 `latest` 并回读核验其 ARM64 索引。具体步骤见[云端交付](docs/contracts/cloud-development.md)和[发布工程](docs/contracts/release-engineering.md)。
 - 云端负责日常开发、验收与授权的 ARM64 构建。Gitea 托管代码、Packages 与 Release。生产目标 DS223 只构建 `linux/arm64`，保留历史 AMD64 制品。使用 `runtime-image.lock.json` 与已验证依赖层，显式 `npm run runtime:refresh` 才刷新运行环境。
 - 离线源码包由 Gitea 本地构建，云端临时源码包仅供来源核验。Release 默认提供来源与摘要清单和拉取指引，离线镜像仅按显式 `--offline-image` 上传和回读校验。保留既有版本、标签和凭据身份。发布默认不签名，按需显式 `--sign`，保持个人 Git 签名配置。Mac mini 仅作手动备用。
