@@ -52,16 +52,17 @@ export interface CageMonthFilters {
 
 export type ReportRoom = { id: string; name: string; facility: string; facilityName: string };
 interface CageTotals {
+  days: (number | null)[];
   average: number | null;
   closing: number | null;
   cageDays: number | null;
 }
 export interface ProtocolCages extends CageTotals {
   iacuc: string;
+  owner: string;
   share: number | null;
 }
 export interface PrincipalCages extends CageTotals {
-  days: (number | null)[];
   pi: string;
   share: number | null;
   protocols: ProtocolCages[];
@@ -74,7 +75,6 @@ export interface MonthlyCages extends CageTotals {
   sheetCount: number;
   recordedDays: number;
   partialDays: number;
-  days: (number | null)[];
   principals: PrincipalCages[];
 }
 

@@ -11,7 +11,7 @@ const features: Array<{ key: FeatureKey; name: string }> = [
   { key: "quarantine", name: "检疫管理" },
   { key: "cages", name: "笼位管理" },
   { key: "animal", name: "动物管理" },
-  { key: "billing", name: "饲养费管理" },
+  { key: "billing", name: "饲养管理" },
   { key: "technical-services", name: "技术服务费管理" },
   { key: "settlement", name: "结算管理" },
 ];
@@ -158,10 +158,10 @@ test.describe("global system feature visibility", () => {
     page,
   }) => {
     await page.goto("/app");
-    await openNavigationEntry(page, "饲养费管理", "录入数量统计表");
+    await openNavigationEntry(page, "饲养管理", "录入数量统计表");
     await expect(page.getByRole("heading", { name: "录入数量统计表", exact: true })).toBeVisible();
     await openFeatures(page);
-    await setFeature(page, "饲养费管理", false);
+    await setFeature(page, "饲养管理", false);
     await saveFeatures(page);
 
     await page.evaluate(() =>
@@ -169,7 +169,7 @@ test.describe("global system feature visibility", () => {
     );
     await page.reload();
     await expect(page.getByRole("heading", { name: "实验动物笼位管理与计费系统", exact: true })).toBeVisible();
-    await expect(page.locator(".ant-main-menu").getByRole("menuitem", { name: "饲养费管理", exact: true })).toHaveCount(
+    await expect(page.locator(".ant-main-menu").getByRole("menuitem", { name: "饲养管理", exact: true })).toHaveCount(
       0,
     );
     expect((await page.request.get("/api/quantity-sheets?limit=10&offset=0")).ok()).toBe(true);
@@ -180,7 +180,7 @@ test.describe("global system feature visibility", () => {
   }) => {
     await page.goto("/app");
     await openFeatures(page);
-    await setFeature(page, "饲养费管理", false);
+    await setFeature(page, "饲养管理", false);
     await setFeature(page, "技术服务费管理", false);
     await saveFeatures(page);
     await expect(page.locator(".ant-main-menu").getByRole("menuitem", { name: /结算管理$/ })).toBeVisible();
@@ -188,7 +188,7 @@ test.describe("global system feature visibility", () => {
     expect((await page.request.get("/api/billing-workflows?limit=10&offset=0")).ok()).toBe(true);
 
     await openFeatures(page);
-    await setFeature(page, "饲养费管理", true);
+    await setFeature(page, "饲养管理", true);
     await setFeature(page, "技术服务费管理", true);
     await setFeature(page, "结算管理", false);
     await saveFeatures(page);

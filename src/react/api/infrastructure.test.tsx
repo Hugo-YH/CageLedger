@@ -63,6 +63,8 @@ it.each(["save", "delete"])("invalidates shared and legacy infrastructure caches
   expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.roomDirectoryRoot });
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["bootstrap"] });
   expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.infrastructure });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["quantity-sheets", "detail"] });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["husbandry", "monthlyCages"] });
   unmount();
   client.clear();
 });

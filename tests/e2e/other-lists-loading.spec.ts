@@ -472,7 +472,7 @@ test("saved quantity keeps selection and the displayed page after page failure",
     ],
     page: resultPage(offset, limit),
   }));
-  await openNavigationEntry(page, "饲养费管理", "已保存数量统计表");
+  await openNavigationEntry(page, "饲养管理", "已保存数量统计表");
   const selected = page.getByRole("checkbox", { name: "选择 Z20261001" });
   await selected.check();
   await page.locator(".quantity-saved-pagination .ant-pagination-next").click();

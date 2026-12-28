@@ -24,6 +24,20 @@
   overflow-wrap: anywhere;
 }
 
+[data-feature="billing"] .husbandry-scope {
+  max-width: 100%;
+  white-space: normal;
+  font-size: var(--text-md);
+  line-height: var(--leading-section);
+  color: var(--primary-text);
+}
+
+[data-feature="billing"] .husbandry-scope strong {
+  margin-inline-start: var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+}
+
 [data-feature="billing"] .husbandry-guide,
 [data-feature="billing"] .husbandry-note {
   color: var(--muted);
@@ -71,7 +85,7 @@
   color: var(--primary-text);
 }
 
-/* The billing sheet default is 720px. This four-column breakdown fits the card. */
+/* The billing sheet default is 720px. Both breakdowns fit the card. */
 [data-feature="billing"] .husbandry-table table {
   min-width: 0;
 }
@@ -88,6 +102,15 @@
 
 [data-feature="billing"] .husbandry-table .husbandry-cell {
   overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-current .husbandry-cell {
+  background: var(--selection-soft);
+}
+
+[data-feature="billing"] .husbandry-current .husbandry-name {
+  font-weight: var(--weight-strong);
+  text-decoration: underline;
 }
 
 [data-feature="billing"] .husbandry-search {

@@ -14,7 +14,7 @@ import { compareRoutes, traceFilterCycle } from "./desktopTiming";
 const mode = process.env.UI_DESKTOP_BENCH;
 const label = process.env.UI_DESKTOP_BUILD;
 const targets = [
-  ["饲养费管理", "已保存数量统计表", ".quantity-saved-list"],
+  ["饲养管理", "已保存数量统计表", ".quantity-saved-list"],
   ["结算管理", "结算列表", ".settlement-candidate-list"],
   ["结算管理", "单据跟踪", ".reimbursement-table"],
 ] as const;

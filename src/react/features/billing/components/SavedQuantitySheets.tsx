@@ -289,6 +289,7 @@ export const SavedQuantitySheets = memo(function SavedQuantitySheets({
             <QuantityPreviewModal
               key={viewId}
               sheet={detail.data?.item}
+              inferredCages={detail.data?.inferredCages}
               loading={detail.isPending}
               error={detail.isError ? detail.error.message : ""}
               onRetry={() => void detail.refetch()}

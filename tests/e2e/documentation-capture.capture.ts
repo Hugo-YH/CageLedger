@@ -138,7 +138,7 @@ test("capture current UI with isolated fictional documentation data", async ({ p
   await capture("intake.png", "笼卡管理 → 预约消息识别");
   await openSavedQuantitySheets(page);
   await expect(page.getByRole("row").filter({ hasText: "示例课题组甲" })).toBeVisible();
-  await capture("quantity-sheets.png", "饲养费管理 → 已保存数量统计表");
+  await capture("quantity-sheets.png", "饲养管理 → 已保存数量统计表");
   await openNavigationEntry(page, "结算管理", "结算列表");
   await expect(page.getByRole("heading", { name: "结算列表", exact: true })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "示例课题组甲" })).toBeVisible();

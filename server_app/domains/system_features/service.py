@@ -14,7 +14,7 @@ MODULES = {
     "quarantine": "检疫管理",
     "cages": "笼位管理",
     "animal": "动物管理",
-    "billing": "饲养费管理",
+    "billing": "饲养管理",
     "technical-services": "技术服务费管理",
     "settlement": "结算管理",
 }

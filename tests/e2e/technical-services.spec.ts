@@ -470,7 +470,7 @@ test("service pages use the billing workspace style across desktop and mobile la
     rows: [{ date: "2026-10-01", quantity: 2 }],
   };
   expect((await page.request.post("/api/technical-services/sheets", { data: { sheet } })).ok()).toBeTruthy();
-  await openNavigationEntry(page, "饲养费管理", "录入数量统计表");
+  await openNavigationEntry(page, "饲养管理", "录入数量统计表");
   const billingToolbar = await page.locator(".quantity-entry-toolbar").evaluate((el) => {
     const s = getComputedStyle(el);
     return { background: s.backgroundColor, radius: s.borderRadius, padding: s.padding };
@@ -777,7 +777,7 @@ test("shared menu and settlement list keep same-PI feeding and service bills sep
     if (width < 768) {
       await page.getByRole("tab", { name: "更多" }).click();
       const sheet = page.locator(".ant-mobile-navigation-sheet");
-      for (const group of ["饲养费管理", "技术服务费管理", "结算管理"])
+      for (const group of ["饲养管理", "技术服务费管理", "结算管理"])
         await expect(sheet.getByText(group, { exact: true })).toBeVisible();
       await expect(sheet.getByText("技术服务结算管理", { exact: true })).toHaveCount(0);
       await testInfo.attach("shared-mobile-menu", { body: await page.screenshot(), contentType: "image/png" });

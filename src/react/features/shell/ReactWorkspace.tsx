@@ -331,7 +331,7 @@ function Workspace({ user }: { user: SessionUser }) {
         {
           key: "billing",
           icon: <TableOutlined />,
-          label: "饲养费管理",
+          label: "饲养管理",
           children: billingSidebarItems().map((entry) =>
             entry.section
               ? { type: "group" as const, key: `billing-section-${entry.section}`, label: entry.section }

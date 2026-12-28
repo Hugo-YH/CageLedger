@@ -50,7 +50,10 @@ def monthly_quantity_sheets(conn, month):
     """Keep saved sheets with missing rooms, including transfer placeholders."""
     return conn.execute(
         """SELECT q.id, q.room_id, q.room_name, q.payload, r.name AS current_name,
-                  json_extract(r.payload, '$.facility') AS facility
+                  json_extract(r.payload, '$.facility') AS facility,
+                  json_extract(r.payload, '$.defaultSpecies') AS defaultSpecies,
+                  json_extract(r.payload, '$.defaultBillingItem') AS defaultBillingItem,
+                  json_extract(r.payload, '$.billingProfileConfirmed') AS billingProfileConfirmed
            FROM quantity_sheets q LEFT JOIN rooms r ON r.id = q.room_id
            WHERE q.month = ? ORDER BY q.room_id, q.id""",
         (month,),

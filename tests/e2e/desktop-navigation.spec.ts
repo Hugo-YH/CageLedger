@@ -26,7 +26,7 @@ async function search(page: Page, term: string) {
 
 async function enterSavedList(page: Page) {
   const popup = await search(page, destination);
-  await expect(popup.locator(".ant-select-item-option-content")).toHaveText(["饲养费管理 / " + destination]);
+  await expect(popup.locator(".ant-select-item-option-content")).toHaveText(["饲养管理 / " + destination]);
   await page.keyboard.press("Enter");
   await expect(page.locator('[data-ui="desktop-navigation"]')).toHaveCount(0);
 }

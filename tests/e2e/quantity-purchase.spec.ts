@@ -122,8 +122,8 @@ test("received purchase stays editable and month close, report and workbook agre
 
     await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
     const pending = page.waitForResponse((r) => r.url().endsWith("/api/husbandry/report"));
-    await openNavigationEntry(page, "饲养费管理", "饲养运行报表");
-    const region = page.getByRole("region", { name: "饲养运行报表工作区" });
+    await openNavigationEntry(page, "饲养管理", "饲养运行数据");
+    const region = page.getByRole("region", { name: "饲养运行数据工作区" });
     const result: MonthlyCages = await (await pending).json();
     expect(result.period).toBe("2026-11");
     const row = result.principals.find((p) => p.pi === "运行报表验收");

@@ -198,7 +198,7 @@ AI仅产生待核对草稿，不确认登记；逐证逐行保留证号、品系
 
 ## 技术服务计费
 
-桌面与手机导航统一分为“饲养费管理、技术服务费管理、结算管理”。录入页采用“录入数量统计表／录入技术服务明细”；结算入口统一为“结算列表”。原技术服务结算视图标识兼容渲染共用列表，业务接口保留。
+桌面与手机导航统一分为“饲养管理、技术服务费管理、结算管理”。录入页采用“录入数量统计表／录入技术服务明细”；结算入口统一为“结算列表”。原技术服务结算视图标识兼容渲染共用列表，业务接口保留。
 
 `GET /api/settlement-candidates` 返回共用分页列表；`GET /api/settlement-candidates/filter-options?column=...` 返回列头筛选选项。列支持 `month/pi/iacuc/manager/amount/workflow/feeType`，筛选与排序在两类记录合并后执行、再分页。`feeType=feeding|technical_service`，每条记录另带 `sourceType=quantity_sheet|pi_merged_technical_service`；ID包含费用类型，同月同负责人两类费用不会覆盖。已登记和已归档记录沿用饲养费候选规则，仅在单据跟踪继续处理。技术服务读取沿用管理员／房间管理员授权。
 
@@ -419,15 +419,21 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 - `options.rooms[]` 按房间标识列出当月所有已保存数量表涉及的房间，字段为 `id`、`name`、`facility`、`facilityName`。当前房间映射提供设施和房名，缺少映射时保留原房名。设施编码为 `zhujiang`、`bioisland` 或 `unknown`。缺少房间 ID 时按原房名生成可筛选的标识，调用方使用响应中的 `id`。
 - `period`、`asOf` 和 `sheetCount` 分别表示月份、截止日和筛选后的数量表张数。`days` 从 1 日起按日排列至截止日，取各表结余笼数的已知小计。`recordedDays` 计至少一张表有笼数的天数，其中仅部分表有笼数的天数为 `partialDays`。
 - `cageDays` 为已知笼数逐日合计，`average` 为笼日除以 `recordedDays`，`closing` 取截止日小计。`principals[]` 按去除首尾空白的 `pi` 组合分组，缺名用空字符串。每组包含同名的三个指标和 `days`，日均共用所选范围的 `recordedDays`。`share` 用该组笼日除以范围内总笼日，返回 0 到 1 之间的比值，分母为零或缺值时返回 `null`。按已知笼日降序列出全部组，缺值排最后。
-- 每个负责人下的 `protocols[]` 按规范化的 `iacuc` 分组，去除括号备注并转大写，空编号独立归组。每项返回 `average`、`closing`、`cageDays` 和 `share`，按笼日降序排列。日均同用所选范围的 `recordedDays`，占比只以该负责人总笼日为分母。页面与 Excel 的日均四舍五入显示整笼，计算使用原值。
+- 每个项目负责人下的 `protocols[]` 按规范化的 `iacuc` 分组，去除括号备注并转大写，空编号独立归组。`owner` 来自该组命中的已保存数量表，按人员分隔符拆分实验负责人姓名，按首次出现顺序去重并用顿号连接，无姓名时返回空字符串。实验负责人不参与分组。
+- 每项伦理返回 `days`、`average`、`closing`、`cageDays` 和 `share`，按笼日降序排列。`days` 从 1 日至截止日逐日汇总该项目负责人名下该伦理的已知笼数。日均同用所选范围的 `recordedDays`，占比只以该项目负责人总笼日为分母。页面与 Excel 的日均四舍五入显示整笼，计算使用原值。
 
-逐表复用数量表 PDF 的 `sheet_calendar`，同日按已保存顺序处理全部明细，有明确结余时优先采用。无变动日结转已知结余。按只登记的增减不影响笼数，也不按物种折算。没有可用值时返回 `null`，明确登记 0 参与合计与日均。数量表逐张计算，不额外添加转移、接收或隔离记录。
+逐表复用数量表 PDF 的 `sheet_calendar` 按日期归集明细，同日按已保存顺序处理，无变动日结转已知结余。统计时不额外添加转移、接收或隔离记录。没有可用笼数时返回 `null`，明确登记的 0 参与合计与日均。
 
-`POST /api/husbandry/export` 携带相同参数及查询返回的 `version`。版本绑定视图、月份、截止日、规范化筛选、当月房间选项及命中数量表的来源内容。版本缺失或不一致返回 409。导出「负责人汇总」和「逐日趋势」两张表，包含筛选范围内所有负责人，姓名搜索与个人趋势选择仅在前端生效。导出沿用 `husbandry.exported` 审计，并记录 `view`。
+月度运行数据和对应 Excel 对按只登记的兔、犬、猴采用一只一笼的规则补算缺失笼数，适用于所有设施和历史表。补算值计入逐日小计、记录天数、日均、月末和占比，不写回原表。
+
+- 只对 `billingUnit="animal_day"` 或 `animalDetailEnabled=true` 的表启用。优先识别表内 `species`，未填写时按房间 `defaultSpecies` 和 `defaultBillingItem` 判断。房间配置尚未确认且两项都为空或沿用新建房间的小鼠默认值时，尝试从表内房间名识别，缺名时用当前房间名。无法确定物种时不补算。按房间配置判断时，物种与计费项冲突也不补算。
+- 期初正数可作为起点，表单默认的期初 0 视为未知。每条明细优先使用已填 `cageCount`，包括 0。留空时可使用本行 `animalCount` 或从已知只数和有效增减计算的非负结余。只数未知、增减无效、推算为负或遇到转移镜像时停止推算，直到再次取得明确的只数结余。没有可用补算值时采用原表日历中的笼数。
+
+`POST /api/husbandry/export` 携带相同参数及查询返回的 `version`。版本绑定视图、月份、截止日、规范化筛选、当月房间选项、命中数量表的来源内容及各表是否适用一只一笼补算。版本缺失或不一致返回 409。导出「负责人汇总」和「逐日趋势」两张表，包含筛选范围内所有负责人，列表搜索、项目负责人和伦理趋势选择仅在前端生效。导出沿用 `husbandry.exported` 审计，并记录 `view`。
 
 ### 兼容的饲养月报与年报
 
-`POST /api/husbandry/report` 和 `POST /api/husbandry/export` 省略 `view` 时沿用原报表。以下字段用于兼容请求，当前工作台没有这些分表入口。
+`POST /api/husbandry/report` 和 `POST /api/husbandry/export` 省略 `view` 时沿用原报表。对生物岛已识别的非豚鼠，兼容报表按已知只数折算笼数，登记笼数冲突时以只数为准并提示核对。当前工作台没有这些分表入口。
 
 总览和饲养间分表按当前筛选逐日合计已知笼数。`recordedDays` 统计至少有一张表登记了笼数的自然日，含明确的零。`recordedAvgCages` 为已知笼日除以这些天数，`recordedMaxCages` 和 `recordedMaxDate` 为同期最高小计和首次达到该值的日期，无登记时均为空。`avgCages`、`maxCages`、`minCages` 保留完整日口径，未登记日期不补零。
 
@@ -443,6 +449,10 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 
 数量统计表全选使用 `GET /api/quantity-sheets?view=ids`，仅返回 `{items:[{id}],page}`。登录要求、跨房间可见范围、筛选、个人姓名匹配、排序与分页均和原列表一致；查询直接投影 ID，不读取明细 payload。默认及 `view=summary` 的原摘要响应保持兼容，两种投影分别缓存。全选仍分页读取，不提供无上限全量响应。
 
+`GET /api/quantity-sheet-rooms` 的 `items[].singleHousing` 标识生物岛兔、犬、猴房。**核对和保存**仅对这些房间的按只登记明细自动补齐空白 `cageCount`，物种冲突时不补。依据本行 `animalCount` 或已知只数增减后的结余，保留手填笼数和明确的零。只数未知、推算为负或遇转移镜像时停止推算，直至再次明确登记只数。
+
+`GET /api/quantity-sheets/{id}` 的 `item` 保留原表。**单表预览**复用[月度运行数据](#按月查询在养笼数)的跨设施补算规则。顶层可选 `inferredCages` 以 `YYYY-MM-DD` 为键，值为补算的日末笼数，允许为 0。仅返回截至北京时间今天有补算值且与原表日历不同的日期，无此类日期时省略该字段。预览用 `*` 标注这些数值。编辑、打印、数量表 PDF 和结算继续使用原表。
+
 `GET /api/quantity-sheets/opening-balance` 接收 `month`、`iacuc`、`roomId`，沿用数量统计表登录与跨房间读取权限。按规范化伦理号和稳定房间 ID 查上一个自然月，只有单一来源且当前月未有同范围表时返回 `{item:{date,animalCount,cageCount}}`。`date` 是结余依据的最后登记日期。只数和笼数分别返回可核对的值，缺项用 `null`，明确登记的零保留。无合适来源时返回 `{item:null}`。此读取用于填入新表草稿，由用户编辑并执行正常保存。
 
 `sheet.customBillingSegments[]` 增加可选 `quantityMode: "fixed" | "all"`。`fixed` 必须填写正整数 `quantity`；`all` 保存为 `quantity: null`，区间内按每天实际结余只数或笼数核算。缺少模式的旧区间按数量推断（`null` 为全部）。全部结余区间不能与其他自定义区间重叠，固定数量区间仍校验同日合计不超过结余。结算明细保留 `customBillingQuantityMode` 与当天实际数量，打印说明据此区分固定数量和每日全部结余。
@@ -452,7 +462,7 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 | `GET`    | `/api/quantity-sheet-rooms`                    | 空                                       | `{ items }`，跨房间录入候选                                            |
 | `GET`    | `/api/quantity-sheets`                         | 分页、排序、`columnFilters`              | 分页统计表                                                             |
 | `GET`    | `/api/quantity-sheets/filter-options`          | `column` + 当前筛选                      | 筛选候选值                                                             |
-| `GET`    | `/api/quantity-sheets/{id}`                    | 空                                       | `{ item }`                                                             |
+| `GET`    | `/api/quantity-sheets/{id}`                    | 空                                       | `{ item, inferredCages? }`                                             |
 | `GET`    | `/api/quantity-sheets/{id}/pdf`                | 空                                       | 单份数量统计表 PDF 下载                                                |
 | `POST`   | `/api/quantity-sheets/pdf-export`              | `{ ids }`                                | 单份 PDF 或多份 PDF ZIP 下载                                           |
 | `POST`   | `/api/quantity-sheets`                         | `{ sheet }`                              | `{ item, affectedItems? }`；服务端写入登记人员和房间管理员快照         |
@@ -480,7 +490,6 @@ PDF 用户导出优先于后台预热任务，未命中缓存的同一文档只�
 ### 纸质数量统计表
 
 - 纸质附件选填。新建、编辑均可不附文件，未重新上传时保留原件。录入页面不再发送 `requirePaperAttachment`，兼容旧客户端的布尔值，传 `true` 也不会强制上传。
-- `GET /api/quantity-sheet-rooms` 的 `items[].singleHousing` 标识生物岛兔、猴、犬房。结余核对和保存均按服务端房间配置判断，物种冲突时不补。按只记录时，对空白 `cageCount` 按明细 `animalCount` 或已知只数增减后的结余补齐。保留明确的零和手填笼数。只数未知、推算为负或遇转移镜像时停止推算，直至再次明确登记只数。只读查询不改历史表。
 - `POST /api/quantity-sheets` 和 `PUT /api/quantity-sheets/{id}` 接受原 JSON。上传多个附件时使用 multipart，`payload` 为原 JSON 字符串，按页面顺序追加多个同名 `file`。每张表接受 PDF、JPEG、PNG、HEIC、HEIF 和 WebP，最多 20 个文件，合计 30 MiB。照片需为单张静态图片。服务端校验内容并合成为一份 PDF，保留原 PDF 页数。补传替换已有 PDF。未提供文件或删除操作时保留已有附件。
 - `PUT /api/quantity-sheets/{id}` 传 `removePaperAttachment: true` 和准确的 `expectedUpdatedAt` 时移除已保存的整份合并 PDF，统计表仍保留。缺少版本、版本过期或统计表被结算锁定时返回 409。删除与上传不能在同一个请求提交，冲突返回 400。附件记录与审计在同一事务提交，旧文件在提交成功后清理，已固定附件版本的 ZIP 可继续完成。
 - `GET /api/quantity-sheets/{id}/paper-attachment` 下载合成 PDF，文件名使用表内项目负责人、IACUC、统计月份、饲养间和房间管理员。可传 `expectedUpdatedAt` 校验预览版本，过期返回 409。结算预览通过 `GET /api/settlement-candidates/paper-attachments?month=…&pi=…&scope=statement&documentVersion=…` 下载本次预览对应来源表的纸质附件 ZIP，预览版本过期返回 409。省略 `documentVersion` 时，`scope=statement` 按有效结算快照或当前月份及负责人范围读取。省略 `scope` 时兼容旧客户端的月份及负责人范围。两处沿用登录要求，无附件返回 404，ZIP 内重名依次追加序号。

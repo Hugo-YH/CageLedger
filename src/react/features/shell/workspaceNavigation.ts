@@ -95,8 +95,8 @@ export function billingSidebarItems(): BillingSidebarItem[] {
     },
     {
       view: "billing-husbandry",
-      label: "饲养运行报表",
-      description: "按设施和房间查看每日笼数与项目负责人占比",
+      label: "饲养运行数据",
+      description: "按设施和房间查看项目负责人及各伦理的用笼趋势和占比",
       icon: "grid",
       dataUi: "nav-billing-husbandry",
     },

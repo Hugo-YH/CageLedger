@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
-import { Card, Empty, Flex, Skeleton, Typography, theme } from "antd";
+import { Card, Empty, Flex, Skeleton, Tag, Typography, theme } from "antd";
 import type { LineConfig } from "@ant-design/plots/es/components/line";
-import type { MonthlyCages, PrincipalCages } from "../../../../contracts/husbandry";
+import type { MonthlyCages, PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
 import { useResolvedTheme } from "../../../state/ui";
-import { count, principalName } from "./model";
+import { count, principalName, protocolName } from "./model";
 
 const Line = lazy(() => import("@ant-design/plots/es/components/line"));
 const height = 228;
@@ -130,32 +130,51 @@ function TrendLine({ days, average }: Pick<MonthlyCages, "days" | "average">) {
 export function TrendCard({
   report,
   selected,
-  onReset,
+  protocol,
+  onSelect,
 }: {
   report: MonthlyCages;
   selected?: PrincipalCages;
-  onReset: () => void;
+  protocol?: ProtocolCages;
+  onSelect: (pi?: string) => void;
 }) {
-  const { days, average, closing } = selected ?? report;
+  const { days, average, closing } = protocol ?? selected ?? report;
   const chart = useRef<HTMLElement>(null);
-  const name = selected ? principalName(selected.pi) : "全部负责人";
+  const name = selected ? principalName(selected.pi) : "全部项目负责人";
+  const scope = protocol ? name + " · " + protocolName(protocol.iacuc) : name;
   useEffect(() => {
     if (selected) {
       chart.current?.focus({ preventScroll: true });
       chart.current?.scrollIntoView({ block: "nearest" });
     }
-  }, [selected]);
+  }, [selected, protocol]);
 
   return (
-    <section ref={chart} tabIndex={-1} aria-label={name + "的每日在养趋势"}>
+    <section ref={chart} tabIndex={-1} aria-label={scope + "的每日在养趋势"}>
       <Card size="small">
         <Flex justify="space-between" align="center" gap="small" wrap className="husbandry-heading">
           <Flex gap="small" align="center" wrap>
             <Typography.Text strong className="husbandry-title">
               每日在养趋势
             </Typography.Text>
-            <Typography.Text type={selected ? undefined : "secondary"}>{name}</Typography.Text>
-            {selected && <Button onClick={onReset}>返回总趋势</Button>}
+            {selected ? (
+              <>
+                <Tag color="blue" className="husbandry-scope">
+                  项目负责人 <strong>{name}</strong>
+                </Tag>
+                {protocol && (
+                  <Tag color="blue" className="husbandry-scope">
+                    伦理编号 <strong>{protocolName(protocol.iacuc)}</strong>
+                  </Tag>
+                )}
+                <Flex gap="small" wrap>
+                  {protocol && <Button onClick={() => onSelect(selected.pi)}>返回项目负责人趋势</Button>}
+                  <Button onClick={() => onSelect()}>返回总趋势</Button>
+                </Flex>
+              </>
+            ) : (
+              <Typography.Text type="secondary">{name}</Typography.Text>
+            )}
           </Flex>
           {average != null && <span className="husbandry-guide">日均线</span>}
         </Flex>
@@ -175,9 +194,12 @@ export function TrendCard({
             </div>
           </dl>
           {average == null ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该负责人没有笼数记录" />
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={protocol ? "该伦理没有笼数记录" : "该项目负责人没有笼数记录"}
+            />
           ) : (
-            <TrendLine days={days} average={average} />
+            <TrendLine key={scope} days={days} average={average} />
           )}
         </div>
       </Card>

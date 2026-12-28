@@ -4,70 +4,90 @@ import type { PrincipalCages, ProtocolCages } from "../../../../contracts/husban
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { count, principalName, shareLabel } from "./model";
+import { count, principalName, protocolName, shareLabel } from "./model";
 
 type UsageRow = PrincipalCages | ProtocolCages;
 
 function rowName(row: UsageRow) {
-  return "pi" in row ? principalName(row.pi) : row.iacuc || "伦理编号待核对";
+  return "pi" in row ? principalName(row.pi) : protocolName(row.iacuc);
 }
 
 export function ReportTable({
   rows,
   selected,
+  protocol,
   onSelect,
 }: {
   rows: PrincipalCages[];
   selected?: PrincipalCages;
-  onSelect: (pi: string) => void;
+  protocol?: ProtocolCages;
+  onSelect: (pi: string, iacuc?: string) => void;
 }) {
   const mobile = useIsMobileLayout();
   const [principalSearch, setPrincipalSearch] = useState("");
   const [protocolSearch, setProtocolSearch] = useState("");
   const search = selected ? protocolSearch : principalSearch;
   const label = selected ? "伦理编号" : "项目负责人";
+  const searchLabel = selected ? "伦理编号或实验负责人" : label;
   const entries = selected ? selected.protocols : rows;
   const term = search.trim().toLowerCase();
-  const visible = term ? entries.filter((row) => rowName(row).toLowerCase().includes(term)) : entries;
+  const visible = term
+    ? entries.filter(
+        (row) =>
+          rowName(row).toLowerCase().includes(term) || ("owner" in row && row.owner.toLowerCase().includes(term)),
+      )
+    : entries;
   const columns: TableProps<UsageRow>["columns"] = [
     {
       title: label,
       key: selected ? "iacuc" : "pi",
-      render: (_, row) =>
-        "pi" in row ? (
-          <Button
-            type="link"
-            className="husbandry-name"
-            aria-label={"查看" + rowName(row) + "的在养趋势和伦理用笼情况"}
-            onClick={() => {
+      render: (_, row) => (
+        <Button
+          type="link"
+          className="husbandry-name"
+          aria-label={"查看" + rowName(row) + "的在养趋势" + ("pi" in row ? "和伦理用笼情况" : "")}
+          aria-current={row === protocol || undefined}
+          onClick={() => {
+            if ("pi" in row) {
               setProtocolSearch("");
               onSelect(row.pi);
-            }}
-          >
-            <span>{rowName(row)}</span>
-          </Button>
-        ) : (
-          rowName(row)
-        ),
+            } else if (selected) {
+              onSelect(selected.pi, row.iacuc);
+            }
+          }}
+        >
+          <span>{rowName(row)}</span>
+        </Button>
+      ),
     },
+    ...(selected
+      ? [
+          {
+            title: "实验负责人",
+            dataIndex: "owner",
+            width: mobile ? "23%" : "19%",
+            render: (owner: string) => owner || "—",
+          },
+        ]
+      : []),
     {
       title: mobile ? "日均" : "日均（笼）",
       dataIndex: "average",
       align: "right",
-      width: mobile ? "21%" : "18%",
+      width: mobile ? (selected ? "14%" : "21%") : "18%",
       render: (value: number | null) => <strong>{count(value)}</strong>,
     },
     {
       title: mobile ? "月末" : "月末（笼）",
       dataIndex: "closing",
       align: "right",
-      width: mobile ? "19%" : "18%",
+      width: mobile ? (selected ? "14%" : "19%") : "18%",
       render: count,
     },
     {
       title: mobile ? "占比" : "笼日占比",
       dataIndex: "share",
-      width: mobile ? "26%" : "35%",
+      width: selected ? (mobile ? "21%" : "27%") : mobile ? "26%" : "35%",
       align: "right",
       render: (share: number | null) => (
         <div className="husbandry-share">
@@ -85,13 +105,15 @@ export function ReportTable({
             {selected ? "伦理用笼情况" : "负责人用笼情况"}
           </Typography.Text>
           <Typography.Text type="secondary" className="husbandry-note">
-            {selected ? `占比按${principalName(selected.pi)}的总笼日计算` : "点姓名查看个人趋势和伦理明细"}
+            {selected
+              ? `点伦理编号查看趋势。占比按${principalName(selected.pi)}的总笼日计算`
+              : "点姓名查看个人趋势和伦理明细"}
           </Typography.Text>
         </Flex>
         {entries.length > 10 && (
           <ResponsiveSearch
-            aria-label={"搜索" + label}
-            placeholder={"搜索" + label}
+            aria-label={"搜索" + searchLabel}
+            placeholder={"搜索" + searchLabel}
             className="husbandry-search"
             allowClear
             value={search}
@@ -106,6 +128,7 @@ export function ReportTable({
         tableLayout="fixed"
         pagination={false}
         rowKey={selected ? "iacuc" : "pi"}
+        rowClassName={(row) => (row === protocol ? "husbandry-current" : "")}
         locale={{ emptyText: "没有匹配的" + label }}
         columns={columns}
         dataSource={visible}

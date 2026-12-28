@@ -12,6 +12,8 @@ from server_app.domains.billing.document_revision import settlement_document_rev
 from server_app.domains.billing.frozen import frozen_statement
 from server_app.domains.billing.generation import validate_quantity_sheet_permission
 from server_app.domains.husbandry.ledger import single_housing_room
+from server_app.domains.husbandry.monthly_cages import inferred_cages
+from server_app.domains.quantity.application import read_room_payload
 from server_app.domains.quantity.facade import (
     get_quantity_sheet,
     list_quantity_sheet_filter_options,
@@ -206,7 +208,11 @@ class ReadQuantityActionsMixin:
                 conn.execute("BEGIN")
                 sheet = get_quantity_sheet(conn, sheet_id)
                 validate_quantity_sheet_permission(user, sheet)
-                self.send_json({"item": quantity_sheet_presentation(conn, [sheet])[0]})
+                result = {"item": quantity_sheet_presentation(conn, [sheet])[0]}
+                room = read_room_payload(conn, sheet.get("roomId")) or {}
+                if counts := inferred_cages(sheet, room):
+                    result["inferredCages"] = counts
+                self.send_json(result)
         except LookupError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:

@@ -8,19 +8,21 @@ import type { QuantitySheet } from "../../../api/contracts";
 import { downloadQuantitySheetPaperAttachment } from "../../../api/quantitySheets";
 import { ActionIcon } from "../../../components/ui";
 import { PageSkeleton } from "../../../components/WorkspaceUi";
-import { openQuantitySheetsPrint, quantitySheetPagesMarkup } from "../../../print/quantitySheets";
+import { openQuantitySheetsPrint, quantitySheetPreviewMarkup } from "../../../print/quantitySheets";
 import { usePdfExport } from "../hooks/usePdfExport";
 import { BillingPreviewTitle } from "./BillingPreviewTitle";
 import { PaperAttachmentDownloadButton } from "./PaperAttachmentDownloadButton";
 
 export function QuantityPreviewModal({
   sheet,
+  inferredCages,
   loading,
   error = "",
   onRetry,
   onClose,
 }: {
   sheet?: QuantitySheet;
+  inferredCages?: Record<string, number>;
   loading: boolean;
   error?: string;
   onRetry?: () => void;
@@ -135,13 +137,28 @@ export function QuantityPreviewModal({
       {loading || (!sheet && !error) ? (
         <PageSkeleton compact label="数量统计表预览" rows={4} variant="detail" />
       ) : sheet ? (
-        <QuantityPreview sheet={sheet} />
+        <QuantityPreview sheet={sheet} inferredCages={inferredCages} />
       ) : null}
     </Modal>
   );
 }
 
-function QuantityPreview({ sheet }: { sheet: QuantitySheet }) {
-  const markup = useMemo(() => quantitySheetPagesMarkup([sheet]), [sheet]);
-  return <div className="quantity-stat-preview" dangerouslySetInnerHTML={{ __html: markup }} />;
+function QuantityPreview({ sheet, inferredCages }: { sheet: QuantitySheet; inferredCages?: Record<string, number> }) {
+  const { markup, hasInferredCages } = useMemo(
+    () => quantitySheetPreviewMarkup(sheet, inferredCages),
+    [sheet, inferredCages],
+  );
+  return (
+    <>
+      {hasInferredCages && (
+        <Alert
+          role="status"
+          type="info"
+          showIcon
+          title="* 为按一只一笼补算的笼数，仅用于饲养运行数据。打印、PDF 和结算仍使用原表。"
+        />
+      )}
+      <div className="quantity-stat-preview" dangerouslySetInnerHTML={{ __html: markup }} />
+    </>
+  );
 }

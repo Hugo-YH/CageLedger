@@ -28,7 +28,7 @@
 - `WorkflowCenterView` 当前只挂载 `BillingWorkflowPanel`。旧结算应收、报销单、核销中心、历史台账四页签及旧报销单弹窗没有生产入口；对应组件和测试仍保留。
 - 当前报销登记使用 `/api/billing-workflows/advance` 与 `/{id}/reimbursement-forms`；旧 `/api/reimbursement-ledger/*` 仍登记并受鉴权、归属及资金校验保护。原 `/api/reimbursement-records/*` 的导入由历史台账导入页面使用，不能把整个后端报销领域判成无用。
 - “已登记”和“已归档”不是同一状态。当前 UI 的 `statement_archived` 表示已登记、未归档，`statement_locked` 才表示锁定且已归档。`statement_signed_returned`、`submitted_to_finance` 等旧值继续兼容，不作为新的正常操作步骤。
-- `cages` 是现役笼位管理；`billing-cage-map` 是仍保留的动态笼位计费视图，默认饲养费菜单不提供该入口。正式饲养费结算来源为数量统计表，两者不能混称为退役或现役结算入口。
+- `cages` 是现役笼位管理；`billing-cage-map` 是仍保留的动态笼位计费视图，「饲养管理」菜单默认不提供该入口。正式饲养费结算来源为数量统计表，两者不能混称为退役或现役结算入口。
 - `technical-service-settlement` 视图值保留并转入共用结算列表；技术服务费当前独立录入、独立出单，与饲养费共用结算列表和单据跟踪。
 - `IntakeReviewDialog` 是当前预约图文核对入口；`IntakeRecognitionMergeDialog` 是保留的旧文字补充界面。旧协议和图片兼容格式由后端继续支持，不能随旧弹窗一起删除。
 - `LedgerListShared` 仍被当前流程页面复用；扫码 Worker 通过 `new Worker(new URL(..., import.meta.url))` 加载。目录名、旧名称和普通 import 搜索不足以判定模块退役。

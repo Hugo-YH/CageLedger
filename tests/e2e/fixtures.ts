@@ -144,7 +144,7 @@ export async function chooseCageRoom(page: Page, name: string) {
 }
 
 export async function openQuantityEntry(page: Page) {
-  await openNavigationEntry(page, "饲养费管理", "录入数量统计表");
+  await openNavigationEntry(page, "饲养管理", "录入数量统计表");
 }
 
 export function quantityPaperPhoto(name: string) {
@@ -167,7 +167,7 @@ export async function selectQuantityPaperAttachment(page: Page) {
 }
 
 export async function openSavedQuantitySheets(page: Page) {
-  await openNavigationEntry(page, "饲养费管理", "已保存数量统计表");
+  await openNavigationEntry(page, "饲养管理", "已保存数量统计表");
 }
 
 /** Select from Ant's virtual list using its keyboard contract instead of a recycled option node. */
@@ -201,7 +201,7 @@ export async function uploadWorkflowSettlementScan(dialog: Locator) {
 export async function openBillingNavigation(page: Page) {
   if (!(await page.evaluate(() => window.matchMedia("(max-width: 767px)").matches)))
     await openSettlementNavigation(page);
-  return openNavigationGroup(page, "饲养费管理", "#nav-billing");
+  return openNavigationGroup(page, "饲养管理", "#nav-billing");
 }
 
 export async function openSettlementNavigation(page: Page) {

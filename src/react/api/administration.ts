@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type {
   AuditEvent,
@@ -80,17 +80,22 @@ export interface InfrastructurePayload {
   slotDeletes?: string[];
 }
 
+function invalidateRoomData(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: ["bootstrap"] });
+  void client.invalidateQueries({ queryKey: queryKeys.infrastructure });
+  void client.invalidateQueries({ queryKey: queryKeys.roomDirectoryRoot });
+  void client.invalidateQueries({ queryKey: queryKeys.quantitySheetRooms });
+  // The room species determines which saved balances can supply missing cage counts.
+  void client.invalidateQueries({ queryKey: ["quantity-sheets", "detail"] });
+  void client.invalidateQueries({ queryKey: ["husbandry", "monthlyCages"] });
+}
+
 export function useSaveInfrastructure() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (payload: InfrastructurePayload) =>
       requestJson<InfrastructurePayload>("/api/infrastructure", { method: "POST", body: JSON.stringify(payload) }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["bootstrap"] });
-      void client.invalidateQueries({ queryKey: queryKeys.infrastructure });
-      void client.invalidateQueries({ queryKey: queryKeys.roomDirectoryRoot });
-      void client.invalidateQueries({ queryKey: queryKeys.quantitySheetRooms });
-    },
+    onSuccess: () => invalidateRoomData(client),
   });
 }
 
@@ -98,12 +103,7 @@ export function useDeleteRoom() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => requestJson<{ ok: true }>(`/api/rooms/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["bootstrap"] });
-      void client.invalidateQueries({ queryKey: queryKeys.infrastructure });
-      void client.invalidateQueries({ queryKey: queryKeys.roomDirectoryRoot });
-      void client.invalidateQueries({ queryKey: queryKeys.quantitySheetRooms });
-    },
+    onSuccess: () => invalidateRoomData(client),
   });
 }
 

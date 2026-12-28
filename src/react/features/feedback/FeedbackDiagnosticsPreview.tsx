@@ -8,7 +8,7 @@ const PAGE_LABELS: Record<DiagnosticPage, string> = {
   intake: "动物接收",
   quarantine: "检疫管理",
   "animal-inspection": "动物巡检",
-  billing: "饲养费管理",
+  billing: "饲养管理",
   workflows: "单据跟踪",
   feedback: "帮助与反馈",
   settings: "系统设置",

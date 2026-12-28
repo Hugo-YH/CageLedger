@@ -23,7 +23,7 @@ const featureDetails: Record<SystemFeatureKey, { name: string; description: stri
   quarantine: { name: "检疫管理", description: "检疫批次、检测和报告入口。" },
   cages: { name: "笼位管理", description: "动态笼位图和饲养间占用管理入口。" },
   animal: { name: "动物管理", description: "动物巡检、异常处置和巡检记录入口。" },
-  billing: { name: "饲养费管理", description: "数量统计表录入和历史维护入口。" },
+  billing: { name: "饲养管理", description: "录入和维护数量统计表，查看饲养运行数据。" },
   "technical-services": { name: "技术服务费管理", description: "技术服务明细录入和历史维护入口。" },
   settlement: { name: "结算管理", description: "结算列表、单据跟踪和汇总导出入口。" },
 };

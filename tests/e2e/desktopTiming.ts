@@ -4,7 +4,7 @@ import { selectHistoricalPageSize } from "./desktopScrollProbe";
 import { settled } from "./desktopCoverageProbe";
 
 export const routes = [
-  ["饲养费管理", "已保存数量统计表", ".quantity-saved-list", "billing-quantity-saved"],
+  ["饲养管理", "已保存数量统计表", ".quantity-saved-list", "billing-quantity-saved"],
   ["结算管理", "结算列表", ".settlement-candidate-list", "billing-settlement"],
   ["结算管理", "单据跟踪", ".reimbursement-table", "workflow-center"],
   ["技术服务费管理", "已保存技术服务明细", ".technical-service-table-region", "technical-service-saved"],

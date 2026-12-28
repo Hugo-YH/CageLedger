@@ -19,20 +19,24 @@ function allRooms(period: string): CageMonthFilters {
 
 export default function HusbandryView({ navigationAction }: { navigationAction?: ReactNode }) {
   const [filters, setFilters] = useState(() => allRooms(previousMonth()));
-  const [principal, setPrincipal] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ pi: string; iacuc?: string }>();
   const [failure, setFailure] = useState("");
   const [exporting, setExporting] = useState(false);
   const query = useMonthlyCages(filters);
   const report = query.isPlaceholderData ? undefined : query.data;
   const rooms = query.data?.options.rooms ?? [];
   const facilities = new Map(rooms.map((room) => [room.facility, room.facilityName]));
-  const selected = report?.principals.find((row) => row.pi === principal);
+  const selected = report?.principals.find((row) => row.pi === selection?.pi);
+  const protocol = selected?.protocols.find((row) => row.iacuc === selection?.iacuc);
   const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const canExport = !!report?.sheetCount && !query.isFetching && !query.isError;
+  function selectTrend(pi?: string, iacuc?: string) {
+    setSelection(pi === undefined ? undefined : { pi, iacuc });
+  }
   function change(next: CageMonthFilters) {
     setFilters(next);
-    setPrincipal(null);
+    selectTrend();
     setFailure("");
   }
   function reload() {
@@ -45,7 +49,7 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
     setExporting(true);
     try {
       const file = await exportMonthlyCages(filters, report.version);
-      feedback.success("饲养运行报表已生成", file + " 已开始下载。");
+      feedback.success("饲养运行数据已生成", file + " 已开始下载。");
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "导出失败");
     } finally {
@@ -61,20 +65,21 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
     disabled: exporting || !rooms.length,
   };
   return (
-    <section className="husbandry-report" aria-label="饲养运行报表工作区">
+    <section className="husbandry-report" aria-label="饲养运行数据工作区">
       <CommandBar
-        title="饲养运行报表"
+        title="饲养运行数据"
         actions={navigationAction}
         context={
-          <HelpPopover label="饲养运行报表说明">
+          <HelpPopover label="饲养运行数据说明">
             <p>
               只统计所选月份已保存的数量统计表。每天取各表最后的结余笼数，无变动时沿用已知结余。明确登记的 0 也计入。
             </p>
+            <p>兔、犬、猴按只登记时，缺少的笼数按一只一笼补算。手填笼数优先，补算不改原表和结算。</p>
             <p>
               日均笼数用累计笼日除以有笼数记录的天数，四舍五入显示为整笼。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
             </p>
             <p>
-              点姓名查看个人趋势和各伦理的用笼情况。伦理占比按该负责人的总笼日计算。导出包含所选范围全部负责人的汇总和逐日笼数。
+              点项目负责人姓名查看个人趋势和各伦理的实验负责人、用笼情况。点伦理编号查看该伦理的每日趋势。伦理占比按该项目负责人的总笼日计算。导出包含所选范围全部项目负责人的汇总和逐日笼数。
             </p>
           </HelpPopover>
         }
@@ -175,12 +180,18 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
                 }
               />
             )}
-            <TrendCard report={report} selected={selected} onReset={() => setPrincipal(null)} />
-            <ReportTable key={report.version} rows={report.principals} selected={selected} onSelect={setPrincipal} />
+            <TrendCard report={report} selected={selected} protocol={protocol} onSelect={selectTrend} />
+            <ReportTable
+              key={report.version}
+              rows={report.principals}
+              selected={selected}
+              protocol={protocol}
+              onSelect={selectTrend}
+            />
           </>
         )
       ) : (
-        !query.isError && <PageSkeleton variant="table" label="加载饲养运行报表" />
+        !query.isError && <PageSkeleton variant="table" label="加载饲养运行数据" />
       )}
     </section>
   );

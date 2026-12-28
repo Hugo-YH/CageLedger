@@ -14,6 +14,7 @@ from server_app.domains.quantity.application import quantity_sheet_db_values
 from server_app.legacy import initialize_schema
 from server_app.pdf.quantity_document import quantity_sheet_pages
 from server_app.repositories.quantity_sheets import insert_quantity_sheet, update_quantity_sheet
+from server_app.web import read_quantity_actions
 
 STAFF = {"id": "staff", "username": "staff", "role": "room_admin", "displayName": "饲养员"}
 ADMIN = {"id": "admin", "username": "admin", "role": "admin", "displayName": "管理员"}
@@ -32,7 +33,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 [
                     ("a", "一室", '{"facility":"zhujiang"}'),
                     ("b", "一室", '{"facility":"bioisland","defaultSpecies":"rabbit"}'),
-                    ("unused", "空房", '{"facility":"zhujiang"}'),
+                    ("unused", "空房", '{"facility":"zhujiang","defaultSpecies":"guinea_pig"}'),
                 ],
             )
         self.today = "2024-03-04"
@@ -74,7 +75,127 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(response.status, 200, response.payload)
         return response.payload
 
-    def test_raw_calendar_matches_quantity_pdf_without_conversion_or_extra_transfer(self):
+    def test_locked_rabbit_sheet_supplements_daily_trends_and_preview_without_rewriting_evidence(self):
+        self.today = "2026-12-15"
+        period = "2026-11"
+        saved = self.sheet(
+            "rabbit",
+            "b",
+            month=period,
+            roomName="兔饲养间8",
+            iacuc="S2025021",
+            owner="乙",
+            billingUnit="animal_day",
+            rows=[{"date": "2026-11-01", "animalCount": 1, "cageCount": None}],
+        )
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO billing_workflows VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "sent",
+                    "sent",
+                    "pi::甲",
+                    period,
+                    "pi_merged_quantity_sheet",
+                    "statement_sent",
+                    None,
+                    1,
+                    "v1",
+                    json.dumps({"pi": "甲", "iacucs": ["S2025021"]}),
+                ),
+            )
+        before = self.conn.total_changes
+        report = self.query(period=period)
+        self.assertEqual((report["recordedDays"], report["partialDays"]), (30, 0))
+        for level in (report, report["principals"][0], report["principals"][0]["protocols"][0]):
+            self.assertEqual(level["days"], [1] * 30)
+            self.assertEqual((level["average"], level["closing"], level["cageDays"]), (1, 1, 30))
+        handler = Mock()
+        handler.require_user.return_value = ADMIN
+        with patch.object(read_quantity_actions, "connect_db", self.connection):
+            read_quantity_actions.ReadQuantityActionsMixin.get_quantity_sheet(
+                handler, "/api/quantity-sheets/rabbit", "rabbit"
+            )
+        detail = handler.send_json.call_args.args[0]
+        self.assertTrue(detail["item"]["lockedForSettlement"])
+        self.assertEqual(detail["item"]["rows"], saved["rows"])
+        self.assertEqual(detail["inferredCages"], {f"{period}-{day:02d}": 1 for day in range(1, 31)})
+        self.assertEqual(self.conn.total_changes, before)
+        self.assertIsNone(quantity_sheet_pages(detail["item"])[0][0]["cageCount"])
+        book = self.export_book(period=period, version=report["version"])
+        self.assertEqual(tuple(book["逐日趋势"].values)[1][1:], (1,) * 30)
+        self.assertEqual(book["负责人汇总"]["D7"].value, 30)
+        self.assertIn("一只一笼", book["负责人汇总"]["A4"].value)
+        self.assertEqual(json.loads(self.conn.execute("SELECT payload FROM quantity_sheets").fetchone()[0]), saved)
+
+    def test_single_housing_uses_known_balances_and_keeps_manual_counts_including_zero(self):
+        with self.conn:
+            self.conn.execute(
+                """UPDATE rooms SET payload='{"facility":"zhujiang","defaultBillingItem":"dog"}' WHERE id='a'"""
+            )
+        self.sheet(
+            "dog",
+            initialAnimalCount=3,
+            billingUnit="animal_day",
+            rows=[
+                {"date": "2024-03-02", "animalCount": 4, "cageCount": 0},
+                {"date": "2024-03-03", "removedCount": 1},
+                {"date": "2024-03-04", "animalCount": 5, "cageCount": 2},
+            ],
+        )
+        self.sheet(
+            "monkey",
+            "gone",
+            species="猕猴",
+            animalDetailEnabled=True,
+            rows=[
+                {"date": "2024-03-01", "addedCount": 8},
+                {"date": "2024-03-02", "animalCount": 2},
+                {"date": "2024-03-03", "addedCount": 4},
+                {"date": "2024-03-04", "removedCount": 6},
+            ],
+        )
+        self.assertEqual(self.query(roomIds=["a"])["days"], [3, 0, 3, 2])
+        self.assertEqual(self.query(roomIds=["gone"])["days"], [None, 2, 6, 0])
+        self.assertEqual(self.query()["days"], [3, 2, 9, 2])
+
+    def test_inference_stops_at_ambiguous_mirrors_invalid_balances_and_unknown_species(self):
+        sheet = {
+            "month": MONTH,
+            "billingUnit": "animal_day",
+            "roomName": "兔饲养间8",
+            "initialAnimalCount": 1,
+            "rows": [
+                {"date": "2024-03-02", "addedCount": 2, "transferMirrorContrib": {"a": 2}},
+                {"date": "2024-03-03", "animalCount": 3},
+                {"date": "2024-03-04", "removedCount": 4},
+            ],
+        }
+        preview = monthly_cages.inferred_cages
+        self.assertEqual(preview(sheet, {}), {"2024-03-01": 1, "2024-03-03": 3})
+        self.assertEqual(preview({**sheet, "month": "2024-00"}, {}), {})
+        self.assertEqual(preview({**sheet, "billingUnit": "cage_day"}, {}), {})
+        self.assertEqual(preview({**sheet, "roomName": "兔和小鼠"}, {}), {})
+        self.assertEqual(preview(sheet, {"defaultSpecies": "rabbit", "defaultBillingItem": "mouse_standard"}), {})
+        self.assertEqual(preview(sheet, {"defaultSpecies": "unknown"}), {})
+        self.assertEqual(preview({**sheet, "initialAnimalCount": 0, "rows": []}, {}), {})
+
+    def test_changed_room_species_invalidates_the_monthly_export(self):
+        profile = {"facility": "bioisland", "defaultSpecies": "mouse", "defaultBillingItem": "mouse_standard"}
+        with self.conn:
+            self.conn.execute("UPDATE rooms SET payload=? WHERE id='b'", (json.dumps(profile),))
+        sheet = self.sheet("animal", "b", roomName="兔饲养间8", billingUnit="animal_day", initialAnimalCount=1)
+        first = self.query()
+        self.assertEqual(first["days"], [1] * 4)
+        self.assertEqual(list(monthly_cages.inferred_cages(sheet, profile).values()), first["days"])
+        profile["billingProfileConfirmed"] = True
+        with self.conn:
+            self.conn.execute("UPDATE rooms SET payload=? WHERE id='b'", (json.dumps(profile),))
+        self.assertEqual(monthly_cages.inferred_cages(sheet, profile), {})
+        self.assertEqual(self.query()["days"], [None] * 4)
+        self.assertEqual(self.call("export", version=first["version"]).status, 409)
+
+    def test_other_species_calendar_matches_quantity_pdf_without_conversion_or_extra_transfer(self):
         legacy = self.sheet(
             "legacy",
             initialCageCount=0,
@@ -89,7 +210,7 @@ class MonthlyCagesTests(unittest.TestCase):
         )
         animal = self.sheet(
             "animal",
-            "b",
+            "unused",
             "乙、丙",
             billingUnit="animal_day",
             rows=[
@@ -116,7 +237,17 @@ class MonthlyCagesTests(unittest.TestCase):
                     "closing": 0,
                     "cageDays": 21,
                     "share": 21 / 25,
-                    "protocols": [{"iacuc": "Z2024001", "average": 7, "closing": 0, "cageDays": 21, "share": 1}],
+                    "protocols": [
+                        {
+                            "iacuc": "Z2024001",
+                            "owner": "",
+                            "days": [None, 10, 11, 0],
+                            "average": 7,
+                            "closing": 0,
+                            "cageDays": 21,
+                            "share": 1,
+                        }
+                    ],
                 },
                 {
                     "pi": "乙、丙",
@@ -125,31 +256,67 @@ class MonthlyCagesTests(unittest.TestCase):
                     "closing": 2,
                     "cageDays": 4,
                     "share": 4 / 25,
-                    "protocols": [{"iacuc": "Z2024001", "average": 4 / 3, "closing": 2, "cageDays": 4, "share": 1}],
+                    "protocols": [
+                        {
+                            "iacuc": "Z2024001",
+                            "owner": "",
+                            "days": [None, None, 2, 2],
+                            "average": 4 / 3,
+                            "closing": 2,
+                            "cageDays": 4,
+                            "share": 1,
+                        }
+                    ],
                 },
             ],
         )
 
     def test_protocols_group_within_principal_and_use_filtered_parent_cage_days(self):
-        self.sheet("one", iacuc="z2024001（备注）", initialCageCount=2)
-        self.sheet("two", "b", " 甲 ", iacuc="Z2024001", initialCageCount=1)
-        self.sheet("later", iacuc="Z2024002", rows=[{"date": "2024-03-03", "cageCount": 4}])
+        self.sheet("one", iacuc="z2024001（备注）", owner=" 张三；李四 ", initialCageCount=2)
+        self.sheet("two", "b", " 甲 ", iacuc="Z2024001", owner="李四/王五", initialCageCount=1)
+        self.sheet("later", iacuc="Z2024002", owner="赵六", rows=[{"date": "2024-03-03", "cageCount": 4}])
         self.sheet("unknown", "b", iacuc="", initialCageCount=1)
         self.sheet("zero", iacuc="Z2024003", rows=[{"date": "2024-03-01", "cageCount": 0}])
-        self.sheet("other", "b", "乙", iacuc="Z2024001", initialCageCount=4)
+        self.sheet("other", "b", "乙", iacuc="Z2024001", owner="周七", initialCageCount=4)
         first, second = self.query()["principals"]
         self.assertEqual((first["pi"], first["share"], first["days"]), ("甲", 24 / 40, [4, 4, 8, 8]))
         self.assertEqual(
             first["protocols"],
             [
-                {"iacuc": "Z2024001", "average": 3, "closing": 3, "cageDays": 12, "share": 12 / 24},
-                {"iacuc": "Z2024002", "average": 2, "closing": 4, "cageDays": 8, "share": 8 / 24},
-                {"iacuc": "", "average": 1, "closing": 1, "cageDays": 4, "share": 4 / 24},
-                {"iacuc": "Z2024003", "average": 0, "closing": 0, "cageDays": 0, "share": 0},
+                {
+                    "iacuc": "Z2024001",
+                    "owner": "张三、李四、王五",
+                    "days": [3] * 4,
+                    "average": 3,
+                    "closing": 3,
+                    "cageDays": 12,
+                    "share": 12 / 24,
+                },
+                {
+                    "iacuc": "Z2024002",
+                    "owner": "赵六",
+                    "days": [None, None, 4, 4],
+                    "average": 2,
+                    "closing": 4,
+                    "cageDays": 8,
+                    "share": 8 / 24,
+                },
+                {"iacuc": "", "owner": "", "days": [1] * 4, "average": 1, "closing": 1, "cageDays": 4, "share": 4 / 24},
+                {
+                    "iacuc": "Z2024003",
+                    "owner": "",
+                    "days": [0] * 4,
+                    "average": 0,
+                    "closing": 0,
+                    "cageDays": 0,
+                    "share": 0,
+                },
             ],
         )
         self.assertEqual(second["protocols"][0]["cageDays"], 16)
+        self.assertEqual(second["protocols"][0]["owner"], "周七")
         subset = self.query(roomIds=["a"])["principals"][0]["protocols"]
+        self.assertEqual((subset[0]["owner"], subset[0]["days"]), ("张三、李四", [2] * 4))
         self.assertEqual(
             [(p["iacuc"], p["share"]) for p in subset], [("Z2024001", 0.5), ("Z2024002", 0.5), ("Z2024003", 0)]
         )
@@ -203,7 +370,17 @@ class MonthlyCagesTests(unittest.TestCase):
                 "cageDays": 6,
                 "share": 1 / 3,
                 "closing": 0,
-                "protocols": [{"iacuc": "Z2024001", "average": 1.5, "closing": 0, "cageDays": 6, "share": 1}],
+                "protocols": [
+                    {
+                        "iacuc": "Z2024001",
+                        "owner": "",
+                        "days": [6, 0, 0, 0],
+                        "average": 1.5,
+                        "closing": 0,
+                        "cageDays": 6,
+                        "share": 1,
+                    }
+                ],
             },
         )
 
@@ -240,7 +417,17 @@ class MonthlyCagesTests(unittest.TestCase):
                 "closing": None,
                 "cageDays": None,
                 "share": None,
-                "protocols": [{"iacuc": "Z2024001", "average": None, "closing": None, "cageDays": None, "share": None}],
+                "protocols": [
+                    {
+                        "iacuc": "Z2024001",
+                        "owner": "",
+                        "days": [None] * 4,
+                        "average": None,
+                        "closing": None,
+                        "cageDays": None,
+                        "share": None,
+                    }
+                ],
             },
         )
 
@@ -334,6 +521,11 @@ class MonthlyCagesTests(unittest.TestCase):
             reject(version=before)
             before = version()
             sheet["initialCageCount"] = 8
+            with self.conn:
+                update_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
+            reject(version=before)
+            before = version()
+            sheet["owner"] = "张三"
             with self.conn:
                 update_quantity_sheet(self.conn, sheet, quantity_sheet_db_values(sheet))
             reject(version=before)

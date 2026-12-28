@@ -96,11 +96,17 @@
 
 数量统计表以 `id` 标识，月份、IACUC和房间的组合允许多张记录，不设置组合唯一约束。账单明细、账单版本及流程事件分别使用“版本＋日期”“流程＋版本号”“流程＋事件时间”复合索引；日期或版本号相同时沿用原有行顺序。旧库初始化先建立替代索引，再移除被覆盖的非唯一索引，保留已有唯一约束和历史账单内容。
 
-[饲养运行报表](/guide/quantity-sheets#饲养运行报表)通过 `POST /api/husbandry/report` 查询月度笼数。传 `view: "monthlyCages"`、`period`（`YYYY-MM`）以及可选的 `facilities`、`roomIds` 数组。只读取所选月份的 `quantity_sheets` 和关联的 `rooms`。日笼数沿用数量表 PDF 的日历算法，未知值为 `null`，明确登记的零保留。接口可查当月截至北京时间今天的数据，工作台提供已结束月份。
+[饲养运行数据](/guide/quantity-sheets#饲养运行数据)通过 `POST /api/husbandry/report` 查询月度笼数。传 `view: "monthlyCages"`、`period`（`YYYY-MM`）以及可选的 `facilities`、`roomIds` 数组。只读取所选月份的 `quantity_sheets` 和关联的 `rooms`。日笼数以数量表逐日结余为基础，未知值为 `null`，明确登记的零保留。接口可查当月截至北京时间今天的数据，工作台提供已结束月份。
 
-`options.rooms` 包含当月全部候选房间。`days` 与各 `principals[].days` 按 1 日至 `asOf` 排列。合计与负责人分别返回 `average`、`closing` 和 `cageDays`，负责人的 `share` 表示笼日占比。每位负责人的 `protocols[]` 按伦理编号 `iacuc` 汇总上述指标，`share` 表示该伦理占这位负责人笼日的比例。切换趋势直接使用已返回的数据。
+对按只登记的兔、犬、猴，运行数据和对应 Excel 按一只一笼补算空缺笼数，适用于所有设施和历史表。优先使用已填笼数，物种或只数无法确定时不补算。核对和保存时，系统仅对 `GET /api/quantity-sheet-rooms` 返回 `singleHousing=true` 的生物岛兔、犬、猴房自动补齐笼数。
 
-`POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。省略 `view` 时，查询和导出兼容原月报、年报及分表。
+`GET /api/quantity-sheets/{id}` 返回原表 `item`。如有补算结果与原表日历不同，顶层另附 `inferredCages`，按日期 `YYYY-MM-DD` 列出补算的日末笼数，包含明确的 0。单表预览在这些数值旁标注 `*`。编辑、打印、数量表 PDF 和结算均使用原表。
+
+`options.rooms` 包含当月全部候选房间。所选范围、各项目负责人 `principals[]` 和各项目负责人下的伦理 `protocols[]` 均返回逐日笼数 `days`、日均笼数 `average`、截止日笼数 `closing` 和累计笼日 `cageDays`。`days` 从 1 日排至 `asOf`，切换趋势直接使用这些数据。
+
+项目负责人按数量表的 `pi` 组合分组，组内按规范化的伦理编号 `iacuc` 汇总。`principals[].protocols[].owner` 是对应数量表登记的实验负责人，按姓名去重后用顿号连接，缺失时返回空字符串。项目负责人和伦理的 `share` 分别以所选范围总笼日和所属项目负责人总笼日为分母。
+
+`POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源、补算适用范围或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。省略 `view` 时，查询和导出兼容原月报、年报及分表。
 
 账单快照支持旧JSON和按版本无损压缩的明细块，接口继续返回完整项目、日期、单位、数量、单价和金额。`billing_statement_line_blocks`保存codec、原始长度、SHA-256、行数和压缩数据，逐日表保留列表摘要；小快照沿用JSON，历史数据不在启动时自动重写。压缩块校验失败或缺失时明确报错，不用实时项目数据替代历史账单。
 
@@ -195,7 +201,7 @@ npm run verify:database -- --database /absolute/path/offline-backup.sqlite --bas
 
 ### 系统功能入口显示
 
-系统管理员通过“系统设置 → 功能配置 → 业务入口设置”维护笼卡、接收、检疫、笼位、动物、饲养费、技术服务费和结算管理八组入口显示开关。`GET /api/system/features` 允许已登录账号读取，默认全开；`PUT` 仅管理员可写，提交完整开关与 `expectedUpdatedAt`，并发冲突409。独立的 `system_feature_settings` 表保存配置，旧的全量数据接口不会清除此配置。更新和 `system_features.updated` 审计在同一事务，记录账号及完整前后设置；无实际变化不重复审计。
+系统管理员通过“系统设置 → 功能配置 → 业务入口设置”维护笼卡、接收、检疫、笼位、动物、饲养、技术服务费和结算管理八组入口显示开关。`GET /api/system/features` 允许已登录账号读取，默认全开；`PUT` 仅管理员可写，提交完整开关与 `expectedUpdatedAt`，并发冲突409。独立的 `system_feature_settings` 表保存配置，旧的全量数据接口不会清除此配置。更新和 `system_features.updated` 审计在同一事务，记录账号及完整前后设置；无实际变化不重复审计。
 
 这些设置只驱动入口可见性，原业务接口和权限不改变，已有数据、账单及历史统计保留。参数详见仓库 `docs/contracts/api-contracts.md` 和[API接口清单](/development/api-inventory)。
 

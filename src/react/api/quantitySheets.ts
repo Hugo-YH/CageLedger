@@ -120,7 +120,10 @@ export function useQuantitySheetDetail(id: string) {
   return useQuery({
     queryKey: ["quantity-sheets", "detail", id],
     queryFn: ({ signal }) =>
-      requestJson<{ item: QuantitySheet }>(`/api/quantity-sheets/${encodeURIComponent(id)}`, { signal }),
+      requestJson<{ item: QuantitySheet; inferredCages?: Record<string, number> }>(
+        `/api/quantity-sheets/${encodeURIComponent(id)}`,
+        { signal },
+      ),
     enabled: Boolean(id),
   });
 }

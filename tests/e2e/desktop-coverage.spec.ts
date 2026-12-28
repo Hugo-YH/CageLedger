@@ -70,7 +70,7 @@ async function navigate(page: Page, view: WorkspaceView, label: string) {
     quarantine: "检疫管理",
     animal: "动物管理",
     technical: "技术服务费管理",
-    billing: "饲养费管理",
+    billing: "饲养管理",
     workflow: "结算管理",
   };
   const group =

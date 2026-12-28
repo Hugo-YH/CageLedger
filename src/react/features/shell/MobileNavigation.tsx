@@ -295,7 +295,7 @@ export function MobileNavigation({
               </List>
             ) : null}
             {[
-              { label: "饲养费管理", icon: <TableOutlined aria-hidden />, items: billingSidebarItems() },
+              { label: "饲养管理", icon: <TableOutlined aria-hidden />, items: billingSidebarItems() },
               { label: "技术服务费管理", icon: <SyringeOutlined />, items: technicalServiceSidebarItems() },
               {
                 label: "结算管理",

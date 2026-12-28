@@ -5,6 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { QuantityPreviewModal } from "./QuantityPreviewModal";
 import { ApiError } from "../../../api/client";
 import type { QuantitySheet } from "../../../api/contracts";
+import { createQuantitySheet } from "../../../../domain/quantitySheets";
+import { openQuantitySheetsPrint } from "../../../print/quantitySheets";
 
 const { exportPdf, downloadPaper } = vi.hoisted(() => ({ exportPdf: vi.fn(), downloadPaper: vi.fn() }));
 vi.mock("../../../hooks/useOperationFeedback", () => ({
@@ -12,7 +14,10 @@ vi.mock("../../../hooks/useOperationFeedback", () => ({
 }));
 vi.mock("../hooks/usePdfExport", () => ({ usePdfExport: () => ({ isExporting: false, exportPdf }) }));
 vi.mock("../../../api/quantitySheets", () => ({ downloadQuantitySheetPaperAttachment: downloadPaper }));
-vi.mock("../../../print/quantitySheets", () => ({ quantitySheetPagesMarkup: () => "" }));
+vi.mock(import("../../../print/quantitySheets"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  openQuantitySheetsPrint: vi.fn(() => true),
+}));
 vi.mock("../../../components/ui/Modal", () => ({
   Modal: ({ children, title }: { children: ReactNode; title: ReactNode }) => (
     <section role="dialog">
@@ -26,6 +31,7 @@ afterEach(() => {
   cleanup();
   exportPdf.mockReset();
   downloadPaper.mockReset();
+  vi.mocked(openQuantitySheetsPrint).mockClear();
 });
 
 it("shows a contextual read failure and retry instead of an endless skeleton", () => {
@@ -42,7 +48,7 @@ it("shows a contextual read failure and retry instead of an endless skeleton", (
 });
 
 it("keeps the paper download visible and describes when the loaded sheet has no attachment", () => {
-  const sheet = { id: "sheet-1", updatedAt: "old", paperAttachment: null } as QuantitySheet;
+  const sheet = { ...createQuantitySheet("2026-11"), id: "sheet-1", updatedAt: "old", paperAttachment: null };
   const onClose = vi.fn();
   const { rerender } = render(<QuantityPreviewModal loading onClose={onClose} />);
   const actions = within(screen.getByRole("group", { name: "数量统计表预览操作" }));
@@ -60,8 +66,36 @@ it("keeps the paper download visible and describes when the loaded sheet has no 
   expect(downloadPaper).not.toHaveBeenCalled();
 });
 
+it("marks only inferred preview counts, keeping print and PDF requests tied to the original sheet", () => {
+  const sheet = createQuantitySheet("2026-11");
+  sheet.billingUnit = "animal_day";
+  sheet.rows[0].animalCount = 7;
+  const original = structuredClone(sheet);
+  const view = (inferredCages?: Record<string, number>) => (
+    <QuantityPreviewModal sheet={sheet} inferredCages={inferredCages} loading={false} onClose={vi.fn()} />
+  );
+  const { rerender } = render(view({ "2026-11-01": 7 }));
+  const note = "* 为按一只一笼补算的笼数，仅用于饲养运行数据。打印、PDF 和结算仍使用原表。";
+  expect(screen.getByText(note)).toBeVisible();
+  expect(screen.getByText("7*")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: /打\s*印/ }));
+  expect(openQuantitySheetsPrint).toHaveBeenCalledExactlyOnceWith([original]);
+  fireEvent.click(screen.getByRole("button", { name: "导出 PDF" }));
+  expect(exportPdf).toHaveBeenCalledExactlyOnceWith({
+    kind: "quantity_sheet",
+    ids: [sheet.id],
+    expectedVersions: { [sheet.id]: sheet.updatedAt },
+  });
+  expect(sheet).toEqual(original);
+  rerender(view());
+  expect(screen.queryByText(note)).not.toBeInTheDocument();
+  expect(screen.queryByText("7*")).not.toBeInTheDocument();
+});
+
 it("binds PDF and paper downloads to the reviewed version and requires a fresh preview after a conflict", async () => {
   const sheet = {
+    ...createQuantitySheet("2026-11"),
     id: "sheet-1",
     updatedAt: "old",
     paperAttachment: { sheetId: "sheet-1", fileName: "paper.pdf" },

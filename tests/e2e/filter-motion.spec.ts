@@ -22,7 +22,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
         const mobile = viewport.width < 768;
         for (const [group, label, filter] of [
           ["", "待接收批次", "批次编号"],
-          ["饲养费管理", "已保存数量统计表", "IACUC"],
+          ["饲养管理", "已保存数量统计表", "IACUC"],
           ["结算管理", "结算列表", "项目负责人姓名"],
           ["结算管理", "单据跟踪", "状态"],
         ]) {

@@ -9,10 +9,25 @@ type QuantityCalendarDay = {
   removals: string;
   animalCount: number | null;
   cageCount: number | null;
+  inferredCageCount?: number;
 };
 
+export function quantitySheetPreviewMarkup(sheet: QuantitySheet, inferredCages?: Record<string, number>) {
+  const days = fillCalendar(sheet);
+  let hasInferredCages = false;
+  if (inferredCages) {
+    for (const day of days) {
+      const count = inferredCages[day.date];
+      if (!Number.isSafeInteger(count) || count < 0) continue;
+      day.inferredCageCount = count;
+      hasInferredCages = true;
+    }
+  }
+  return { markup: renderPage(sheet, days), hasInferredCages };
+}
+
 export function quantitySheetPagesMarkup(sheets: QuantitySheet[]) {
-  return sheets.map((sheet) => renderPage(sheet, fillCalendar(sheet)) + customBillingDetailsPage(sheet)).join("");
+  return sheets.map((sheet) => renderPage(sheet, fillCalendar(sheet))).join("");
 }
 
 export function quantitySheetsPrintHtml(sheets: QuantitySheet[]) {
@@ -37,7 +52,7 @@ function renderPage(sheet: QuantitySheet, rows: QuantityCalendarDay[]) {
 <tr><td class="note" colspan="8">备注：饲养费计算以此表动物数量为准，请如实填写。填写说明：购：购入　转：转移　分：分笼　取：取材或处理　死：死亡</td><td class="meta" colspan="2">房间号：${escapeHtml(sheet.roomName)}</td><td class="meta" colspan="2">房间管理员：${escapeHtml(sheet.roomManager || sheet.manager)}</td></tr>
 <tr><td class="label" colspan="2">IACUC编号</td><td colspan="2">${escapeHtml(sheet.iacuc)}</td><td class="label" colspan="2">项目负责人</td><td colspan="2">${escapeHtml(sheet.pi)}</td><td class="label" colspan="2">实验负责人及电话</td><td colspan="2">${escapeHtml(sheet.owner)}</td></tr>
 <tr>${headers()}${headers()}</tr>${Array.from({ length: PRINT_ROWS }, (_, index) => `<tr>${dayCells(left[index] || null)}${dayCells(right[index] || null)}</tr>`).join("")}
-<tr><td class="footer-row" colspan="12">项目名称：${escapeHtml(sheet.project)}${sheet.fullExemption ? "　减免方式：全额减免" : ""}${customSegments.length ? `　自定义收费 ${customSegments.length} 条，详见附页` : ""}</td></tr></table></section>`;
+<tr><td class="footer-row" colspan="12">项目名称：${escapeHtml(sheet.project)}${sheet.fullExemption ? "　减免方式：全额减免" : ""}${customSegments.length ? `　自定义收费 ${customSegments.length} 条，详见附页` : ""}</td></tr></table></section>${customBillingDetailsPage(sheet)}`;
 }
 
 function customBillingDetailsPage(sheet: QuantitySheet) {
@@ -127,7 +142,8 @@ function headers() {
 }
 function dayCells(row: QuantityCalendarDay | null) {
   if (!row) return "<td></td><td></td><td></td><td></td><td></td><td></td>";
-  return `<td>${escapeHtml(formatDate(row.date))}</td><td>${escapeHtml(row.additions)}</td><td>${escapeHtml(row.removals)}</td><td class="num">${row.animalCount ?? ""}</td><td class="num">${row.cageCount ?? ""}</td><td></td>`;
+  const cages = row.inferredCageCount == null ? (row.cageCount ?? "") : `${row.inferredCageCount}*`;
+  return `<td>${escapeHtml(formatDate(row.date))}</td><td>${escapeHtml(row.additions)}</td><td>${escapeHtml(row.removals)}</td><td class="num">${row.animalCount ?? ""}</td><td class="num">${cages}</td><td></td>`;
 }
 function formatChange(count: number, type: string, transfer: string, transferType: string) {
   const short =

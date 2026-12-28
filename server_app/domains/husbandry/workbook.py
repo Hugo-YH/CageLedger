@@ -147,7 +147,7 @@ def _write_monthly(book, report):
         f"{report['period']} 月度在养笼数    截至 {report['asOf']}",
         _monthly_scope(report),
         f"数量表 {report['sheetCount']} 张    有记录 {report['recordedDays']} 天    其中部分登记 {report['partialDays']} 天",
-        "日均按所选范围有记录的天数计算，部分登记日只计已知笼数。空白表示无记录。",
+        "兔、犬、猴缺笼数时按一只一笼补算。日均按有记录的天数计算，空白表示无记录。",
     ]
     for index, text in enumerate(notes, 1):
         sheet.merged_cells.add(f"A{index}:E{index}")

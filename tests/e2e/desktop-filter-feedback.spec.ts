@@ -5,7 +5,7 @@ import { expect, openNavigationEntry, openWorkflowCenter, test } from "./fixture
 
 for (const [group, label, columnLabel] of [
   ["笼卡管理", "待接收批次", "项目负责人"],
-  ["饲养费管理", "已保存数量统计表", "项目负责人"],
+  ["饲养管理", "已保存数量统计表", "项目负责人"],
   ["结算管理", "单据跟踪", "项目负责人"],
 ]) {
   test(`desktop ${label} filter recovers from failure and applies choices immediately`, async ({ page }, info) => {

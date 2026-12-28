@@ -18,7 +18,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const evidence = [];
     for (const [group, entry, selector] of [
       ["笼卡管理", "待接收批次", ".intake-batch-table"],
-      ["饲养费管理", "已保存数量统计表", ".quantity-saved-table"],
+      ["饲养管理", "已保存数量统计表", ".quantity-saved-table"],
       ["检疫管理", "PCR检测", '[data-feature="quarantine"] .ant-table-wrapper'],
     ]) {
       if (entry === "PCR检测") await page.setViewportSize({ width: 760, height: 900 });

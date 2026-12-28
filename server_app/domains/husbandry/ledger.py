@@ -7,12 +7,13 @@ from functools import lru_cache
 from server_app.domains.billing.profiles import BILLING_RULES
 from server_app.domains.intake.animal_species import animal_label, canonical_species
 from server_app.domains.reception.dates import valid_date
-from server_app.shared.quantity_balances import movement_field, row_count
+from server_app.shared.quantity_balances import movement_field, row_count, sheet_calendar
 
 from .arrivals import digest, norm
 
 INCOMING = {"购入": "purchased", "分笼": "split", "转入": "transferIn"}
 OUTGOING = {"转出": "transferOut", "取材": "sampled", "死亡": "deaths"}
+SINGLE_HOUSING_SPECIES = ("兔", "猴", "犬")
 
 
 def last_date(month):
@@ -39,7 +40,43 @@ def _species(room, *, strict=False):
 
 
 def single_housing_room(room) -> bool:
-    return room.get("facility") == "bioisland" and _species(room, strict=True) in ("兔", "猴", "犬")
+    return room.get("facility") == "bioisland" and _species(room, strict=True) in SINGLE_HOUSING_SPECIES
+
+
+def single_housing_sheet(sheet, room):
+    """Use the species saved on older sheets, or the room profile for current sheets."""
+    if movement_field(sheet) != "animalCount":
+        return False
+    if sheet.get("species"):
+        species = animal_label(canonical_species(sheet["species"]))
+    elif (
+        not room.get("billingProfileConfirmed")
+        and room.get("defaultSpecies") in (None, "", "mouse")
+        and room.get("defaultBillingItem") in (None, "", "mouse_standard")
+    ):
+        # Legacy rooms can still have the unconfirmed mouse defaults from the new-room form.
+        species = animal_label(canonical_species(sheet.get("roomName") or room.get("name")))
+    else:
+        species = _species(room, strict=True)
+    return species in SINGLE_HOUSING_SPECIES
+
+
+def _single_housing_step(animals, cages, row):
+    """Track only defensible balances. A mirror may come from a different counting unit."""
+    entered = row_count(row.get("cageCount"))
+    if row.get("transferSourceSheetId") or row.get("transferMirrorContrib"):
+        return None, entered
+    if row.get("animalCount") not in (None, ""):
+        animals = row_count(row["animalCount"])
+    else:
+        added = row_count(row.get("addedCount") or 0)
+        removed = row_count(row.get("removedCount") or 0)
+        if added is None or removed is None:
+            return None, entered
+        if not (added or removed):
+            return animals, entered if entered is not None else cages
+        animals = row_count(animals + added - removed) if animals is not None else None
+    return animals, entered if row.get("cageCount") not in (None, "") else animals
 
 
 def fill_single_housing_cages(sheet, room):
@@ -49,23 +86,25 @@ def fill_single_housing_cages(sheet, room):
     # Opening zero is a form default. A dated animal balance of zero is explicit.
     animals = row_count(sheet.get("initialAnimalCount")) or None
     for row in sheet["rows"]:
-        if row.get("transferSourceSheetId") or row.get("transferMirrorContrib"):
-            # A mirror can come from a different counting unit.
-            animals = None
+        animals, cages = _single_housing_step(animals, None, row)
+        if cages is not None and row.get("cageCount") is None:
+            row["cageCount"] = cages
+
+
+def operating_cage_days(sheet, length, single_housing):
+    """Yield daily cage counts and whether they supplement the saved calendar. Never change the sheet."""
+    animals = row_count(sheet.get("initialAnimalCount")) or None
+    cages = row_count(sheet.get("initialCageCount")) or animals
+    for rows, _, recorded in sheet_calendar(sheet, length):
+        if not single_housing:
+            yield recorded, False
             continue
-        if row.get("animalCount") is not None:
-            animals = row_count(row["animalCount"])
+        for row in rows:
+            animals, cages = _single_housing_step(animals, cages, row)
+        if cages is None:
+            yield recorded, False
         else:
-            added = row_count(row.get("addedCount") or 0)
-            removed = row_count(row.get("removedCount") or 0)
-            if added is None or removed is None:
-                animals = None
-                continue
-            if animals is None or not (added or removed):
-                continue
-            animals = row_count(animals + added - removed)
-        if animals is not None and row.get("cageCount") is None:
-            row["cageCount"] = animals
+            yield cages, cages != recorded
 
 
 def _balance(old, raw, delta, issues):

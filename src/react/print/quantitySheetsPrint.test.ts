@@ -1,9 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { createQuantitySheet, normalizeQuantityRow } from "../../domain/quantitySheets";
 import type { QuantitySheet } from "../api/contracts";
-import { quantitySheetPagesMarkup } from "./quantitySheets";
+import { quantitySheetPagesMarkup, quantitySheetPreviewMarkup, quantitySheetsPrintHtml } from "./quantitySheets";
 
 describe("print templates", () => {
+  it("adds only valid daily estimates to a single preview without carrying them into other dates or print", () => {
+    const month = "2026-11";
+    const sheet: QuantitySheet = {
+      ...createQuantitySheet(month),
+      billingUnit: "animal_day",
+      rows: [
+        normalizeQuantityRow({ date: "2026-11-01", animalCount: 5 }, month),
+        normalizeQuantityRow({ date: "2026-11-16", animalCount: 0 }, month),
+        normalizeQuantityRow({ date: "2026-11-17", animalCount: 4, cageCount: 2 }, month),
+      ],
+    };
+    const original = quantitySheetsPrintHtml([sheet]);
+    const invalid = { "2026-11-03": "<img src=x>" as unknown as number, "2026-11-04": -1, "2026-12-01": 8 };
+    const { markup, hasInferredCages } = quantitySheetPreviewMarkup(sheet, {
+      ...invalid,
+      "2026-11-01": 5,
+      "2026-11-16": 0,
+    });
+    expect(hasInferredCages).toBe(true);
+    expect(markup).toContain('2026.11.1</td><td></td><td></td><td class="num">5</td><td class="num">5*</td>');
+    expect(markup).toContain('2026.11.2</td><td></td><td></td><td class="num">5</td><td class="num"></td>');
+    expect(markup).toContain('2026.11.16</td><td></td><td></td><td class="num">0</td><td class="num">0*</td>');
+    expect(markup).toContain('2026.11.17</td><td></td><td></td><td class="num">4</td><td class="num">2</td>');
+    expect(markup).not.toContain("<img");
+    expect(quantitySheetPreviewMarkup(sheet, invalid)).toEqual({
+      markup: quantitySheetPagesMarkup([sheet]),
+      hasInferredCages: false,
+    });
+    expect(quantitySheetsPrintHtml([sheet])).toBe(original);
+    expect(original).not.toContain("*</td>");
+  });
+
   it("combines same-day movements and carries the daily closing balance through the month", () => {
     const month = "2026-11";
     const sheet: QuantitySheet = {

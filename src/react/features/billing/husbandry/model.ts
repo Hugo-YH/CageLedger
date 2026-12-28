@@ -28,3 +28,7 @@ export function shareLabel(share: number | null) {
 export function principalName(pi: string) {
   return pi || "负责人待核对";
 }
+
+export function protocolName(iacuc: string) {
+  return iacuc || "伦理编号待核对";
+}

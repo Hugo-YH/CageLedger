@@ -1,13 +1,13 @@
-"""Monthly cage balances from the same per-sheet calendar as the quantity PDF."""
+"""Monthly cage balances with read-only supplements to the saved quantity calendar."""
 
 import json
 
+from server_app.repositories.person_names import split_person_names
 from server_app.shared.concurrency import require_exact_version
-from server_app.shared.quantity_balances import sheet_calendar
 
 from . import repository
 from .arrivals import today
-from .ledger import last_date
+from .ledger import last_date, operating_cage_days, single_housing_sheet
 from .projection import digest
 from .report_daily import FACILITIES, known_sum, location
 
@@ -52,6 +52,23 @@ def _usage_order(row, key):
     return (row["cageDays"] is None, -(row["cageDays"] or 0), row[key])
 
 
+def inferred_cages(sheet, room):
+    """Keep preview annotations separate from the original document and editable rows."""
+    period = sheet.get("month")
+    current = today()
+    if not isinstance(period, str) or period > current[:7] or not single_housing_sheet(sheet, room):
+        return {}
+    try:
+        length = int(min(last_date(period), current)[-2:])
+    except ValueError:
+        return {}
+    return {
+        f"{period}-{day:02d}": cages
+        for day, (cages, inferred) in enumerate(operating_cage_days(sheet, length, True), 1)
+        if inferred
+    }
+
+
 def snapshot(conn, body, *, export=False):
     period = body.get("period")
     current = today()
@@ -72,10 +89,18 @@ def snapshot(conn, body, *, export=False):
         if (facilities and room["facility"] not in facilities) or (room_ids and room["id"] not in room_ids):
             continue
         sheet = json.loads(row["payload"])
-        sources.append(digest([row["id"], room["id"], sheet]))
+        profile = {
+            "name": room["name"],
+            "defaultSpecies": row["defaultSpecies"],
+            "defaultBillingItem": row["defaultBillingItem"],
+            "billingProfileConfirmed": row["billingProfileConfirmed"],
+        }
+        single_housing = single_housing_sheet(sheet, profile)
+        sources.append(digest([row["id"], room["id"], sheet, single_housing]))
         place = location(sheet)
-        group = by_pi.setdefault(place["pi"], {}).setdefault(place["iacuc"], [None] * length)
-        for index, (_, _, cages) in enumerate(sheet_calendar(sheet, length)):
+        group, owners = by_pi.setdefault(place["pi"], {}).setdefault(place["iacuc"], ([None] * length, []))
+        owners.extend(split_person_names(sheet.get("owner")))
+        for index, (cages, _) in enumerate(operating_cage_days(sheet, length, single_housing)):
             if cages is not None:
                 coverage[index] += 1
                 days[index] = (days[index] or 0) + cages
@@ -91,11 +116,17 @@ def snapshot(conn, body, *, export=False):
     principals = []
     for pi, by_iacuc in by_pi.items():
         # All averages use the same recorded days, but each share is relative to its parent.
-        values = [known_sum(day) for day in zip(*by_iacuc.values(), strict=True)]
+        series_by_protocol = (series for series, _ in by_iacuc.values())
+        values = [known_sum(day) for day in zip(*series_by_protocol, strict=True)]
         measures = _contribution(values, recorded, totals["cageDays"])
         protocols = [
-            {"iacuc": code, **_contribution(series, recorded, measures["cageDays"])}
-            for code, series in by_iacuc.items()
+            {
+                "iacuc": code,
+                "owner": "、".join(dict.fromkeys(owners)),
+                "days": series,
+                **_contribution(series, recorded, measures["cageDays"]),
+            }
+            for code, (series, owners) in by_iacuc.items()
         ]
         protocols.sort(key=lambda row: _usage_order(row, "iacuc"))
         principals.append({"pi": pi, "days": values, **measures, "protocols": protocols})

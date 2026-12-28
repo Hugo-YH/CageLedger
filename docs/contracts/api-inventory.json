@@ -552,7 +552,7 @@
     },
     {
       "id": "husbandry",
-      "title": "饲养运行报表",
+      "title": "饲养运行数据",
       "permission": "login",
       "clients": ["src/react/api/husbandry.ts"],
       "lifecycle": "supported",
@@ -576,9 +576,9 @@
         {
           "method": "POST",
           "path": "/api/husbandry/report",
-          "purpose": "按月查询笼数、负责人占比及其伦理用笼明细",
+          "purpose": "按月查询总笼数、各项目负责人及其名下伦理的用笼趋势与占比",
           "request": "view=monthlyCages,period,facilities?,roomIds?。省略 view 兼容原月报和年报的 period,section,page,facility,roomId,species,pi,iacuc",
-          "response": "{period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。principals[].protocols 按伦理汇总。兼容响应保留 sections,pageSize,charts",
+          "response": "{period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。principals[].protocols[] 含 iacuc,owner,days,average,closing,cageDays,share。兼容响应保留 sections,pageSize,charts",
           "protection": "read"
         },
         {
@@ -1722,7 +1722,7 @@
           "path": "/api/quantity-sheets/{id}",
           "purpose": "统计表详情",
           "request": "id",
-          "response": "{item}",
+          "response": "{item,inferredCages?}。inferredCages 按 YYYY-MM-DD 返回预览用补算笼数，原表 item 保持不变",
           "protection": "read",
           "permission": "login"
         },
