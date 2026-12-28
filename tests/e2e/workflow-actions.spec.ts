@@ -547,10 +547,11 @@ test(
   "shrinking data corrects an out-of-range remembered page",
   compatibilityCase("workflow-page-shrink"),
   async ({ page }) => {
-    await openAuthenticatedAuditPage(page);
     const workflows = await mockPagedWorkflows(page);
-    await openWorkflowCenter(page);
+    // Restore the list directly so the initial dashboard resize cannot overlap a sidebar expansion.
+    await openAuthenticatedAuditPage(page, { initialView: "workflow-center" });
     const panel = page.getByRole("region", { name: "结算流程列表", exact: true });
+    await expect(panel).toBeVisible();
     await page.getByLabel("每页显示条数").click();
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
