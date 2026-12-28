@@ -16,7 +16,11 @@ def default_receipt(repo):
 def build_inputs(repo):
     node = json.loads(command(["node", "-p", "JSON.stringify({version:process.version,path:process.execPath})"], repo))
     return {
-        "source": source_fingerprint(repo),
+        # Test entry points never ship in either the application or the wiki.
+        # Shared fixtures, scripts, production sources and all docs remain inputs.
+        "source": source_fingerprint(
+            repo, exclude=("tests/test_*.py", "tests/e2e/**/*.spec.ts", "src/**/*.test.ts", "src/**/*.test.tsx")
+        ),
         "node": {**node, "sha256": digest(Path(node["path"]))},
         "installed_npm_lock": tree(repo / "node_modules/.package-lock.json"),
         "docs_edit_branch": os.environ.get("CAGELEDGER_DOCS_EDIT_BRANCH", "main"),

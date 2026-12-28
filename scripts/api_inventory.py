@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,8 +54,14 @@ EFFECTS = {
 }
 
 
+@lru_cache(maxsize=128)
+def _parsed(filename, source):
+    # Read-only AST shared by the route walkers. A changed file has a different key.
+    return ast.parse(source, filename=filename)
+
+
 def tree(root, filename):
-    return ast.parse((root / filename).read_text(), filename=filename)
+    return _parsed(filename, (root / filename).read_text())
 
 
 def routing_surface(root=ROOT):

@@ -78,8 +78,34 @@ class OfflinePackageTests(unittest.TestCase):
     def test_real_package_preserves_file_bytes_modes_and_relative_links(self):
         self.package_and_check()
 
-    @unittest.skipUnless(sys.platform == "darwin", "AppleDouble generation is macOS-specific")
-    def test_macos_metadata_reproduces_old_failure_but_is_not_packaged(self):
+    def test_native_metadata_is_not_packaged_or_removed_from_the_source(self):
+        if sys.platform == "linux":
+            # GNU tar uses PAX headers for extended attributes. First prove
+            # that this filesystem and tar can actually round-trip the marker.
+            key = "user.cageledger.package-test"
+            value = b"synthetic metadata"
+            name = "notes/normal.txt"
+            for path in (self.root, self.root / name):
+                os.setxattr(path, key, value)
+            control = self.temp / "native-with-metadata.tar.gz"
+            subprocess.run(
+                ["tar", "--xattrs", "-czf", str(control), "-C", str(self.temp), self.root.name],
+                env=self.env,
+                check=True,
+                capture_output=True,
+                timeout=30,
+            )
+            header = "SCHILY.xattr." + key
+            with tarfile.open(control) as archive:
+                for member in (self.root.name, f"{self.root.name}/{name}"):
+                    self.assertEqual(archive.getmember(member).pax_headers[header], value.decode())
+            with tarfile.open(self.package_and_check()) as archive:
+                for member in archive:
+                    self.assertNotIn(header, member.pax_headers)
+            for path in (self.root, self.root / name):
+                self.assertEqual(os.getxattr(path, key), value)
+            return
+        self.assertEqual(sys.platform, "darwin", "An explicit native metadata probe is required on this host")
         finder_info = b"TEXTttxt" + bytes(24)
         subprocess.run(["xattr", "-wx", "com.apple.FinderInfo", finder_info.hex(), str(self.root)], check=True)
         subprocess.run(

@@ -10,6 +10,8 @@ def scenarios_for(path, areas):
     file = PurePosixPath(path).stem.lower()
     if path.endswith(".css"):
         return set()
+    if path == "server_app/web/read_quantity_actions.py":
+        return {"monthly", "reports"}
     if path == "server_app/web/multipart.py":
         return {"upload", "monthly", "reports"}
     if "husbandry" in areas:

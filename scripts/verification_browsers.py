@@ -21,8 +21,9 @@ from release_runtime import (
     require,
     tool_tree,
 )
-from verification_parallel import schedule_groups
+from verification_parallel import CAPS, schedule_groups, worker_budget
 from verification_reports import (
+    browser_history,
     catalog_cases,
     filter_catalog,
     groups,
@@ -34,6 +35,7 @@ from verification_reports import (
     verify_files,
     verify_totals,
 )
+from verification_timing import estimates, load_timings, save_timings
 
 CLI = ["node", "node_modules/@playwright/test/cli.js", "test"]
 SERIAL = ["--workers=1", "--retries=0"]
@@ -183,6 +185,31 @@ def preflight(runner, env, directory, engines, checks):
         checks[engine].update(status="passed", proof=verification_cache.command_proof(log))
 
 
+def plan_groups(runner, cache, state, selected, use_build, fingerprint):
+    # Freeze the packing hints for a given input and catalog. A capacity change
+    # alters dispatch, not the membership or cache identity of a completed group.
+    key = hashed(["packing-v1", fingerprint, selected, use_build])
+    path = cache / "packing" / (key + ".json")
+    timings = load_timings(path)
+    if "lanes" not in timings:
+        with runner.guard_lock:
+            lanes = worker_budget(runner.guard, "browser")["workers"]
+        timings = {**browser_history(state, selected, use_build), "lanes": lanes}
+        save_timings(path, timings)
+    lanes = max(1, min(int(timings.pop("lanes")), CAPS["browser"]))
+    planned = []
+    for engine, catalog in selected.items():
+        seconds = {key: timings[f"{engine}/{key}"] for key in catalog if f"{engine}/{key}" in timings}
+        planned.extend(groups(engine, catalog, use_build, seconds=seconds, lanes=lanes))
+    if not timings:
+        return planned, {}
+    costs = estimates([f"{group.engine}/{key}" for group in planned for key in group.ids], timings)
+    durations = {group: sum(costs[f"{group.engine}/{key}"] for key in group.ids) for group in planned}
+    # Run exclusive checks together so they do not repeatedly drain the parallel queue.
+    planned.sort(key=lambda group: (not group.exclusive, -durations[group]))
+    return planned, durations
+
+
 def run_batches(
     runner,
     environment,
@@ -194,14 +221,15 @@ def run_batches(
     targets=(),
     compat_targets=(),
     case_targets=None,
+    strict_sites=False,
     no_reuse=False,
 ):
     chosen = set(engines)
     require(chosen and len(chosen) == len(engines) and chosen <= set(ALL_ENGINES), "Invalid browser engines")
     require(not compat_targets or chosen - {"chromium"}, "指定兼容性测试时需选择 WebKit 或 Firefox")
     require(
-        not case_targets or ("chromium" in chosen and set(case_targets) <= set(targets)),
-        "用例须属于选定的 Chromium 测试文件",
+        not case_targets or (("chromium" in chosen or compat_targets) and set(case_targets) <= set(targets)),
+        "用例须属于选定的测试文件，仅运行兼容性用例时还需指定兼容冒烟",
     )
     repo = runner.repo
     env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_") and k != "UI_MOBILE_CAPTURE"}
@@ -247,7 +275,7 @@ def run_batches(
             }
             if case_targets:
                 catalog, positions[engine], excluded[engine] = filter_catalog(
-                    engine, json.loads(path.read_text()), catalog, case_targets
+                    engine, json.loads(path.read_text()), catalog, case_targets, strict_sites=strict_sites
                 )
             selected[engine] = selected_cases(engine, catalog, targets, compat_targets=compat_targets)
         require(any(selected.values()), "No browser tests selected")
@@ -288,6 +316,8 @@ def run_batches(
                 "fingerprint": key,
                 "count": len(group.ids),
             }
+            if group in durations:
+                entry["estimated_seconds"] = round(durations[group], 3)
             running[group] = (entry, time.monotonic())
             report["groups"].append(entry)
             evidence = None if no_reuse else lookup_group(cache, key, state, group, catalog)
@@ -313,7 +343,8 @@ def run_batches(
             save_group(cache, entry["fingerprint"], run, evidence)
             record(group, evidence, "passed")
 
-        planned = (group for engine, catalog in selected.items() for group in groups(engine, catalog, use_build))
+        # Use the shared input here. Editing one spec should not repack unrelated groups.
+        planned, durations = plan_groups(runner, cache, state, selected, use_build, inputs[0])
         schedule_groups(runner, planned, start, finish)
         verify_totals(selected, executed)
         verify_files(report)

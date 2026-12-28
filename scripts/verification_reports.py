@@ -1,14 +1,19 @@
 """Exact-once Playwright coverage and resumable evidence for managed browser checks."""
 
+import hashlib
 import json
+import math
 import re
+import time
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 from release_pipeline import verify_compatibility_catalog
 from release_runtime import atomic_json, cases, digest, hashed, require, specs
 from verification_cache import command_proof
+from verification_timing import balanced_shards, estimates
 
 # These probes import real source modules or instrument development dependencies.
 DEV_PROBES = {"dashboard-performance.spec.ts", "scanner-focus.spec.ts", "intake-print-layout.spec.ts"}
@@ -77,7 +82,7 @@ def catalog_cases(repo, report, engine):
     return entries
 
 
-def filter_catalog(engine, report, catalog, case_targets):
+def filter_catalog(engine, report, catalog, case_targets, *, strict_sites=False):
     """Resolve source sites on each engine. A loop can register several IDs at one location."""
     locations = defaultdict(dict)
     positions = {}
@@ -105,7 +110,7 @@ def filter_catalog(engine, report, catalog, case_targets):
             else:
                 site = selector["line"], selector["column"]
                 keys = [key for key, location in available.items() if location == site]
-                if not keys and engine == "chromium":
+                if not keys and (strict_sites or engine == "chromium"):
                     # Compatibility catalogs contain only tagged cases. The primary must resolve every site.
                     raise RuntimeError(f"{engine} 未发现指定的浏览器用例：{path}:{site[0]}:{site[1]}")
                 if "variants" in selector:
@@ -146,7 +151,56 @@ def selected_cases(engine, catalog, targets, *, compat_targets=()):
     return {key: value for key, value in catalog.items() if value[0] in selected}
 
 
-def groups(engine, selected, use_build, *, limit=MAX_CASES):
+def browser_history(state, selected, use_build):
+    """Read bounded local timing hints, never test outcomes for reuse."""
+    samples = defaultdict(list)
+    cutoff = time.time() - 30 * 86400
+    summaries = sorted(state.glob("*/browser-results.json"), reverse=True)
+    invalid = (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, IndexError, OverflowError)
+    for path in summaries[:12]:
+        try:
+            if not path.is_file() or path.resolve() != path or path.stat().st_mtime < cutoff:
+                continue
+            summary = json.loads(path.read_text())
+            if summary["status"] != "passed" or not isinstance(summary["groups"], list):
+                continue
+        except invalid:
+            continue
+        for entry in summary["groups"]:
+            try:
+                engine = entry["engine"]
+                if entry["status"] != "passed" or engine not in selected:
+                    continue
+                if not any(
+                    key in selected[engine] and len(samples.get(f"{engine}/{key}", ())) < 5 for key in entry["ids"]
+                ):
+                    continue
+                report = Path(entry["report"])
+                if not report.is_file() or report.resolve() != report or not report.is_relative_to(path.parent):
+                    continue
+                relative = report.relative_to(path.parent / entry["name"])
+                raw = report.read_bytes()
+                if hashlib.sha256(raw).hexdigest() != entry["sha256"][str(relative)]:
+                    continue
+                data = json.loads(raw)
+                if data["config"].get("shard") or sorted(key for key, _ in cases(data, engine, True)) != entry["ids"]:
+                    continue
+                for spec in specs(data["suites"]):
+                    key, file = spec["id"], spec["file"]
+                    if selected[engine].get(key) != (file, sorted(spec.get("tags", []))):
+                        continue
+                    if entry["built"] is not (use_build and file not in DEV_PROBES):
+                        continue
+                    duration = spec["tests"][0]["results"][0]["duration"]
+                    bucket = samples[f"{engine}/{key}"]
+                    if type(duration) in (int, float) and 0 < duration <= 3_600_000 and len(bucket) < 5:
+                        bucket.append(duration / 1000)
+            except invalid:
+                continue
+    return {key: median(values) for key, values in samples.items() if values}
+
+
+def groups(engine, selected, use_build, *, limit=MAX_CASES, seconds=None, lanes=1):
     files = defaultdict(list)
     for key, (file, _) in selected.items():
         files[file].append(key)
@@ -157,19 +211,22 @@ def groups(engine, selected, use_build, *, limit=MAX_CASES):
     for file in sorted(files.keys() & (ISOLATED_SPECS | TIMING_SPECS)):
         yield batch(use_build, [file], files.pop(file))
 
-    # Keep a stable order and distinct databases for the source probes and checked build.
+    # Source probes are exclusive. Only the checked build benefits from extra groups.
     for built in (False, True):
-        names, ids = [], []
-        for file in sorted(files):
-            if (use_build and file not in DEV_PROBES) != built:
-                continue
-            if names and len(ids) + len(files[file]) > limit:
-                yield batch(built, names, ids)
-                names, ids = [], []
-            names.append(file)
-            ids.extend(files[file])
-        if names:
-            yield batch(built, names, ids)
+        names = sorted(file for file in files if (use_build and file not in DEV_PROBES) == built)
+        if not names:
+            continue
+        sizes = {name: len(files[name]) for name in names}
+        count = math.ceil(sum(sizes.values()) / limit)
+        costs = estimates([key for name in names for key in files[name]], seconds or {})
+        weights = {name: sum(costs[key] for key in files[name]) for name in names}
+        if built:
+            # Avoid paying server startup for tiny batches. Cold runs use the case count.
+            target = 45 if seconds else 12
+            count = max(count, min(lanes, math.ceil(sum(weights.values()) / target)))
+        for shard in balanced_shards(names, count, weights, sizes=sizes, limit=limit):
+            ordered_files = sorted(shard)
+            yield batch(built, ordered_files, [key for name in ordered_files for key in files[name]])
 
 
 def verify_report(group, report, catalog):

@@ -16,7 +16,9 @@ class VerificationEvidenceTests(unittest.TestCase):
             root = Path(temporary)
             log = root / "run.log"
             job = [sys.executable, "scripts/run_python_tests.py", "tests.domain"]
-            log.write_text("...\nRan 3 tests in 0.1s\n\nOK\n")
+            log.write_text(
+                '...\nRan 3 tests in 0.1s\n\nOK\nCAGELEDGER_UNIT ["tests.domain.a","tests.domain.b","tests.domain.c"]\n'
+            )
             cleanup = root / "run-cleanup.json"
             original = json.dumps({"complete": True, "remaining": [], "leader": 12})
             cleanup.write_text(original)

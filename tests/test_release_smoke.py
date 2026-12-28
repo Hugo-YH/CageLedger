@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import release_smoke as smoke
+import verification_release as verification
 from verification_image import image_plan
 from verification_impact import areas_for
 
@@ -54,7 +55,7 @@ class SmokeTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.directory = Path(temporary.name)
+        self.directory = Path(temporary.name).resolve()
         self.source = {"app_version": "4.1.0", "revision": "a" * 40, "app_build": 5}
         self.scenarios = ["core", "monthly"]
 
@@ -105,19 +106,139 @@ class SmokeTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 smoke.evidence(log, self.source, self.scenarios)
 
+    def command(self, name, command, output="ok"):
+        log = self.directory / name / "command.log"
+        smoke.atomic_json(log.with_name("command-cleanup.json"), {"complete": True, "remaining": []})
+        log.write_text(output)
+        return {"command": command, "status": "passed", "evidence": str(log), "proof": smoke.command_proof(log)}
+
+    def selection(self, **changes):
+        plan = {
+            "head": self.source["revision"],
+            "base_commit": "b" * 40,
+            "scope": "affected",
+            "changed": [],
+            "image": {"scenarios": self.scenarios},
+            **changes,
+        }
+        record = {
+            "plan": {**plan, "head": "c" * 40},
+            "status": "completed",
+            "source": "source-hash",
+            "scope": "affected",
+            "daily": False,
+            "engines": [],
+            "targets": plan.get("browser", []),
+            "steps": [self.command("static", ["npm", "run", "check:architecture", "--", "--enforce"])],
+        }
+        return plan, record
+
     def test_binding_ignores_only_a_commit_of_previously_verified_content(self):
-        plan = {"head": self.source["revision"], "base_commit": "b" * 40, "image": {"scenarios": self.scenarios}}
-        record = {"plan": {**plan, "head": "c" * 40}, "status": "completed", "source": "source-hash"}
+        plan, record = self.selection()
         path = self.directory / "results.json"
         path.write_text(json.dumps(record))
         smoke.validate_selection(plan, self.source, path, "source-hash")
         for data in (
             {"source": "changed"},
             {"status": "failed"},
+            {"scope": "check"},
+            {"daily": True},
+            {"steps": []},
+            {"steps": [*record["steps"], *record["steps"]]},
+            {"steps": [{**record["steps"][0], "status": "failed"}]},
+            {"steps": [{**record["steps"][0], "command": ["npm", "run", "typecheck"]}]},
+            {"targets": ["other.spec.ts"]},
+            {"engines": ["chromium"]},
             {"plan": {**plan, "image": {"scenarios": ["core"]}}},
             {"plan": {**plan, "base_commit": "other"}},
         ):
             path.write_text(json.dumps({**record, **data}))
+            with self.assertRaises(RuntimeError):
+                smoke.validate_selection(plan, self.source, path, "source-hash")
+        path.write_text(json.dumps(record))
+        Path(record["steps"][0]["evidence"]).write_text("changed")
+        with self.assertRaises(RuntimeError):
+            smoke.validate_selection(plan, self.source, path, "source-hash")
+
+    def test_blocked_and_empty_scopes_cannot_attest_a_release(self):
+        path = self.directory / "results.json"
+        for scope in ("blocked", "clean"):
+            plan, record = self.selection(scope=scope)
+            smoke.atomic_json(path, record)
+            with self.assertRaises(RuntimeError):
+                smoke.validate_selection(plan, self.source, path, "source-hash")
+        # Without a source receipt the image can still be inspected independently.
+        smoke.validate_selection(plan, self.source, None, "source-hash")
+        with self.assertRaises(RuntimeError):
+            smoke.validate_selection({**plan, "scope": "blocked"}, self.source, None, "source-hash")
+
+    def test_actual_vitest_workers_must_match_the_budget_and_all_commands_are_required(self):
+        plan, record = self.selection()
+        path = self.directory / "results.json"
+        job = ["node", "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=2"]
+        step = self.command("vitest", job, "Tests 3 passed (3)\n")
+        step.update(tests={"passed": 3, "skipped": 0}, parallelism={"workers": 2})
+        planned = [record["steps"][0]["command"], [*job[:-1], "--maxWorkers=1"]]
+        record["steps"].insert(0, step)
+        with patch.object(verification.verify_local, "planned_commands", return_value=planned):
+            smoke.atomic_json(path, record)
+            smoke.validate_selection(plan, self.source, path, "source-hash")
+            for changes in ({"tests": {"passed": 2, "skipped": 1}}, {"parallelism": {"workers": 1}}):
+                smoke.atomic_json(path, {**record, "steps": [{**step, **changes}, record["steps"][1]]})
+                with self.assertRaises(RuntimeError):
+                    smoke.validate_selection(plan, self.source, path, "source-hash")
+            smoke.atomic_json(path, {**record, "steps": [step]})
+            with self.assertRaises(RuntimeError):
+                smoke.validate_selection(plan, self.source, path, "source-hash")
+
+    def test_browser_steps_must_cover_every_selected_engine_and_id(self):
+        targets = ["tests/e2e/start.spec.ts"]
+        plan, record = self.selection(browser=targets, compatibility=targets)
+        path = self.directory / "results.json"
+        catalog = self.directory / "catalog.json"
+        catalog.write_text("{}")
+        report = self.directory / "browser-results.json"
+        engines = ["chromium", "webkit"]
+        totals = {engine: {"selected": 1, "verified": 1, "reused": 0} for engine in engines}
+        summary = {
+            "status": "passed",
+            "targets": targets,
+            "compat_targets": targets,
+            "case_targets": {},
+            "engines": totals,
+            "catalogs": {e: {"path": str(catalog), "count": 1, "exit_code": 0} for e in engines},
+            "preflight": {e: {"status": "passed"} for e in engines},
+            "groups": [
+                {"engine": e, "ids": ["start"], "status": "passed", "built": True, "directory": str(self.directory / e)}
+                for e in engines
+            ],
+        }
+        record.update(engines=engines)
+        record["steps"].append(self.command("build", ["npm", "run", "build:shared"]))
+        entry = {"scope": "browsers", "status": "passed", "evidence": str(report), "engines": totals}
+        record["steps"].append(entry)
+
+        def write():
+            smoke.atomic_json(report, summary)
+            entry["sha256"] = smoke.digest(report)
+            smoke.atomic_json(path, record)
+
+        with (
+            patch.object(verification.reports, "verify_files"),
+            patch.object(verification.reports, "catalog_cases", return_value={"start": ("start.spec.ts", [])}),
+            patch.object(verification.reports, "inspect_group", return_value={"ids": ["start"]}),
+        ):
+            write()
+            smoke.validate_selection(plan, self.source, path, "source-hash")
+            report.write_text(report.read_text() + " ")
+            with self.assertRaises(RuntimeError):
+                smoke.validate_selection(plan, self.source, path, "source-hash")
+            summary["groups"].pop()
+            write()
+            with self.assertRaises(RuntimeError):
+                smoke.validate_selection(plan, self.source, path, "source-hash")
+            record["engines"] = ["chromium"]
+            write()
             with self.assertRaises(RuntimeError):
                 smoke.validate_selection(plan, self.source, path, "source-hash")
 

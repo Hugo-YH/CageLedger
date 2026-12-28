@@ -14,6 +14,7 @@ import cloud_package_delivery as delivery
 from cloud_registry import RegistryError
 from cloud_release_registry import registry_evidence, verify_registry
 from gitea_release_assets import API, ORIGIN, AssetError, ReleaseAssets
+from verification_artifact import require_smoke
 
 ROOT = delivery.ROOT
 require = delivery.require
@@ -266,6 +267,10 @@ def main():
     proof = registry_evidence(
         options.output_dir.expanduser().resolve(), registry_state.expanduser().resolve(), source=source
     )
+    try:
+        require_smoke(ROOT, source, proof)
+    except RuntimeError as exc:
+        raise AssetError(str(exc)) from exc
     plan = delivery.prepare(
         ROOT,
         options.output_dir.expanduser().resolve(),

@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -15,6 +16,7 @@ import release_reporting as reporting
 import release_runtime as runtime
 import run_python_tests as python_tests
 import verification_host as host
+import verification_jobs as jobs
 import verify_local as verify
 
 
@@ -55,7 +57,7 @@ class VerificationScopeTests(unittest.TestCase):
             patch.object(verify, "host_task_lock", return_value=contextlib.nullcontext()),
             patch.object(verify, "verification_guard") as guard,
             patch.object(verify, "Runner") as runner,
-            patch.object(sys, "argv", ["verify", "python", "tests.example"]),
+            patch.object(sys, "argv", ["verify", "python", "tests.test_example"]),
         ):
             guard.return_value.check.return_value = False
             guard.return_value.reason = "memory pressure warning"
@@ -97,17 +99,17 @@ class VerificationScopeTests(unittest.TestCase):
     def test_adaptive_vitest_rebinds_cache_to_the_exact_worker_count(self):
         job = verify.commands("related", ["src/example.ts"], grep="--maxWorkers=1")[0]
         with (
-            patch.object(verify, "worker_budget", side_effect=[{"workers": 2}, {"workers": 1}]),
-            patch.object(verify.verification_cache, "cache_key", side_effect=["parallel", "serial"]) as key,
+            patch.object(jobs, "worker_budget", side_effect=[{"workers": 2}, {"workers": 1}]),
+            patch.object(jobs.JobInputs, "key", side_effect=["parallel", "serial"]) as key,
             patch.object(verify.verification_cache, "lookup", return_value={"log": "cached"}) as lookup,
         ):
-            args, budget, fingerprint, prior = verify.resolve_job(job, Mock(), {}, "cache", False)
+            args, budget, fingerprint, prior = jobs.prepared(verify.ROOT, [job], Mock(), {}, "cache", False)[0][1:]
             self.assertIn("--maxWorkers=2", args)
             self.assertEqual(args[-1], "--maxWorkers=1")
             self.assertEqual((budget["workers"], fingerprint, prior["log"]), (2, "parallel", "cached"))
-            key.assert_called_with(verify.ROOT, args, {})
+            key.assert_called_with(args)
             lookup.assert_called_with("cache", "parallel", args)
-            serial, _, fingerprint, prior = verify.resolve_job(job, Mock(), {}, "cache", True)
+            serial, _, fingerprint, prior = jobs.prepared(verify.ROOT, [job], Mock(), {}, "cache", True)[0][1:]
             self.assertEqual(serial, job)
             self.assertNotIn("--maxWorkers=2", serial)
             self.assertEqual((fingerprint, prior), ("serial", None))
@@ -161,14 +163,16 @@ class VerificationScopeTests(unittest.TestCase):
             patch.object(verify, "release_converter", return_value=contextlib.nullcontext()),
             patch.object(verify, "verification_guard") as guard,
             patch.object(
-                verify.verification_cache,
-                "cache_key",
-                side_effect=lambda repo, job, env: verify.verification_cache.kind(job),
+                jobs.JobInputs,
+                "key",
+                side_effect=lambda job: verify.verification_cache.kind(job),
             ),
             patch.object(verify, "Runner") as runner,
-            patch.object(sys, "argv", ["verify", "check"]),
+            patch.object(sys, "argv", ["verify", "check", "--full"]),
             contextlib.redirect_stdout(io.StringIO()),
         ):
+            runner.return_value.guard_lock = threading.Lock()
+            runner.return_value.guard = guard.return_value
             guard.return_value.admit.return_value = True
             runner.return_value.stopping.is_set.return_value = False
             calls = []
@@ -199,14 +203,14 @@ class VerificationScopeTests(unittest.TestCase):
             verify.main()
             self.assertEqual(len(calls), 4)
             self.assertEqual(guard.return_value.admit.call_count, 2)
-            with patch.object(sys, "argv", ["verify", "check", "--no-reuse"]):
+            with patch.object(sys, "argv", ["verify", "check", "--full", "--no-reuse"]):
                 verify.main()
             self.assertEqual(calls[4:], ["quality", "frontend-unit", "backend-unit"])
             results = [json.loads(p.read_text()) for p in Path(temporary).rglob("results.json")]
             self.assertIn(["reused", "reused", "passed"], [[s["status"] for s in r["steps"]] for r in results])
             alter_first_log = True
             with (
-                patch.object(sys, "argv", ["verify", "check", "--no-reuse"]),
+                patch.object(sys, "argv", ["verify", "check", "--full", "--no-reuse"]),
                 self.assertRaisesRegex(RuntimeError, "验证期间检查日志"),
             ):
                 verify.main()
@@ -218,7 +222,7 @@ class VerificationScopeTests(unittest.TestCase):
 
     def test_dry_run_does_not_acquire_host_lock_or_launch(self):
         with (
-            patch.object(sys, "argv", ["verify_local.py", "full", "--dry-run"]),
+            patch.object(sys, "argv", ["verify_local.py", "full", "--full", "--dry-run"]),
             patch.object(verify, "host_task_lock") as lock,
             patch.object(verify, "Runner") as runner,
             contextlib.redirect_stdout(io.StringIO()),

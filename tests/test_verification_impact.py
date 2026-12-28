@@ -89,7 +89,7 @@ class ImpactTests(unittest.TestCase):
         self.git("mv", "src/react/features/billing/husbandry/model.ts", "src/react/features/feedback/model.ts")
         self.assertEqual(impact.release_plan(self.repo)["areas"], ["feedback", "husbandry"])
         self.git("rm", "-q", "tests/test_husbandry_reports.py")
-        self.assertEqual(impact.release_plan(self.repo)["scope"], "full")
+        self.assertEqual(impact.release_plan(self.repo)["scope"], "blocked")
 
     def test_version_only_changes_do_not_disguise_dependency_or_build_changes(self):
         self.write("package.json", json.dumps({**self.package, "build": 2, "version": "1.0.1"}))
@@ -98,12 +98,12 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(impact.release_plan(self.repo)["areas"], ["version"])
         self.lock["packages"]["node_modules/a"]["version"] = "1.0.1"
         self.write("package-lock.json", json.dumps(self.lock))
-        self.assertEqual(impact.release_plan(self.repo)["scope"], "full")
+        self.assertEqual(impact.release_plan(self.repo)["scope"], "blocked")
         self.git("restore", "package-lock.json")
         self.write("package.json", json.dumps({**self.package, "scripts": {"start": "new"}}))
-        self.assertEqual(impact.release_plan(self.repo)["scope"], "full")
+        self.assertEqual(impact.release_plan(self.repo)["scope"], "blocked")
 
-    def test_no_baseline_unknown_and_shared_changes_keep_full_checks(self):
+    def test_no_baseline_unknown_and_incomplete_mappings_block_without_full(self):
         self.assertEqual(impact.release_plan(self.repo, force_full=True)["scope"], "full")
         for file in [
             "server_app/db.py",
@@ -114,12 +114,12 @@ class ImpactTests(unittest.TestCase):
         ]:
             self.write(file)
             plan = impact.release_plan(self.repo)
-            self.assertEqual(plan["scope"], "full")
+            self.assertEqual(plan["scope"], "blocked")
             self.assertIn(file, plan["reasons"][0])
             (self.repo / file).unlink()
         self.git("tag", "-d", "v1.0.0")
-        self.assertEqual(impact.release_plan(self.repo)["scope"], "full")
-        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "affected")
+        self.assertEqual(impact.release_plan(self.repo)["scope"], "blocked")
+        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "clean")
 
     def test_heading_rename_checks_old_and_new_labels_without_business_suites(self):
         view = "src/react/features/billing/BillingView.tsx"
@@ -183,7 +183,7 @@ class ImpactTests(unittest.TestCase):
         self.assertIn("tests/test_husbandry_reports.py", mixed["backend"])
         self.assertEqual(mixed["image"]["reasons"]["monthly"], ["server_app/domains/husbandry/monthly_cages.py"])
         self.write("server_app/db.py")
-        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "blocked")
 
     def test_feature_display_values_keep_audit_checks_but_changed_keys_expand_to_settings(self):
         path = "server_app/domains/system_features/service.py"
@@ -270,10 +270,10 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(plan["image"]["scenarios"], ["core"])
         for change in (renamed.replace("#nav-billing", "#other"), renamed.replace("page: setup", "page: unsafe")):
             self.write(fixture, change)
-            self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+            self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "blocked")
         self.write(fixture, renamed)
         self.write("tests/e2e/unknown.spec.ts", "function load(name) { return import(name); }")
-        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+        self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "blocked")
 
     def test_case_plan_unions_helper_alias_literal_and_direct_edit_and_preserves_startup(self):
         menu = "src/react/features/billing/BillingView.tsx"
@@ -384,7 +384,7 @@ test("first", () => read()); test("second", () => other());"""
         self.assertEqual(plan["scope"], "affected")
         self.assertEqual(set(plan["opt_in"]), scripts.keys() - {"tests/e2e/desktopTiming.ts"})
         self.assertFalse(plan["browser"])
-        self.assertEqual(verify.planned_commands(plan), [["npm", "run", "check:quality"]])
+        self.assertIn(["npm", "run", "typecheck"], verify.planned_commands(plan))
         self.assertEqual(plan["image"]["scenarios"], ["core"])
         regular = "tests/e2e/desktop-navigation.spec.ts"
         self.write(regular, scripts[regular] + '\ntest("ordinary", fn);')
@@ -398,8 +398,7 @@ test("first", () => read()); test("second", () => other());"""
         self.save()
         child = self.git("rev-parse", "HEAD")
         self.git("checkout", "-q", "v1.0.0")
-        with self.assertRaisesRegex(RuntimeError, "祖先"):
-            impact.release_plan(self.repo, child)
+        self.assertIn("祖先", str(impact.release_plan(self.repo, child)["uncovered"]))
 
     def test_documentation_only_and_direct_test_selection_never_request_all_browsers(self):
         self.write("docs/note.md")
@@ -427,10 +426,10 @@ test("first", () => read()); test("second", () => other());"""
         self.save()
         self.git("tag", "v1.0.1")
         self.write("src/react/features/feedback/FeedbackView.tsx", "new")
-        with self.assertRaisesRegex(RuntimeError, "兼容测试缺失"):
-            impact.release_plan(self.repo)
+        self.assertIn("兼容测试缺失", str(impact.release_plan(self.repo)["uncovered"]))
 
     def test_dry_run_has_no_side_effects_and_firefox_requires_opt_in(self):
+        self.write("tests/e2e/local.spec.ts")
         for options, expected in (
             ([], ["chromium", "webkit"]),
             (["--with-firefox"], ["chromium", "firefox", "webkit"]),
@@ -459,6 +458,9 @@ test("first", () => read()); test("second", () => other());"""
         self.assertNotIn("tests/e2e/desktop-navigation.spec.ts", impact.expand_tests(files, {"navigation"})["browser"])
         self.assertNotIn("tests/e2e/quantity-purchase.spec.ts", impact.expand_tests(files, {"husbandry"})["browser"])
         for path, key in (
+            ("server_app/web/read_quantity_actions.py", "tests/test_husbandry_monthly_cages.py"),
+            ("server_app/web/read_quantity_actions.py", "tests/e2e/husbandry.spec.ts"),
+            ("server_app/domains/quantity/service.py", "tests/test_xlsx_literal_text.py"),
             ("server_app/domains/state/intake_commands.py", "tests/e2e/quantity-purchase.spec.ts"),
             ("server_app/pdf/animal_inspection.py", "tests/test_animal_inspection_performance.py"),
             ("server_app/domains/administration/audit.py", "tests/test_audit_storage.py"),
@@ -537,9 +539,9 @@ test("first", () => read()); test("second", () => other());"""
         base = self.git("rev-parse", "HEAD")
         self.write(shared, initial)
         plan = impact.release_plan(self.repo, base)
-        self.assertEqual(plan["scope"], "full")
+        self.assertEqual(plan["scope"], "blocked")
         self.assertIn("server_app/unmapped.py", str(plan["reasons"]))
-        self.assertEqual(plan["image"]["scenarios"], ["core", "monthly", "receipts", "reports", "upload"])
+        self.assertEqual(plan["image"]["scenarios"], [])
 
     def test_shared_typescript_reexports_and_lazy_callers_are_resolved(self):
         self.write("tsconfig.json", "{}")
@@ -577,3 +579,34 @@ test("first", () => read()); test("second", () => other());"""
         plan = impact.release_plan(self.repo, "HEAD")
         self.assertEqual(plan["areas"], ["feedback", "husbandry"])
         self.assertEqual(plan["image"]["scenarios"], ["core", "monthly"])
+
+    def test_changed_unittest_and_vitest_bodies_select_single_registration(self):
+        unit = "src/demo.test.ts"
+        api = "tests/test_demo.py"
+        old = "class A(unittest.TestCase):\n def test_one(self): pass\n def test_two(self): pass"
+        js = 'import { it } from "vitest";\nit("one", () => a());\nit("two", () => b());'
+        self.write(unit, js)
+        self.write(api, old)
+        self.write("tests/test_fixture_consumer.py", "from tests import test_demo")
+        self.save()
+        self.write(api, old.replace("pass", "self.assertTrue(True)", 1))
+        self.write(unit, js.replace("b()", "c()"))
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["backend_cases"][api], ["tests.test_demo.A.test_one"])
+        self.assertEqual(plan["frontend_cases"][unit][0]["line"], 3)
+        self.assertIn("tests/test_fixture_consumer.py", plan["backend"])
+        self.assertEqual(verify.unit_targets(plan, "frontend"), [unit + ":3"])
+        self.write(unit, js + "\nbeforeEach(setup);")
+        self.assertNotIn(unit, impact.release_plan(self.repo, "HEAD")["frontend_cases"])
+
+    def test_unmapped_module_recovers_via_dynamic_import(self):
+        self.write(
+            "server_app/domains/feedback/service.py",
+            'import importlib\ndemo=importlib.import_module("server_app.helpers")',
+        )
+        self.write("server_app/helpers.py", "def example(): return 1")
+        self.save()
+        self.write("server_app/helpers.py", "def example(): return 2")
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["areas"], ["feedback"])
+        self.assertIn("tests/test_feedback_api.py", plan["backend"])

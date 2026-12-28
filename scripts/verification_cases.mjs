@@ -192,11 +192,12 @@ function annotate(item, parent, names, bindings, checker) {
 // Comparing complete headers also catches edits to defaults, titles and loop parameters.
 function regions(source, labels) {
   if (source.parseDiagnostics.length) return;
-  const tests = new Set(["test"]);
+  const unit = /\.test\.tsx?$/.test(source.fileName);
+  const tests = new Set(unit ? ["test", "it"] : ["test"]);
   const result = [];
   for (const statement of source.statements) {
     for (const item of statement.importClause?.namedBindings?.elements ?? []) {
-      if (item.propertyName?.text === "test") tests.add(item.name.text);
+      if (tests.has(item.propertyName?.text)) tests.add(item.name.text);
     }
   }
   function collect(statement, parent) {
@@ -204,7 +205,9 @@ function regions(source, labels) {
       ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression) && statement.expression;
     const callee = call && call.expression;
     const method =
-      callee && ts.isPropertyAccessExpression(callee) && tests.has(callee.expression.getText()) && callee.name.text;
+      unit && callee && ts.isIdentifier(callee)
+        ? callee.text
+        : callee && ts.isPropertyAccessExpression(callee) && tests.has(callee.expression.getText()) && callee.name.text;
     const item = { parent, refs: new Set() };
     let body;
     if (callee && ts.isIdentifier(callee) && tests.has(callee.text) && call.arguments.length >= 2) {
@@ -306,6 +309,20 @@ function select(file, { symbols = [], labels = [], before }) {
   } while (names.size !== size);
   const selected = items.filter((item) => item.hit && item.site);
   if (!selected.length) return;
+  if (/\.test\.tsx?$/.test(file)) {
+    // Vitest filters by line only. Require unique static registrations.
+    const all = items.filter((item) => item.site);
+    if (
+      new Set(all.map((item) => item.site.line)).size !== all.length ||
+      all.some(
+        (item) =>
+          !ts.isStringLiteralLike(item.registration.arguments[0]) ||
+          ts.findAncestor(item.registration, ts.isForOfStatement),
+      )
+    )
+      return;
+    return selected.map((item) => item.site);
+  }
   if (bindings.size) {
     const checker = localChecker(source);
     for (const item of selected) annotate(item, items[item.parent], names, bindings, checker);

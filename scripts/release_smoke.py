@@ -19,20 +19,21 @@ from runtime_image import runner_signals
 from verification_cache import command_proof
 from verification_host import host_task_lock
 from verification_impact import release_plan
+from verification_release import validate_record
 
 PROBE = Path(__file__).with_name("release_smoke_probe.py")
 MARKER = "CAGELEDGER_RELEASE_SMOKE "
 MIB = 1024**2
 
 
-def validate_selection(plan, source, verification, fingerprint):
+def validate_selection(plan, source, verification, fingerprint, *, repo=ROOT):
     """Committing already verified files changes HEAD, not the plan's baseline or file contents."""
     require(plan["head"] == source["revision"], "镜像验收提交已变化")
+    require(plan.get("scope") != "blocked", "镜像验收范围未确定，请先修复选测计划")
     if verification is None:
         return
-    record = json.loads(verification.read_text())
-    require(record.get("status") == "completed" and record.get("source") == fingerprint, "源码与验收记录不符")
-    require(record.get("plan") == {**plan, "head": record.get("plan", {}).get("head")}, "选测计划已变化")
+    require(plan.get("scope") in {"affected", "docs", "full"}, "空白或无效计划不能作为发布验收凭据")
+    validate_record(repo, plan, verification, fingerprint)
 
 
 def dockerfile(source, scenarios):
@@ -170,7 +171,9 @@ def verify_image(repo, base=None, *, full=False, verification=None, output=None)
         source = source_identity(repo, check_remote=False)
         version = source["app_version"]
         plan = release_plan(repo, base, force_full=full)
-        validate_selection(plan, source, verification, source_fingerprint(repo))
+        fingerprint = source_fingerprint(repo)
+        validate_selection(plan, source, verification, fingerprint, repo=repo)
+        receipt = digest(verification) if verification is not None else None
         scenarios = plan["image"]["scenarios"]
         job = repo.parent / (repo.name + "-arm64-smoke-state") / (version + "-" + uuid4().hex[:12])
         job.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -193,6 +196,12 @@ def verify_image(repo, base=None, *, full=False, verification=None, output=None)
         require(guard.check(), guard.reason)
         require(archive.unchanged() and source_identity(repo, check_remote=False) == source, "镜像或源码已变化")
         require(plan == release_plan(repo, base, force_full=full), "镜像验收期间选测范围已变化")
+        if verification is not None:
+            require(source_fingerprint(repo) == fingerprint, "镜像验收期间源码已变化")
+            validate_selection(plan, source, verification, fingerprint, repo=repo)
+            require(digest(verification) == receipt, "镜像验收期间源码验收记录已变化")
+            result["verification_sha256"] = receipt
+            result["verification_path"] = str(Path(verification).resolve())
         result.update(
             source=source,
             manifest=layout["manifest"],
@@ -206,7 +215,7 @@ def verify_image(repo, base=None, *, full=False, verification=None, output=None)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--base", help="与 verify:cloud 相同的祖先提交或标签")
     parser.add_argument("--full", action="store_true", help="执行全部镜像场景")
     parser.add_argument("--verification", type=Path, help="核对 verify:cloud 的 results.json")

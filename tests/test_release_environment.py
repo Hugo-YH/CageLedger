@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import release_browsers as browsers
@@ -16,6 +16,7 @@ import release_cli as cli
 import release_credentials as credentials
 import release_pipeline as pipeline
 import release_runtime as runtime
+import verification_release as verification
 
 
 class ReleaseEnvironmentTests(unittest.TestCase):
@@ -120,8 +121,6 @@ class ReleaseEnvironmentTests(unittest.TestCase):
             pipeline.verify_compatibility_catalog(self.root, report)
 
     def test_completion_keeps_locks_and_credentials_until_converter_detached(self):
-        from unittest.mock import Mock
-
         flags = set()
 
         @contextlib.contextmanager
@@ -162,6 +161,7 @@ class ReleaseEnvironmentTests(unittest.TestCase):
             patch.object(cli, "managed_pdf_browser", return_value=contextlib.nullcontext()),
             patch.object(cli, "check_browser_slots"),
             patch.object(cli, "Completion", return_value=final),
+            patch.object(cli, "verify_mac") as verify,
             patch("release_host_guard.HostGuard"),
             patch("release_verify_offline.archive_check", return_value={}),
             patch.object(cli, "atomic_json"),
@@ -169,7 +169,85 @@ class ReleaseEnvironmentTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             cli.main(Mock(return_value=instance))
+        verify.assert_called_once_with(instance, full=False)
+        self.assertNotIn("check:steps", str(instance.stage.call_args_list))
         final.finish.assert_called_once()
+
+    def mac_pipeline(self):
+        instance = Mock(repo=self.root.resolve() / "repo", environment={})
+        instance.journal = runtime.Journal(self.root.resolve() / "release", {"version": "1.2.3"})
+        instance.fingerprint.return_value = "same"
+        instance.runner.stopping.is_set.return_value = False
+        instance.runner.guard.check.return_value = True
+        return instance
+
+    def test_mac_uses_existing_guard_and_journals_the_original_build_once(self):
+        instance = self.mac_pipeline()
+        plan = {"scope": "affected", "base": "v1.2.2", "base_commit": "base"}
+        quality = ["npm", "run", "check:quality"]
+
+        def execute(runner, root, attempt, cache, jobs, env, environment_for, summary, no_reuse):
+            self.assertIs(runner, instance.runner)
+            self.assertEqual(jobs, [quality])
+            self.assertFalse(no_reuse)
+            log = attempt / "step-1/command.log"
+            runtime.atomic_json(log.with_name("command-cleanup.json"), {"complete": True, "remaining": []})
+            log.write_text("ok")
+            summary["steps"].append({"evidence": str(log), "status": "passed", "command": quality})
+
+        with (
+            patch.object(verification, "release_plan", return_value=plan),
+            patch.object(
+                verification.verify_local, "planned_commands", return_value=[quality, ["npm", "run", "build:shared"]]
+            ),
+            patch.object(verification.jobs, "prepared", return_value=[quality]) as prepared,
+            patch.object(verification.jobs, "execute", side_effect=execute),
+            patch.object(verification, "_mac_browsers") as selected,
+            patch.object(verification.verify_local, "host_task_lock") as nested,
+        ):
+            verification.verify_mac(instance)
+        nested.assert_not_called()
+        self.assertIs(prepared.call_args.args[2], instance.runner.guard)
+        self.assertEqual(prepared.call_args.args[1], [quality])
+        self.assertEqual(instance.journal.data["stages"]["check"]["status"], "passed")
+        instance.stage.assert_called_once_with(
+            "build", ["npm", "run", "build"], [instance.repo / "web-dist", instance.repo / ".vitepress/dist"]
+        )
+        selected.assert_called_once_with(instance, plan, "same")
+        instance.browsers.assert_not_called()
+
+    def test_mac_resumes_the_predecessor_and_never_defaults_to_a_full_run(self):
+        instance = self.mac_pipeline()
+        plan = {"base": "v1.2.2", "base_commit": "base"}
+        instance.journal.data.update(verification_plan=plan, commit_intent={"parent": "base"})
+        with (
+            patch.object(verification, "release_plan") as select,
+            patch.object(verification, "_mac_checks") as checks,
+            patch.object(verification, "_mac_browsers") as selected,
+        ):
+            for scope in ("clean", "blocked", "full"):
+                select.return_value = {**plan, "scope": scope}
+                with self.assertRaises(RuntimeError):
+                    verification.verify_mac(instance)
+            checks.assert_not_called()
+            instance.browsers.assert_not_called()
+            verification.verify_mac(instance, full=True)
+        select.assert_called_with(instance.repo, "v1.2.2", force_full=True)
+        selected.assert_not_called()
+        instance.browsers.assert_called_once()
+
+    def test_mac_release_without_affected_browser_files_still_requires_startup_on_both_engines(self):
+        instance = self.mac_pipeline()
+        with (
+            patch.object(verification, "run_batches", side_effect=RuntimeError("stopped")) as run,
+            self.assertRaisesRegex(RuntimeError, "stopped"),
+        ):
+            verification._mac_browsers(instance, {"scope": "docs"}, "same")
+        self.assertEqual(run.call_args.args[4], ("chromium", "webkit"))
+        self.assertEqual(run.call_args.kwargs["targets"], [verification.SMOKE])
+        self.assertEqual(run.call_args.kwargs["compat_targets"], [verification.SMOKE])
+        self.assertEqual(run.call_args.kwargs["case_targets"][verification.SMOKE], [{"tag": "compat-startup-motion"}])
+        self.assertNotIn("browser_input", instance.journal.data)
 
 
 if __name__ == "__main__":

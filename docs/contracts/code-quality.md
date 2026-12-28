@@ -75,7 +75,7 @@
 
 按任务选择受管入口，避免重复执行已包含的阶段。
 
-- 单独检查静态质量用 `npm run verify:quality`。
-- 需要静态质量和全部 Vitest、Python 回归时用 `npm run check`。
-- 还需共享构建和完整浏览器回归时用 `npm run verify:full`，其中已包含 `check` 的范围。
+- 单独检查改动涉及的静态质量用 `npm run verify:quality`。
+- `npm run check` 运行受影响的静态检查和 Vitest、Python 测试。包含相应浏览器验证时用 `npm run verify:daily`。
+- 只有用户明确要求全量回归时才用 `npm run verify:full -- --full`，其中已包含完整检查、共享构建及浏览器回归。
 - [云端发布](testing-strategy.md#云端发布按改动验收)先用 `npm run verify:plan` 预览，再用 `npm run verify:cloud` 执行。计划已包含所需质量检查，无需先跑上述命令。

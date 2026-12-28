@@ -1,13 +1,15 @@
 """Plan cloud release verification against the last reachable stable tag, without running tests."""
 
-import json
 import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from release_runtime import require
-from verification_dependencies import Consumers, shared_kind
+from verification_baseline import baseline as baseline
+from verification_baseline import changes, package_change
+from verification_baseline import git as git
+from verification_dependencies import Consumers, api_links, dependent_tests, shared_kind
 from verification_image import image_plan
 from verification_selection import (
     CAPTURES,
@@ -21,8 +23,8 @@ from verification_selection import (
     display_edits,
     label_tests,
 )
+from verification_units import unit_cases
 
-STABLE = re.compile(r"v\d+\.\d+\.\d+")
 VERSION_FILES = {"src/react/version.ts", "src/react/releaseNotesDocs.ts", "src/react/releaseNotesVersions.ts"}
 SMOKE = "tests/e2e/visual-system.spec.ts"
 
@@ -40,8 +42,31 @@ class Area:
 # Keep cross-language and lazy-loaded dependencies explicit. A single prefix may
 # select multiple suites, e.g. intake includes split delivery, recognition and printing.
 AREAS = {
+    "loading-ui": Area(
+        "components/PageSkeleton",
+        "",
+        "loading-feedback desktop-loading-feedback other-lists-loading list-detail-loading list-read-loading mobile-resilience visual-system visual-contract zz-ant-system-audit",
+        "loading-feedback",
+    ),
+    "filter-ui": Area(
+        "components/FilterableTableHeader components/dateFilter components/DateFilter components/MobileColumnFilter",
+        "",
+        "date-column-filters filter-motion desktop-filter-feedback accessibility zz-ant-system-audit",
+        "filter-motion",
+    ),
     "version": Area("api/releaseAnnouncement features/shell/releaseAnnouncement", "", "release-announcement"),
     "verification": Area("", "verification_ linux_test_guard release_environment release_pipeline", ""),
+    "build-cache": Area("", "frontend_build", ""),
+    "official-gate": Area("", "cloud_release release_smoke verification_artifact", ""),
+    "quality-tools": Area("", "verification_workflow", ""),
+    "storage": Area(
+        "", "database_ restore_ storage_ audit_ legacy_ catalog_schema data_quality_upgrade cage_transactions", ""
+    ),
+    "verification-runtime": Area(
+        "",
+        "verification_ linux_test_guard release_environment release_pipeline release_host_guard runtime_tool_cache release_smoke",
+        "",
+    ),
     "catalog": Area("", "verification_browsers", "visual-system"),
     "image-check": Area("", "release_smoke cloud_registry docker_local", ""),
     "api-contract": Area("", "api_contracts api_inventory", ""),
@@ -49,9 +74,7 @@ AREAS = {
     "navigation": Area(
         "features/shell/ReactWorkspace state/workspace", "", "desktop-compat login-navigation", "desktop-compat"
     ),
-    "feature-labels": Area(
-        "features/settings/SystemFeaturesView api/systemFeatures", "system_features", "system-features"
-    ),
+    "feature-labels": Area("features/settings/SystemFeaturesView", "system_features", "system-features"),
     "feedback-labels": Area("", "", "feedback-diagnostics"),
     "billing-title": Area("features/billing/billingViews", "", "billing-toolbar"),
     "quantity-calendar": Area(
@@ -141,7 +164,7 @@ AREAS = {
     ),
     "billing": Area(
         "features/billing api/billing api/quantity api/settlements api/useSettlement domain/quantity domain/settlement print/settlement print/quantity",
-        "billing_ candidate_ custom_billing frozen_batch money_fields monthly_billing quantity_ settlement_ workflow_ obligation_ business_rules",
+        "billing_ candidate_ custom_billing xlsx_literal_text frozen_batch money_fields monthly_billing quantity_ settlement_ workflow_ obligation_ business_rules",
         "billing- quantity settlement- mobile-quantity workflow-actions",
         "quantity settlement-desktop-ux async-feedback",
     ),
@@ -153,7 +176,7 @@ AREAS = {
     ),
     "technical": Area(
         "features/technical-services api/technicalServices domain/technical print/technical",
-        "technical_ billing_ money_fields",
+        "technical_ billing_ money_fields xlsx_literal_text",
         "technical-services settlement-",
         "settlement-desktop-ux",
     ),
@@ -204,48 +227,42 @@ DOMAIN_PATH = re.compile(
 )
 
 
-def git(repo, *args):
-    return subprocess.check_output(["git", *args], cwd=repo, text=True)
-
-
-def baseline(repo, requested):
-    if requested:
-        value = git(repo, "rev-parse", "--verify", "--end-of-options", requested + "^{commit}").strip()
-        require(git(repo, "merge-base", value, "HEAD").strip() == value, "基线必须是当前版本的祖先提交")
-        return requested, value
-    if git(repo, "rev-parse", "--is-shallow-repository").strip() == "true":
-        return None, None
-    tags = git(repo, "tag", "--merged", "HEAD", "--sort=-version:refname", "--list", "v*").splitlines()
-    tag = next((tag for tag in tags if STABLE.fullmatch(tag)), None)
-    return (tag, git(repo, "rev-parse", tag + "^{commit}").strip()) if tag else (None, None)
-
-
-def package_change(repo, base, path):
-    """Ignore only version fields, never a concurrent dependency or build change."""
-    try:
-        old = json.loads(git(repo, "show", f"{base}:{path}"))
-        new = json.loads((repo / path).read_text())
-        for data in (old, new):
-            data.pop("version", None)
-            if path == "package-lock.json":
-                data["packages"][""].pop("version", None)
-            else:
-                data.pop("build", None)
-        if old == new:
-            return "version"
-        if path == "package.json":
-            for data in (old, new):
-                for key in list(data["scripts"]):
-                    if key.startswith(("verify:", "test:")):
-                        del data["scripts"][key]
-            if old == new:
-                return "verification"
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
-        pass
-    return None
-
-
 def areas_for(path):
+    if path == "server_app/web/read_quantity_actions.py":
+        return {"api-contract", "billing", "workflows", "print", "security", "husbandry"}
+    if path == "scripts/frontend_build.py":
+        return {"build-cache", "verification-runtime"}
+    if path == "src/react/components/PageSkeleton.tsx":
+        return {"loading-ui"}
+    if path == "src/react/components/FilterableTableHeader.tsx":
+        return {"filter-ui"}
+    if path in {"scripts/cloud_release.py", "scripts/verification_artifact.py"}:
+        return {"official-gate"}
+    if path in {
+        "scripts/run_python_tests.py",
+        "scripts/release_cli.py",
+        "scripts/release_runtime.py",
+        "scripts/verification_release.py",
+        "scripts/release_smoke.py",
+        "scripts/validation_inputs.py",
+    }:
+        return {"verification-runtime"}
+    if path in {
+        ".prettierignore",
+        ".prettierrc.json",
+        ".markdownlint-cli2.jsonc",
+        "eslint.config.js",
+        "stylelint.config.mjs",
+        "pyproject.toml",
+        "tsconfig.json",
+        "scripts/check_architecture.mjs",
+    }:
+        return {"quality-tools"}
+    if path.startswith(("server_app/db.", "server_app/persistence/", "server_app/legacy.")):
+        return {"storage", "security", "billing", "workflows", "intake", "husbandry", "print", "api-contract"}
+    if path.startswith(("server_app/web/handler", "server_app/web/origin.", "server_app/web/login_throttle.")):
+        return {"security", "api-contract", "billing", "workflows"}
+
     if path in {"docs/contracts/api-inventory.json", "scripts/api_inventory.py"}:
         return {"api-contract"}
     if path in {
@@ -294,17 +311,6 @@ def areas_for(path):
         "src/styles/features/"
     ):
         return {"ui"}
-    if path.startswith(
-        (
-            "server_app/db.",
-            "server_app/persistence/",
-            "server_app/legacy.",
-            "server_app/web/handler",
-            "server_app/web/origin.",
-            "server_app/web/login_throttle.",
-        )
-    ):
-        return set()
     if path == "server_app/pdf/animal_inspection.py":
         return {"inspection", "print"}
     if path == "server_app/pdf/technical_services.py":
@@ -404,33 +410,43 @@ def test_layer(path):
 
 
 def release_plan(repo: Path, requested=None, *, force_full=False):
-    plan, resolved = select_tests(repo, requested, force_full=force_full)
+    try:
+        plan, resolved = select_tests(repo, requested, force_full=force_full)
+    except (
+        RuntimeError,
+        OSError,
+        SyntaxError,
+        ValueError,
+        KeyError,
+        TypeError,
+        ImportError,
+        StopIteration,
+        subprocess.SubprocessError,
+    ) as error:
+        plan, _, _ = changes(repo, requested, force_full)
+        plan.update(scope="blocked", reasons=[f"选测映射或依赖不完整：{error}，涉及 {plan['changed']}"])
+        resolved = {}
+    if plan["scope"] == "blocked":
+        return {**plan, "uncovered": plan["reasons"], "image": {"scenarios": [], "reasons": {}}}
     return {**plan, "image": image_plan(plan, resolved)}
 
 
 def select_tests(repo, requested, *, force_full):
-    name, base = baseline(repo, requested)
-    head = git(repo, "rev-parse", "HEAD").strip()
-    # --no-renames makes both sides of moves participate in selection.
-    paths = set(git(repo, "diff", "--no-renames", "--name-only", "-z", base or "HEAD", "--").split("\0"))
-    paths.update(git(repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0"))
-    paths.discard("")
-    plan = {"base": name, "base_commit": base, "head": head, "changed": sorted(paths)}
-    reasons = []
-    if not base:
-        reasons.append("没有可信的正式标签或检出过浅")
-    if force_full:
-        reasons.append("显式要求全量检查")
+    plan, paths, reasons = changes(repo, requested, force_full)
+    base = plan["base_commit"]
     areas = set()
     direct = {"frontend": set(), "backend": set(), "browser": set()}
     mapping = {}
     dependencies = {}
     resolved = {}
-    if reasons:
+    if force_full and plan["head"]:
         return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
+    if reasons:
+        return dict(plan, scope="blocked", reasons=reasons, dependencies=dependencies), resolved
     files = set(git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0"))
     files = {path for path in files if path and (repo / path).is_file()}
     consumers = Consumers(repo, base, files)
+    links = api_links(repo, paths)
     try:
         labels = display_edits(repo, base, paths & files)
         for path in (paths & files).union(label_tests(repo, files, labels)):
@@ -440,7 +456,7 @@ def select_tests(repo, requested, *, force_full):
         dependencies.update(traces)
     except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as error:
         reasons.append(f"无法确认文案或浏览器测试的影响范围：{type(error).__name__}")
-        return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
+        return dict(plan, scope="blocked", reasons=reasons, dependencies=dependencies), resolved
     for path in sorted(paths):
         if path.endswith(".md"):
             continue
@@ -465,17 +481,26 @@ def select_tests(repo, requested, *, force_full):
             affected = {area} if area else set()
         else:
             affected = areas_for(path)
+        if path in links:
+            affected.add("api-contract")
+            for endpoint in links[path]:
+                affected.update(areas_for(endpoint))
         kind = shared_kind(path)
-        if not affected and kind:
+        if kind and (not affected or affected == {"api-contract"} or path.startswith("src/react/components/")):
             try:
                 trace = consumers.resolve(path, kind, areas_for)
             except (OSError, SyntaxError, ValueError, ImportError, subprocess.CalledProcessError):
                 reasons.append(f"无法解析共享依赖：{path}")
                 continue
             dependencies[path] = trace
+            display_component = bool(affected & {"loading-ui", "filter-ui"}) and consumers.same_imports(path)
+            if display_component:
+                direct["frontend"].update(consumers.unit_consumers(path))
             for caller in trace["consumers"]:
                 if layer := test_layer(caller):
                     direct[layer].add(caller)
+                    continue
+                if display_component:
                     continue
                 related = areas_for(caller)
                 if not related:
@@ -485,15 +510,18 @@ def select_tests(repo, requested, *, force_full):
                     resolved[caller] = sorted(related)
         elif affected and path not in labels:
             resolved[path] = sorted(affected)
-        if not affected:
-            reasons.append(f"未找到可验证的业务范围：{path}")
+        if (not affected or (path in links and affected == {"api-contract"})) and not (
+            path in dependencies and dependencies[path]["consumers"]
+        ):
+            reasons.append(f"未找到可验证的业务范围：{path}，请补充映射或调用方")
+
         else:
             areas.update(affected)
             mapping[path] = sorted(affected)
     if reasons:
-        return dict(plan, scope="full", reasons=reasons, dependencies=dependencies), resolved
+        return dict(plan, scope="blocked", reasons=reasons, dependencies=dependencies), resolved
     if not paths:
-        areas.add("version")
+        return dict(plan, scope="clean", reasons=["与基线没有差异，不生成测试通过凭据"]), resolved
     if not areas and not any(direct.values()) and not opt_in:
         return dict(plan, scope="docs", reasons=["仅 Markdown 文档"]), resolved
     # A logic change in another file of the same domain still selects its full backend coverage.
@@ -504,6 +532,11 @@ def select_tests(repo, requested, *, force_full):
         for area in names
     }
     tests = expand_tests(files, areas, backend_areas=backend_areas)
+    if "navigation" in areas and all(path in labels for path in mapping if "navigation" in mapping[path]):
+        # Only labels changed. The workspace persistence/state reducers have no label inputs.
+        tests["frontend"] -= {p for p in tests["frontend"] if p.startswith("src/react/state/workspace")}
+    tests["backend"].update(dependent_tests(repo, files, direct["backend"]))
+    frontend_cases, backend_cases = unit_cases(repo, base, paths, direct, tests, labels, dependencies)
     case_targets = {}
     menu_checks = {}
     if direct["browser"]:
@@ -530,11 +563,15 @@ def select_tests(repo, requested, *, force_full):
     return dict(
         plan,
         scope="affected",
+        reasons=["按变更路径、依赖和业务映射选测" if areas else "直接修改测试或其依赖"],
         areas=sorted(areas),
         mapping=mapping,
+        api_links=links,
         changed_tests=sorted(path for path in paths if test_layer(path) and path not in opt_in),
         display_only=sorted(labels),
         browser_cases=case_targets,
+        frontend_cases=frontend_cases,
+        backend_cases=backend_cases,
         menu_checks=menu_checks,
         opt_in=opt_in,
         dependencies=dependencies,

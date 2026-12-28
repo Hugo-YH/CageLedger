@@ -494,7 +494,11 @@ class Runner:
                     if time.monotonic() - last_progress >= 30:
                         progress(output, started)
                         last_progress = time.monotonic()
-                    time.sleep(1)
+                    # Wake immediately for short checks, retaining the same heartbeat and ownership probes.
+                    try:
+                        process.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        pass
                 require(process.returncode == 0, f"Command failed; see {output}")
             finally:
                 cleaned = False

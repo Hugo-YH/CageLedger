@@ -11,7 +11,7 @@ from server_app.domains.billing.settlement_export import build_settlement_workbo
 from server_app.domains.quantity.application import save_quantity_sheet
 from server_app.domains.technical_services import xlsx as technical_xlsx
 from server_app.legacy import initialize_schema
-from tests.test_custom_billing import AllQuantityCustomBillingTests
+from tests import test_custom_billing
 from tests.test_settlement_xlsx import sample_entry
 
 MARKER = '=HYPERLINK("sample")'
@@ -64,7 +64,7 @@ def technical_statement(value):
 
 class XlsxLiteralTextTests(unittest.TestCase):
     def test_saved_quantity_fields_and_custom_notes_remain_literal(self):
-        sheet, room = AllQuantityCustomBillingTests().fixture(False)
+        sheet, room = test_custom_billing.AllQuantityCustomBillingTests().fixture(False)
         sheet.update(pi=MARKER, owner=MARKER, funding=MARKER)
         sheet["customBillingSegments"][0]["note"] = MARKER
         conn = sqlite3.connect(":memory:")

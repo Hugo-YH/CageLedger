@@ -60,6 +60,19 @@ def changed_symbols(old, new):
 def imports(path, source):
     package = path.rpartition("/")[0].replace("/", ".")
     for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name | ast.Attribute)
+            and (getattr(node.func, "id", None) or getattr(node.func, "attr", None))
+            in (
+                "__import__",
+                "import_module",
+            )
+        ):
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                yield resolve_name(node.args[0].value, package), "*"
+            elif path.startswith("server_app/"):
+                raise ValueError(f"不可解析的动态导入 {path}:{node.lineno}")
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield alias.name, "*"
@@ -78,25 +91,73 @@ def backend_edges(repo, files):
         if not path.startswith(("server_app/", "tests/")) or not path.endswith(".py"):
             continue
         source = (repo / path).read_text()
-        if "shared" not in source and not path.startswith("server_app/shared/"):
-            continue
         for module, name in imports(path, source):
-            if module == "server_app.shared":
-                edges["server_app/shared/__init__.py"][path].add(name)
-            elif module.startswith("server_app.shared."):
-                edges[module.replace(".", "/") + ".py"][path].add(name)
+            if module.startswith(("server_app.", "tests.")):
+                target = module.replace(".", "/")
+                for suffix in (".py", "/__init__.py"):
+                    edges[target + suffix][path].add(name)
     return edges
+
+
+def test_imports(path, source):
+    return {
+        name.replace(".", "/") + ".py"
+        for name, _ in imports(path, source)
+        if name.startswith("tests.test_") and name.count(".") == 1
+    }
+
+
+def dependent_tests(repo, files, changed):
+    """Some Python suites import fixtures directly from other test modules."""
+    if not changed:
+        return set()
+    reverse = defaultdict(set)
+    for path in files:
+        if path.startswith("tests/test_") and path.endswith(".py"):
+            source = (repo / path).read_text()
+            if "tests" in source or "from ." in source:
+                for dependency in test_imports(path, source):
+                    reverse[dependency].add(path)
+    found = set()
+    pending = list(changed)
+    while pending:
+        for consumer in reverse[pending.pop()] - found:
+            pending.append(consumer)
+            found.add(consumer)
+    return found
 
 
 def frontend_edges(repo):
     script = Path(__file__).with_name("verification_imports.mjs")
-    return json.loads(subprocess.check_output(["node", str(script)], cwd=repo, text=True))
+    return json.loads(
+        subprocess.check_output(["node", str(script)], cwd=repo, text=True, stderr=subprocess.PIPE, timeout=45)
+    )
+
+
+def api_links(repo, paths):
+    """Map API adapters to reviewed endpoint owners and clients, without starting the server."""
+    if not any(p.startswith(("server_app/web/", "src/react/api/")) for p in paths):
+        return {}
+    catalog = repo / "docs/contracts/api-inventory.json"
+    if not catalog.is_file() or not (repo / "server_app/web/router_registry.py").is_file():
+        return {}
+    from api_inventory import expanded
+
+    links = defaultdict(set)
+    for endpoint in expanded(json.loads(catalog.read_text()), repo):
+        owner = endpoint["boundary"].partition(":")[0]
+        for client in endpoint["clients"]:
+            if owner in paths:
+                links[owner].add(client)
+            if client in paths:
+                links[client].add(owner)
+    return {key: sorted(value) for key, value in links.items()}
 
 
 def shared_kind(path):
-    if path.startswith("server_app/shared/") and path.endswith(".py"):
+    if path.startswith("server_app/") and path.endswith(".py"):
         return "backend"
-    if path.startswith(("src/react/hooks/", "src/react/utils/", "src/react/state/", "src/domain/", "src/contracts/")):
+    if path.startswith("src/"):
         if path.endswith((".ts", ".tsx")):
             return "frontend"
     return None
@@ -108,6 +169,31 @@ class Consumers:
         self.base = base
         self.files = files
         self.graphs = {}
+
+    def same_imports(self, path):
+        from verification_selection import previous
+
+        before = previous(self.repo, self.base, path)
+        if not before or path not in self.files:
+            return False
+        after = (self.repo / path).read_text()
+
+        def imports_in(text):
+            return [line for line in text.splitlines() if "import" in line or " from " in line]
+
+        return imports_in(before) == imports_in(after) and not any(
+            token in after for token in ("fetch(", "/api/", "XMLHttpRequest", "WebSocket", "localStorage", "import(")
+        )
+
+    def unit_consumers(self, path):
+        pending = [path]
+        seen = set()
+        while pending:
+            module = pending.pop()
+            if module not in seen:
+                seen.add(module)
+                pending.extend(self.graphs["frontend"].get(module, {}))
+        return {p for p in seen if p.endswith((".test.ts", ".test.tsx"))}
 
     def resolve(self, path, kind, areas_for):
         if kind not in self.graphs:

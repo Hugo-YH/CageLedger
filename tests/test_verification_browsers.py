@@ -56,6 +56,18 @@ class BrowserPlanTests(unittest.TestCase):
             "probe": ("scanner-focus.spec.ts", []),
         }
 
+    def test_duration_packing_balances_file_totals_without_splitting_a_spec(self):
+        catalog = {key: (f"{key}.spec.ts", []) for key in "abcd"}
+        catalog["a2"] = ("a.spec.ts", [])
+        timings = {"a": 60, "a2": 30, "b": 70, "c": 30, "d": 10}
+        groups = list(reports.groups("chromium", catalog, True, seconds=timings, lanes=2))
+        self.assertEqual([group.ids for group in groups], [("a", "a2", "d"), ("b", "c")])
+        self.assertEqual([sum(timings[key] for key in group.ids) for group in groups], [100, 100])
+        limited = list(reports.groups("chromium", catalog, True, seconds=timings, lanes=2, limit=2))
+        self.assertTrue(all(len(group.ids) <= 2 for group in limited))
+        self.assertCountEqual([key for group in limited for key in group.ids], catalog)
+        self.assertEqual(len(list(reports.groups("chromium", catalog, False, seconds=timings, lanes=6))), 1)
+
     def test_partitions_never_split_a_file_or_replace_a_dev_only_probe(self):
         groups = list(reports.groups("chromium", self.catalog, True, limit=2))
         self.assertEqual(
@@ -159,6 +171,8 @@ class BrowserPlanTests(unittest.TestCase):
             selected, positions, _ = reports.filter_catalog(engine, current, catalog, filters)
             self.assertEqual(selected, catalog)
             self.assertIn((1, 3), positions["first.spec.ts"])
+        with self.assertRaisesRegex(RuntimeError, "未发现"):
+            reports.filter_catalog("webkit", current, catalog, filters, strict_sites=True)
         filters[targets[0]].append({"line": 99, "column": 1})
         with self.assertRaisesRegex(RuntimeError, "未发现"):
             reports.filter_catalog("chromium", raw, self.catalog, filters)
@@ -268,6 +282,52 @@ class BrowserReuseTests(unittest.TestCase):
         self.fingerprint = "source-a"
         self.contents = {file: "original" for file, _ in self.catalog.values()}
 
+    def test_packing_snapshot_preserves_group_identity_and_orders_longest_first(self):
+        catalog = {"chromium": {key: (f"{key}.spec.ts", []) for key in "abcd"}}
+        history = {f"chromium/{key}": value for key, value in zip("abcd", [100, 90, 60, 10], strict=True)}
+
+        def plan(fingerprint):
+            return browsers.plan_groups(self.runner, self.cache, self.state, catalog, True, fingerprint)
+
+        with (
+            patch.object(browsers, "worker_budget", return_value={"workers": 2}) as budget,
+            patch.object(browsers, "browser_history", return_value=history) as hints,
+        ):
+            planned, seconds = plan("v1")
+            self.assertEqual([seconds[group] for group in planned], [150, 110])
+            self.assertEqual([group.ids for group in planned], [("b", "c"), ("a", "d")])
+            budget.return_value = {"workers": 1}
+            self.assertEqual(plan("v1"), (planned, seconds))
+            hints.assert_called_once()
+            self.assertEqual(len(plan("v2")[0]), 1)
+
+    def test_only_verified_local_passing_results_are_used_for_timing(self):
+        self.run_groups("historical")
+        path = self.state / "historical/browser-results.json"
+        summary = json.loads(path.read_text())
+        selected = {"chromium": self.catalog}
+
+        def history():
+            return reports.browser_history(self.state, selected, True)
+
+        self.assertEqual(history(), {"chromium/one": 0.012, "chromium/two": 0.012})
+        self.assertEqual(reports.browser_history(self.state, selected, False), {"chromium/one": 0.012})
+        summary["groups"][0]["status"] = "reused"
+        atomic_json(path, summary)
+        self.assertEqual(history(), {"chromium/two": 0.012})
+        row = summary["groups"][1]
+        raw = Path(row["report"])
+        contents = json.loads(raw.read_text())
+        raw.write_text(raw.read_text() + " ")
+        self.assertEqual(history(), {})
+        contents["stats"]["skipped"] = 1
+        atomic_json(raw, contents)
+        row["sha256"]["chromium/results.json"] = reports.digest(raw)
+        atomic_json(path, summary)
+        self.assertEqual(history(), {})
+        path.write_text("{")
+        self.assertEqual(history(), {})
+
     def run_groups(
         self,
         attempt,
@@ -331,6 +391,19 @@ class BrowserReuseTests(unittest.TestCase):
         result = self.run_groups("wide", engines=("chromium",), targets=[path])
         self.assertEqual(result["chromium"]["verified"], 2)
         self.assertEqual(len(self.calls), 2)
+
+    def test_compatibility_only_locations_still_require_an_explicit_smoke(self):
+        path = "tests/e2e/other.spec.ts"
+        filters = {path: [{"line": 1, "column": 3}]}
+        args = {"engines": ("webkit",), "targets": [path], "case_targets": filters}
+        with self.assertRaisesRegex(RuntimeError, "兼容冒烟"):
+            self.run_groups("no-smoke", **args)
+        with self.assertRaisesRegex(RuntimeError, "选定的测试文件"):
+            self.run_groups("outside", **{**args, "targets": ["other-path.spec.ts"]}, compat_targets=[path])
+        result = self.run_groups("smoke", **args, compat_targets=[path])
+        self.assertEqual(result, {"webkit": {"selected": 1, "verified": 1, "reused": 0}})
+        summary = json.loads((self.state / "smoke/browser-results.json").read_text())
+        self.assertIn(r"tests/e2e/other\.spec\.ts$:1:3", summary["groups"][0]["command"])
 
     def test_linux_preflight_precedes_the_first_browser_fingerprint(self):
         with (

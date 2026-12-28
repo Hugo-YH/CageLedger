@@ -69,16 +69,16 @@ Vite开发服务拒绝通过静态文件或raw模块读取本工程的`data/`目
 按[测试策略](docs/contracts/testing-strategy.md)选择受影响的业务和检查。相关小改集中验证，提交与推送复用仍有效的结果。代理指令与技能的维护见[代理指令维护](docs/contracts/agent-instructions.md)。
 
 - 纯 Markdown 和代理说明检查格式、链接和引用路径。开发中用 `test:target`、`test:related` 或 `test:python:target` 指定文件或模块。最后运行 `git diff --check`。
-- 局部 UI 小改核对目标页面。需要在实际构建上验证分批接收时，可用 `npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts`。省略文件会运行整个浏览器目录。
+- 局部 UI 小改核对目标页面。需要在实际构建上验证分批接收时，可用 `npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts`。省略文件使用任务差异，明确要求全浏览器目录时才加 `--full`。
 - 权限、金额、迁移等改动按调用链补齐前端、API、SQLite 和审计验证。结算双渲染、结构性 UI 和性能验证按测试策略执行。
 
 ### 云端发布前
 
-先用 `npm run verify:plan` 查看自上一正式版以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。共享文件按调用方选测，计划列出镜像场景及原因。交付时在打包后、打标签前按输出运行 [`verify:image`](docs/contracts/cloud-development.md#arm64-镜像验收)。需要浏览器时默认验证 Chromium 和 WebKit，Firefox 按需追加 `-- --with-firefox`。自动回退条件见[云端发布按改动验收](docs/contracts/testing-strategy.md#云端发布按改动验收)。
+先用 `npm run verify:plan` 查看自上一正式版以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。共享文件按调用方选测，计划列出镜像场景及原因。交付时在打包后、打标签前按输出运行 [`verify:image`](docs/contracts/cloud-development.md#arm64-镜像验收)。需要浏览器时默认验证 Chromium 和 WebKit，Firefox 按需追加 `-- --with-firefox`。未覆盖风险的处理见[云端发布按改动验收](docs/contracts/testing-strategy.md#云端发布按改动验收)。
 
 ### 其他受管入口
 
-单独检查静态质量用 `npm run verify:quality`。明确要求完整回归时，云端用 `npm run verify:cloud -- --full`，本机用 `npm run verify:full`。完整回归已包含基础质量、单元、API、共享构建和浏览器阶段，无需逐项再跑。
+单独检查静态质量用 `npm run verify:quality`。明确要求完整回归时，云端用 `npm run verify:cloud -- --full`，本机用 `npm run verify:full -- --full`。完整回归已包含基础质量、单元、API、共享构建和浏览器阶段，无需逐项再跑。
 
 Mac mini（M4 16GB）固定单组浏览器和单 worker。`check`、`verify:full` 与发布共用跨检出的宿主机锁和内存压力保护。
 

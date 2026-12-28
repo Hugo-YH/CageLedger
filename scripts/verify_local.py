@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -18,12 +19,17 @@ from frontend_build import default_receipt
 from linux_test_guard import LinuxTestGuard
 from release_browsers import managed_pdf_browser
 from release_host_guard import HostGuard
-from release_runtime import ROOT, Runner, atomic_json, isolation_environment, require, source_fingerprint
+from release_runtime import ROOT, Runner, atomic_json, digest, isolation_environment, require, source_fingerprint
 from release_tools import release_converter
+from verification_baseline import changes, daily_base
 from verification_browsers import ALL_ENGINES, ENGINES, browser_targets, run_batches
 from verification_host import host_task_lock
 from verification_impact import release_plan
-from verification_parallel import CAPS, worker_budget
+from verification_jobs import execute, prepared
+from verification_preview import preview
+from verification_quality import quality_jobs
+from verification_selection import CAPTURES
+from verification_units import unit_targets
 
 MODES = (
     "affected",
@@ -60,6 +66,7 @@ def commands(mode, targets, grep=None):
                 "--maxWorkers=1",
                 # Agent environments otherwise hide successful cases approaching their timeout.
                 "--reporter=default",
+                *(["--includeTaskLocation", "--reporter=./scripts/verification_vitest.mjs"] if focused else []),
                 "--passWithNoTests=false",
                 *(["--testNamePattern", grep] if grep else []),
             ]
@@ -109,21 +116,16 @@ def commands(mode, targets, grep=None):
 def planned_commands(plan):
     if plan["scope"] == "full":
         return commands("full", [])[:-2]
-    if plan["scope"] == "docs":
-        paths = [p for p in plan["changed"] if (ROOT / p).is_file()]
-        jobs = [["npm", "run", "lint:md"]]
-        if paths:
-            jobs.append(["node", "node_modules/prettier/bin/prettier.cjs", "--check", "--", *paths])
-        return jobs
-    jobs = commands("quality", [])
+    if plan["scope"] in {"blocked", "clean"}:
+        return []
+    jobs = quality_jobs(ROOT, plan)
     if "frontend-contract" in plan.get("areas", ()):
         jobs.append(["node", "--test", "scripts/tests/frontend_lifecycle.test.mjs"])
-    if plan["frontend"]:
-        jobs.extend(commands("unit", plan["frontend"]))
-    if plan["backend"]:
-        modules = [path.removesuffix(".py").replace("/", ".") for path in plan["backend"]]
-        jobs.extend(commands("python", modules))
-    if plan["browser"]:
+    if plan.get("frontend"):
+        jobs.extend(commands("unit", unit_targets(plan, "frontend")))
+    if plan.get("backend"):
+        jobs.extend(commands("python", unit_targets(plan, "backend")))
+    if plan.get("browser"):
         jobs.append(["npm", "run", "build:shared"])
     return jobs
 
@@ -158,17 +160,6 @@ def job_environment(mode, job, environment):
     return result
 
 
-def resolve_job(job, guard, environment, cache, no_reuse):
-    budget = None
-    if verification_cache.kind(job) == "frontend-unit":
-        budget = worker_budget(guard, "vitest")
-        job = list(job)
-        job[job.index("--maxWorkers=1")] = f"--maxWorkers={budget['workers']}"
-    key = verification_cache.cache_key(ROOT, job, environment)
-    prior = None if no_reuse else verification_cache.lookup(cache, key, job)
-    return job, budget, key, prior
-
-
 @contextmanager
 def recorded_step(results, **details):
     start = time.monotonic()
@@ -185,39 +176,97 @@ def recorded_step(results, **details):
         entry.update(ended=datetime.now(UTC).isoformat(), elapsed_seconds=round(time.monotonic() - start, 3))
 
 
-def run_step(runner, mode, job, log, environment, cache_directory, key, prior, entry):
-    if prior:
-        require(
-            verification_cache.cache_key(ROOT, job, environment) == key
-            and verification_cache.lookup(cache_directory, key, job) == prior,
-            "复用前检查输入或原始证据已变化",
-        )
-        entry.update(status="reused", evidence=prior["log"], fingerprint=key)
-        counts = verification_cache.test_counts(job, Path(prior["log"]))
-        if counts:
-            entry["tests"] = counts
-        print(f"复用已通过检查：{' '.join(job)}；原证据：{entry['evidence']}", flush=True)
-        return
-    if key is not None:
-        (cache_directory / (key + ".json")).unlink(missing_ok=True)
-    entry["evidence"] = str(log)
-    runner.run(job, log, env=job_environment(mode, job, environment))
-    require(runner.guard.check(), runner.guard.reason)
-    reusable = verification_cache.test_evidence(job, log)
-    if key is not None:
-        require(verification_cache.cache_key(ROOT, job, environment) == key, "检查输入已变化")
-        if reusable:
-            verification_cache.remember(cache_directory, key, job, log)
-        entry.update(fingerprint=key, reusable=reusable)
-    counts = verification_cache.test_counts(job, log)
-    if counts:
-        entry["tests"] = counts
-        if counts["skipped"]:
-            print(f"跳过 {counts['skipped']} 项，未计入通过，不复用本阶段。", flush=True)
+def explicit_targets(args):
+    for target in args.targets:
+        if args.mode in {"python", "all-python"}:
+            require(re.fullmatch(r"tests[.]test_\w+(?:[.]\w+){0,2}", target), "请指定 Python 模块、类或方法")
+        else:
+            name = target.split(":")[0]
+            require(not Path(name).is_absolute() and ".." not in Path(name).parts, "测试文件必须在当前项目内")
+            if args.mode in {"unit", "all-unit"}:
+                require(
+                    re.fullmatch(r"[\w./-]+[.]test[.]tsx?(?::[1-9]\d*)?", target), "请指定完整 Vitest 文件或文件:行"
+                )
+            if args.mode == "related":
+                require(
+                    (ROOT / target).is_file() and target.endswith((".ts", ".tsx", ".js", ".jsx")), "请指定关联源码文件"
+                )
+            if args.mode in {"browser", "compat", "e2e"}:
+                if args.mode == "e2e" and target in CAPTURES:
+                    continue
+                require(
+                    re.fullmatch(r"[\w./-]+[.]spec[.]ts(?::[1-9]\d*:[1-9]\d*)?", target),
+                    "请指定完整浏览器测试文件或文件:行:列",
+                )
+
+
+def selection(args):
+    engines = batch_engines(args)
+    require(not (args.full and (args.targets or args.grep or args.daily or args.base)), "--full 不与增量参数混用")
+    require(args.mode != "full" or args.full, "全量入口需要显式 --full")
+    automatic = args.mode == "affected" or (
+        not args.full
+        and not args.targets
+        and args.mode in {"quality", "check", "browser", "all-unit", "all-python", "e2e", "compat"}
+    )
+    if not automatic:
+        require(not (args.base or args.daily), "只有自动选测支持基线")
+        require(not args.full or args.mode not in {"python", "unit", "related", "package"}, "此模式不支持 --full")
+        explicit_targets(args)
+        if (
+            args.targets
+            and args.mode in {"e2e", "compat"}
+            and not args.grep
+            and not set(args.targets) & CAPTURES
+            and not any(name.startswith(("UI_DESKTOP_", "UI_MOBILE_")) for name in os.environ)
+        ):
+            targets, cases = browser_targets(args.targets)
+            engines = (
+                ("chromium",) if args.mode == "e2e" else (("firefox", "webkit") if args.with_firefox else ("webkit",))
+            )
+            return None, [], engines, targets, targets if args.mode == "compat" else [], cases
+        jobs = commands(args.mode, args.targets, args.grep)
+        targets, cases = browser_targets(args.targets) if args.mode == "browser" else (args.targets, {})
+        if args.with_firefox:
+            jobs[-1].append("--with-firefox")
+        return None, jobs, engines, targets, [], cases
+    require(not args.targets and not args.grep, "自动选测不允许额外的文件或过滤参数")
+    if args.daily or args.mode != "affected":
+        args.daily = True
+        args.base = daily_base(ROOT, args.base)
+    if not getattr(args, "dry_run", True):
+        args.planning_input = source_fingerprint(ROOT)
+    plan = release_plan(ROOT, args.base, force_full=args.full)
+    jobs = planned_commands(plan)
+    if args.mode != "affected":
+        allowed = {
+            "all-unit": {"frontend-unit"},
+            "all-python": {"backend-unit"},
+            "check": {"frontend-unit", "backend-unit", "quality", "static"},
+            "quality": {"quality", "static"},
+        }.get(args.mode, set())
+        jobs = [
+            job
+            for job in jobs
+            if verification_cache.kind(job) in allowed
+            or (args.mode == "browser" and job == ["npm", "run", "build:shared"])
+        ]
+    targets = plan.get("browser", [])
+    compat = plan.get("compatibility", []) if set(engines) - {"chromium"} else []
+    if not targets and plan["scope"] != "full":
+        engines = ()
+    return plan, jobs, engines, targets, compat, plan.get("browser_cases", {})
+
+
+def check_boundary(args, plan):
+    # Re-read the Git boundaries and compare the complete source digest under the lock.
+    # Unchanged inputs do not need another TypeScript or Python dependency walk.
+    current, _, _ = changes(ROOT, args.base, args.full)
+    require(all(plan[key] == value for key, value in current.items()), "验收期间基线或改动范围已变化")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=MODES)
     parser.add_argument("targets", nargs="*")
     parser.add_argument("--grep")
@@ -225,41 +274,28 @@ def main():
     parser.add_argument(
         "--no-reuse", action="store_true", help="Rerun selected checks instead of using valid local evidence"
     )
+    parser.add_argument("--daily", action="store_true", help="使用本次任务的差异")
     parser.add_argument("--base", help="比对指定的祖先提交或标签，默认最近正式版")
     parser.add_argument("--full", action="store_true", help="云端明确执行全量验收")
     parser.add_argument("--with-firefox", action="store_true", help="在主要浏览器之外加测 Firefox")
     args = parser.parse_args()
-    require(args.mode == "affected" or not (args.base or args.full), "仅按改动验收支持 --base 和 --full")
     require(
         not args.with_firefox or args.mode in {"affected", "full", "browser", "compat"}, "当前入口不支持 --with-firefox"
     )
-    plan = None
-    engines = batch_engines(args)
-    targets = args.targets
-    compat_targets = []
-    case_targets = {}
-    if args.mode == "affected":
-        require(not args.targets and not args.grep, "自动选测不允许额外的文件或过滤参数")
-        plan = release_plan(ROOT, args.base, force_full=args.full)
-        jobs = planned_commands(plan)
-        targets = plan.get("browser", [])
-        compat_targets = plan.get("compatibility", [])
-        case_targets = plan.get("browser_cases", {})
-        if not targets and plan["scope"] != "full":
-            engines = ()
-    else:
-        jobs = commands(args.mode, args.targets, args.grep)
-        if args.mode == "browser":
-            targets, case_targets = browser_targets(args.targets)
-        if args.with_firefox:
-            jobs[-1].append("--with-firefox")
-    if args.dry_run:
-        preview = {**plan, "engines": engines, "commands": jobs} if plan else jobs
-        if plan and sys.platform == "linux":
-            preview["adaptive_worker_caps"] = CAPS
-        print(json.dumps(preview, ensure_ascii=False, indent=2))
-        return
     started = time.monotonic()
+    plan, jobs, engines, targets, compat_targets, case_targets = selection(args)
+    planning_seconds = round(time.monotonic() - started, 3)
+    if args.dry_run:
+        output = preview(ROOT, plan, engines, jobs, args.no_reuse) if plan else jobs
+        if not plan and engines and not jobs:
+            output = {"engines": engines, "browser": targets, "browser_cases": case_targets}
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+        return
+    if plan:
+        require(plan["scope"] != "blocked", "暂停验收。" + "。".join(plan["reasons"]))
+        if not engines and not jobs:
+            print("当前范围没有适用检查，未生成通过凭据。")
+            return
     directory = (
         ROOT.parent
         / (ROOT.name + "-verify-state")
@@ -269,7 +305,11 @@ def main():
         # The browser commands in the dry run are templates. Resolve their exact files
         # from Playwright's catalog under the same host lock as the preceding checks.
         jobs = jobs[:-2] if args.mode in {"full", "browser"} else []
-    needs_runtime = args.mode in {"check", "full", "browser"} or bool(plan and (engines or plan.get("backend")))
+    needs_runtime = (
+        bool(engines)
+        or (bool(plan) and any(verification_cache.kind(job) == "backend-unit" for job in jobs))
+        or (args.full and args.mode == "check")
+    )
     converter = release_converter(ROOT) if needs_runtime else nullcontext()
     browser = managed_pdf_browser(ROOT) if needs_runtime or args.mode in {"e2e", "compat"} else nullcontext()
     with host_task_lock(), converter, browser:
@@ -280,7 +320,7 @@ def main():
         # Focused unit/API checks still take the host lock and monitor pressure;
         # browser/full suites require the longer stable admission observation.
         focused = (
-            bool(plan and plan["scope"] == "docs")
+            bool(plan and not engines and not args.full and (sys.platform == "linux" or plan["scope"] == "docs"))
             or args.mode in {"unit", "related", "python"}
             or (args.mode in {"all-unit", "all-python"} and bool(args.targets))
         )
@@ -304,7 +344,8 @@ def main():
         results = []
         revision = source_fingerprint(ROOT) if plan or args.mode in {"check", "full", "browser"} else None
         if plan:
-            require(plan == release_plan(ROOT, args.base, force_full=args.full), "等待验收期间改动范围已变化")
+            require(args.planning_input == revision, "等待验收期间源码已变化")
+            check_boundary(args, plan)
             print(f"比对 {plan['base'] or '无基线'}，变更 {len(plan['changed'])} 个文件，范围 {plan['scope']}")
             for reason in plan.get("reasons", []):
                 print(f"  {reason}")
@@ -326,10 +367,12 @@ def main():
         cache_directory = ROOT.parent / (ROOT.name + "-verify-cache")
         if isinstance(guard, LinuxTestGuard) and any(verification_cache.kind(job) == "frontend-unit" for job in jobs):
             require(guard.check(), guard.reason)
-        resolved = [resolve_job(job, guard, environment, cache_directory, args.no_reuse) for job in jobs]
+        resolved = prepared(ROOT, jobs, guard, environment, cache_directory, args.no_reuse)
         print(f"验证范围：{args.mode}；证据目录：{directory}", flush=True)
         summary = {
             "scope": args.mode,
+            "daily": args.daily,
+            "planning_seconds": planning_seconds,
             "targets": targets,
             **({"plan": plan, "engines": list(engines), "source": revision} if plan else {}),
             "steps": results,
@@ -337,26 +380,22 @@ def main():
             "admission_seconds": 0,
         }
         try:
-            if engines or not all(prior for _, _, _, prior in resolved):
+            if engines or not all(entry[-1] for entry in resolved):
                 admitting = time.monotonic()
                 require(guard.check(admission=True) if focused else guard.admit(), guard.reason)
                 summary["admission_seconds"] = round(time.monotonic() - admitting, 3)
-            for index, (job, budget, key, prior) in enumerate(resolved):
-                if budget and not prior:
-                    # Earlier stages can change the headroom. Rebind both the command and its proof.
-                    require(guard.check(), guard.reason)
-                    job, budget, key, prior = resolve_job(
-                        jobs[index], guard, environment, cache_directory, args.no_reuse
-                    )
-                log = directory / f"step-{index + 1}" / "command.log"
-                print(f"[{index + 1}/{len(jobs)}] {' '.join(job)}", flush=True)
-                with recorded_step(results, command=job) as entry:
-                    if budget:
-                        entry["parallelism"] = budget
-                    run_step(runner, args.mode, job, log, environment, cache_directory, key, prior, entry)
-                    entry["proof"] = verification_cache.command_proof(Path(entry["evidence"]))
-                print(f"{entry['status']} · {entry['elapsed_seconds']}s", flush=True)
-                atomic_json(directory / "results.json", {**summary, "status": "running"})
+            execute(
+                runner,
+                ROOT,
+                directory,
+                cache_directory,
+                resolved,
+                environment,
+                lambda job: job_environment(args.mode, job, environment),
+                summary,
+                args.no_reuse,
+            )
+            require(guard.check(), guard.reason)
             if engines:
                 with recorded_step(
                     results, scope="browsers", evidence=str(directory / "browser-results.json")
@@ -371,8 +410,10 @@ def main():
                         targets=targets,
                         compat_targets=compat_targets,
                         case_targets=case_targets,
+                        strict_sites=args.mode == "compat" and not plan,
                         no_reuse=args.no_reuse,
                     )
+                    entry["sha256"] = digest(directory / "browser-results.json")
             for item in results:
                 if "command" in item:
                     require(
@@ -381,14 +422,16 @@ def main():
                     )
             require(revision is None or source_fingerprint(ROOT) == revision, "验证期间源码已变化")
             if plan:
-                require(plan == release_plan(ROOT, args.base, force_full=args.full), "验收期间基线或改动范围已变化")
+                check_boundary(args, plan)
             require(not runner.stopping.is_set(), "验证已中断")
             summary["status"] = "completed"
+            summary["counts"] = verification_cache.totals(results)
+            print("用例核对", json.dumps(summary["counts"], ensure_ascii=False), flush=True)
         finally:
             summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
             atomic_json(directory / "results.json", summary)
         print("所选检查完成；此结果不等同于发布交付凭据。", flush=True)
-        if plan:
+        if plan and args.mode == "affected" and not args.daily:
             cmd = ["npm", "run", "verify:image", "--", "--verification", str(directory / "results.json")]
             if args.base:
                 cmd.extend(["--base", args.base])

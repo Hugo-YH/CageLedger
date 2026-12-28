@@ -66,9 +66,9 @@ npm run test:python:target -- tests.test_intake_order_identifiers
 npm run test:e2e -- tests/e2e/login-navigation.spec.ts
 ```
 
-Linux 的受管检查使用 cgroup v2 有限内存配额、OOM 事件及 swap 监测，按有效 CPU 配额、近期限流和内存余量调节 Vitest 并发数与独立浏览器组数。具体限制见[测试策略](testing-strategy.md)。定向单元/API 测试只做一次准入，完整和浏览器检查保留稳定观察。日常与交付都按风险选范围；`check`、`verify:full` 仅在明确选择完整范围时执行；所有所需依赖和用例必须实际完成，不能将 dry-run 或单元测试通过描述为浏览器验收。
+Linux 的受管检查使用 cgroup v2 有限内存配额、OOM 事件及 swap 监测，按有效 CPU 配额、近期限流和内存余量调节 Vitest 并发数与独立浏览器组数。具体限制见[测试策略](testing-strategy.md)。定向单元/API 测试只做一次准入，完整和浏览器检查保留稳定观察。日常与交付都按风险选范围；日常 `check` 使用任务差异，`verify:full` 必须显式加 `--full`；所有所需依赖和用例必须实际完成，不能将 dry-run 或单元测试通过描述为浏览器验收。
 
-云端正式发布在确定版本、同步更新记录后，创建标签前执行以下两步。计划涵盖上一个可达正式标签到当前工作区的变化，包括尚未提交的文件。按[选测规则](testing-strategy.md#云端发布按改动验收)核对影响面，特别是动态加载、跨模块写入和权限。输出为全量时先查看原因。
+云端正式发布在确定版本、同步更新记录后，创建标签前执行以下两步。计划涵盖上一个可达正式标签到当前工作区的变化，包括尚未提交的文件。按[选测规则](testing-strategy.md#云端发布按改动验收)核对影响面，特别是动态加载、跨模块写入和权限。输出 `blocked` 时核对 `uncovered`，修复基线或映射后再验收。禁止自动转全量。
 
 ```bash
 npm run verify:plan
@@ -81,7 +81,7 @@ npm run verify:cloud
 npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desktop-compat.spec.ts
 ```
 
-明确需要跑完整浏览器目录时使用 `npm run verify:browser`。明确需要全量质量和回归时使用 `npm run verify:full`，其中已经包含共享构建和浏览器回归。它们不创建版本标签、不上传产物。检查失败后保留同级的验证目录和缓存，按[浏览器回归与续跑](testing-strategy.md#浏览器回归与续跑)核对哪些组已通过或复用。打包仍复核共享构建凭据。发布前另行执行 ARM64 产物验收。
+明确需要跑完整浏览器目录时使用 `npm run verify:browser -- --full`。明确需要全量质量和回归时使用 `npm run verify:full -- --full`，其中已经包含共享构建和浏览器回归。它们不创建版本标签、不上传产物。检查失败后保留同级的验证目录和缓存，按[浏览器回归与续跑](testing-strategy.md#浏览器回归与续跑)核对哪些组已通过或复用。打包仍复核共享构建凭据。发布前另行执行 ARM64 产物验收。
 
 已备齐依赖、支持 bubblewrap 和用户命名空间的 Linux 云主机，`npm run verify:cloud` 默认按改动验收。明确需要全量时使用 `npm run verify:cloud -- --full`。两种范围都用独立的 PID 和网络命名空间运行，避免逐秒扫描宿主历史进程并阻止测试访问外网。通过独立的 UTS 命名空间将测试主机名固定为 `cageledger-verify`，云主机重启时临时名称变更不再单独导致已通过的组失效。浏览器仍核验内核、架构、工具、渲染设置及构建内容，并核对 Linux 发行版、可用的 Debian 软件包清单、系统和用户字体目录与配置。宿主文件锁、cgroup 资源保护、每组单 worker 以及进程归属和退出检查仍生效。打包及上传继续单独执行。
 
@@ -119,7 +119,7 @@ Docker 网络构建保持代理与 TLS 验证，使用 BuildKit secret 临时挂
 
 ### ARM64 镜像验收
 
-仅在授权交付时使用。完成源码验收、提交、推送及 `package:managed` 后，打标签前执行 `verify:cloud` 打印的命令。它会传入本次 `results.json` 和相同的 `--base`、`--full` 选项。也可单独运行 `npm run verify:image`，按当前提交与上一正式版的差异核验已打好的归档。单独运行不会证明源码阶段已经通过。
+仅在授权交付时使用。完成源码验收、提交、推送及 `package:managed` 后，打标签前执行 `verify:cloud` 打印的命令。它会传入本次 `results.json` 和相同的 `--base`、`--full` 选项。也可单独运行 `npm run verify:image`，按当前提交与上一正式版的差异核验已打好的归档。单独运行不会证明源码阶段已经通过。`release:cloud` 须复核同一归档及绑定的源码验收，不能用独立诊断放行。
 
 | 场景       | 检查内容                                                                                                         |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- |

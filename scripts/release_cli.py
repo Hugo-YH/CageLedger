@@ -14,10 +14,11 @@ from release_reporting import show_status
 from release_runtime import ROOT, atomic_json, command, digest, release_lock, require, validate_build
 from release_tools import release_converter
 from verification_host import check_browser_slots, host_task_lock
+from verification_release import verify_mac
 
 
 def main(pipeline_class):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--sign", action="store_true", help="Sign and verify release commit/tag (default: unsigned)")
     parser.add_argument("--doctor", action="store_true", help="Diagnose release prerequisites without releasing")
     parser.add_argument("--online", action="store_true", help="Also check Gitea access during --doctor")
@@ -27,6 +28,7 @@ def main(pipeline_class):
     parser.add_argument("--bump")
     parser.add_argument("--push", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--full", action="store_true", help="Explicitly run all unit tests and all browser shards")
     parser.add_argument(
         "--skip-full-verify", action="store_true", help="Compatibility alias: reuse only verified matching receipts"
     )
@@ -71,9 +73,13 @@ def main(pipeline_class):
         version = command(["node", "scripts/bump_version.mjs", "--bump", args.bump or "beta"])
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*", version), "Invalid version")
     if args.dry_run:
-        print(
-            f"preflight → prepare → check → build → 3 Chromium shards + WebKit (up to {args.browser_slots} slots) → offline package"
+        checks = "full checks" if args.full else "affected checks"
+        browsers = (
+            f"3 Chromium shards + WebKit (up to {args.browser_slots} slots)"
+            if args.full
+            else "selected Chromium + WebKit"
         )
+        print(f"preflight → prepare → {checks} → build → {browsers} → offline package")
         print(
             ("→ signed commit/tag" if args.sign else "→ unsigned commit + annotated tag")
             if not args.verify_only
@@ -112,9 +118,7 @@ def main(pipeline_class):
                     "Release input/runtime changed after commit; use a new version",
                 )
                 pipeline.stage("converter-smoke", [sys.executable, "scripts/check_release_converter.py"])
-                pipeline.stage("check", ["npm", "run", "check:steps"])
-                pipeline.stage("build", ["npm", "run", "build"], [ROOT / "web-dist", ROOT / ".vitepress/dist"])
-                pipeline.browsers()
+                verify_mac(pipeline, full=args.full)
                 package = ROOT / "dist" / f"CageLedger-offline-{version}.tar.gz"
                 pipeline.stage(
                     "package",
