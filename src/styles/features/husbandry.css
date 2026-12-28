@@ -7,32 +7,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-feature="billing"] .husbandry-metrics {
+[data-feature="billing"] .husbandry-filters {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4) 0;
-  margin-block-start: var(--space-4);
-}
-
-[data-feature="billing"] .husbandry-metrics > div {
-  padding-inline: var(--space-2);
-  min-width: 0;
-  overflow-wrap: anywhere;
-  border-inline-end: 1px solid var(--button-secondary-line);
-}
-
-[data-feature="billing"] .husbandry-metrics > div:last-child {
-  border-inline-end: 0;
-}
-
-[data-feature="billing"] .husbandry-plots {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(350px, 2fr);
-  gap: var(--space-4);
-}
-
-[data-feature="billing"] .husbandry-chart {
-  min-width: 0;
+  align-items: center;
+  grid-template-columns: 152px minmax(0, 2fr) minmax(0, 3fr) auto auto;
+  gap: var(--space-2);
 }
 
 [data-feature="billing"] .husbandry-title {
@@ -40,14 +19,15 @@
   line-height: var(--leading-section);
 }
 
-[data-feature="billing"] .husbandry-caption {
-  font-size: var(--text-xs);
-  line-height: var(--leading-relaxed);
-  color: var(--muted);
+[data-feature="billing"] .husbandry-heading {
+  margin-block-end: var(--space-2);
+  overflow-wrap: anywhere;
 }
 
-[data-feature="billing"] .husbandry-chart .husbandry-caption {
-  margin-block: var(--space-2);
+[data-feature="billing"] .husbandry-guide,
+[data-feature="billing"] .husbandry-note {
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 
 [data-feature="billing"] .husbandry-guide::before {
@@ -59,176 +39,124 @@
   border-block-start: 1px dashed var(--muted);
 }
 
-[data-feature="billing"] .husbandry-facility {
+[data-feature="billing"] .husbandry-trend {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(76px, 0.85fr) repeat(7, minmax(85px, 1fr)) 48px;
+  grid-template-columns: minmax(170px, 18%) minmax(0, 1fr);
   gap: var(--space-2);
-  padding-block: var(--space-2);
-  border-block-end: 1px solid var(--button-secondary-line);
 }
 
-[data-feature="billing"] .husbandry-facility + .husbandry-caption {
-  margin-block-start: var(--space-2);
-}
-
-[data-feature="billing"] .husbandry-band {
-  display: flex;
-  height: 8px;
-  gap: 2px;
-  margin-block: var(--space-2);
-  overflow: hidden;
-  border-radius: var(--radius-tag);
-}
-
-[data-feature="billing"] .husbandry-peaks {
-  margin-block-start: var(--space-4);
-  padding: var(--space-2) var(--space-4);
-  background: var(--surface-soft);
-  border-radius: var(--radius-sm);
+[data-feature="billing"] .husbandry-metrics {
+  display: grid;
+  margin: 0;
+  padding-inline: var(--space-4);
+  gap: var(--space-6);
   color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-[data-feature="billing"] .husbandry-interpretation {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-2) var(--space-2) 0;
   overflow-wrap: anywhere;
 }
 
-[data-feature="billing"] .husbandry-interpretation > :first-child {
-  flex: none;
+[data-feature="billing"] .husbandry-metrics dd {
+  margin: var(--space-1) 0 0;
 }
 
-[data-feature="billing"] .husbandry-peaks strong {
+[data-feature="billing"] .husbandry-metrics strong {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
   color: var(--text-strong);
+  font-weight: var(--weight-strong);
 }
 
-[data-feature="billing"] .husbandry-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+[data-feature="billing"] .husbandry-metrics > div:first-child strong {
+  font-size: calc(var(--text-2xl) * 1.4);
+  color: var(--primary-text);
 }
 
-[data-feature="billing"] .husbandry-service-totals,
-[data-feature="billing"] .husbandry-measures {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
-  margin: 0;
+/* The billing sheet default is 720px. This four-column breakdown fits the card. */
+[data-feature="billing"] .husbandry-table table {
   min-width: 0;
+}
+
+[data-feature="billing"] .husbandry-table .husbandry-name {
+  padding: 0;
+  max-width: 100%;
+  min-height: var(--control-height);
+  height: auto;
+  text-align: start;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
-[data-feature="billing"] .husbandry-measures {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+[data-feature="billing"] .husbandry-name[aria-pressed="true"] {
+  font-weight: var(--weight-strong);
 }
 
-[data-feature="billing"] .husbandry-observation,
-[data-feature="billing"] .husbandry-measures > div {
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--surface-soft);
+[data-feature="billing"] .husbandry-selected {
+  background: var(--primary-soft);
 }
 
-[data-feature="billing"] .husbandry-measures dt {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-relaxed);
-}
-
-[data-feature="billing"] .husbandry-service-totals strong,
-[data-feature="billing"] .husbandry-measures dd {
-  display: block;
-  margin: 0;
-  font-weight: 600;
-  font-size: var(--text-lg);
-  line-height: var(--leading-section);
-}
-
-[data-feature="billing"] .husbandry-ranked {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content 58px 48px;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding-block: var(--space-1);
-}
-
-[data-feature="billing"] .husbandry-group {
-  min-width: 0;
-  overflow-wrap: anywhere;
+[data-feature="billing"] .husbandry-search {
+  max-width: 240px;
 }
 
 [data-feature="billing"] .husbandry-share {
-  text-align: end;
-  color: var(--muted);
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
 }
 
-[data-feature="billing"] .husbandry-bar {
-  grid-column: 1/-1;
+[data-feature="billing"] .husbandry-share > span {
+  min-width: 8ch;
 }
 
-@container husbandry (width < 925px) {
-  [data-feature="billing"] .husbandry-facility {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    padding-block: var(--space-4);
+@container husbandry (width < 760px) {
+  [data-feature="billing"] .husbandry-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
   }
 
-  [data-feature="billing"] .husbandry-facility > :first-child {
-    grid-row: 1;
-    grid-column: 1/-2;
+  [data-feature="billing"] .husbandry-rooms {
+    grid-area: 2 / 1 / 3 / -1;
   }
 
-  [data-feature="billing"] .husbandry-choose {
-    grid-row: 1;
-    grid-column: -2/-1;
-    justify-self: end;
-  }
-}
-
-@container husbandry (width < 810px) {
-  [data-feature="billing"] .husbandry-plots,
-  [data-feature="billing"] .husbandry-pair {
+  [data-feature="billing"] .husbandry-trend {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@container husbandry (width < 720px) {
-  [data-feature="billing"] .husbandry-metrics,
-  [data-feature="billing"] .husbandry-facility {
+  [data-feature="billing"] .husbandry-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  [data-feature="billing"] .husbandry-metrics > div:nth-child(even) {
-    border-inline-end: 0;
-  }
-
-  [data-feature="billing"] .husbandry-metrics > div {
     padding-inline: var(--space-1);
-  }
-
-  [data-feature="billing"] .husbandry-peaks {
-    padding-inline: var(--space-2);
-    font-size: var(--text-xs);
+    gap: var(--space-2);
   }
 }
 
-@container husbandry (width < 410px) {
-  [data-feature="billing"] .husbandry-interpretation {
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-
-  [data-feature="billing"] .husbandry-ranked {
-    grid-template-columns: minmax(0, 1fr) minmax(60px, max-content) 52px;
-  }
-
-  [data-feature="billing"] .husbandry-group {
-    grid-column: 1/-1;
-  }
-
-  [data-feature="billing"] .husbandry-measures {
+@container husbandry (width < 540px) {
+  [data-feature="billing"] .husbandry-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-feature="billing"] .husbandry-share {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  [data-feature="billing"] .husbandry-share > span {
+    min-width: 0;
+  }
+
+  [data-feature="billing"] .husbandry-table .husbandry-cell {
+    padding-inline: var(--space-1);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  [data-feature="billing"] .husbandry-table .husbandry-name {
+    min-height: var(--cl-action-height-mobile);
+    font-size: var(--text-sm);
+  }
+
+  [data-feature="billing"] .husbandry-search {
+    max-width: none;
+    width: 100%;
   }
 }

@@ -271,7 +271,7 @@
       "version": "预览版本必填，来源变化返回409",
       "idempotency": "每次成功导出记录审计",
       "transaction": "只读快照生成Excel后独立短事务记录审计",
-      "audit": "husbandry.exported记录筛选条件、统计期及版本",
+      "audit": "husbandry.exported 记录筛选条件、统计期、截止日及版本，月度笼数另记 view",
       "effects": "export_audit"
     },
     "husbandry_isolation": {
@@ -576,17 +576,17 @@
         {
           "method": "POST",
           "path": "/api/husbandry/report",
-          "purpose": "查询饲养月报、年报和逐日明细",
-          "request": "period,section,page,facility,roomId,species,pi,iacuc",
-          "response": "{asOf,version,options,sections,pageSize,charts}",
+          "purpose": "按月查询整体和各负责人逐日笼数及笼日占比",
+          "request": "view=monthlyCages,period,facilities?,roomIds?。省略 view 兼容原月报和年报的 period,section,page,facility,roomId,species,pi,iacuc",
+          "response": "{period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。兼容响应保留 sections,pageSize,charts",
           "protection": "read"
         },
         {
           "method": "POST",
           "path": "/api/husbandry/export",
-          "purpose": "按预览版本导出完整饲养报表",
-          "request": "period,version,facility,roomId,species,pi,iacuc",
-          "response": "Excel 工作簿",
+          "purpose": "按预览版本导出全部匹配负责人的汇总与逐日笼数",
+          "request": "view=monthlyCages,period,version,facilities?,roomIds?。省略 view 兼容原 period,version,facility,roomId,species,pi,iacuc",
+          "response": "Excel 工作簿，月度笼数含负责人汇总和逐日趋势。缺少版本或版本冲突返回 409",
           "protection": "husbandry_export"
         },
         {
@@ -595,7 +595,8 @@
           "purpose": "核对生物岛已核实隔离兔的余量",
           "request": "sourceId,revision,kind,date,quantity,notes",
           "response": "{id}",
-          "protection": "husbandry_isolation"
+          "protection": "husbandry_isolation",
+          "lifecycle": "compatibility"
         }
       ]
     },

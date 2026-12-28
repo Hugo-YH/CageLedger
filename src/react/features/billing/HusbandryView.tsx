@@ -1,68 +1,50 @@
-import { FileExcelOutlined } from "@ant-design/icons";
-import { Alert, Flex, Segmented, Tabs, Typography } from "antd";
+import { FileExcelOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Alert, Empty } from "antd";
 import { useState, type ReactNode } from "react";
-import type { ReportFilters } from "../../../contracts/husbandry";
-import { exportHusbandry, useHusbandryReport } from "../../api/husbandry";
+import type { CageMonthFilters } from "../../../contracts/husbandry";
+import { exportMonthlyCages, useMonthlyCages } from "../../api/husbandry";
 import { CommandBar, DateInput, HelpPopover } from "../../components/ui";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { PageSkeleton } from "../../components/WorkspaceUi";
+import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
+import { TrendCard } from "./husbandry/HusbandryPlots";
 import { ReportTable } from "./husbandry/ReportTable";
-import { HusbandryOverview } from "./husbandry/HusbandryOverview";
+import { previousMonth, roomChoices, selectFacilities } from "./husbandry/model";
 
-const order = [
-  "overview",
-  "projects",
-  "daily",
-  "deliveries",
-  "support",
-  "rooms",
-  "species",
-  "arrivals",
-  "fridays",
-  "issues",
-];
-
-const scopeLabels = { roomId: "饲养间", species: "动物种类", pi: "项目负责人", iacuc: "IACUC" } as const;
-const facilities = [
-  { label: "珠江新城", value: "zhujiang" },
-  { label: "生物岛", value: "bioisland" },
-];
-function beijingMonth() {
-  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7);
+function allRooms(period: string): CageMonthFilters {
+  return { period, facilities: [], roomIds: [] };
 }
+
 export default function HusbandryView({ navigationAction }: { navigationAction?: ReactNode }) {
-  const [month, setMonth] = useState(beijingMonth);
-  const [annual, setAnnual] = useState(false);
-  const [filters, setFilters] = useState<Omit<ReportFilters, "period">>({});
-  const [section, setSection] = useState("overview");
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState(() => allRooms(previousMonth()));
+  const [principal, setPrincipal] = useState<string | null>(null);
   const [failure, setFailure] = useState("");
   const [exporting, setExporting] = useState(false);
-  const params = { period: annual ? month.slice(0, 4) : month, ...filters };
-  const query = useHusbandryReport(params, section, page);
-  const report = query.data;
-  const current = report?.sections.find((s) => s.key === section);
+  const query = useMonthlyCages(filters);
+  const report = query.isPlaceholderData ? undefined : query.data;
+  const rooms = query.data?.options.rooms ?? [];
+  const facilities = new Map(rooms.map((room) => [room.facility, room.facilityName]));
+  const selected = report?.principals.find((row) => row.pi === principal);
+  const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
-  function reset() {
-    setPage(1);
+  const canExport = !!report?.sheetCount && !query.isFetching && !query.isError;
+  function change(next: CageMonthFilters) {
+    setFilters(next);
+    setPrincipal(null);
     setFailure("");
   }
-  function chooseFacility(facility?: string) {
-    setFilters({ ...filters, facility, roomId: undefined });
-    reset();
-  }
-  function changeSection(key: string) {
-    setSection(key);
-    reset();
+  function reload() {
+    setFailure("");
+    void query.refetch();
   }
   async function download() {
-    if (!report || exporting) return;
+    if (!report || exporting || !canExport) return;
     setFailure("");
     setExporting(true);
     try {
-      const file = await exportHusbandry(params, report.version);
+      const file = await exportMonthlyCages(filters, report.version);
       feedback.success("饲养运行报表已生成", file + " 已开始下载。");
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "导出失败");
@@ -70,10 +52,13 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
       setExporting(false);
     }
   }
-  const thisYear = Number(beijingMonth().slice(0, 4));
-  const reload = () => {
-    setFailure("");
-    void query.refetch();
+  const selectProps = {
+    mode: "multiple" as const,
+    allowClear: true,
+    maxTagCount: "responsive" as const,
+    size: mobile ? ("large" as const) : ("middle" as const),
+    showSearch: { optionFilterProp: "label" },
+    disabled: exporting || !rooms.length,
   };
   return (
     <section className="husbandry-report" aria-label="饲养运行报表工作区">
@@ -82,163 +67,124 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
         actions={navigationAction}
         context={
           <HelpPopover label="饲养运行报表说明">
-            <p>按已保存数量表统计，包含减免和检疫间。每周取周五，月末另列。未确认只数可在伦理项目明细核对。</p>
             <p>
-              笼日和只日分别累加每日笼数和登记只数。日均各除以有相应记录的天数，四舍五入取整。部分登记日只计已知小计。
+              只统计所选月份已保存的数量统计表。每天取各表最后的结余笼数，无变动时沿用已知结余。明确登记的 0 也计入。
             </p>
             <p>
-              完整日 P95 将各表都有笼数的日期按当日总笼数升序排列，取天数乘 95% 后向上取整的位次。少于 20
-              个样本时等于最高值，仅供描述负荷。
+              日均笼数等于累计笼日除以所选范围有笼数的天数。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
             </p>
-            <p>
-              只日是饲养量，同一只动物连续在养两天计 2
-              只日。日结余可由上次记录结转，不能据此判断是否当天盘点。分组和导出按当前筛选，课题组按数量表的负责人组合归集。
-            </p>
-            <p>生物岛非豚鼠按每日结余只数一只一笼折算。豚鼠取实登笼数，缺填待补。折算仅用于报表。</p>
-            <p>
-              到货按实收日逐笔统计，含分批到货，缺实收数量时仅补入核实量。接收核对沿用整单收齐范围，购入按实际入驻日。生物岛隔离兔只统计启用后可核实的余量，未盘点存量另列待核。
-            </p>
-            <p>当期接收只统计期内接收的批次明细，期末待核包含往期未结项。年报待核取最后一期。</p>
-            <p>月报总览同时列上月，年报按月累计笼日，期末取最后一期。导出包含当前筛选的全部分表和所有页。</p>
+            <p>点姓名只切换上方趋势。导出包含所选范围全部负责人的汇总和逐日笼数。</p>
           </HelpPopover>
         }
         primaryAction={
           <Button
             type="primary"
             icon={<FileExcelOutlined />}
-            disabled={!report || query.isFetching || query.isError}
             loading={exporting}
-            onClick={() => void download()}
+            disabled={!canExport}
+            onClick={download}
           >
             导出 Excel
           </Button>
         }
       />
-      <Flex wrap gap="small" align="center">
-        <Segmented
-          aria-label="报表期间"
-          value={annual ? "年报" : "月报"}
-          options={["月报", "年报"]}
-          onChange={(v) => {
-            setAnnual(v === "年报");
-            reset();
+      <div className="husbandry-filters">
+        <DateInput
+          label="报表月份"
+          picker="month"
+          required
+          disabled={exporting}
+          value={filters.period}
+          max={previousMonth()}
+          onChange={(value) => {
+            if (value && value !== filters.period) change(allRooms(value));
           }}
         />
-        {annual ? (
-          <Select
-            aria-label="报表年份"
-            value={params.period}
-            style={{ width: 112 }}
-            onChange={(year) => {
-              setMonth(year + "-01");
-              reset();
-            }}
-            options={Array.from({ length: thisYear - 1999 }, (_, i) => ({
-              value: String(thisYear - i),
-              label: thisYear - i + " 年",
-            }))}
-          />
-        ) : (
-          <div style={{ width: 152 }}>
-            <DateInput
-              label="报表月份"
-              picker="month"
-              value={month}
-              max={beijingMonth()}
-              onChange={(value) => {
-                if (value) {
-                  setMonth(value);
-                  reset();
-                }
-              }}
-            />
-          </div>
-        )}
-        <Select
+        <Select<string[]>
+          {...selectProps}
           aria-label="设施"
           placeholder="全部设施"
-          allowClear
-          value={filters.facility}
-          options={facilities}
-          style={{ flex: "1 0 112px", minWidth: 0, maxWidth: 188 }}
-          onChange={chooseFacility}
+          options={Array.from(facilities, ([value, label]) => ({ value, label }))}
+          value={filters.facilities}
+          onChange={(values) => change(selectFacilities(filters, values, rooms))}
         />
-        {(Object.keys(scopeLabels) as Array<keyof typeof scopeLabels>).map((key) => (
-          <Select
-            key={key}
-            aria-label={scopeLabels[key]}
-            allowClear
-            showSearch={{ optionFilterProp: "label" }}
-            placeholder={scopeLabels[key]}
-            value={filters[key]}
-            options={report?.options[key] ?? []}
-            style={{ flex: "1 0 116px", minWidth: 0, maxWidth: 220 }}
-            onChange={(value) => {
-              setFilters({ ...filters, [key]: value });
-              reset();
-            }}
-          />
-        ))}
-        <Flex gap="small">
-          <Button
-            onClick={() => {
-              setFilters({});
-              reset();
-            }}
-          >
-            重置筛选
-          </Button>
-          <Button loading={query.isFetching} onClick={reload}>
-            刷新
-          </Button>
-        </Flex>
-      </Flex>
+        <Select<string[]>
+          {...selectProps}
+          aria-label="饲养间"
+          placeholder="全部房间"
+          className="husbandry-rooms"
+          options={roomChoices(rooms, filters.facilities).map((room) => ({
+            value: room.id,
+            label:
+              facilities.size > 1 && filters.facilities.length !== 1
+                ? room.facilityName + " · " + room.name
+                : room.name,
+          }))}
+          value={filters.roomIds}
+          onChange={(roomIds) => change({ ...filters, roomIds })}
+        />
+        <Button
+          disabled={exporting || (!filters.facilities.length && !filters.roomIds.length)}
+          onClick={() => change(allRooms(filters.period))}
+        >
+          重置筛选
+        </Button>
+        <Button
+          aria-label="刷新"
+          icon={<ReloadOutlined />}
+          disabled={exporting}
+          loading={query.isFetching}
+          onClick={reload}
+        >
+          刷新
+        </Button>
+      </div>
       {(failure || query.isError) && (
-        <Alert type="error" title={failure || query.error?.message} action={<Button onClick={reload}>重试</Button>} />
+        <Alert
+          type="error"
+          title={failure || query.error?.message}
+          action={<Button onClick={reload}>重新加载</Button>}
+        />
       )}
-      {report && current ? (
-        <>
-          <HusbandryOverview
-            key={report.period + "-" + filters.facility}
-            report={report}
-            facility={filters.facility}
-            visible={section === "overview"}
-            navigation={
-              <Tabs
-                tabBarGutter={16}
-                styles={{ header: { marginBottom: 0 } }}
-                activeKey={section}
-                items={[...report.sections]
-                  .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
-                  .map((s) => ({
-                    key: s.key,
-                    label: s.label + (s.key === "issues" ? `（${s.total}）` : ""),
-                  }))}
-                onChange={changeSection}
-              />
+      {report ? (
+        !report.recordedDays ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              report.sheetCount
+                ? "所选范围的数量统计表中没有笼数记录"
+                : filters.period + " 所选范围没有已保存的数量统计表"
             }
-            choose={chooseFacility}
-            open={changeSection}
-            chooseMonth={(value) => {
-              setMonth(value);
-              setAnnual(false);
-              changeSection("overview");
-            }}
-            drill={(key, value) => {
-              setFilters({ ...filters, [key]: value });
-              changeSection("projects");
-            }}
           />
-          {report.undatedReceipts > 0 && (
-            <Typography.Text type="secondary">
-              有 {report.undatedReceipts} 笔接收缺实际接收日期，已在数据核对清单单列，未计入各期接收笔数。
-            </Typography.Text>
-          )}
-          <ReportTable key={section} section={current} report={report} page={page} setPage={setPage} />
-        </>
-      ) : query.isPending ? (
-        <PageSkeleton variant="table" label="加载饲养运行报表" />
-      ) : null}
+        ) : (
+          <>
+            {(report.partialDays > 0 || report.recordedDays < report.days.length) && (
+              <Alert
+                type="warning"
+                showIcon
+                title={
+                  [
+                    report.days.length > report.recordedDays &&
+                      `${report.days.length - report.recordedDays} 天没有笼数记录`,
+                    report.partialDays > 0 && `${report.partialDays} 天只有部分表有笼数`,
+                  ]
+                    .filter(Boolean)
+                    .join("，") + `。日均按 ${report.recordedDays} 天的已知笼数计算。`
+                }
+              />
+            )}
+            <TrendCard report={report} selected={selected} onReset={() => setPrincipal(null)} />
+            <ReportTable
+              key={report.version}
+              rows={report.principals}
+              selected={selected?.pi}
+              onSelect={setPrincipal}
+            />
+          </>
+        )
+      ) : (
+        !query.isError && <PageSkeleton variant="table" label="加载饲养运行报表" />
+      )}
     </section>
   );
 }

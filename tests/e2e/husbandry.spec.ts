@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import type { HusbandryReport } from "../../src/contracts/husbandry";
+import type { MonthlyCages } from "../../src/contracts/husbandry";
 import {
   expect,
   openNavigationEntry,
@@ -86,152 +86,39 @@ test("received purchase stays editable and month close, report and workbook agre
     expect(item.husbandry.status).toBe("confirmed");
     expect(item.rows[1].addedCount).toBe(28);
     await expect(confirm).toBeHidden();
+    await dismissNotice();
+    await page.clock.setFixedTime(new Date(2026, 11, 10, 12));
+    const pending = page.waitForResponse((r) => r.url().endsWith("/api/husbandry/report"));
     await openNavigationEntry(page, "饲养费管理", "饲养运行报表");
     const region = page.getByRole("region", { name: "饲养运行报表工作区" });
-    await expect(region.getByText("期末已确认只数", { exact: true }).first()).toBeVisible();
-    await expect(region.getByText("登记日均笼数", { exact: true }).first()).toBeVisible();
-    await expect(region.getByRole("columnheader", { name: /期末接收待核笔数/ }).first()).toBeVisible();
-    await dismissNotice();
-    const plots = region.locator(".husbandry-plots");
-    await expect(plots.locator("canvas")).toHaveCount(2);
-    const samples = [];
-    const service = region.locator(".husbandry-pair").first();
-    await expect(service.getByText("记录完整性")).toBeVisible();
-    await expect(service.getByText("期间服务量")).toBeVisible();
-    for (const [width, height] of [
-      [1366, 900],
-      [1180, 850],
-      [760, 970],
-      [844, 390],
-      [390, 844],
-    ]) {
-      await page.setViewportSize({ width, height });
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect
-        .poll(() => plots.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length))
-        .toBe(width >= 1180 ? 2 : 1);
-      await expect
-        .poll(() =>
-          plots.locator("canvas").evaluateAll((els) =>
-            els.every((c) => {
-              const box = c.getBoundingClientRect();
-              return box.width > 200 && box.right <= window.innerWidth && box.left >= 0;
-            }),
-          ),
-        )
-        .toBe(true);
-      const layout = await region
-        .locator(".husbandry-metrics, .husbandry-plots, .husbandry-pair, .husbandry-ranked")
-        .evaluateAll((nodes) =>
-          nodes.map((node) => {
-            const style = getComputedStyle(node);
-            return {
-              className: node.className,
-              display: style.display,
-              columns: style.gridTemplateColumns,
-              minWidth: style.minWidth,
-              gap: style.gap,
-              position: style.position,
-              zIndex: style.zIndex,
-              width: node.clientWidth,
-              overflow: node.scrollWidth - node.clientWidth,
-            };
-          }),
-        );
-      expect(
-        layout.every((row) => row.display === "grid" && row.overflow <= 1),
-        JSON.stringify(layout),
-      ).toBe(true);
-      samples.push({ width, height, layout });
-      await page.screenshot({ path: testInfo.outputPath("husbandry-overview-" + width + ".png") });
-      if (width === 1366 || width === 390) {
-        await service.screenshot({ path: testInfo.outputPath("husbandry-service-" + width + ".png") });
-        await region
-          .locator(".husbandry-pair")
-          .last()
-          .screenshot({ path: testInfo.outputPath("husbandry-flow-" + width + ".png") });
-        await region.getByRole("button", { name: "导出 Excel" }).scrollIntoViewIfNeeded();
-      }
-    }
-    await page.setViewportSize({ width: 1366, height: 900 });
-    await writeFile(testInfo.outputPath("husbandry-layout.json"), JSON.stringify(samples, null, 2));
-    await plots.getByText("只数", { exact: true }).click();
-    await expect(plots.getByText("登记只数（只）")).toBeVisible();
-    await plots.getByRole("button", { name: "每日明细" }).click();
-    await expect(page.getByRole("dialog").getByRole("columnheader", { name: /登记只数/ })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toBeHidden();
-    await plots.getByText("笼数", { exact: true }).click();
-    await plots.getByText("周五与月末", { exact: true }).click();
-    await plots.getByRole("button", { name: "取数日明细" }).click();
-    const drawer = page.getByRole("dialog");
-    await expect(drawer.getByText("11-06 周五")).toBeVisible();
-    await expect(drawer.getByText("11-30 月末")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-    await plots.getByText("每日", { exact: true }).click();
-    await plots.getByText("动物种类", { exact: true }).click();
-    await plots.getByRole("button", { name: "全部种类" }).click();
-    await expect(drawer).toContainText("小鼠");
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-    await region.getByRole("button", { name: "折算前后对照" }).click();
-    await expect(drawer).toContainText("四舍五入取整");
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-    await service.getByText("只日", { exact: true }).click();
-    await service.getByText("课题组", { exact: true }).click();
-    await expect(service.getByText("已知只日 / 占比")).toBeVisible();
-    await region.getByRole("button", { name: "到货明细", exact: true }).click();
-    await expect(region.getByRole("row").filter({ hasText: id }).first()).toContainText("2026-11-04");
-    await region.getByRole("tab", { name: "伦理项目明细" }).click();
-    await expect(region.getByRole("row").filter({ hasText: iacuc }).first()).toContainText("已确认");
-    const downloadButton = region.getByRole("button", { name: "导出 Excel" });
-    await expect(downloadButton).toBeInViewport();
-    await dismissNotice();
-    await page.screenshot({ path: testInfo.outputPath("husbandry-projects.png") });
+    const result: MonthlyCages = await (await pending).json();
+    expect(result.period).toBe("2026-11");
+    const row = result.principals.find((p) => p.pi === "运行报表验收");
+    expect(row).toMatchObject({ average: 3, closing: 3, cageDays: 90, days: Array(30).fill(3) });
+    await expect(region.getByRole("row").filter({ hasText: "运行报表验收" })).toContainText("3");
+    await expect(region.locator("canvas")).toHaveCount(1);
     const downloaded = page.waitForEvent("download");
     await region.getByRole("button", { name: "导出 Excel" }).click();
     expect((await downloaded).suggestedFilename()).toContain("2026-11.xlsx");
-    const annual = page.waitForResponse(
-      (r) => r.url().endsWith("/api/husbandry/report") && r.request().postDataJSON()?.period === "2026",
-    );
-    await region.getByText("年报", { exact: true }).click();
-    const report: HusbandryReport = await (await annual).json();
-    await region.getByRole("tab", { name: "设施运行总览" }).click();
-    await expect(plots.getByText(/逐月日均笼数/)).toBeVisible();
-    const november = report.sections[0].rows.find((r) => r.facility === "all" && r.period === "2026-11");
-    expect(november?.recordedDays).toBe(30);
-    const hasClosingCages = report.charts.rooms.some((room) => room.cages != null);
-    await expect(plots.locator("canvas")).toHaveCount(hasClosingCages ? 2 : 1);
-    if (!hasClosingCages) await expect(plots.getByText("所选范围没有可展示的笼数")).toBeVisible();
-    await plots.getByRole("button", { name: "逐月明细" }).click();
-    await expect(drawer.getByRole("row").filter({ hasText: "11月" })).toContainText(String(november?.recordedAvgCages));
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-    await plots.getByText("月末", { exact: true }).click();
-    await expect(plots.getByText("月末笼数（笼）")).toBeVisible();
-    await region.getByRole("tab", { name: "每日饲养统计" }).click();
-    await expect(region.getByRole("columnheader", { name: /日期类型/ }).first()).toBeVisible();
     await dismissNotice();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(region.getByText("详情", { exact: true }).first()).toBeVisible();
-    await downloadButton.scrollIntoViewIfNeeded();
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(downloadButton).toBeInViewport();
-    await expect(region.getByText("单日最高笼数", { exact: true })).toBeInViewport();
-
-    await page.screenshot({ path: testInfo.outputPath("husbandry-mobile.png") });
+    const month = region.getByLabel("报表月份", { exact: true });
+    await month.fill("2024-01");
+    await month.press("Enter");
+    await expect(region.getByText("2024-01 所选范围没有已保存的数量统计表")).toBeVisible();
+    await expect(region.getByRole("button", { name: "导出 Excel" })).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath("husbandry-empty.png") });
   } finally {
     if (sheetId) await page.request.delete("/api/quantity-sheets/" + sheetId);
     await page.request.delete("/api/intake-batches/" + id);
   }
 });
 
-test("facility load, a partial delivery and room drill-down follow the same scope", async ({ page }, info) => {
+test("monthly cage trends and PI shares follow the selected rooms regardless of partial deliveries", async ({
+  page,
+}, info) => {
   test.setTimeout(125000);
   const api = page.request;
-  await page.clock.setFixedTime(new Date(2026, 9, 30, 11));
+  await page.clock.setFixedTime(new Date(2026, 10, 24, 11));
   await page.setViewportSize({ width: 1440, height: 970 });
   await expect(await api.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).toBeOK();
   expect((await (await api.get("/api/health")).json()).database).toContain("cageledger-e2e-");
@@ -270,7 +157,7 @@ test("facility load, a partial delivery and room drill-down follow the same scop
       }
       for (const month of ["2026-09", "2026-10"]) {
         const prior = month.endsWith("09");
-        const size = island ? 1 : 4;
+        const size = 4;
         const opening = room.base - (prior ? 3 : 0);
         const rows = [
           { date: month + "-01", animalCount: opening * size, cageCount: opening },
@@ -300,6 +187,27 @@ test("facility load, a partial delivery and room drill-down follow the same scop
         expect(response.ok(), await response.text()).toBeTruthy();
         saved.push((await response.json()).item.id);
       }
+    }
+    for (let i = 0; i < 6; i++) {
+      const sheet = {
+        id: tag + "-search-" + i,
+        month: "2026-09",
+        pi: "检索示例" + i,
+        iacuc: "Z202674" + i,
+        roomName: rooms[0].name,
+        roomId: rooms[0].id,
+        billingUnit: "cage_day",
+        animalDetailEnabled: true,
+        rows: [
+          { date: "2026-09-01", cageCount: 1, animalCount: 4 },
+          { date: "2026-09-16", cageCount: 0, animalCount: 0 },
+        ],
+      };
+      const result = await api.post("/api/quantity-sheets", {
+        multipart: { payload: JSON.stringify({ sheet }), file: quantityPaperPhoto("sample.png") },
+      });
+      expect(result.ok(), await result.text()).toBeTruthy();
+      saved.push((await result.json()).item.id);
     }
     const url = "/api/intake-batches";
     const item = {
@@ -357,80 +265,145 @@ test("facility load, a partial delivery and room drill-down follow the same scop
     } finally {
       release();
     }
-    const report: HusbandryReport = await (await reportRequest).json();
-    const total = report.sections[0].rows.find((row) => row.period === "2026-10" && row.facility === "all");
-    expect(total).toMatchObject({
-      delivered: 37,
-      deliveryCount: 1,
-      openDeliveries: 1,
-      receiptCount: 0,
-      roomCount: 5,
-      recordedMaxCages: 124,
-    });
-    await expect(region.getByText(/与上月相比/)).toBeVisible();
+    const report: MonthlyCages = await (await reportRequest).json();
+    expect(report).toMatchObject({ period: "2026-10", sheetCount: 5, closing: 104, cageDays: 3514, recordedDays: 31 });
+    expect(report.days[0]).toBe(99);
+    expect(report.principals[0]).toMatchObject({ pi, average: 39, closing: 37, cageDays: 1209, share: 1209 / 3514 });
     await expect(download).toBeEnabled();
-    await expect(region.locator(".husbandry-plots canvas")).toHaveCount(2);
-    const peak = region.getByRole("button", { name: "高峰日房间构成" });
-    await peak.focus();
-    await expect(peak).toBeFocused();
-    await page.screenshot({ path: info.outputPath("report-overview.png") });
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113.35", "104"]);
+    const primary = region.getByRole("button", { name: "查看" + pi + "的在养趋势" });
+    const firstRow = region.getByRole("row").filter({ hasText: pi });
+    await expect(firstRow).toContainText("34.4%");
+    const plots = region.locator(".husbandry-trend");
+    await expect(plots.locator("canvas")).toHaveCount(1);
+    const samples = [];
+    for (const [width, height] of [
+      [1366, 900],
+      [1180, 850],
+      [760, 970],
+      [844, 390],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const regionWidth = await region.evaluate((el) => el.clientWidth);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await expect
+        .poll(() => plots.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length))
+        .toBe(regionWidth >= 760 ? 2 : 1);
+      await expect
+        .poll(() =>
+          plots.locator("canvas").evaluateAll((els) =>
+            els.every((c) => {
+              const box = c.getBoundingClientRect();
+              return box.width > 200 && box.right <= window.innerWidth && box.left >= 0;
+            }),
+          ),
+        )
+        .toBe(true);
+      const layout = await region
+        .locator(".husbandry-metrics, .husbandry-trend, .husbandry-filters")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const style = getComputedStyle(node);
+            return {
+              className: node.className,
+              display: style.display,
+              columns: style.gridTemplateColumns,
+              minWidth: style.minWidth,
+              gap: style.gap,
+              position: style.position,
+              zIndex: style.zIndex,
+              width: node.clientWidth,
+              overflow: node.scrollWidth - node.clientWidth,
+            };
+          }),
+        );
+      expect(
+        layout.every((row) => row.display === "grid" && row.overflow <= 1),
+        JSON.stringify(layout),
+      ).toBe(true);
+      const columns = await region.getByRole("columnheader").evaluateAll((headers) =>
+        headers.map((header) => {
+          const { left, right } = header.getBoundingClientRect();
+          return { left, right, overflow: header.scrollWidth - header.clientWidth };
+        }),
+      );
+      expect(columns).toHaveLength(4);
+      expect(
+        columns.every((c) => c.left >= 0 && c.right <= width && c.overflow <= 1),
+        JSON.stringify(columns),
+      ).toBe(true);
+      samples.push({ width, height, layout, columns });
+      await page.screenshot({ path: info.outputPath("husbandry-overview-" + width + ".png"), fullPage: true });
+      if (width === 390) {
+        const longName = region.getByRole("button", { name: "查看" + rooms[3].pi + "的在养趋势" });
+        await longName.scrollIntoViewIfNeeded();
+        await expect(longName).toBeInViewport();
+        await expect(longName).toBeInViewport({ ratio: 1 });
+        await expect(firstRow.getByRole("cell").last()).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: info.outputPath("husbandry-people-mobile.png") });
+        await longName.click();
+        await expect(region.getByRole("region", { name: rooms[3].pi + "的每日在养趋势" })).toBeInViewport();
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await primary.click();
+        await expect(region.getByRole("region", { name: pi + "的每日在养趋势" })).toBeInViewport();
+        await region.getByRole("button", { name: "返回总趋势" }).click();
+      }
+    }
+    await writeFile(info.outputPath("husbandry-layout.json"), JSON.stringify(samples, null, 2));
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await primary.focus();
+    await expect(primary).toBeFocused();
     await page.keyboard.press("Enter");
-    const drawer = page.getByRole("dialog", { name: "高峰日房间构成" });
-    await expect(drawer).toContainText("124 笼");
-    const peakRoom = drawer.getByRole("row").filter({ hasText: "8014" });
-    await expect(peakRoom).toContainText("41");
-    await expect(peakRoom).toBeInViewport({ ratio: 0.99 });
-    await expect(peakRoom.getByRole("cell").last()).toBeInViewport({ ratio: 0.99 });
-    await page.screenshot({ path: info.outputPath("report-peak.png"), animations: "disabled" });
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-
-    const services = region.locator(".husbandry-pair").first();
-    await region.getByRole("combobox", { name: "报表字段组" }).click();
-    await page.getByText("数据质量", { exact: true }).last().click();
-    await expect(region.getByRole("columnheader", { name: /只数完整天数/ }).first()).toBeVisible();
-    await services.screenshot({ path: info.outputPath("report-rooms.png") });
-    await services.getByText("课题组", { exact: true }).click();
-    await services.getByText("只日", { exact: true }).click();
-    await expect(services.getByText(rooms[3].pi)).toBeVisible();
-    await services.screenshot({ path: info.outputPath("report-groups.png") });
-    await region
-      .locator(".husbandry-pair")
-      .last()
-      .screenshot({ path: info.outputPath("report-deliveries.png") });
+    await expect(region.getByRole("region", { name: pi + "的每日在养趋势" })).toContainText("31日 37 笼");
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["39", "37"]);
+    await expect(firstRow).toContainText("34.4%");
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => services.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-    await services.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
-    await expect(services.getByText("期间服务量")).toBeInViewport();
-    await page.screenshot({ path: info.outputPath("report-groups-narrow.png") });
-    await page.setViewportSize({ width: 1440, height: 970 });
-    await download.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath("report-dark.png") });
+    await page.screenshot({ path: info.outputPath("husbandry-principal.png") });
+    await region.getByRole("button", { name: "返回总趋势" }).click();
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113.35", "104"]);
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-    await services.getByRole("button", { name: "查看" + pi + "的伦理项目" }).click();
-    await expect(region.getByRole("tab", { name: "伦理项目明细", selected: true })).toBeVisible();
-    await expect(region.getByRole("row").filter({ hasText: ref }).first()).toBeVisible();
-    await expect(region.getByRole("row").filter({ hasText: rooms[1].iacuc })).toHaveCount(0);
-    await region.getByRole("tab", { name: "到货登记明细" }).click();
-    const entry = region.getByRole("row").filter({ hasText: tag }).first();
-    await expect(entry).toContainText("37");
-    await expect(entry).toContainText("尚未收齐");
+    async function choose(name: string, label: string) {
+      const response = page.waitForResponse((r) => r.url().endsWith("/api/husbandry/report"));
+      const control = region.getByRole("combobox", { name, exact: true });
+      await control.click();
+      await page.locator(".ant-select-dropdown:visible").getByText(label, { exact: true }).click();
+      await page.keyboard.press("Escape");
+      const data: MonthlyCages = await (await response).json();
+      await expect(download).toBeEnabled();
+      return data;
+    }
+    expect((await choose("设施", "生物岛")).closing).toBe(9);
+    await expect(region.getByRole("row").filter({ hasText: rooms[4].pi })).toContainText("100.0%");
+    expect((await choose("设施", "珠江新城")).closing).toBe(104);
+    expect((await choose("饲养间", "生物岛 · 岛区 201")).closing).toBe(9);
+    const combined = await choose("饲养间", "珠江新城 · 8014");
+    expect(combined.principals.map((row) => row.pi)).toEqual([pi, rooms[4].pi]);
+    await expect(region.locator(".husbandry-metrics strong").last()).toHaveText("46");
+    await page.screenshot({ path: info.outputPath("husbandry-combined.png") });
+    expect((await choose("设施", "珠江新城")).closing).toBe(9);
     await region.getByRole("button", { name: "重置筛选" }).click();
-    await region.getByRole("tab", { name: "设施运行总览" }).click();
-    await region.getByText("年报", { exact: true }).click();
-    await region.getByRole("button", { name: "逐月明细" }).click();
-    await page.getByRole("button", { name: "查看10月月报" }).click();
-    await expect(region.getByText(/2026-10 月报/)).toBeVisible();
-    await peak.click();
-    await drawer.getByRole("button", { name: "8014" }).click();
-    await expect(region.getByRole("row").filter({ hasText: ref }).first()).toBeVisible();
-    await expect(region.getByRole("row").filter({ hasText: rooms[2].iacuc })).toHaveCount(0);
-    await region.getByRole("tab", { name: "设施运行总览" }).click();
-    await region.getByRole("combobox", { name: "设施", exact: true }).click();
-    await page.getByText("生物岛", { exact: true }).last().click();
-    await expect(region.getByText(/生物岛 · 2026-10 月报/)).toBeVisible();
-
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113.35", "104"]);
+    await choose("设施", "生物岛");
+    const month = region.getByLabel("报表月份", { exact: true });
+    await month.fill("2026-09");
+    await month.press("Enter");
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["87", "84"]);
+    const search = region.getByLabel("搜索项目负责人", { exact: true });
+    await search.fill("检索示例5");
+    const cleared = region.getByRole("row").filter({ hasText: "检索示例5" });
+    await expect(cleared.getByRole("cell")).toHaveText(["检索示例5", "0.5", "0", "0.6%"]);
+    await expect(primary).toHaveCount(0);
+    await cleared.getByRole("button").click();
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["0.5", "0"]);
+    await expect(region.getByRole("region", { name: "检索示例5的每日在养趋势" })).toContainText("16日 0 笼");
+    await search.fill("");
+    await expect(primary).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await search.fill("检索示例2");
+    await expect(region.getByRole("row").filter({ hasText: "检索示例2" })).toContainText("0.6%");
+    await expect(primary).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("husbandry-search-mobile.png") });
     // A partial delivery owns issued cards. Only the isolated database is disposable.
     const deletion = await api.delete(url + "/" + tag);
     expect(deletion.ok()).toBe(false);

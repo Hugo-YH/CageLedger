@@ -10,7 +10,7 @@ from server_app.shared import new_id, now_iso
 from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.web.response import JsonResponse
 
-from . import links, service, workbook
+from . import links, monthly_cages, service, workbook
 from .arrivals import candidates
 
 
@@ -21,6 +21,11 @@ def _download(handler, actor, report):
         path = Path(folder) / "report.xlsx"
         workbook.write_workbook(report, path)
         period = report["period"]
+        monthly = report.get("view") == monthly_cages.VIEW
+        title = "月度在养笼数" if monthly else "饲养运行报表"
+        details = {k: report[k] for k in ("version", "period", "asOf", "filters")}
+        if monthly:
+            details["view"] = monthly_cages.VIEW
         with connect_db() as conn:
             begin_write(conn)
             write_audit_events(
@@ -31,11 +36,11 @@ def _download(handler, actor, report):
                         "husbandry.exported",
                         "husbandry_report",
                         new_id("report"),
-                        f"{actor['displayName']} 导出 {period} 饲养运行报表",
+                        f"{actor['displayName']} 导出 {period} {title}",
                         [],
                         now_iso(),
                         None,
-                        {k: report[k] for k in ("version", "period", "asOf", "filters")},
+                        details,
                     )
                 ],
             )
@@ -44,7 +49,7 @@ def _download(handler, actor, report):
             send_file_download(
                 handler,
                 source,
-                f"实验动物饲养运行报表_{period}.xlsx",
+                f"月度在养笼数_{period}.xlsx" if monthly else f"实验动物饲养运行报表_{period}.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
     return True
@@ -86,7 +91,8 @@ def handle(handler, params):
                 with log_stage("husbandry", "check", component="husbandry", slow_only=True):
                     return JsonResponse(links.prepare(conn, sheet, body, room, actor, now, preview=True))
             with log_stage("husbandry", "report", component="husbandry", slow_only=True):
-                report = service.snapshot(conn, body, export=action == "export")
+                provider = monthly_cages if body.get("view") == monthly_cages.VIEW else service
+                report = provider.snapshot(conn, body, export=action == "export")
         if action == "export":
             with log_stage("husbandry", "export", component="husbandry", slow_only=True):
                 return _download(handler, actor, report)

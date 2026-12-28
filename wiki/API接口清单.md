@@ -71,13 +71,13 @@
 
 调用模块线索：`src/react/api/husbandry.ts`。
 
-| 方法 | 路径                       | 用途／生命周期                           | 鉴权    | 请求 → 响应                                                                                            | 保护／读写属性                                                 | HTTP入口                            |
-| ---- | -------------------------- | ---------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ----------------------------------- |
-| GET  | `/api/husbandry/purchases` | 按已接收批次提供购入建议 / supported     | `login` | month,roomId,iacuc,sheetId → {today,items}                                                             | [read](#read) / `read`                                         | `server_app/web/router_registry.py` |
-| POST | `/api/husbandry/check`     | 保存前按数量表快照核对结余 / supported   | `login` | {sheet} → {animals,cages,issues,canConfirm,token,...}                                                  | [read](#read) / `read`                                         | `server_app/web/router_registry.py` |
-| POST | `/api/husbandry/report`    | 查询饲养月报、年报和逐日明细 / supported | `login` | period,section,page,facility,roomId,species,pi,iacuc → {asOf,version,options,sections,pageSize,charts} | [read](#read) / `read`                                         | `server_app/web/router_registry.py` |
-| POST | `/api/husbandry/export`    | 按预览版本导出完整饲养报表 / supported   | `login` | period,version,facility,roomId,species,pi,iacuc → Excel 工作簿                                         | [husbandry_export](#husbandry-export) / `export_audit`         | `server_app/web/router_registry.py` |
-| POST | `/api/husbandry/isolation` | 核对生物岛已核实隔离兔的余量 / supported | `login` | sourceId,revision,kind,date,quantity,notes → {id}                                                      | [husbandry_isolation](#husbandry-isolation) / `business_write` | `server_app/web/router_registry.py` |
+| 方法 | 路径                       | 用途／生命周期                                           | 鉴权    | 请求 → 响应                                                                                                                                                                                                                                                                          | 保护／读写属性                                                 | HTTP入口                            |
+| ---- | -------------------------- | -------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ----------------------------------- |
+| GET  | `/api/husbandry/purchases` | 按已接收批次提供购入建议 / supported                     | `login` | month,roomId,iacuc,sheetId → {today,items}                                                                                                                                                                                                                                           | [read](#read) / `read`                                         | `server_app/web/router_registry.py` |
+| POST | `/api/husbandry/check`     | 保存前按数量表快照核对结余 / supported                   | `login` | {sheet} → {animals,cages,issues,canConfirm,token,...}                                                                                                                                                                                                                                | [read](#read) / `read`                                         | `server_app/web/router_registry.py` |
+| POST | `/api/husbandry/report`    | 按月查询整体和各负责人逐日笼数及笼日占比 / supported     | `login` | view=monthlyCages,period,facilities?,roomIds?。省略 view 兼容原月报和年报的 period,section,page,facility,roomId,species,pi,iacuc → {period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。兼容响应保留 sections,pageSize,charts | [read](#read) / `read`                                         | `server_app/web/router_registry.py` |
+| POST | `/api/husbandry/export`    | 按预览版本导出全部匹配负责人的汇总与逐日笼数 / supported | `login` | view=monthlyCages,period,version,facilities?,roomIds?。省略 view 兼容原 period,version,facility,roomId,species,pi,iacuc → Excel 工作簿，月度笼数含负责人汇总和逐日趋势。缺少版本或版本冲突返回 409                                                                                   | [husbandry_export](#husbandry-export) / `export_audit`         | `server_app/web/router_registry.py` |
+| POST | `/api/husbandry/isolation` | 核对生物岛已核实隔离兔的余量 / compatibility             | `login` | sourceId,revision,kind,date,quantity,notes → {id}                                                                                                                                                                                                                                    | [husbandry_isolation](#husbandry-isolation) / `business_write` | `server_app/web/router_registry.py` |
 
 ### 接收管理
 
@@ -832,7 +832,7 @@
 - 版本：预览版本必填，来源变化返回409。
 - 重放：每次成功导出记录审计。
 - 事务：只读快照生成Excel后独立短事务记录审计。
-- 审计：husbandry.exported记录筛选条件、统计期及版本。
+- 审计：husbandry.exported 记录筛选条件、统计期、截止日及版本，月度笼数另记 view。
 - 读写属性：export_audit。
 
 ### husbandry-isolation

@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   BalanceReview,
-  HusbandryReport,
+  MonthlyCages,
   IsolationEvent,
   PurchaseCandidate,
-  ReportFilters,
+  CageMonthFilters,
 } from "../../contracts/husbandry";
 import type { QuantitySheet } from "./contracts";
 import { requestJson, requestDownload } from "./client";
@@ -38,17 +38,19 @@ export function useBalanceReview(sheet: QuantitySheet) {
     refetchOnWindowFocus: false,
   });
 }
-export function useHusbandryReport(filters: ReportFilters, section: string, page: number) {
+const reportBody = (filters: CageMonthFilters) => ({ ...filters, view: "monthlyCages" });
+export function useMonthlyCages(filters: CageMonthFilters) {
   return useQuery({
-    queryKey: ["husbandry", "report", filters, section, page],
-    queryFn: ({ signal }) =>
-      requestJson<HusbandryReport>("/api/husbandry/report", post({ ...filters, section, page }, signal)),
+    queryKey: ["husbandry", "monthlyCages", filters.period, filters.facilities, filters.roomIds],
+    queryFn: ({ signal }) => requestJson<MonthlyCages>("/api/husbandry/report", post(reportBody(filters), signal)),
+    // Keep the month's room choices usable while a multi-select request is in flight.
+    placeholderData: (previous) => (previous?.period === filters.period ? previous : undefined),
     staleTime: 0,
     retry: false,
   });
 }
-export function exportHusbandry(filters: ReportFilters, version: string) {
-  return requestDownload("/api/husbandry/export", post({ ...filters, version }));
+export function exportMonthlyCages(filters: CageMonthFilters, version: string) {
+  return requestDownload("/api/husbandry/export", post({ ...reportBody(filters), version }));
 }
 export function useReviewIsolation() {
   const client = useQueryClient();

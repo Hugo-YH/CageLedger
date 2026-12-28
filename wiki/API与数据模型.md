@@ -96,6 +96,12 @@
 
 数量统计表以 `id` 标识，月份、IACUC和房间的组合允许多张记录，不设置组合唯一约束。账单明细、账单版本及流程事件分别使用“版本＋日期”“流程＋版本号”“流程＋事件时间”复合索引；日期或版本号相同时沿用原有行顺序。旧库初始化先建立替代索引，再移除被覆盖的非唯一索引，保留已有唯一约束和历史账单内容。
 
+[饲养运行报表](/guide/quantity-sheets#饲养运行报表)通过 `POST /api/husbandry/report` 查询月度笼数。传 `view: "monthlyCages"`、`period`（`YYYY-MM`）以及可选的 `facilities`、`roomIds` 数组。只读取所选月份的 `quantity_sheets` 和关联的 `rooms`。日笼数沿用数量表 PDF 的日历算法，未知值为 `null`，明确登记的零保留。接口可查当月截至北京时间今天的数据，工作台提供已结束月份。
+
+`options.rooms` 包含当月全部候选房间。`days` 与各 `principals[].days` 按 1 日至 `asOf` 排列。合计与负责人分别返回 `average`、`closing` 和 `cageDays`，负责人的 `share` 表示笼日占比。切换趋势直接使用已返回的数据。
+
+`POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。省略 `view` 时，查询和导出兼容原月报、年报及分表。
+
 账单快照支持旧JSON和按版本无损压缩的明细块，接口继续返回完整项目、日期、单位、数量、单价和金额。`billing_statement_line_blocks`保存codec、原始长度、SHA-256、行数和压缩数据，逐日表保留列表摘要；小快照沿用JSON，历史数据不在启动时自动重写。压缩块校验失败或缺失时明确报错，不用实时项目数据替代历史账单。
 
 离线副本可通过 `scripts/compact_billing_snapshots.py` 转换，输入和输出必须为不同文件，输出文件不能已存在：

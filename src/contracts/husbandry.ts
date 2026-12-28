@@ -42,86 +42,37 @@ export type BalanceReview = {
   monthEnd: boolean;
   token: string;
 };
-export type ReportFilters = {
-  period: string;
-  facility?: string;
-  roomId?: string;
-  species?: string;
-  iacuc?: string;
-  pi?: string;
-};
 export type ReportRow = Record<string, string | number | null>;
-export interface ReportSection {
-  key: string;
-  label: string;
-  columns: Array<{ key: string; label: string }>;
-  total: number;
-  rows: ReportRow[];
+
+export interface CageMonthFilters {
+  period: string;
+  facilities: string[];
+  roomIds: string[];
 }
-export interface CageTrendDay {
-  animals: number | null;
-  missingAnimals: number;
-  date: string;
-  dateType: string;
-  cages: number | null;
-  derivedCages: number | null;
-  missingCages: number;
+
+export type ReportRoom = { id: string; name: string; facility: string; facilityName: string };
+interface CageTotals {
+  average: number | null;
+  closing: number | null;
+  cageDays: number | null;
 }
-export interface ClosingGroup {
-  name: string;
-  facilityName: string;
-  cages: number | null;
-  registered: number | null;
-  derivedCages: number | null;
-  missingCages: number;
-}
-export interface GroupLoad {
+export interface PrincipalCages extends CageTotals {
+  days: (number | null)[];
   pi: string;
-  cageDays: number | null;
-  animalDays: number | null;
-  iacucCount: number | null;
+  share: number | null;
 }
-export interface LoadGroup {
-  name: string;
-  facilityName: string;
-  roomId: string;
-  species: string;
-  cageDays: number | null;
-  animalDays: number | null;
-  sheetCount: number;
-}
-export interface HusbandryCharts {
-  peakRooms: Array<{
-    roomId: string;
-    roomName: string;
-    facilityName: string;
-    scopePeakCages: number | null;
-    scopePeakMissing: number;
-  }>;
-  roomLoad: LoadGroup[];
-  speciesLoad: LoadGroup[];
-  leadingGroups: GroupLoad[];
-  leadingAnimalGroups: GroupLoad[];
-  days: CageTrendDay[];
-  rooms: ClosingGroup[];
-  species: ClosingGroup[];
-  islandSpecies: ClosingGroup[];
-  derivedCages: number | null;
-  conflicts: number;
-  before: Record<"cages" | "cageDays" | "recordedAvgCages" | "recordedMaxCages", number | null>;
-}
-export interface HusbandryReport {
-  charts: HusbandryCharts;
-  insights: { comparison: string; peak: string };
+export interface MonthlyCages extends CageTotals {
   period: string;
   asOf: string;
-  undatedReceipts: number;
-  today: string;
   version: string;
-  pageSize: number;
-  sections: ReportSection[];
-  options: Record<"roomId" | "species" | "pi" | "iacuc", Array<{ label: string; value: string }>>;
+  options: { rooms: ReportRoom[] };
+  sheetCount: number;
+  recordedDays: number;
+  partialDays: number;
+  days: (number | null)[];
+  principals: PrincipalCages[];
 }
+
 export interface IsolationEvent {
   sourceId: string;
   revision: string;

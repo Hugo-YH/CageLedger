@@ -411,7 +411,24 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 
 ## 数量统计表与结算
 
-`POST /api/husbandry/report` 的总览和饲养间分表按当前筛选逐日合计已知笼数。`recordedDays` 统计至少有一张表登记了笼数的自然日，含明确的零。`recordedAvgCages` 为已知笼日除以这些天数，`recordedMaxCages` 和 `recordedMaxDate` 为同期最高小计和首次达到该值的日期，无登记时均为空。`avgCages`、`maxCages`、`minCages` 保留完整日口径，未登记日期不补零。
+### 按月查询在养笼数
+
+已登录账号通过 `POST /api/husbandry/report` 提交 `view: "monthlyCages"` 和 `period`（`YYYY-MM`）。工作台默认查询北京时间上个月，可选更早的月份。接口还接受当月，统计至北京时间今天。无效月份、未来月份或无效筛选格式返回 400。
+
+- `facilities` 和 `roomIds` 均为可选数组，元素为非空字符串。省略或传空数组表示该维度不限。每项去除首尾空白后去重，同一维度取并集，维度间取交集。
+- `options.rooms[]` 按房间标识列出当月所有已保存数量表涉及的房间，字段为 `id`、`name`、`facility`、`facilityName`。当前房间映射提供设施和房名，缺少映射时保留原房名。设施编码为 `zhujiang`、`bioisland` 或 `unknown`。缺少房间 ID 时按原房名生成可筛选的标识，调用方使用响应中的 `id`。
+- `period`、`asOf` 和 `sheetCount` 分别表示月份、截止日和筛选后的数量表张数。`days` 从 1 日起按日排列至截止日，取各表结余笼数的已知小计。`recordedDays` 计至少一张表有笼数的天数，其中仅部分表有笼数的天数为 `partialDays`。
+- `cageDays` 为已知笼数逐日合计，`average` 为笼日除以 `recordedDays`，`closing` 取截止日小计。`principals[]` 按去除首尾空白的 `pi` 组合分组，缺名用空字符串。每组包含同名的三个指标和 `days`，日均共用所选范围的 `recordedDays`。`share` 用该组笼日除以范围内总笼日，返回 0 到 1 之间的比值，分母为零或缺值时返回 `null`。按已知笼日降序列出全部组，缺值排最后。
+
+逐表复用数量表 PDF 的 `sheet_calendar`，同日按已保存顺序处理全部明细，有明确结余时优先采用。无变动日结转已知结余。按只登记的增减不影响笼数，也不按物种折算。没有可用值时返回 `null`，明确登记 0 参与合计与日均。数量表逐张计算，不额外添加转移、接收或隔离记录。
+
+`POST /api/husbandry/export` 携带相同参数及查询返回的 `version`。版本绑定视图、月份、截止日、规范化筛选、当月房间选项及命中数量表的来源内容。版本缺失或不一致返回 409。导出「负责人汇总」和「逐日趋势」两张表，包含筛选范围内所有负责人，姓名搜索与个人趋势选择仅在前端生效。导出沿用 `husbandry.exported` 审计，并记录 `view`。
+
+### 兼容的饲养月报与年报
+
+`POST /api/husbandry/report` 和 `POST /api/husbandry/export` 省略 `view` 时沿用原报表。以下字段用于兼容请求，当前工作台没有这些分表入口。
+
+总览和饲养间分表按当前筛选逐日合计已知笼数。`recordedDays` 统计至少有一张表登记了笼数的自然日，含明确的零。`recordedAvgCages` 为已知笼日除以这些天数，`recordedMaxCages` 和 `recordedMaxDate` 为同期最高小计和首次达到该值的日期，无登记时均为空。`avgCages`、`maxCages`、`minCages` 保留完整日口径，未登记日期不补零。
 
 总览、房间、种类和课题组分表提供 `calendarDays`、`animalDays`、`animalRecordedDays`、`animalCompleteDays`、`recordedAvgAnimals`、`recordedMaxAnimals` 和 `recordedMaxAnimalDate`。只日累计逐日登记结余，天数、零值和缺失独立于笼数。期末 `registered` 为登记只数，`animals` 仅含已确认数。已有数量表均有相应结余的日期为该项完整日。`p95Cages` 取完整日笼数合计升序第 ⌈0.95 × 完整天数⌉ 项，无样本为空。全年汇总重新计算日均，期末快照取截止月。
 
@@ -420,6 +437,8 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 `section=deliveries` 按期内实际到货日展开，定位用 `batchId` 和 `receiptId`。除已接收订单，纳入 `pending_print` 和 `printed` 下累计已收为正整数、事件有日期和正实收只数的饲养订单。直接取材、取消、未来和无日期事件不计入。未收齐的订单不进入购入候选、隔离处置或已收齐订单的接收统计。`deliveryOrders` 按批次 ID 去重，`deliveryCount` 按事件计数，`delivered` 优先取 `actualQuantity`，缺失时只取核实量。`openDeliveries` 反映当前状态，`unquantifiedDeliveries`、`verifiedDeliveries`、`deliveryMismatches` 分别统计缺数量、已核实和登记与核实不符笔数。跨月未结记录不重复计为到货。
 
 总览和动物种类分表的 `receiptCount` 按已收齐订单的接收事件实际发生期计数。`arrivalIssues` 按期末仍待核的有日期来源去重，独立月报、上月对比、年报逐月使用相同的截止日，年报合计取最后一期。接收明细逐月保留未结状态，核对清单仅列期末接收待核项及单列的「日期待核」记录。顶层 `undatedReceipts` 是符合筛选条件但无实际接收日期的来源数，不分摊到任何月份。已发生且有日期的购入及隔离处置仍按发生月统计。导出与预览共用上述口径及来源版本。导出首张为当前筛选的「运行简报」，随后输出 10 张全量分表，超出单表上限时续页。分批实收值及核实信息参与报表版本与分页缓存，历史购入关联版本规则保持不变。
+
+### 数量统计表读取与计费
 
 数量统计表全选使用 `GET /api/quantity-sheets?view=ids`，仅返回 `{items:[{id}],page}`。登录要求、跨房间可见范围、筛选、个人姓名匹配、排序与分页均和原列表一致；查询直接投影 ID，不读取明细 payload。默认及 `view=summary` 的原摘要响应保持兼容，两种投影分别缓存。全选仍分页读取，不提供无上限全量响应。
 

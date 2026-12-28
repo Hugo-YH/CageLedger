@@ -36,6 +36,44 @@ def apply_quantity_row(animals, cages, row, field, *, added=None, removed=None):
     return animals, cages
 
 
+def sheet_calendar(sheet, day_count, *, rows_by_day=None):
+    """Yield each saved day's rows and printable balances, without inferring transfers or converting units."""
+    if rows_by_day is None:
+        month = str(sheet.get("month") or "")
+        dates = {f"{month}-{day:02d}": [] for day in range(1, day_count + 1)}
+        for row in sheet.get("rows") or []:
+            day = row.get("date")
+            if isinstance(day, str) and day in dates:
+                dates[day].append(row)
+        rows_by_day = dates.values()
+
+    field = movement_field(sheet)
+    show_animals = field == "animalCount"
+    animals = row_count(sheet.get("initialAnimalCount")) or 0
+    cages = row_count(sheet.get("initialCageCount")) or 0
+    # Initial zeros are form defaults. A dated balance of zero is an observation.
+    cages_entered = cages > 0
+    started = animals > 0 or cages > 0
+    for index, day_rows in enumerate(rows_by_day):
+        if index >= day_count:
+            break
+        if not isinstance(day_rows, list):
+            day_rows = [day_rows] if day_rows else []
+        for row in day_rows:
+            added = row_count(row.get("addedCount")) or 0
+            removed = row_count(row.get("removedCount")) or 0
+            has_animal_balance = row_count(row.get("animalCount")) is not None
+            has_cage_balance = row_count(row.get("cageCount")) is not None
+            animals, cages = apply_quantity_row(animals, cages, row, field, added=added, removed=removed)
+            cages_entered = cages_entered or has_cage_balance
+            started = started or bool(added or removed or has_animal_balance or has_cage_balance)
+        yield (
+            day_rows,
+            animals if show_animals and started else None,
+            cages if started and (not show_animals or cages_entered) else None,
+        )
+
+
 @dataclass
 class _Transfer:
     counterpart: str

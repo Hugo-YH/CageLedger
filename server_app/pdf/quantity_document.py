@@ -1,8 +1,8 @@
 """Quantity calendar projection and printable quantity-sheet layout."""
 
 from server_app.domains.billing.custom_billing import normalize_custom_billing_segments
-from server_app.pdf.formatting import day_index, days_in_month, format_date, month_label
-from server_app.shared.quantity_balances import apply_quantity_row, movement_field, row_count
+from server_app.pdf.formatting import days_in_month, format_date, month_label
+from server_app.shared.quantity_balances import sheet_calendar
 
 from .document_formatting import as_number, clean_filename, document_html, h, number_text, number_text_or_blank
 from .settlement_document_layout import PRINT_ROWS
@@ -20,52 +20,28 @@ def quantity_sheet_html(sheet):
 
 
 def quantity_sheet_pages(sheet):
-    month = str(sheet.get("month") or "")
-    rows_by_day = [[] for _ in range(31)]
-    for row in sheet.get("rows") or []:
-        date = row.get("date")
-        index = day_index(date, month)
-        if index >= 0 and date == f"{month}-{index + 1:02d}":
-            rows_by_day[index].append(row)
-    return [fill_quantity_calendar(sheet, rows_by_day)]
+    return [fill_quantity_calendar(sheet, None)]
 
 
 def fill_quantity_calendar(sheet, rows):
     month = str(sheet.get("month") or "")
     total_days = days_in_month(month)
-    field = movement_field(sheet)
-    show_animals = field == "animalCount"
-    animals = row_count(sheet.get("initialAnimalCount")) or 0
-    cages = row_count(sheet.get("initialCageCount")) or 0
-    cages_entered = cages > 0
-    started = animals > 0 or cages > 0
+    rows = list(rows) if rows is not None else None
     filled = []
-    for index, day_rows in enumerate(rows):
-        if index >= total_days:
-            filled.append(None)
-            continue
-        if not isinstance(day_rows, list):
-            day_rows = [day_rows] if day_rows else []
-        for row in day_rows:
-            added = row_count(row.get("addedCount")) or 0
-            removed = row_count(row.get("removedCount")) or 0
-            has_animal_balance = row_count(row.get("animalCount")) is not None
-            has_cage_balance = row_count(row.get("cageCount")) is not None
-            animals, cages = apply_quantity_row(animals, cages, row, field, added=added, removed=removed)
-            cages_entered = cages_entered or has_cage_balance
-            started = started or bool(added or removed or has_animal_balance or has_cage_balance)
+    for index, (day_rows, animals, cages) in enumerate(sheet_calendar(sheet, total_days, rows_by_day=rows)):
         source = dict(day_rows[0]) if day_rows else {}
         if len(day_rows) > 1:
             source["movements"] = day_rows
         source.update(
             {
                 "date": f"{month}-{index + 1:02d}",
-                "animalCount": animals if show_animals and started else None,
-                "cageCount": cages if started and (not show_animals or cages_entered) else None,
+                "animalCount": animals,
+                "cageCount": cages,
                 "handler": "",
             }
         )
         filled.append(source)
+    filled.extend([None] * ((31 if rows is None else len(rows)) - len(filled)))
     return filled
 
 
