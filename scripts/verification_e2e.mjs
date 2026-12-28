@@ -81,7 +81,7 @@ function navigationLabels(source) {
       const index = call.arguments.indexOf(node);
       if (index !== 1 && !(index === 2 && name === "openNavigationEntry")) return;
       fixed.push(source.text.slice(offset, node.getStart()));
-      labels.push({ owner: statement.name.text, value: node.text });
+      labels.push({ owner: statement.name.text, value: node.text, group: index === 1 && name !== "openSettingsView" });
       offset = node.end;
     });
   }
@@ -96,7 +96,11 @@ function fixtureSymbols(source) {
   const before = navigationLabels(original);
   const after = navigationLabels(source);
   if (JSON.stringify(before.fixed) !== JSON.stringify(after.fixed)) return;
-  const affected = new Set(after.labels.filter((item, i) => item.value !== before.labels[i].value).map((s) => s.owner));
+  const changes = after.labels.flatMap((item, i) => {
+    const old = before.labels[i].value;
+    return item.value === old ? [] : [{ ...item, old }];
+  });
+  const affected = new Set(changes.map((item) => item.owner));
   if (!affected.size) return;
 
   const callers = new Map();
@@ -124,10 +128,19 @@ function fixtureSymbols(source) {
       affected.add(caller);
     }
   }
-  return [...exported]
+  const symbols = [...exported]
     .filter(([, local]) => affected.has(local))
     .map(([name]) => name)
     .sort();
+  // Deduplication is possible only for the same parent label everywhere.
+  // A changed destination, wrapper, re-export or second rename keeps every caller.
+  const { old, value } = changes[0];
+  if (
+    changes.every((change) => change.group && change.old === old && change.value === value) &&
+    symbols.every((name) => exported.get(name) === name && changes.some((change) => change.owner === name))
+  )
+    return { symbols, renamedGroup: [old, value] };
+  return { symbols };
 }
 
 function consumerGraph() {
@@ -186,8 +199,8 @@ if (![...sources.values()].some((source) => source.parseDiagnostics.length)) {
   const graph = helpers.length && consumerGraph();
   for (const helper of helpers) {
     if (!graph || !sources.has(helper)) continue;
-    const symbols = helper === fixture ? fixtureSymbols(sources.get(helper)) : ["*"];
-    if (!symbols?.length) continue;
+    const trace = helper === fixture ? fixtureSymbols(sources.get(helper)) : { symbols: ["*"] };
+    if (!trace?.symbols.length) continue;
     // Narrow only the first hop. A barrel, namespace or intermediate helper
     // can forward an imported function under another name or call it indirectly.
     const visited = new Set([helper]);
@@ -195,13 +208,13 @@ if (![...sources.values()].some((source) => source.parseDiagnostics.length)) {
     for (const target of visited) {
       for (const { file, names } of graph.get(target) ?? []) {
         if (visited.has(file)) continue;
-        if (target === helper && helper === fixture && names?.length && !names.some((n) => symbols.includes(n)))
+        if (target === helper && helper === fixture && names?.length && !names.some((n) => trace.symbols.includes(n)))
           continue;
         visited.add(file);
         if (/\.(spec|capture)\.ts$/.test(file)) consumers.push(file);
       }
     }
-    if (consumers.length) traces[helper] = { symbols, consumers: consumers.sort() };
+    if (consumers.length) traces[helper] = { ...trace, consumers: consumers.sort() };
   }
 }
 process.stdout.write(JSON.stringify({ traces, optIn }));

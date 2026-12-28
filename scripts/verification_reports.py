@@ -77,6 +77,62 @@ def catalog_cases(repo, report, engine):
     return entries
 
 
+def filter_catalog(engine, report, catalog, case_targets):
+    """Resolve source sites on each engine. A loop can register several IDs at one location."""
+    locations = defaultdict(dict)
+    positions = {}
+    excluded = defaultdict(list)
+    excluded_ids = set()
+    titles = {}
+    for spec in specs(report["suites"]):
+        file = spec["file"]
+        if "tests/e2e/" + file in case_targets:
+            site = spec["line"], spec["column"]
+            require(all(type(value) is int and value > 0 for value in site), f"无效的用例位置：{file}")
+            locations[file][spec["id"]] = site
+            titles[spec["id"]] = spec.get("title")
+    for path, selectors in case_targets.items():
+        file = path.removeprefix("tests/e2e/")
+        require(selectors, f"空的用例选择：{path}")
+        available = locations[file]
+        positions[file] = set()
+        for selector in selectors:
+            if "tag" in selector:
+                tag = selector["tag"]
+                matches = {site for key, site in available.items() if tag in {t.lstrip("@") for t in catalog[key][1]}}
+                require(matches, f"{engine} 缺少必测用例：{path} @{tag}")
+                positions[file].update(matches)
+            else:
+                site = selector["line"], selector["column"]
+                keys = [key for key, location in available.items() if location == site]
+                if not keys and engine == "chromium":
+                    # Compatibility catalogs contain only tagged cases. The primary must resolve every site.
+                    raise RuntimeError(f"{engine} 未发现指定的浏览器用例：{path}:{site[0]}:{site[1]}")
+                if "variants" in selector:
+                    variants = set(selector["variants"])
+                    chosen = set(selector["selectedTitles"])
+                    actual = {titles[key] for key in keys}
+                    require(
+                        chosen
+                        and chosen <= variants
+                        and len(actual) == len(keys)
+                        and all(t and t.strip() == t and not re.search(r"[\r\n›]", t) for t in variants)
+                        and (actual == variants if engine == "chromium" else actual <= variants),
+                        f"{engine} 参数化用例与计划不一致：{path}",
+                    )
+                    excluded[file].extend(sorted(actual - chosen))
+                    excluded_ids.update(key for key in keys if titles[key] not in chosen)
+                    keys = [key for key in keys if titles[key] in chosen]
+                if keys:
+                    positions[file].add(site)
+    selected = {
+        key: entry
+        for key, entry in catalog.items()
+        if (file := entry[0]) not in positions or (locations[file][key] in positions[file] and key not in excluded_ids)
+    }
+    return selected, positions, excluded
+
+
 def selected_cases(engine, catalog, targets, *, compat_targets=()):
     """Select changed files on every engine and require extra smoke files only in the compatibility catalog."""
     requested = {name.removeprefix("tests/e2e/") for name in targets}

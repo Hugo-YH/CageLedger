@@ -25,6 +25,13 @@ DISPLAY_AREAS = {
     "src/react/features/feedback/FeedbackDiagnosticsPreview.tsx": "feedback-labels",
     "src/react/features/billing/BillingView.tsx": "billing-title",
 }
+# These flows assert the opened group or destination on desktop and mobile.
+# Only count them as coverage if the analyzer also finds the actual top-level call.
+MENU_CHECKS = {
+    "openBillingNavigation": ("intake",),
+    "openQuantityEntry": ("login-navigation", "desktop-compat", "intake"),
+    "openSavedQuantitySheets": ("quantity",),
+}
 
 
 def previous(repo, base, path):
@@ -80,14 +87,16 @@ def display_edits(repo, base, modified):
 
 def label_tests(repo, files, edits):
     # Also catch assertions that still use a previous name and were missed in a rename.
-    literals = {quote + text + quote for words in edits.values() for text in words if text.strip() for quote in "'\"`"}
+    names = {text for words in edits.values() for text in words if text.strip()}
+    literals = {quote + text + quote for text in names for quote in "'\"`"}
     if literals:
         for path in files:
             if (path.startswith("src/") and path.endswith((".test.ts", ".test.tsx"))) or (
                 path.startswith("tests/e2e/") and path.endswith(".spec.ts")
             ):
                 source = (repo / path).read_text()
-                if any(token in source for token in literals):
+                # Browser assertions may also use regexes or labels with suffixes.
+                if any(token in source for token in (names if path.endswith(".spec.ts") else literals)):
                     yield path
 
 
@@ -115,3 +124,54 @@ def browser_edits(repo, base, files, changed, selected):
         selected.update(trace["consumers"])
     opt_in = {path: gates[path] for path in sorted(selected & gates.keys())}
     return selected - opt_in.keys(), traces, opt_in
+
+
+def browser_case_plan(repo, base, paths, candidates, labels, dependencies):
+    """Narrow a file only if every reason for selecting it can be traced to registrations."""
+    words = sorted({word for names in labels.values() for word in names if word.strip()})
+    fixture = dependencies.get(FIXTURE, {})
+    whole = {file for key, trace in dependencies.items() if key != FIXTURE for file in trace["consumers"]}
+    requests = {}
+    for path in sorted(candidates - whole):
+        request = {"labels": words}
+        if path in fixture.get("consumers", ()):
+            request["symbols"] = fixture["symbols"]
+        if path in paths:
+            request["before"] = previous(repo, base, path)
+            if request["before"] is None:
+                continue
+        requests[path] = request
+    if not requests:
+        return {}
+    try:
+        return analyze(repo, "verification_cases.mjs", {"files": requests})
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # File-level selection is already complete, even if finer analysis fails.
+        return {}
+
+
+def covered_menu_setup(sites, labels, fixture, required):
+    """Avoid replaying downstream workflows for a synchronized parent-menu rename."""
+    rename = fixture.get("renamedGroup")
+    if not rename or not all(
+        labels.get(f"src/react/features/shell/{view}.tsx") == rename for view in ("ReactWorkspace", "MobileNavigation")
+    ):
+        return {}
+    covered = {}
+    for symbol, checks in MENU_CHECKS.items():
+        files = [f"tests/e2e/{file}.spec.ts" for file in checks]
+        if all(
+            any(
+                symbol in case.get("calls", ()) and (not case.get("setup") or path in required)
+                for case in sites.get(path, ())
+            )
+            for path in files
+        ):
+            covered[symbol] = files
+    if not covered:
+        return {}
+    for path in sites.keys() - required:
+        sites[path] = [
+            case for case in sites[path] if not case.get("setup") or not set(case["setup"]) <= covered.keys()
+        ]
+    return covered

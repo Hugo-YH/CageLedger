@@ -129,6 +129,13 @@ class ImpactTests(unittest.TestCase):
         self.write("tests/e2e/billing-toolbar-alignment.spec.ts")
         self.write("tests/e2e/old-heading.spec.ts", 'test("check", () => open("饲养运行报表"));')
         self.write("tests/e2e/new-heading.spec.ts", 'test("check", () => open("饲养运行数据"));')
+        table = "tests/e2e/headings.spec.ts"
+        self.write(
+            table,
+            """for (const [group, label] of [["其他","甲"], ["饲养运行数据","乙"]]) {
+  test(`list ${label}`, () => open(group, label));
+}""",
+        )
         self.write("tests/test_billing_logic.py")
         self.save()
         self.write(view, original.replace("饲养运行报表", "饲养运行数据"))
@@ -143,9 +150,12 @@ class ImpactTests(unittest.TestCase):
                 "tests/e2e/billing-toolbar-alignment.spec.ts",
                 "tests/e2e/old-heading.spec.ts",
                 "tests/e2e/new-heading.spec.ts",
+                table,
                 impact.SMOKE,
             },
         )
+        self.assertEqual(plan["browser_cases"][table][0]["selectedTitles"], ["list 乙"])
+        self.assertEqual(plan["browser_cases"][table][0]["variants"], ["list 甲", "list 乙"])
         self.assertEqual(plan["image"]["scenarios"], ["core"])
         self.assertEqual(impact.release_plan(self.repo, "HEAD", force_full=True)["scope"], "full")
 
@@ -264,6 +274,96 @@ class ImpactTests(unittest.TestCase):
         self.write(fixture, renamed)
         self.write("tests/e2e/unknown.spec.ts", "function load(name) { return import(name); }")
         self.assertEqual(impact.release_plan(self.repo, "HEAD")["scope"], "full")
+
+    def test_case_plan_unions_helper_alias_literal_and_direct_edit_and_preserves_startup(self):
+        menu = "src/react/features/billing/BillingView.tsx"
+        fixture = "tests/e2e/fixtures.ts"
+        path = "tests/e2e/list.spec.ts"
+        title = 'function billingTitle() { return "旧标题"; }'
+        helper = 'export function openList(p) { return openNavigationEntry(p, "旧菜单", "列表"); }'
+        tests = """import {openList as go, test as it} from "./fixtures";
+const visit = (p) => go(p);
+function navigate(p) { return visit(p); }
+it.beforeEach(async () => login());
+it.describe("list", () => {
+  it("nested", async () => navigate(page));
+  it("new", async () => expectText("新标题"));
+  it("old", async () => expectText(/旧标题工作区/));
+  it("edit", async () => click(1));
+  it("other", async () => logout());
+});"""
+        self.write(menu, title)
+        self.write("src/react/features/billing/billingViews.test.tsx")
+        self.write("tests/e2e/billing-toolbar-alignment.spec.ts")
+        self.write(fixture, helper)
+        self.write(path, tests)
+        self.write(impact.SMOKE, 'import {openList} from "./fixtures";\ntest("more", () => openList(page));')
+        self.save()
+        self.write(menu, title.replace("旧标题", "新标题"))
+        self.write(fixture, helper.replace("旧菜单", "新菜单"))
+        self.write(path, tests.replace("click(1)", "click(2)"))
+        plan = impact.release_plan(self.repo, "HEAD")
+        cases = plan["browser_cases"]
+        self.assertEqual(
+            [(s["line"], s["column"], s["title"]) for s in cases[path]],
+            [(6, 3, "nested"), (7, 3, "new"), (8, 3, "old"), (9, 3, "edit")],
+        )
+        self.assertEqual(cases[impact.SMOKE][-1], {"tag": "compat-startup-motion"})
+        self.assertEqual(cases[impact.SMOKE][0]["line"], 2)
+        self.assertEqual(impact.release_plan(self.repo, "HEAD"), plan)
+
+    def test_synced_parent_rename_deduplicates_only_covered_unobserved_setup(self):
+        fixture = "tests/e2e/fixtures.ts"
+        helper = 'export function openBillingNavigation(p) { return openNavigationGroup(p, "旧名", "#nav"); }'
+        self.write(fixture, helper)
+        pages = [f"src/react/features/shell/{view}.tsx" for view in ("ReactWorkspace", "MobileNavigation")]
+        for page in pages:
+            self.write(page, 'const menu = {label: "旧名"};')
+        self.write("src/react/features/shell/ReactWorkspace.test.tsx")
+        self.write("tests/e2e/login-navigation.spec.ts")
+        prefix = 'import {test, openBillingNavigation as go} from "./fixtures";\n'
+        entry = 'test("menu", async () => { const menu = await go(page); await expect(menu).toBeVisible(); });'
+        setup = 'test("setup", async () => { await go(page); await save(); });'
+        self.write("tests/e2e/intake.spec.ts", prefix + entry)
+        self.write("tests/e2e/save.spec.ts", prefix + setup)
+        other = "tests/e2e/mixed.spec.ts"
+        self.write(other, prefix + setup + "\n" + entry)
+        self.save()
+        self.write(fixture, helper.replace("旧名", "新名"))
+        for page in pages:
+            self.write(page, 'const menu = {label: "新名"};')
+        plan = impact.release_plan(self.repo, "HEAD")
+        self.assertEqual(plan["menu_checks"], {"openBillingNavigation": ["tests/e2e/intake.spec.ts"]})
+        self.assertNotIn("tests/e2e/save.spec.ts", plan["browser"])
+        self.assertEqual([s["title"] for s in plan["browser_cases"][other]], ["menu"])
+        self.write("tests/e2e/intake.spec.ts", prefix + 'test("different", async () => otherPage());')
+        without = impact.release_plan(self.repo, "HEAD")
+        self.assertFalse(without["menu_checks"])
+        self.assertIn("tests/e2e/save.spec.ts", without["browser"])
+
+    def test_changed_test_and_helper_are_narrow_but_hook_serial_and_business_changes_win(self):
+        path = "tests/e2e/husbandry.spec.ts"
+        tests = """function read() { return 1; }
+test.beforeEach(() => login());
+test("first", () => read()); test("second", () => other());"""
+        self.write(path, tests)
+        self.save()
+
+        def cases(source):
+            self.write(path, source)
+            plan = impact.release_plan(self.repo, "HEAD")
+            self.assertIn(path, plan["browser"])
+            return plan["browser_cases"].get(path)
+
+        self.assertEqual(cases(tests.replace("return 1", "return 2"))[0]["title"], "first")
+        inserted = tests.replace('test("first"', 'test("added", () => check());\ntest("first"')
+        self.assertEqual(cases(inserted), [{"line": 3, "column": 1, "title": "added"}])
+        self.assertEqual(cases(tests.replace("other()", "different()")), [{"line": 3, "column": 30, "title": "second"}])
+        self.assertIsNone(cases(tests.replace("login()", "otherLogin()")))
+        self.assertIsNone(cases(tests.split(' test("second"')[0]))
+        self.assertIsNone(cases('test.describe.configure({mode: "serial"});\n' + tests))
+        self.write("src/react/features/billing/husbandry/model.ts", "changed")
+        self.assertIsNone(cases(tests.replace("return 1", "return 2")))
 
     def test_capture_and_benchmark_are_static_only_and_never_mask_a_regular_registration(self):
         scripts = {

@@ -9,7 +9,18 @@ from pathlib import Path
 from release_runtime import require
 from verification_dependencies import Consumers, shared_kind
 from verification_image import image_plan
-from verification_selection import CAPTURES, DISPLAY_AREAS, FEATURES, HELPERS, browser_edits, display_edits, label_tests
+from verification_selection import (
+    CAPTURES,
+    DISPLAY_AREAS,
+    FEATURES,
+    FIXTURE,
+    HELPERS,
+    browser_case_plan,
+    browser_edits,
+    covered_menu_setup,
+    display_edits,
+    label_tests,
+)
 
 STABLE = re.compile(r"v\d+\.\d+\.\d+")
 VERSION_FILES = {"src/react/version.ts", "src/react/releaseNotesDocs.ts", "src/react/releaseNotesVersions.ts"}
@@ -493,10 +504,27 @@ def select_tests(repo, requested, *, force_full):
         for area in names
     }
     tests = expand_tests(files, areas, backend_areas=backend_areas)
+    case_targets = {}
+    menu_checks = {}
+    if direct["browser"]:
+        # A concurrent business, CSS or infrastructure change overrides narrower label/test hits.
+        broad = {area for path, names in mapping.items() if path not in labels for area in names}
+        protected = expand_tests(files, broad, backend_areas=set())
+        candidates = direct["browser"] - protected["browser"] - protected["compatibility"]
+        case_targets = browser_case_plan(repo, base, paths, candidates, labels, dependencies)
+        menu_checks = covered_menu_setup(
+            case_targets, labels, traces.get(FIXTURE, {}), paths | tests["browser"] | tests["compatibility"]
+        )
+        for path in list(case_targets):
+            if not case_targets[path]:
+                direct["browser"].remove(path)
+                del case_targets[path]
     for key, targets in direct.items():
         tests[key].update(targets)
     if tests["browser"] or tests["compatibility"]:
         require(SMOKE in files, "缺少启动冒烟用例")
+        if SMOKE in case_targets or SMOKE not in tests["browser"] | tests["compatibility"]:
+            case_targets.setdefault(SMOKE, []).append({"tag": "compat-startup-motion"})
         tests["browser"].add(SMOKE)
         tests["compatibility"].add(SMOKE)
     return dict(
@@ -506,6 +534,8 @@ def select_tests(repo, requested, *, force_full):
         mapping=mapping,
         changed_tests=sorted(path for path in paths if test_layer(path) and path not in opt_in),
         display_only=sorted(labels),
+        browser_cases=case_targets,
+        menu_checks=menu_checks,
         opt_in=opt_in,
         dependencies=dependencies,
         **{k: sorted(v) for k, v in tests.items()},

@@ -24,6 +24,7 @@ from release_runtime import (
 from verification_parallel import schedule_groups
 from verification_reports import (
     catalog_cases,
+    filter_catalog,
     groups,
     inspect_group,
     lookup_catalog,
@@ -40,11 +41,40 @@ ENGINES = RELEASE_ENGINES
 ALL_ENGINES = ("chromium", "firefox", "webkit")
 
 
-def browser_command(group):
-    # Playwright file arguments are regular expressions. Match only the selected files.
-    targets = [r"tests/e2e/" + re.escape(file) + "$" for file in group.files]
+def browser_command(group, positions=None):
+    # Playwright ORs file patterns and exact source locations. Never add a bare
+    # pattern alongside a location for the same file: that would run every test.
+    targets = []
+    for file in group.files:
+        pattern = r"tests/e2e/" + re.escape(file) + "$"
+        if positions and file in positions:
+            require(positions[file], f"没有选中的浏览器用例：{file}")
+            targets.extend(f"{pattern}:{line}:{column}" for line, column in sorted(positions[file]))
+        else:
+            targets.append(pattern)
     executable = CLI if group.engine == "chromium" else ["node", "scripts/test_desktop_compat.mjs"]
     return [*executable, *targets, *SERIAL]
+
+
+def browser_targets(arguments):
+    """Allow a developer to replay individual sites from the automatic plan."""
+    files = {}
+    for target in arguments:
+        file, *location = target.split(":")
+        path = "tests/e2e/" + file.removeprefix("tests/e2e/")
+        if location:
+            require(
+                len(location) == 2 and all(re.fullmatch(r"[1-9]\d*", n) for n in location),
+                f"请指定测试文件或 文件:行:列：{target}",
+            )
+            require(path not in files or files[path], f"同一文件不能同时指定全部和部分用例：{file}")
+            site = {"line": int(location[0]), "column": int(location[1])}
+            if site not in files.setdefault(path, []):
+                files[path].append(site)
+        else:
+            require(not files.get(path), f"同一文件不能同时指定全部和部分用例：{file}")
+            files[path] = []
+    return list(files), {path: sites for path, sites in files.items() if sites}
 
 
 def rendering_paths(environment):
@@ -163,11 +193,16 @@ def run_batches(
     use_build=False,
     targets=(),
     compat_targets=(),
+    case_targets=None,
     no_reuse=False,
 ):
     chosen = set(engines)
     require(chosen and len(chosen) == len(engines) and chosen <= set(ALL_ENGINES), "Invalid browser engines")
     require(not compat_targets or chosen - {"chromium"}, "指定兼容性测试时需选择 WebKit 或 Firefox")
+    require(
+        not case_targets or ("chromium" in chosen and set(case_targets) <= set(targets)),
+        "用例须属于选定的 Chromium 测试文件",
+    )
     repo = runner.repo
     env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_") and k != "UI_MOBILE_CAPTURE"}
     state = directory.parent
@@ -176,6 +211,7 @@ def run_batches(
         "status": "running",
         "targets": list(targets),
         "compat_targets": list(compat_targets),
+        "case_targets": case_targets or {},
         "catalogs": {},
         "engines": {},
         "groups": [],
@@ -184,6 +220,8 @@ def run_batches(
     summary = directory / "browser-results.json"
     executed = defaultdict(list)
     selected = {}
+    positions = {}
+    excluded = {}
     running = {}
     try:
         preflight(runner, env, directory, engines, report["preflight"])
@@ -207,6 +245,10 @@ def run_batches(
                 "reused": cached is not None,
                 "exit_code": 0,
             }
+            if case_targets:
+                catalog, positions[engine], excluded[engine] = filter_catalog(
+                    engine, json.loads(path.read_text()), catalog, case_targets
+                )
             selected[engine] = selected_cases(engine, catalog, targets, compat_targets=compat_targets)
         require(any(selected.values()), "No browser tests selected")
         require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed during discovery")
@@ -225,8 +267,18 @@ def run_batches(
             catalog = selected[group.engine]
             sequence = len(report["groups"]) + 1
             name = f"{group.engine}-{sequence:02d}"
-            command = browser_command(group)
+            command = browser_command(group, positions.get(group.engine))
             key = group.key(inputs, command, catalog, env)
+            # Playwright location filters can't distinguish iterations registered
+            # at the same column. Use exact top-level titles for literal tables.
+            skipped = [
+                f"{file} › {title}" for file in group.files for title in excluded.get(group.engine, {}).get(file, ())
+            ]
+            if skipped:
+                manifest = directory / (name + "-exclude.txt")
+                manifest.write_text("\n".join(skipped) + "\n")
+                command.extend(["--test-list-invert", str(manifest)])
+                key = hashed([key, "--test-list-invert", skipped])
             entry = {
                 "name": name,
                 "engine": group.engine,

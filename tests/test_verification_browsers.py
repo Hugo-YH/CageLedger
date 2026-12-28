@@ -24,7 +24,9 @@ def report(engine, catalog):
             "status": "expected",
             "results": [{"status": "passed", "retry": 0, "duration": 12}],
         }
-        specs.append({"id": key, "file": file, "tests": [test], "tags": tags, "ok": True})
+        specs.append(
+            {"id": key, "title": key, "file": file, "tests": [test], "tags": tags, "ok": True, "line": 1, "column": 3}
+        )
     return {
         "config": {"workers": 1, "fullyParallel": False, "projects": [{"name": engine, "retries": 0, "repeatEach": 1}]},
         "suites": [{"specs": specs}],
@@ -133,6 +135,67 @@ class BrowserPlanTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "absent.spec.ts"):
                     reports.selected_cases(engine, compat, primary, compat_targets=[*smoke, "absent.spec.ts"])
 
+    def test_exact_sites_and_required_tags_are_unioned_with_whole_files(self):
+        raw = report("chromium", self.catalog)
+        raw["suites"][0]["specs"][1].update(line=1, column=9)
+        targets, filters = browsers.browser_targets(
+            ["first.spec.ts:1:9", "tests/e2e/first.spec.ts:1:9", "other.spec.ts"]
+        )
+        self.assertEqual(len(filters[targets[0]]), 1)
+        catalog, positions, _ = reports.filter_catalog("chromium", raw, self.catalog, filters)
+        selected = reports.selected_cases("chromium", catalog, targets)
+        self.assertEqual(set(selected), {"two", "three"})
+        group = next(reports.groups("chromium", selected, True))
+        cli = browsers.browser_command(group, positions)
+        self.assertIn(r"tests/e2e/first\.spec\.ts$:1:9", cli)
+        self.assertNotIn(r"tests/e2e/first\.spec\.ts$", cli)
+        self.assertIn(r"tests/e2e/other\.spec\.ts$", cli)
+        with self.assertRaisesRegex(RuntimeError, "differs"):
+            reports.verify_report(group, raw, selected)
+        filters[targets[0]].append({"tag": "compat-one"})
+        for engine in browsers.ALL_ENGINES:
+            catalog = self.catalog if engine == "chromium" else {"one": self.catalog["one"]}
+            current = raw if engine == "chromium" else report(engine, catalog)
+            selected, positions, _ = reports.filter_catalog(engine, current, catalog, filters)
+            self.assertEqual(selected, catalog)
+            self.assertIn((1, 3), positions["first.spec.ts"])
+        filters[targets[0]].append({"line": 99, "column": 1})
+        with self.assertRaisesRegex(RuntimeError, "未发现"):
+            reports.filter_catalog("chromium", raw, self.catalog, filters)
+        with self.assertRaisesRegex(RuntimeError, "必测"):
+            reports.filter_catalog("webkit", report("webkit", {}), {}, filters)
+        for args in (
+            ["x.spec.ts:4"],
+            ["x.spec.ts:0:3"],
+            ["x.spec.ts", "x.spec.ts:1:3"],
+            ["x.spec.ts:1:3", "x.spec.ts"],
+        ):
+            with self.assertRaises(RuntimeError):
+                browsers.browser_targets(args)
+
+    def test_parameter_rows_share_a_source_site_but_not_compatibility_or_cache_identity(self):
+        path = "tests/e2e/first.spec.ts"
+        raw = report("chromium", self.catalog)
+        selector = {"line": 1, "column": 3}
+        full, _, _ = reports.filter_catalog("chromium", raw, self.catalog, {path: [selector]})
+        self.assertEqual(full, self.catalog)
+        selector.update(variants=["one", "two"], selectedTitles=["two"])
+        partial, _, excluded = reports.filter_catalog("chromium", raw, self.catalog, {path: [selector]})
+        self.assertEqual(excluded["first.spec.ts"], ["one"])
+        self.assertEqual(reports.selected_cases("chromium", partial, [path]), {"two": self.catalog["two"]})
+        webkit = {"one": self.catalog["one"]}
+        filtered, _, _ = reports.filter_catalog("webkit", report("webkit", webkit), webkit, {path: [selector]})
+        self.assertFalse(filtered)
+
+        def key(catalog):
+            group = next(reports.groups("chromium", reports.selected_cases("chromium", catalog, [path]), True))
+            return group.key(("same", {"first.spec.ts": "bytes"}), ["same"], catalog, {})
+
+        self.assertNotEqual(key(full), key(partial))
+        selector["variants"].append("missing")
+        with self.assertRaisesRegex(RuntimeError, "计划不一致"):
+            reports.filter_catalog("chromium", raw, self.catalog, {path: [selector]})
+
     def test_complete_catalog_requires_authoritative_compat_tags_and_existing_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -214,6 +277,7 @@ class BrowserReuseTests(unittest.TestCase):
         engines=browsers.ALL_ENGINES,
         targets=(),
         compat_targets=(),
+        case_targets=None,
         on_launch=None,
     ):
         def discover(repo, runner, directory, env, engine):
@@ -247,7 +311,26 @@ class BrowserReuseTests(unittest.TestCase):
                 no_reuse=no_reuse,
                 targets=targets,
                 compat_targets=compat_targets,
+                case_targets=case_targets,
             )
+
+    def test_case_targets_drive_execution_and_summary_without_broadening_on_resume(self):
+        self.catalog["another"] = ("other.spec.ts", [])
+        path = "tests/e2e/other.spec.ts"
+        filters = {path: [{"line": 1, "column": 3, "variants": ["two", "another"], "selectedTitles": ["two"]}]}
+        for attempt in ("narrow", "resume"):
+            result = self.run_groups(attempt, engines=("chromium",), targets=[path], case_targets=filters)
+            self.assertEqual(result["chromium"]["verified"], 1)
+            summary = json.loads((self.state / attempt / "browser-results.json").read_text())
+            self.assertEqual(summary["case_targets"], filters)
+            group = summary["groups"][0]
+            self.assertEqual(group["ids"], ["two"])
+            self.assertIn(r"tests/e2e/other\.spec\.ts$:1:3", group["command"])
+            self.assertEqual(Path(group["command"][-1]).read_text(), "other.spec.ts › another\n")
+        self.assertEqual(len(self.calls), 1)
+        result = self.run_groups("wide", engines=("chromium",), targets=[path])
+        self.assertEqual(result["chromium"]["verified"], 2)
+        self.assertEqual(len(self.calls), 2)
 
     def test_linux_preflight_precedes_the_first_browser_fingerprint(self):
         with (

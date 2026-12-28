@@ -20,7 +20,7 @@ from release_browsers import managed_pdf_browser
 from release_host_guard import HostGuard
 from release_runtime import ROOT, Runner, atomic_json, isolation_environment, require, source_fingerprint
 from release_tools import release_converter
-from verification_browsers import ALL_ENGINES, ENGINES, run_batches
+from verification_browsers import ALL_ENGINES, ENGINES, browser_targets, run_batches
 from verification_host import host_task_lock
 from verification_impact import release_plan
 from verification_parallel import CAPS, worker_budget
@@ -237,16 +237,20 @@ def main():
     engines = batch_engines(args)
     targets = args.targets
     compat_targets = []
+    case_targets = {}
     if args.mode == "affected":
         require(not args.targets and not args.grep, "自动选测不允许额外的文件或过滤参数")
         plan = release_plan(ROOT, args.base, force_full=args.full)
         jobs = planned_commands(plan)
         targets = plan.get("browser", [])
         compat_targets = plan.get("compatibility", [])
+        case_targets = plan.get("browser_cases", {})
         if not targets and plan["scope"] != "full":
             engines = ()
     else:
         jobs = commands(args.mode, args.targets, args.grep)
+        if args.mode == "browser":
+            targets, case_targets = browser_targets(args.targets)
         if args.with_firefox:
             jobs[-1].append("--with-firefox")
     if args.dry_run:
@@ -313,6 +317,9 @@ def main():
             for key in ("frontend", "backend", "browser", "compatibility"):
                 if plan.get(key):
                     print(f"  {key} · {len(plan[key])} 个测试文件")
+            for path, sites in case_targets.items():
+                selected = [f"@{s['tag']}" if "tag" in s else f"{s['line']}:{s['column']}" for s in sites]
+                print(f"  {path} · {', '.join(selected)}")
             print("打包后镜像验收：" + ", ".join(plan["image"]["scenarios"]))
             if engines:
                 print("浏览器：" + ", ".join(engines))
@@ -363,6 +370,7 @@ def main():
                         use_build=args.mode in {"browser", "full", "affected"},
                         targets=targets,
                         compat_targets=compat_targets,
+                        case_targets=case_targets,
                         no_reuse=args.no_reuse,
                     )
             for item in results:

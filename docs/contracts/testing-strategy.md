@@ -178,12 +178,14 @@ npm run verify:cloud
 - 改版本号、构建号或更新记录时增加版本及发布公告验证，不因这些字段变化触发全部业务回归。没有文件变化时检查版本与启动。结算等变更扩大到关联工作流、权限和打印，样式改动不单独触发后端回归。
 - `display_only` 列出经语法树比对确认只改显示文字的文件。菜单名称、页面标题等改动保留对应的前端和浏览器验证，并补选直接引用新旧名称的测试。功能开关的后端显示名会写入审计，保留开关和审计测试。路由、权限、数据键或请求逻辑一同变化时按正常业务范围选测，同一模块其他文件的改动照常叠加。
 - `tests/e2e/fixtures.ts` 只改导航函数的菜单文字时，沿受影响函数、具名导入、转出及中间辅助文件选择调用它的测试。`dependencies` 列出受影响的导出和调用方。桌面性能和采集辅助文件按模块追踪。常规用例与专项采集并存的文件仍运行常规用例。
+- `browser_cases` 列出能定位到单个 Playwright 用例的文件、行列和标题。分析器合并直接改动、文案、别名和本地辅助函数的调用方。顶层字符串参数表有唯一的可解析标题时，`selectedTitles` 列出命中的行。动态参数共用一个注册位置时保留该位置的全部用例。受影响的共享初始化、串行套件、无法确定的引用和需要完整业务验证的文件保留整文件。计划中列入 `browser` 且未列入 `browser_cases` 的文件按整文件运行。
+- 桌面、移动菜单和夹具同步替换同一父菜单名称时，`menu_checks` 会列出直接验证导航入口的测试。只有确认这些用例仍调用相应辅助函数，才去掉仅用它打开页面的重复准备步骤。用到返回值、直接检查名称或目标标题、改动测试本身及其他业务范围要求的验证仍保留。
 - `opt_in` 单列显式截图入口、仅设置采集或基准开关才注册用例的文件。普通发布保留静态检查，不生成截图或性能样本，也不把这些文件计作已通过。只改专项脚本仍检查 TypeScript。常规测试文件缺失、零用例和原有失败判定规则不变。
 - 共享文件按调用方取并集。对 `server_app/shared/` 的普通函数，比较基线和当前语法树，沿文件内调用、直接导入和共享模块转出查找受影响业务。模块级改动按全部导入方处理。前端未显式映射的公共 Hook、工具、状态、领域与契约通过 TypeScript 解析静态、类型、懒加载及转出引用。计划的 `dependencies` 记录变更符号和调用方，`mapping` 记录选中的模块。
 - API 清单和前端生命周期登记分别验证契约与可达性，单独改登记文件不启动浏览器。工作区导航检查工作区、登录跳转及桌面兼容。数量表的 `sheet_calendar` 同时覆盖月报与数量表打印。月报页面用例只使用数量表，接收对结余的影响及历史保护归入 `quantity-purchase.spec.ts`。直接改动的测试文件仍须运行。
 - 计划的 `image.scenarios` 和 `image.reasons` 列出打包后的镜像检查及选入依据。基础检查固定执行，按受影响的生产路径追加月报、旧报表、分批接收和单图上传。单独改测试用例不会给镜像新增相应业务数据。详见[镜像验收](cloud-development.md#arm64-镜像验收)。
 - 变更依赖、无法识别路径或共享调用方、删除测试、修改数据库基础设施、改变共享夹具的初始化或断言逻辑、没有可信基线时执行全量，计划列明原因。明确要求全量时使用 `npm run verify:cloud -- --full`。自动回退和显式全量都已包含基础检查和浏览器阶段，无需再串行运行 `check`、`test:e2e` 或 `verify:full`。
-- 运行应用时，Chromium 验证受影响的完整测试文件，WebKit 运行命中的 `@compat-*` 场景及显式关联的兼容文件。两个引擎都验证启动。WebKit 可检查 Safari 使用的浏览器引擎，不能代替真实设备。Firefox 有明确兼容需求时用 `npm run verify:cloud -- --with-firefox`。三引擎全量使用 `npm run verify:cloud -- --full --with-firefox`。仅本机运行用 `npm run verify:affected`，不含云端网络命名空间。
+- 运行应用时，Chromium 按计划验证受影响的用例，WebKit 运行其中的 `@compat-*` 场景及显式关联的兼容验证。两个引擎都保留 `@compat-startup-motion` 启动验证。先从各自目录解析用例 ID，再逐组核对实跑 ID。指定位置失效、参数表与目录不符、漏跑或多跑均会中止验收。WebKit 可检查 Safari 使用的浏览器引擎，不能代替真实设备。Firefox 有明确兼容需求时用 `npm run verify:cloud -- --with-firefox`。三引擎全量使用 `npm run verify:cloud -- --full --with-firefox`。仅本机运行用 `npm run verify:affected`，不含云端网络命名空间。
 - 在 `results.json` 核对基线提交、源码指纹、选测计划、引擎和实际通过数。在 `browser-results.json` 核对所选用例、结果和复用来源。未选引擎和跳过用例不计通过。计划、源码或测试证据中途变化需重新验收。打包、新镜像冒烟、标签和远端摘要校验沿用[发布工程](release-engineering.md)。
 - 选择方法参考 [Nx 的变更基线](https://nx.dev/docs/features/ci-features/affected) 和 [GitHub Actions 路径过滤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)。[Vitest related](https://vitest.dev/guide/cli.html#vitest-related) 和 [Playwright 变更选测](https://playwright.dev/docs/ci#fail-fast) 依赖静态导入或启发式推断，单独使用可能遗漏动态路由和跨语言调用。[Playwright 浏览器说明](https://playwright.dev/docs/browsers) 区分引擎和品牌浏览器。
 
@@ -195,7 +197,7 @@ npm run verify:cloud
 npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desktop-compat.spec.ts
 ```
 
-省略文件的 `npm run verify:browser` 覆盖 Chromium 全目录和 WebKit 兼容清单。需要连同全部单元和 API 一起验证时，直接用 `npm run verify:full`。两者都不需要在云端发布选测后追加执行。
+按位置复测时使用 `npm run verify:browser -- tests/e2e/intake.spec.ts:52:1`。行号和列号从 1 开始，以当前代码中 `test(...)` 的位置为准。同一文件可指定多处位置，不能同时指定整文件。省略文件的 `npm run verify:browser` 覆盖 Chromium 全目录和 WebKit 兼容清单。需要连同全部单元和 API 一起验证时，直接用 `npm run verify:full`。两者都不需要在云端发布选测后追加执行。
 
 - `verify:browser` 与 `verify:full` 默认在 Chromium 和 WebKit 中使用 `build:shared` 核验过的应用和文档，在临时数据库上运行实际 HTTP 服务。直接导入扫码和打印源码、跟踪图表依赖的专项继续使用 Vite。各引擎保留控制台告警、失败跟踪和截图检查。普通 `test:e2e` 与 `test:e2e:compat` 保留开发环境。
 - 临时 Vite 服务在启动时预编译应用入口、样式和工作区，减少第一条用例等待服务端编译的时间。仍从浏览器加载页面并验证真实交互。常规开发服务不预热。云端完整运行与续跑见[云端验收](cloud-development.md)中的 `npm run verify:cloud`。
