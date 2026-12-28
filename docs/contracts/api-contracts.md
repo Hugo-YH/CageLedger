@@ -622,11 +622,9 @@ IACUC 汇总表导入仅更新可同步的业务记录：当前结算版本已�
 
 ## 验证
 
-```bash
-npm run check
-npm run smoke:api
-npm run test:e2e
-```
+按[测试策略](testing-strategy.md)选择受影响的领域、接口和页面。用 `npm run test:python:target -- tests.test_api_contracts` 检查公共 API 契约，具体业务改动选对应的测试模块、类或方法。涉及页面时补测实际入口，例如分批接收用 `npm run test:e2e -- tests/e2e/intake-split-delivery.spec.ts`。权限变化覆盖管理员和房间管理员，涉及写入时核对 SQLite、事务回滚和审计记录。
+
+需要联调登录和核心接口时，先核实 `CAGELEDGER_SMOKE_BASE_URL` 指向使用可丢弃测试库的隔离服务，再运行 `npm run smoke:api`。默认的 `localhost:5173` 也可能连到日常运行库。
 
 涉及性能的列表和写入再运行 `npm run benchmark`，并检查 `Server-Timing`、`[perf]` 日志和 SQLite 查询计划。涉及缓存、索引、SQLite 查询、PDF 渲染、批量操作或首屏加载时，还要用相同时间窗口的 `/api/system/performance-history` 对比改动前后，记录版本、HTTP/SQLite P95、慢请求、锁错误和结论；该记录只供管理员趋势与验收使用。
 

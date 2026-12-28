@@ -76,4 +76,4 @@
 ## 质量门禁
 
 - `npm run check:ui-contract` 校验适配层、工具栏图标、原生控件例外、已移除的 Ant 样式选择器、动效和层级。运行 `npm run check:style-ownership` 核对样式归属和 Ant 选择器边界。运行 `npm run check:antd-design` 执行本地 `antd doctor`、`antd usage`、`antd lint` 并输出机器可读报告。
-- 新页面和公共组件按[测试策略](testing-strategy.md)验证相关交互、主题与移动端表现。日常提交执行相关检查，完整 `npm run check` 在发布前或明确要求时由受管环境执行。
+- 按[UI 回归流程](testing-strategy.md#ui-回归流程)选择检查。局部调整核对目标页面和相关操作，公共布局、响应式断点等结构性改动覆盖四档视口、主题及受影响页面。云端发布按[选测计划](testing-strategy.md#云端发布按改动验收)执行，不另跑一次完整 `npm run check`。

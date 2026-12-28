@@ -47,9 +47,11 @@
 
 ## 验证范围
 
-- 根据 diff 和风险选目标，集中验证后运行 `git diff --check`。单元和 API 测试使用 `test:target`、`test:related`、`test:python:target` 并指定目标。补齐静态选测遗漏的动态或跨语言路径。零用例、跳过和资源中止均不计通过。
-- 小改确认相关页面及行为。全量检查、四档 UI 验收、构建与打包按[测试策略](docs/contracts/testing-strategy.md)和任务范围执行。核对结算汇总表的 `src/react/print/settlement.ts` 和 `server_app/pdf/documents.py`，保留两端等价回归和跨页断言。
-- 云端发布在打标签前用 `npm run verify:plan` 核对范围，再用 `npm run verify:cloud` 按改动验收。默认 Chromium 和 WebKit，Firefox 按需加测。完整检查及浏览器使用受管入口，保留宿主锁、隔离数据、单组浏览器及单 worker、资源保护和退出证据。跨浏览器覆盖按稳定标签和清单核对。失败先定位原因，并复用覆盖未受影响的有效结果。
+- **日常修改** 先看本次任务的提交、暂存和未暂存差异及未跟踪文件，按[测试策略](docs/contracts/testing-strategy.md)集中验证受影响行为，最后运行 `git diff --check`。纯 Markdown 或代理说明只查格式、链接和引用。提交、推送不追加全量回归、构建或打包。
+- **定向检查** 用 `test:target`、`test:related`、`test:python:target` 指定目标，补齐动态加载和跨语言调用。局部 UI 修改确认相关页面和交互，结构性改动做四档验收。需要验证实际构建时给 `verify:browser` 指定 spec，省略文件会运行整个目录。
+- **扩大范围** 按实际调用链补测关联模块。涉及结算汇总表时核对 `src/react/print/settlement.ts` 和 `server_app/pdf/documents.py`，保留两端等价回归和跨页断言。
+- **云端发布** 打标签前用 `npm run verify:plan` 核对从上一正式版到工作区的范围，再用 `npm run verify:cloud` 执行。按[发布选测规则](docs/contracts/testing-strategy.md#云端发布按改动验收)处理基线缺失、未知路径等全量情形。明确要求全量时用 `npm run verify:cloud -- --full`，无需叠加 `check` 或 `verify:full`。浏览器默认 Chromium 和 WebKit，Firefox 仅按需加 `--with-firefox`。WebKit 结果不能标为 Safari 真机实测。
+- **执行与证据** 完整检查及浏览器使用受管入口，保留宿主锁、隔离数据、单组浏览器及单 worker、资源保护和退出证据。跨浏览器覆盖按稳定标签和清单核对。失败先定位原因，复用仍有效的结果。交付时区分实测、复用和未覆盖范围，零用例、跳过和资源中止均不计通过。
 
 ## Skill 与代理分工
 

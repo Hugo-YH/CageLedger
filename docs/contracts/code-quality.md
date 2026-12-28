@@ -71,11 +71,11 @@
 
 ## 命令
 
-日常修改和提交按 [测试策略](testing-strategy.md) 只检查受影响文件与业务；简单修改不执行完整检查。`npm run verify:quality` 单独执行静态质量检查；下面的 `npm run check` 与 `npm run verify:full` 在明确选择完整范围时使用，不作为提交、推送或云端开发产物上传的默认前置条件。
+日常修改按[测试策略](testing-strategy.md)对相关文件做格式和 lint 检查，定向验证受影响的业务，最后运行 `git diff --check`。只格式化本次修改的文件。提交与推送复用仍有效的结果。
 
-```bash
-npm run format
-npm run check
-npm run verify:full
-git diff --check
-```
+按任务选择受管入口，避免重复执行已包含的阶段。
+
+- 单独检查静态质量用 `npm run verify:quality`。
+- 需要静态质量和全部 Vitest、Python 回归时用 `npm run check`。
+- 还需共享构建和完整浏览器回归时用 `npm run verify:full`，其中已包含 `check` 的范围。
+- [云端发布](testing-strategy.md#云端发布按改动验收)先用 `npm run verify:plan` 预览，再用 `npm run verify:cloud` 执行。计划已包含所需质量检查，无需先跑上述命令。

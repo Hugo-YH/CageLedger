@@ -53,12 +53,7 @@ Vite开发服务拒绝通过静态文件或raw模块读取本工程的`data/`目
 
 ## 格式和 lint
 
-```bash
-npm run format
-npm run format:check
-npm run lint
-npm run typecheck
-```
+日常对修改文件指定工具和路径，例如 `npx --no-install prettier --check AGENTS.md`。`npm run format:check` 和 `npm run lint` 分别检查全仓格式和静态规则，`npm run typecheck` 做 TypeScript 类型检查。`npm run format` 会批量写入文件，仅在确需全仓格式化时使用。
 
 - Prettier 处理 TS、TSX、CSS、JSON、YAML 和活动 Markdown。
 - ESLint 检查 TypeScript、React Hooks、React Refresh 和 JSX 可访问性。
@@ -71,25 +66,21 @@ npm run typecheck
 
 ## 验证
 
-按 [测试策略](docs/contracts/testing-strategy.md) 选择与改动相关的检查；该文件统一维护验证矩阵、UI 分级验收、结算双渲染和性能历史要求。相关小改集中完成后统一验证；纯文档修改只检查相关文档。日常提交和推送不要求完整检查，简单修改不执行全量测试、生产构建或打包；高风险改动保留受影响业务的回归。交付按风险验证，完整回归仅在明确要求或共享基础变化需要时执行，未受后续改动影响的成功结果可复用。
+按[测试策略](docs/contracts/testing-strategy.md)选择受影响的业务和检查。相关小改集中验证，提交与推送复用仍有效的结果。代理指令与技能的维护见[代理指令维护](docs/contracts/agent-instructions.md)。
 
-代理指令与 Skills 的维护约定见 [agent-instructions.md](docs/contracts/agent-instructions.md)。
+- 纯 Markdown 和代理说明检查格式、链接和引用路径。开发中用 `test:target`、`test:related` 或 `test:python:target` 指定文件或模块。最后运行 `git diff --check`。
+- 局部 UI 小改核对目标页面。需要在实际构建上验证分批接收时，可用 `npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts`。省略文件会运行整个浏览器目录。
+- 权限、金额、迁移等改动按调用链补齐前端、API、SQLite 和审计验证。结算双渲染、结构性 UI 和性能验证按测试策略执行。
 
-受管基础质量检查（不含业务全量测试或构建）：
+### 云端发布前
 
-```bash
-npm run verify:quality
-```
+先用 `npm run verify:plan` 查看自上一正式版以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。需要浏览器时默认验证 Chromium 和 WebKit，Firefox 按需追加 `-- --with-firefox`。自动回退条件见[云端发布按改动验收](docs/contracts/testing-strategy.md#云端发布按改动验收)。
 
-云端发布前先用 `npm run verify:plan` 查看自上个正式标签以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。默认覆盖 Chromium 和 WebKit，需要 Firefox 时追加 `-- --with-firefox`。
+### 其他受管入口
 
-完整验证的受管串行入口（明确选择完整范围时使用）：
+单独检查静态质量用 `npm run verify:quality`。明确要求完整回归时，云端用 `npm run verify:cloud -- --full`，本机用 `npm run verify:full`。完整回归已包含基础质量、单元、API、共享构建和浏览器阶段，无需逐项再跑。
 
-```bash
-npm run verify:full
-```
-
-Mac mini（M4 16GB）固定单组浏览器和单 worker；`check`、`verify:full` 与发布共用跨检出的宿主机锁和内存压力保护。日常使用 `test:target`、`test:related`、`test:python:target` 指定目标，纯文字/间距不跑无关业务测试。具体命令、影响分析与用例治理见 [测试策略](docs/contracts/testing-strategy.md)。
+Mac mini（M4 16GB）固定单组浏览器和单 worker。`check`、`verify:full` 与发布共用跨检出的宿主机锁和内存压力保护。
 
 `npm run dev`、`npm run check`、`npm run test:e2e` 和 Python 质量工具统一解析项目 `.venv`。`CAGELEDGER_PYTHON_BIN` 可覆盖为其他 Python 3.13 可执行文件。
 
