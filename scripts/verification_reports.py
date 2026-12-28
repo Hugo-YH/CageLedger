@@ -63,18 +63,24 @@ def catalog_cases(repo, report, engine):
             re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.spec\.ts", file) and (repo / "tests/e2e" / file).is_file(),
             "Unexpected browser spec file",
         )
-        entries[spec["id"]] = (file, sorted(spec.get("tags", [])))
+        tags = sorted(spec.get("tags", []))
+        if engine != "chromium":
+            require(any(tag.lstrip("@").startswith("compat-") for tag in tags), "Untagged compatibility case")
+        entries[spec["id"]] = (file, tags)
     return entries
 
 
-def selected_cases(engine, catalog, targets):
-    if not targets:
-        return catalog
+def selected_cases(engine, catalog, targets, *, compat_targets=()):
+    """Select changed files on every engine and require extra smoke files only in the compatibility catalog."""
     requested = {name.removeprefix("tests/e2e/") for name in targets}
-    if engine == "chromium":
-        missing = requested - {file for file, _ in catalog.values()}
-        require(not missing, f"未发现指定的浏览器测试文件：{sorted(missing)}")
-    return {key: value for key, value in catalog.items() if value[0] in requested}
+    # A changed Chromium spec may have no @compat cases. Explicit compatibility files must always contribute cases.
+    required = requested if engine == "chromium" else {name.removeprefix("tests/e2e/") for name in compat_targets}
+    if not requested and not required:
+        return catalog
+    missing = required - {file for file, _ in catalog.values()}
+    require(not missing, f"{engine} 未发现指定的浏览器测试文件：{sorted(missing)}")
+    selected = requested | required
+    return {key: value for key, value in catalog.items() if value[0] in selected}
 
 
 def groups(engine, selected, use_build, *, limit=MAX_CASES):

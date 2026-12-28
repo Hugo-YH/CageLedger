@@ -151,13 +151,14 @@ class RuntimeToolCacheTests(unittest.TestCase):
 
         original_tree = runtime.tree
         with (
-            patch.object(runtime, "browser_installations", return_value=[self.browser]),
+            patch.object(runtime, "browser_installations", return_value=[self.browser]) as installations,
             patch.object(runtime, "converter_identity", return_value=converter),
             patch.object(runtime, "command", side_effect=command),
             patch.object(runtime.sys, "executable", str(python)),
             patch.object(runtime, "tree", wraps=original_tree) as tree,
         ):
             first = runtime.runtime_fingerprint(repo)
+            installations.assert_called_once_with(repo, engines=("chromium", "webkit"))
             self.assertEqual(runtime.runtime_fingerprint(repo), first)
             browser_calls = [call for call in tree.call_args_list if Path(call.args[0]) == self.browser]
             output_calls = [call for call in tree.call_args_list if Path(call.args[0]) == lock]

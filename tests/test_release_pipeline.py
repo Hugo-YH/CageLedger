@@ -259,18 +259,23 @@ class PipelineSimulationTests(unittest.TestCase):
         self.pipeline.browser_slots = 2
         self.run_browsers()
         self.assertEqual(self.maximum, 2)
-        self.assertEqual(len(self.calls), 5)
-        self.assertLess(self.calls.index("firefox"), self.calls.index("webkit"))
+        self.assertCountEqual(self.calls, ["chromium-1", "chromium-2", "chromium-3", "webkit"])
         self.run_browsers()
-        self.assertEqual(len(self.calls), 5)
-        self.assertEqual(self.catalog_calls, ["chromium", "firefox", "webkit"])
+        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(self.catalog_calls, ["chromium", "webkit"])
 
-    def test_default_single_slot_preserves_five_independent_databases(self):
+    def test_default_single_slot_preserves_four_independent_databases(self):
         self.run_browsers()
         self.assertEqual(self.maximum, 1)
-        self.assertEqual(self.calls, ["chromium-1", "chromium-2", "chromium-3", "firefox", "webkit"])
+        self.assertEqual(self.calls, ["chromium-1", "chromium-2", "chromium-3", "webkit"])
         databases = [v["health"]["database"] for v in self.pipeline.journal.data["stages"].values()]
-        self.assertEqual(len(set(databases)), 5)
+        self.assertEqual(len(set(databases)), 4)
+
+    def test_shared_database_still_blocks_browser_completion(self):
+        self.probe = lambda port, receipt: receipt.update(database="/tmp/shared.sqlite", port=port, owned_listener=True)
+        with self.assertRaisesRegex(RuntimeError, "databases were shared"):
+            self.run_browsers()
+        self.assertNotIn("browser_input", self.pipeline.journal.data)
 
     def test_slot_configuration_change_reuses_coverage_and_catalog_receipts(self):
         self.run_browsers()
@@ -284,7 +289,6 @@ class PipelineSimulationTests(unittest.TestCase):
     def test_missing_or_tampered_catalog_rediscovers_and_reruns_only_affected_engine(self):
         self.run_browsers()
         for engine, expected in (
-            ("firefox", ["firefox"]),
             ("webkit", ["webkit"]),
             ("chromium", ["chromium-1", "chromium-2", "chromium-3"]),
         ):
@@ -306,18 +310,18 @@ class PipelineSimulationTests(unittest.TestCase):
         self.calls.clear()
         self.catalog_calls.clear()
         self.run_browsers()
-        self.assertEqual(self.catalog_calls, ["chromium", "firefox", "webkit"])
+        self.assertEqual(self.catalog_calls, ["chromium", "webkit"])
         self.assertEqual(self.calls, [])
-        entry = self.pipeline.journal.data["browser_catalogs"]["reports"]["firefox"]
+        entry = self.pipeline.journal.data["browser_catalogs"]["reports"]["webkit"]
         path = Path(entry["path"])
-        invalid = report("firefox", executed=False)
+        invalid = report("webkit", executed=False)
         invalid["suites"][0]["specs"][0]["tags"] = []
         path.write_text(json.dumps(invalid))
         entry["sha256"] = rt.digest(path)
         self.calls.clear()
         self.catalog_calls.clear()
         self.run_browsers()
-        self.assertEqual(self.catalog_calls, ["firefox"])
+        self.assertEqual(self.catalog_calls, ["webkit"])
         # Existing executions still own earlier intact catalog evidence; only discovery was invalid.
         self.assertEqual(self.calls, [])
 
@@ -345,7 +349,7 @@ class PipelineSimulationTests(unittest.TestCase):
         self.interrupt_name = None
         self.calls.clear()
         self.run_browsers()
-        self.assertEqual(self.calls, ["chromium-3", "firefox", "webkit"])
+        self.assertEqual(self.calls, ["chromium-3", "webkit"])
 
     def test_budget_reduction_is_latched_for_remainder_of_run(self):
         self.pipeline.browser_slots = 2
@@ -366,7 +370,7 @@ class PipelineSimulationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(RuntimeError):
                 rp.Pipeline(self.root, "1.2.3", self.root / "invalid", Mock(), value)
 
-    def test_webkit_failure_keeps_firefox_and_all_chromium(self):
+    def test_webkit_failure_keeps_all_chromium(self):
         self.fail_webkit = True
         with self.assertRaises(RuntimeError):
             self.run_browsers()
@@ -382,16 +386,29 @@ class PipelineSimulationTests(unittest.TestCase):
         self.pipeline.fingerprint.return_value = "changed-runtime"
         self.catalog_calls.clear()
         self.run_browsers()
-        self.assertEqual(len(self.calls), 5)
-        self.assertEqual(self.catalog_calls, ["chromium", "firefox", "webkit"])
+        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(self.catalog_calls, ["chromium", "webkit"])
 
     def test_tampered_report_reruns_only_affected_engine(self):
         self.run_browsers()
-        entry = self.pipeline.journal.data["stages"]["firefox"]
+        entry = self.pipeline.journal.data["stages"]["webkit"]
         Path(entry["report"]).write_text("{}")
         self.calls.clear()
         self.run_browsers()
-        self.assertEqual(self.calls, ["firefox"])
+        self.assertEqual(self.calls, ["webkit"])
+
+    def test_reused_webkit_report_requires_the_same_case_ids_even_when_tags_match(self):
+        self.run_browsers()
+        entry = self.pipeline.journal.data["stages"]["webkit"]
+        path = Path(entry["report"])
+        data = json.loads(path.read_text())
+        data["suites"][0]["specs"][0]["id"] = "not-in-webkit-catalog"
+        path.write_text(json.dumps(data))
+        entry["outputs"][str(path)] = rt.tree(path)
+        self.calls.clear()
+        with self.assertRaisesRegex(RuntimeError, "Browser catalog mismatch"):
+            self.run_browsers()
+        self.assertEqual(self.calls, [])
 
     def test_uncertain_mutation_not_replayed(self):
         self.pipeline.runner.run = Mock()

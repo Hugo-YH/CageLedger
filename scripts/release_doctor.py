@@ -6,7 +6,14 @@ import sys
 from release_browsers import pdf_browser
 from release_credentials import CredentialError, config, noninteractive_credentials, verify_signing
 from release_host_guard import execute
-from release_runtime import browser_installations, command, converter_identity, official_origin, require
+from release_runtime import (
+    RELEASE_ENGINES,
+    browser_installations,
+    command,
+    converter_identity,
+    official_origin,
+    require,
+)
 from release_tools import release_converter
 
 
@@ -73,8 +80,8 @@ def diagnose(repo, *, sign=False, online=False):
         )
         check(
             "锁定版本的浏览器",
-            lambda: browser_installations(repo),
-            "先 npm ci，再用本项目的 npx playwright install chromium firefox webkit 安装匹配版本。",
+            lambda: browser_installations(repo, engines=RELEASE_ENGINES),
+            "先 npm ci，再用本项目的 npx playwright install chromium webkit 安装匹配版本。",
         )
         check("PDF 专用 Chromium", lambda: pdf_browser(repo), "安装锁定版本的 Chromium；受管测试不使用系统 Chrome。")
         check(

@@ -21,6 +21,7 @@ from uuid import uuid4
 from release_credentials import config, record_signing, verify_signing
 from release_images import IMAGE_PLATFORMS
 from release_runtime import (
+    RELEASE_ENGINES,
     RELEASE_FILES,
     Journal,
     Runner,
@@ -245,7 +246,7 @@ class Pipeline:
         previous = previous if isinstance(previous, dict) else {}
         catalogs, paths, records = {}, {}, {}
         directory = None
-        for engine in ("chromium", "firefox", "webkit"):
+        for engine in RELEASE_ENGINES:
             entry = previous.get(engine)
             report = None
             if isinstance(entry, dict):
@@ -289,7 +290,15 @@ class Pipeline:
         cli = ["node", "node_modules/@playwright/test/cli.js", "test", "--workers=1", "--retries=0"]
         catalogs, catalog_paths = self.browser_catalogs(fingerprint, cli)
         jobs = [(f"chromium-{i}", "chromium", i, 5613 + (i - 1) * 10) for i in range(1, 4)]
-        jobs += [("firefox", "firefox", None, 5643), ("webkit", "webkit", None, 5653)]
+        jobs.append(("webkit", "webkit", None, 5653))
+
+        def validate_report(path, engine, shard):
+            report = json.loads(Path(path).read_text())
+            if engine != "chromium":
+                verify_compatibility_catalog(self.repo, report)
+            found = set(cases(report, engine, True))
+            require(found <= catalogs[engine] if shard else found == catalogs[engine], "Browser catalog mismatch")
+            require(report["config"]["shard"] == ({"current": shard, "total": 3} if shard else None), "Wrong shard")
 
         def execute(job):
             name, engine, shard, port = job
@@ -299,17 +308,14 @@ class Pipeline:
                     "engine": engine,
                     "shard": shard,
                     "catalog": sorted(catalogs[engine]),
-                    "topology": "3-shards-resource-slots-v2",
+                    "topology": "3-chromium-shards-webkit-v3",
                     "workers": 1,
                     "retries": 0,
                 }
             )
             entry = self.journal.data["stages"].get(name, {})
             if self.journal.reusable(name, key):
-                report = json.loads(Path(entry["report"]).read_text())
-                if engine != "chromium":
-                    verify_compatibility_catalog(self.repo, report)
-                cases(report, engine, True)
+                validate_report(entry["report"], engine, shard)
                 return entry
             ports_available(port)
             attempt = self.journal.begin(name, key)
@@ -329,12 +335,7 @@ class Pipeline:
             try:
                 self.runner.run(args, attempt / "command.log", env, database_probe(port, health))
                 report_path = output / "results.json"
-                report = json.loads(report_path.read_text())
-                if engine != "chromium":
-                    verify_compatibility_catalog(self.repo, report)
-                found = set(cases(report, engine, True))
-                require(found <= catalogs[engine] if shard else found == catalogs[engine], "Browser catalog mismatch")
-                require(report["config"]["shard"] == ({"current": shard, "total": 3} if shard else None), "Wrong shard")
+                validate_report(report_path, engine, shard)
                 require(health and self.fingerprint() == fingerprint, "Missing isolation receipt or changed input")
                 atomic_json(attempt / "isolation.json", health)
                 self.journal.end(
@@ -360,10 +361,7 @@ class Pipeline:
             while pending or active:
                 slots = min(slots, self.browser_capacity())
                 while pending and len(active) < slots and failure is None:
-                    index = next((i for i, j in enumerate(pending) if j[0] != "webkit" or "firefox" in results), None)
-                    if index is None:
-                        break
-                    job = pending.pop(index)
+                    job = pending.pop(0)
                     active[pool.submit(execute, job)] = job[0]
                 if not active:
                     break
@@ -377,7 +375,7 @@ class Pipeline:
                 # A test failure stops new tasks but lets already-running independent work finish.
                 if failure and not active:
                     raise failure
-        require(len(results) == 5, "Incomplete browser stages")
+        require(set(results) == {job[0] for job in jobs}, "Incomplete browser stages")
         found = []
         chromium_suites = []
         databases = []
@@ -391,7 +389,7 @@ class Pipeline:
             set(found) == catalogs["chromium"] and all(n == 1 for n in Counter(found).values()),
             "Chromium coverage is not exact-once",
         )
-        require(len(set(databases)) == 5, "Browser databases were shared")
+        require(len(set(databases)) == len(jobs), "Browser databases were shared")
         verify_compatibility_catalog(self.repo, {"suites": chromium_suites})
         self.verify_runtime()
         require(self.fingerprint() == fingerprint, "Browser source changed")

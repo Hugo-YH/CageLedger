@@ -81,6 +81,8 @@ npm run typecheck
 npm run verify:quality
 ```
 
+云端发布前先用 `npm run verify:plan` 查看自上个正式标签以来的变更、相关用例和扩大范围的原因，再用 `npm run verify:cloud` 隔离执行。本机对应入口为 `npm run verify:affected`。默认覆盖 Chromium 和 WebKit，需要 Firefox 时追加 `-- --with-firefox`。
+
 完整验证的受管串行入口（明确选择完整范围时使用）：
 
 ```bash

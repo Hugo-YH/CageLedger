@@ -76,7 +76,7 @@ class BrowserPlanTests(unittest.TestCase):
             "login": ("desktop-compat.spec.ts", ["compat-desktop-login-1180"]),
             "dates": ("date-column-filters.spec.ts", ["compat-date-tree-keyboard"]),
         }
-        for engine in browsers.ENGINES:
+        for engine in browsers.ALL_ENGINES:
             with self.subTest(engine=engine):
                 groups = list(reports.groups(engine, catalog, True))
                 expected = {"scan", "chart", "print"}
@@ -110,6 +110,26 @@ class BrowserPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "未发现"):
             reports.selected_cases("chromium", self.catalog, target + ["absent.spec.ts"])
 
+    def test_changed_files_and_explicit_compatibility_smoke_are_selected_once(self):
+        primary = ["first.spec.ts", "tests/e2e/scanner-focus.spec.ts"]
+        smoke = ["tests/e2e/smoke.spec.ts", "first.spec.ts"]
+        compat = {
+            "one": self.catalog["one"],
+            "smoke": ("smoke.spec.ts", ["compat-startup-motion"]),
+            "unrelated": ("unrelated.spec.ts", ["compat-desktop-scanner"]),
+        }
+        selected = reports.selected_cases("chromium", self.catalog, primary, compat_targets=smoke)
+        self.assertEqual(set(selected), {"one", "two", "probe"})
+        for engine in ("webkit", "firefox"):
+            with self.subTest(engine=engine):
+                selected = reports.selected_cases(engine, compat, primary, compat_targets=smoke)
+                self.assertEqual(set(selected), {"one", "smoke"})
+                reports.verify_totals({engine: selected}, {engine: ["smoke", "one"]})
+                with self.assertRaisesRegex(RuntimeError, "coverage"):
+                    reports.verify_totals({engine: selected}, {engine: ["one"]})
+                with self.assertRaisesRegex(RuntimeError, "absent.spec.ts"):
+                    reports.selected_cases(engine, compat, primary, compat_targets=[*smoke, "absent.spec.ts"])
+
     def test_complete_catalog_requires_authoritative_compat_tags_and_existing_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -119,6 +139,8 @@ class BrowserPlanTests(unittest.TestCase):
                 (e2e / file).touch()
             value = report("chromium", self.catalog)
             self.assertEqual(reports.catalog_cases(root, value, "chromium"), self.catalog)
+            with self.assertRaisesRegex(RuntimeError, "Untagged"):
+                reports.catalog_cases(root, report("webkit", self.catalog), "webkit")
             for bad_tags in ([], ["compat-one", "compat-one"], ["compat-not-in-catalog"]):
                 invalid = copy.deepcopy(value)
                 invalid["suites"][0]["specs"][0]["tags"] = bad_tags
@@ -171,7 +193,9 @@ class BrowserReuseTests(unittest.TestCase):
         self.fingerprint = "source-a"
         self.contents = {file: "original" for file, _ in self.catalog.values()}
 
-    def run_groups(self, attempt, *, no_reuse=False, environment=None):
+    def run_groups(
+        self, attempt, *, no_reuse=False, environment=None, engines=browsers.ALL_ENGINES, targets=(), compat_targets=()
+    ):
         def discover(repo, runner, directory, env, engine):
             values = self.catalog if engine == "chromium" else {"other": self.catalog["two"]}
             atomic_json(directory / "catalog" / (engine + ".json"), report(engine, values))
@@ -196,10 +220,39 @@ class BrowserReuseTests(unittest.TestCase):
                 environment or {},
                 self.state / attempt,
                 self.cache,
-                browsers.ENGINES,
+                engines,
                 use_build=True,
                 no_reuse=no_reuse,
+                targets=targets,
+                compat_targets=compat_targets,
             )
+
+    def test_untagged_business_change_runs_the_selected_webkit_smoke_without_firefox(self):
+        self.assertEqual(browsers.ENGINES, ("chromium", "webkit"))
+        targets = ["tests/e2e/scanner-focus.spec.ts"]
+        smoke = ["other.spec.ts"]
+        totals = self.run_groups("targeted", engines=browsers.ENGINES, targets=targets, compat_targets=smoke)
+        self.assertEqual(self.calls, [("chromium", False), ("webkit", True)])
+        self.assertEqual(totals["webkit"], {"selected": 1, "verified": 1, "reused": 0})
+        summary = json.loads((self.state / "targeted/browser-results.json").read_text())
+        self.assertEqual(summary["targets"], targets)
+        self.assertEqual(summary["compat_targets"], smoke)
+        self.assertEqual(set(summary["catalogs"]), {"chromium", "webkit"})
+        self.assertEqual([g["ids"] for g in summary["groups"]], [["one"], ["other"]])
+        reports.verify_files(summary)
+        self.calls.clear()
+        self.run_groups("repeat", engines=browsers.ENGINES, targets=targets, compat_targets=smoke)
+        self.assertEqual(self.calls, [])
+        self.run_groups("extended", targets=targets, compat_targets=smoke, no_reuse=True)
+        self.assertEqual(self.calls, [("chromium", False), ("firefox", True), ("webkit", True)])
+
+    def test_bad_engine_or_unmatched_smoke_fails_before_launch(self):
+        for engines in ((), ("chrome",), ("webkit", "webkit"), ("chromium",), browsers.ENGINES):
+            with self.subTest(engines=engines), self.assertRaises(RuntimeError):
+                self.run_groups(
+                    "invalid", engines=engines, targets=["scanner-focus.spec.ts"], compat_targets=["missing.spec.ts"]
+                )
+        self.assertEqual(self.calls, [])
 
     def test_rendering_overrides_invalidate_only_the_affected_engines(self):
         self.run_groups("baseline")

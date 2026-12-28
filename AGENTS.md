@@ -49,7 +49,7 @@
 
 - 根据 diff 和风险选目标，集中验证后运行 `git diff --check`。单元和 API 测试使用 `test:target`、`test:related`、`test:python:target` 并指定目标。补齐静态选测遗漏的动态或跨语言路径。零用例、跳过和资源中止均不计通过。
 - 小改确认相关页面及行为。全量检查、四档 UI 验收、构建与打包按[测试策略](docs/contracts/testing-strategy.md)和任务范围执行。核对结算汇总表的 `src/react/print/settlement.ts` 和 `server_app/pdf/documents.py`，保留两端等价回归和跨页断言。
-- 完整检查及浏览器使用受管入口，保留宿主锁、隔离数据、单组浏览器及单 worker、资源保护和退出证据。跨浏览器覆盖按稳定标签和清单核对。失败先定位原因，并复用覆盖未受影响的有效结果。
+- 云端发布在打标签前用 `npm run verify:plan` 核对范围，再用 `npm run verify:cloud` 按改动验收。默认 Chromium 和 WebKit，Firefox 按需加测。完整检查及浏览器使用受管入口，保留宿主锁、隔离数据、单组浏览器及单 worker、资源保护和退出证据。跨浏览器覆盖按稳定标签和清单核对。失败先定位原因，并复用覆盖未受影响的有效结果。
 
 ## Skill 与代理分工
 

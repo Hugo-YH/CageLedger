@@ -8,7 +8,7 @@
 - 已通过的检查只在其覆盖范围受后续改动影响时重跑。局部样式修正只复查受影响的显示或交互，不因此重跑前后端全量测试。
 - 失败先定位原因，再重跑相关检查；只有发现跨模块影响或仍有具体风险时才扩大范围，并简要说明原因。
 - 日常提交和推送完成与改动相关的验证即可，简单修改不运行完整 `npm run check`、`npm run verify:full`、生产构建或打包。结算、权限、迁移等高风险改动按影响范围扩大相关回归；不因进入提交步骤而自动执行全量检查。
-- 完整开发检查放在发布前或明确要求时，由具备依赖的受管云端执行。Mac mini Runner 仅作可选手动备用，原受管发布入口及专用校验保留。同一最终代码状态和验证环境下的成功结果可复用；不重复执行其中已通过的子项，发布脚本必需的校验仍保留。用户明确要求全量验证时按该要求执行。
+- 云端发布前按下方规则自动选测，无法确认边界或明确要求完整回归时再执行全量。Mac mini Runner 仅作可选手动备用，原受管发布入口及专用校验保留。同一最终代码状态和验证环境下的成功结果可复用；不重复执行其中已通过的子项，发布脚本必需的校验仍保留。用户明确要求全量验证时按该要求执行。
 
 | 改动                               | 开发中最低验证                                                                                                                                               |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -72,7 +72,7 @@ npm run test:python:target -- tests.test_release_host_guard --dry-run
 
 - 算法、字段映射、校验和边界组合优先放单元测试；事务、权限、缓存与持久化组合放领域/API 集成测试。
 - E2E 保留关键用户旅程、真实浏览器交互、跨页与打印行为。已在 API 层覆盖的几十种边界不再逐条复制成 E2E；跨浏览器专项只覆盖兼容风险，不复制全部业务组合。
-- Firefox/WebKit 兼容范围使用稳定 `@compat-*` 标签及 `tests/e2e/compatibility-catalog.json` 独立清单；发现目录、实际执行报告均核对完整且唯一的标签集合，不依赖测试标题文案。修改标题不得改变覆盖，新增/移除兼容场景须同时说明清单变化及风险。
+- WebKit 及按需启用的 Firefox 兼容范围使用稳定 `@compat-*` 标签及 `tests/e2e/compatibility-catalog.json` 独立清单；发现目录、实际执行报告均核对完整且唯一的标签集合，不依赖测试标题文案。修改标题不得改变覆盖，新增/移除兼容场景须同时说明清单变化及风险。
 - 纯布局巡检可在每个独立测试上下文中用 API 建立登录状态，登录表单本身由真实 UI 专项覆盖。不得跨用例共享可变 cookie/业务数据；截图与几何断言按实际结构风险保留。缩时结论须给同范围前后实测，不能由减少准备步骤推断节省比例。
 - 纯文字、间距和提示位置调整通常复查页面即可，不新增只搜索源码字符串、逐字复制实现的测试。
 - 发现重复/缓慢用例，先建立“风险 → 现有覆盖 → 替代覆盖”对照，确认等价后再合并或下移。不能为减少数字批量删测，也不把业务覆盖改成 mock 自证。
@@ -165,9 +165,25 @@ npm run check
 
 同一个缺陷的相同边界组合只保留最轻且充分的测试层；业务API已经覆盖的组合不再在每个浏览器重复枚举。真实UI旅程、权限写入、金额/迁移/审计断言和结算双渲染等独特风险不按测试数量批量删除。纯源码字符串匹配、逐字复述实现或只检查测试命名的用例不作为新增覆盖。
 
-### 浏览器回归与续跑
+### 云端发布按改动验收
 
-按影响范围选择入口。需要验收实际构建时，传入明确的 spec 文件。未传文件时，`verify:browser` 覆盖 Chromium 全目录和两套桌面兼容清单。只有明确需要完整检查时才执行 `verify:full`，其中已经包含浏览器阶段。
+在同步版本和更新记录后、打标签前使用以下入口。计划预览只读，不会启动测试、打包或发布。
+
+```bash
+npm run verify:plan
+npm run verify:cloud
+```
+
+- 基线取当前提交可达、版本号最高的 `vX.Y.Z` 正式标签，排除 beta 与 rc。比较基线到工作区，包括已提交、暂存、未暂存及未忽略的新文件。重命名按原路径和新路径一起分析。用 `--base <祖先提交或标签>` 可显式指定比较起点，例如 `npm run verify:plan -- --base v1.44.0`。发布前核对基线与上次正式发布是否相符。
+- `scripts/verification_impact.py` 按模块选择 Vitest、Python 和浏览器文件。加入已改测试和同名组件测试，按跨语言调用补齐 API、持久化、权限和打印。新增模块同时维护映射和回归用例。对照计划补测自动映射没有表达的跨模块关系。代码变更保留静态质量检查。只有 Markdown 变化时只检查文档，只有单元测试变化时运行相关测试和静态质量检查。
+- 改版本号、构建号或更新记录时增加版本及发布公告验证，不因这些字段变化触发全部业务回归。同时变更依赖、引入未知路径、删除测试、修改数据库基础设施、共享测试夹具或没有可信基线时执行全量，计划列明原因。没有文件变化时检查版本与启动。结算等变更扩大到关联工作流、权限和打印，样式改动不单独触发后端回归。
+- 运行应用时，Chromium 验证受影响的完整测试文件，WebKit 运行命中的 `@compat-*` 场景及显式关联的兼容文件。两个引擎都验证启动。WebKit 可检查 Safari 使用的浏览器引擎，不能代替真实设备。Firefox 有明确兼容需求时用 `npm run verify:cloud -- --with-firefox`。三引擎全量使用 `npm run verify:cloud -- --full --with-firefox`。仅本机运行用 `npm run verify:affected`，不含云端网络命名空间。
+- 在 `results.json` 核对基线提交、源码指纹、选测计划、引擎和实际通过数。在 `browser-results.json` 核对所选用例、结果和复用来源。未选引擎和跳过用例不计通过。计划、源码或测试证据中途变化需重新验收。打包、新镜像冒烟、标签和远端摘要校验沿用[发布工程](release-engineering.md)。
+- 选择方法参考 [Nx 的变更基线](https://nx.dev/docs/features/ci-features/affected) 和 [GitHub Actions 路径过滤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)。[Vitest related](https://vitest.dev/guide/cli.html#vitest-related) 和 [Playwright 变更选测](https://playwright.dev/docs/ci#fail-fast) 依赖静态导入或启发式推断，单独使用可能遗漏动态路由和跨语言调用。[Playwright 浏览器说明](https://playwright.dev/docs/browsers) 区分引擎和品牌浏览器。
+
+## 浏览器回归与续跑
+
+按影响范围选择入口。需要验收实际构建时，传入明确的 spec 文件。未传文件时，`verify:browser` 覆盖 Chromium 全目录和 WebKit 兼容清单。只有明确需要完整检查时才执行 `verify:full`，其中已经包含浏览器阶段。
 
 ```bash
 npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desktop-compat.spec.ts
@@ -175,7 +191,7 @@ npm run verify:browser
 npm run verify:full
 ```
 
-- `verify:browser` 与 `verify:full` 在 Chromium、Firefox 和 WebKit 中使用 `build:shared` 核验过的应用和文档，在临时数据库上运行实际 HTTP 服务。直接导入扫码和打印源码、跟踪图表依赖的专项继续使用 Vite。各引擎保留控制台告警、失败跟踪和截图检查。普通 `test:e2e` 与 `test:e2e:compat` 保留开发环境。
+- `verify:browser` 与 `verify:full` 默认在 Chromium 和 WebKit 中使用 `build:shared` 核验过的应用和文档，在临时数据库上运行实际 HTTP 服务。直接导入扫码和打印源码、跟踪图表依赖的专项继续使用 Vite。各引擎保留控制台告警、失败跟踪和截图检查。普通 `test:e2e` 与 `test:e2e:compat` 保留开发环境。
 - 临时 Vite 服务在启动时预编译应用入口、样式和工作区，减少第一条用例等待服务端编译的时间。仍从浏览器加载页面并验证真实交互。常规开发服务不预热。云端完整运行与续跑见[云端验收](cloud-development.md)中的 `npm run verify:cloud`。
 - 同一受管命令全程持有宿主锁，只做一次 60 秒稳定观察。浏览器按引擎和实际 spec 分组串行运行。每组启动前仍按准入阈值检查内存，运行中持续监测，使用独立端口、临时库和单 worker。资源异常、进程未清理或数据库归属不明时停止。
 - 饲养报表与分批接收专项会产生受保护的历史笼卡，分组运行时各用一个独立临时库。整组结束后销毁临时库，保持业务删除保护，也避免部分到货预约影响其他用例的分页、排序和勾选位置。
@@ -200,7 +216,7 @@ npm run verify:full
 
 ## 显式全量与 Mac 手动备用
 
-`npm run verify:full` 仍保留完整范围：基础质量＋全部单元/API → 共享生产构建 → Chromium完整回归 → Firefox/WebKit兼容专项。没有重复的文档构建。只有实际完成且结构化报告、覆盖集合、退出码均有效时才称完整通过；不能在缺库时跳过引擎。
+`npm run verify:full` 仍保留完整范围：基础质量＋全部单元/API → 共享生产构建 → Chromium 完整回归 → WebKit 兼容专项，Firefox 按需启用。没有重复的文档构建。只有实际完成且结构化报告、覆盖集合、退出码均有效时才称完整通过；不能在缺库时跳过引擎。
 
 旧 `release:local` 是显式选择的 Mac 完整正式发布配置，不是云端普通构建/开发草稿的默认前置流程。它保留供应商转换器签名/公证、发布引用和完整交付门禁。Mac 16GB 一次仅一组浏览器，每个测试库单worker；云端按cgroup保护。两个平台都保留宿主互斥、临时SQLite、独立端口、完整报告和仅清理本任务进程的规则。
 
@@ -234,7 +250,7 @@ Codex 云端负责日常开发、验收、按影响范围的测试和交付任�
 
 可选 Mac mini Runner 使用原生 host 标签、capacity 1，并共用宿主锁和资源保护；工作流仅允许手动触发。部署见 [macos-gitea-runner.md](macos-gitea-runner.md)。
 
-Mac mini `release:local` 保留正式发版能力及平台专用转换器校验。云端用受管入口验证 Chromium、Firefox 与 WebKit，实际覆盖范围以结构化报告为准。提交、推送、产物上传、正式发版与生产部署按各自授权执行。云端操作见 [cloud-development.md](cloud-development.md)。
+Mac mini `release:local` 保留正式发版能力及平台专用转换器校验。云端用受管入口默认验证 Chromium 与 WebKit，实际覆盖范围以结构化报告为准。提交、推送、产物上传、正式发版与生产部署按各自授权执行。云端操作见 [cloud-development.md](cloud-development.md)。
 
 发布验证覆盖最终待打标签和构建的代码状态，包括版本及更新记录的修改。发布记录保留来源提交、门禁结果和最终标签；验证后的新改动按受影响范围重新检查，不复用已失效的结果。
 
@@ -242,7 +258,7 @@ Mac mini `release:local` 保留正式发版能力及平台专用转换器校验�
 
 完整环境、工具安装、分支与打包入口见 [cloud-development.md](cloud-development.md)。
 所有 `verify_local.py` 模式在 Linux 上使用 cgroup v2 资源监测；macOS 保持原生保护。
-仅检查所选命令实际需要的能力：quality不要求浏览器；单元/API按用例依赖；check的PDF测试使用锁定Chromium/转换器；full或compat才要求对应Firefox/WebKit。选中引擎缺库仍明确失败。
+仅检查所选命令实际需要的能力：quality不要求浏览器；单元/API按用例依赖；check的PDF测试使用锁定Chromium/转换器；兼容测试需要 WebKit，显式加测 Firefox 时才要求该引擎。选中引擎缺库仍明确失败。
 日常定向命令只覆盖所选目标，不能冒充完整门禁。
 
 内存余量按 cgroup 工作集计算（`memory.current - inactive_file`），排除可回收文件缓存；

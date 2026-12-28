@@ -19,7 +19,7 @@
 
 版本与 build 的唯一源是 `package.json`。使用 `scripts/set_version.mjs` 同步版本，维护 `wiki/更新日志.md`，再运行 `npm run release:notes:sync`。Git 标签为 `v<version>`，镜像为 `<version>`／`<version>-arm64`，数字 build 仅用于系统展示。
 
-对最终源码按仓库 `docs/contracts/testing-strategy.md` 选择质量检查和相关回归，保留与输入相符的有效证据。共享基础变化、高风险改动或明确要求时扩大范围；完整三浏览器门禁只有实际完成后才可声称通过，不能用构建替代缺失的引擎结果。
+打标签前运行 `npm run verify:plan` 核对自上一正式版起的改动，再用 `npm run verify:cloud` 执行关联检查。应用变更默认验证 Chromium 和 WebKit，Firefox 通过 `--with-firefox` 加测。共享基础变化或无法判定影响时扩大范围。按仓库 `docs/contracts/testing-strategy.md` 补齐跨模块风险，保留与输入相符的证据。
 
 随后提交并推送最终代码。源码发生变化时重新评估受影响验证和构建凭据，不能把脏工作区产物标记成旧提交的产物。
 

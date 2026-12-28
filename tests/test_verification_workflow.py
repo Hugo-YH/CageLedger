@@ -246,6 +246,7 @@ class VerificationScopeTests(unittest.TestCase):
             ):
                 cli.main(Mock())
             self.assertIn(expected, output.getvalue())
+            self.assertNotIn("Firefox", output.getvalue())
             lock.assert_not_called()
 
     def test_doctor_aggregates_safely_and_skips_default_signing(self):
@@ -258,11 +259,12 @@ class VerificationScopeTests(unittest.TestCase):
             patch.object(doctor, "config", return_value="local-user"),
             patch.object(doctor, "release_converter", return_value=contextlib.nullcontext()),
             patch.object(doctor, "converter_identity"),
-            patch.object(doctor, "browser_installations", side_effect=RuntimeError("secret-token")),
+            patch.object(doctor, "browser_installations", side_effect=RuntimeError("secret-token")) as installations,
             patch.object(doctor, "verify_signing") as sign,
             contextlib.redirect_stdout(output),
         ):
             self.assertFalse(doctor.diagnose(Path(directory)))
+            installations.assert_called_once_with(Path(directory), engines=("chromium", "webkit"))
         self.assertIn("[FAIL] 锁定版本的浏览器", output.getvalue())
         self.assertIn("[OK] Docker", output.getvalue())
         self.assertNotIn("secret-token", output.getvalue())

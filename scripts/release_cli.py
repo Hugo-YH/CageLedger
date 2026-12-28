@@ -72,7 +72,7 @@ def main(pipeline_class):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*", version), "Invalid version")
     if args.dry_run:
         print(
-            f"preflight → prepare → check → build → 3 Chromium shards + Firefox + WebKit (up to {args.browser_slots} slots) → offline package"
+            f"preflight → prepare → check → build → 3 Chromium shards + WebKit (up to {args.browser_slots} slots) → offline package"
         )
         print(
             ("→ signed commit/tag" if args.sign else "→ unsigned commit + annotated tag")

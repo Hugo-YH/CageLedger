@@ -39,7 +39,9 @@ Node 使用 `>=22.12.0 <23`（当前验证 22.23.3），npm 使用 11.21.1，Pyt
 npm ci --no-audit --no-fund
 uv venv --python python3.13 --allow-existing .venv
 uv pip install --python .venv/bin/python -r requirements-dev.txt
-npx playwright install chromium firefox webkit
+npx playwright install chromium webkit
+# 仅在需要额外验证 Firefox 时安装
+npx playwright install firefox
 ```
 
 没有 uv 时可用支持 ensurepip 的 Python 创建 venv 并通过 pip 安装。ShellCheck 由开发依赖提供，激活脚本把 `.venv/bin` 加入 PATH。浏览器使用当前锁定的 Playwright 版本；系统 Chromium 不能替代锁定安装。
@@ -66,7 +68,14 @@ npm run test:e2e -- tests/e2e/login-navigation.spec.ts
 
 Linux 的受管检查使用 cgroup v2 有限内存配额、OOM 事件及 swap 监测，保留互斥锁、单 worker、独立数据库和进程清理。定向单元/API 测试只做一次准入；完整和浏览器检查保留稳定观察。日常与交付都按风险选范围；`check`、`verify:full` 仅在明确选择完整范围时执行；所有所需依赖和用例必须实际完成，不能将 dry-run 或单元测试通过描述为浏览器验收。
 
-需要在发布前跨浏览器验收时，使用一次受管入口汇总计划，避免把各组拆成多次命令。以下示例选择两份测试文件及其中命中的兼容性场景。
+云端正式发布在确定版本、同步更新记录后，创建标签前执行以下两步。计划涵盖上一个可达正式标签到当前工作区的变化，包括尚未提交的文件。按[选测规则](testing-strategy.md#云端发布按改动验收)核对影响面，特别是动态加载、跨模块写入和权限。输出为全量时先查看原因。
+
+```bash
+npm run verify:plan
+npm run verify:cloud
+```
+
+针对单独的浏览器问题也可指定测试文件，核验共享构建和这些文件中的兼容性场景。
 
 ```bash
 npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desktop-compat.spec.ts
@@ -74,7 +83,7 @@ npm run verify:browser -- tests/e2e/intake-split-delivery.spec.ts tests/e2e/desk
 
 明确需要跑完整浏览器目录时使用 `npm run verify:browser`。明确需要全量质量和回归时使用 `npm run verify:full`，其中已经包含共享构建和浏览器回归。它们不创建版本标签、不上传产物。检查失败后保留同级的验证目录和缓存，按[浏览器回归与续跑](testing-strategy.md#浏览器回归与续跑)核对哪些组已通过或复用。打包仍复核共享构建凭据。发布前另行执行 ARM64 产物验收。
 
-已备齐依赖、支持 bubblewrap 和用户命名空间的 Linux 云主机，完整验收优先使用 `npm run verify:cloud`。它调用相同的 `verify:full` 流程，用独立的 PID 和网络命名空间运行，避免逐秒扫描宿主历史进程并阻止测试访问外网。通过独立的 UTS 命名空间将测试主机名固定为 `cageledger-verify`，云主机重启时临时名称变更不再单独导致已通过的组失效。浏览器仍核验内核、架构、工具、渲染设置及构建内容，并核对 Linux 发行版、可用的 Debian 软件包清单、系统和用户字体目录与配置。宿主文件锁、cgroup 资源保护、单 worker 以及进程归属和退出检查仍生效。打包及上传继续单独执行。
+已备齐依赖、支持 bubblewrap 和用户命名空间的 Linux 云主机，`npm run verify:cloud` 默认按改动验收。明确需要全量时使用 `npm run verify:cloud -- --full`。两种范围都用独立的 PID 和网络命名空间运行，避免逐秒扫描宿主历史进程并阻止测试访问外网。通过独立的 UTS 命名空间将测试主机名固定为 `cageledger-verify`，云主机重启时临时名称变更不再单独导致已通过的组失效。浏览器仍核验内核、架构、工具、渲染设置及构建内容，并核对 Linux 发行版、可用的 Debian 软件包清单、系统和用户字体目录与配置。宿主文件锁、cgroup 资源保护、单 worker 以及进程归属和退出检查仍生效。打包及上传继续单独执行。
 
 ## 云端受管构建
 
@@ -147,4 +156,4 @@ Git/API 的 `CAGELEDGER_GITEA_TOKEN` 是代理注入绑定，不能在进程里�
 
 软件版本发布、环境配置发布和生产 NAS 部署分别授权；本流程不自动部署 NAS。生产 NAS 的镜像拉取入口为 `ddns.cellnucle.us:3333`。改变云端 API 或 Tailnet Git 地址时，镜像拉取仍按部署配置解析 Registry、认证 realm 和 blob 地址。
 
-`release:local` 作为 Mac mini 受管正式发布入口保留，仍有平台专用转换器信任和完整交付核验。云端按实际结果记录 Firefox 和 WebKit 兼容测试，完整三浏览器门禁需通过全部对应范围。已有版本、标签和制品保持不可覆盖；生产部署另行授权。恢复及证据规则见 [发布工程](release-engineering.md)。
+`release:local` 作为 Mac mini 受管正式发布入口保留，仍有平台专用转换器信任和完整交付核验。云端和 Mac 默认使用 Chromium 和 WebKit。云端在有 Firefox 兼容需求时加 `--with-firefox`，按实际结果记录各引擎覆盖。已有版本、标签和制品保持不可覆盖；生产部署另行授权。恢复及证据规则见 [发布工程](release-engineering.md)。

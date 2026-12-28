@@ -11,6 +11,7 @@ from pathlib import Path
 import frontend_build
 import verification_cache
 from release_runtime import (
+    RELEASE_ENGINES,
     atomic_json,
     browser_installations,
     database_probe,
@@ -34,7 +35,8 @@ from verification_reports import (
 
 CLI = ["node", "node_modules/@playwright/test/cli.js", "test"]
 SERIAL = ["--workers=1", "--retries=0"]
-ENGINES = ("chromium", "firefox", "webkit")
+ENGINES = RELEASE_ENGINES
+ALL_ENGINES = ("chromium", "firefox", "webkit")
 
 
 def browser_command(group):
@@ -133,13 +135,35 @@ def execute_group(runner, environment, directory, port, group, command):
     atomic_json(directory / "isolation.json", {**health, "removed": True, "built": group.built})
 
 
-def run_batches(runner, environment, directory, cache, engines, *, use_build=False, targets=(), no_reuse=False):
+def run_batches(
+    runner,
+    environment,
+    directory,
+    cache,
+    engines=ENGINES,
+    *,
+    use_build=False,
+    targets=(),
+    compat_targets=(),
+    no_reuse=False,
+):
+    chosen = set(engines)
+    require(chosen and len(chosen) == len(engines) and chosen <= set(ALL_ENGINES), "Invalid browser engines")
+    require(not compat_targets or chosen - {"chromium"}, "指定兼容性测试时需选择 WebKit 或 Firefox")
     repo = runner.repo
     env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_")}
     state = directory.parent
     inputs = browser_inputs(repo, env, engines, use_build)
     fingerprint = hashed(inputs)
-    report = {"input": fingerprint, "status": "running", "catalogs": {}, "engines": {}, "groups": []}
+    report = {
+        "input": fingerprint,
+        "status": "running",
+        "targets": list(targets),
+        "compat_targets": list(compat_targets),
+        "catalogs": {},
+        "engines": {},
+        "groups": [],
+    }
     summary = directory / "browser-results.json"
     executed = defaultdict(list)
     selected = {}
@@ -162,7 +186,7 @@ def run_batches(runner, environment, directory, cache, engines, *, use_build=Fal
                 "reused": cached is not None,
                 "exit_code": 0,
             }
-            selected[engine] = selected_cases(engine, catalog, targets)
+            selected[engine] = selected_cases(engine, catalog, targets, compat_targets=compat_targets)
         require(any(selected.values()), "No browser tests selected")
         require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed during discovery")
         for info in report["catalogs"].values():

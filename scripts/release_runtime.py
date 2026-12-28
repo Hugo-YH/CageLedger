@@ -31,6 +31,7 @@ from release_reporting import progress
 from validation_inputs import metadata
 
 ROOT = Path(__file__).resolve().parent.parent
+RELEASE_ENGINES = ("chromium", "webkit")
 RELEASE_FILES = {
     "package.json",
     "src/react/version.ts",
@@ -199,7 +200,7 @@ console.log(JSON.stringify(JSON.parse(process.argv[1]).map(name => {
 
 def runtime_fingerprint(repo):
     # Hash browser bundles, not merely a version string or executable pathname.
-    browsers = {str(p): tool_tree(p) for p in browser_installations(repo)}
+    browsers = {str(p): tool_tree(p) for p in browser_installations(repo, engines=RELEASE_ENGINES)}
     return hashed(
         {
             "python": digest(Path(sys.executable).resolve()),

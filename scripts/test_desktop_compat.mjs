@@ -29,13 +29,14 @@ function prepareWebKitLibraryCache() {
 
 const output = resolve(process.env.CAGELEDGER_COMPAT_OUTPUT_DIR || "test-results/desktop-compat");
 const firstPort = Number(process.env.CAGELEDGER_COMPAT_PORT || "5193");
+const withFirefox = process.argv.includes("--with-firefox");
 const playwright = [
   process.execPath,
   "node_modules/@playwright/test/cli.js",
   "test",
   "--config",
   "playwright.compat.config.ts",
-  ...process.argv.slice(2),
+  ...process.argv.slice(2).filter((arg) => arg !== "--with-firefox"),
 ];
 if (!Number.isInteger(firstPort) || firstPort < 1024 || firstPort > 65520) {
   throw new Error("CAGELEDGER_COMPAT_PORT must be an integer from 1024 to 65520");
@@ -51,7 +52,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 }
 // Managed release batches validate a separate report, database and exit status per engine.
 const selected = process.env.CAGELEDGER_MANAGED_COMPAT_ENGINE;
-const engines = selected ? [selected] : ["firefox", "webkit"];
+const engines = selected ? [selected] : withFirefox ? ["firefox", "webkit"] : ["webkit"];
 if (engines.some((name) => !["firefox", "webkit"].includes(name))) throw new Error("Unknown compatibility engine");
 for (const [index, browser] of engines.entries()) {
   if (process.exitCode) break;
