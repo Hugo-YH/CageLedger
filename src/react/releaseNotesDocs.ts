@@ -4,6 +4,17 @@ import { ARCHIVED_RELEASE_NOTES } from "./releaseNotesArchive";
 
 const current: ReleaseNote[] = [
   {
+    version: "1.44.2",
+    build: "326",
+    releasedAt: "2026-12-28",
+    title: "按改动范围验收版本",
+    items: [
+      "发布前根据上个正式版以来的累计改动选择测试，重点检查受影响的功能。缺少可靠基线、变更依赖或无法判断影响范围时，自动执行完整回归。",
+      "浏览器验收默认覆盖 Chromium 和 WebKit，Firefox 按需加测。保留新镜像的启动、接口和版本核验。",
+      "开发与发布记录区分本次实测、复用和未覆盖的范围，便于追踪耗时和排查失败。",
+    ],
+  },
+  {
     version: "1.44.1",
     build: "325",
     releasedAt: "2026-12-28",
