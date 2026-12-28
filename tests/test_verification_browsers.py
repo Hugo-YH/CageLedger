@@ -2,12 +2,15 @@ import copy
 import json
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import verification_browsers as browsers
+import verification_parallel as parallel
 import verification_reports as reports
 from release_runtime import atomic_json
 
@@ -187,14 +190,31 @@ class BrowserReuseTests(unittest.TestCase):
         self.state = self.root / "state"
         self.catalog = {"one": ("scanner-focus.spec.ts", []), "two": ("other.spec.ts", ["compat-a"])}
         self.runner = Mock(repo=self.root)
+        self.runner.guard_lock = threading.Lock()
         self.runner.guard.check.return_value = True
+
+        def run_preflight(command, log, **_):
+            self.assertEqual(command[-1], "--check-host")
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("validated")
+            atomic_json(log.with_name("command-cleanup.json"), {"complete": True, "remaining": []})
+
+        self.runner.run.side_effect = run_preflight
         self.calls = []
         self.fail_group = None
         self.fingerprint = "source-a"
         self.contents = {file: "original" for file, _ in self.catalog.values()}
 
     def run_groups(
-        self, attempt, *, no_reuse=False, environment=None, engines=browsers.ALL_ENGINES, targets=(), compat_targets=()
+        self,
+        attempt,
+        *,
+        no_reuse=False,
+        environment=None,
+        engines=browsers.ALL_ENGINES,
+        targets=(),
+        compat_targets=(),
+        on_launch=None,
     ):
         def discover(repo, runner, directory, env, engine):
             values = self.catalog if engine == "chromium" else {"other": self.catalog["two"]}
@@ -205,6 +225,8 @@ class BrowserReuseTests(unittest.TestCase):
 
         def execute(runner, env, directory, port, group, command):
             self.calls.append((group.engine, group.built))
+            if on_launch:
+                on_launch(group, port, directory)
             if self.fail_group == (group.engine, group.built):
                 raise RuntimeError("batch interrupted")
             catalog = self.catalog if group.engine == "chromium" else {"other": self.catalog["two"]}
@@ -226,6 +248,135 @@ class BrowserReuseTests(unittest.TestCase):
                 targets=targets,
                 compat_targets=compat_targets,
             )
+
+    def test_linux_preflight_precedes_the_first_browser_fingerprint(self):
+        with (
+            patch.object(browsers.os, "uname", return_value=Mock(sysname="Linux")),
+            patch.object(browsers, "browser_inputs", side_effect=RuntimeError("fingerprint")),
+            self.assertRaisesRegex(RuntimeError, "fingerprint"),
+        ):
+            browsers.run_batches(self.runner, {}, self.state, self.cache)
+        calls = self.runner.run.call_args_list
+        self.assertEqual(
+            [call.kwargs["env"]["CAGELEDGER_MANAGED_COMPAT_ENGINE"] for call in calls], ["chromium", "webkit"]
+        )
+        self.assertTrue(all(call.args[0][-1] == "--check-host" for call in calls))
+        self.assertNotEqual(calls[0].args[1], calls[1].args[1])
+        summary = json.loads((self.state / "browser-results.json").read_text())
+        self.assertEqual(summary["status"], "failed")
+        reports.verify_files(summary)
+        calls[0].args[1].write_text("changed")
+        with self.assertRaisesRegex(RuntimeError, "preflight evidence"):
+            reports.verify_files(summary)
+
+    def test_failed_preflight_records_engine_before_discovery(self):
+        self.runner.run.side_effect = RuntimeError("missing dependencies")
+        with (
+            patch.object(browsers.os, "uname", return_value=Mock(sysname="Linux")),
+            self.assertRaisesRegex(RuntimeError, "dependencies"),
+        ):
+            self.run_groups("blocked")
+        summary = json.loads((self.state / "blocked/browser-results.json").read_text())
+        self.assertEqual(summary["preflight"]["chromium"]["status"], "failed")
+        self.assertEqual(summary["status"], "failed")
+        self.assertFalse(summary["catalogs"])
+        self.assertFalse(self.calls)
+
+    def test_capacity_drop_drains_existing_groups_before_dispatch_and_recovers(self):
+        active = {}
+        starts = []
+        queue = [reports.Group("chromium", True, (f"{n}.spec.ts",), (str(n),)) for n in range(5)]
+
+        def start(pool, group, budget):
+            future = active[group] = Future()
+            starts.append((budget["workers"], len(active)))
+            if group in (queue[1], queue[2], queue[4]):
+                future.set_result(None)
+            return future
+
+        def finish(group, future):
+            self.assertIs(active.pop(group), future)
+            if active:
+                next(iter(active.values())).set_result(None)
+
+        budgets = [{"workers": n} for n in (2, 1, 1, 2)]
+        with patch.object(parallel, "worker_budget", side_effect=budgets):
+            parallel.schedule_groups(self.runner, queue, start, finish)
+        self.assertEqual(starts, [(2, 1), (2, 2), (1, 1), (2, 1), (2, 2)])
+        self.assertFalse(active)
+
+    def test_exclusive_groups_leave_no_other_group_in_flight(self):
+        catalog = {
+            "first": ("husbandry.spec.ts", []),
+            "timing": ("ui-performance.spec.ts", []),
+            "probe": ("scanner-focus.spec.ts", []),
+            "last": ("other.spec.ts", []),
+        }
+        groups = list(reports.groups("chromium", catalog, True))
+        self.assertEqual([group.exclusive for group in groups], [False, True, True, False])
+        events = []
+
+        def start(pool, group, budget):
+            events.append("start")
+            return pool.submit(lambda: None)
+
+        with patch.object(parallel, "worker_budget", return_value={"workers": 3}):
+            parallel.schedule_groups(self.runner, groups, start, lambda *_: events.append("finish"))
+        self.assertEqual(events, ["start", "finish"] * 4)
+
+    def test_dispatch_error_still_collects_running_peer(self):
+        groups = [reports.Group("chromium", True, (name,), (name,)) for name in ("one", "two", "three")]
+        peer = Future()
+        finish = Mock()
+
+        def start(pool, group, budget):
+            if group == groups[0]:
+                return peer
+            peer.set_result(None)
+            raise OSError("cannot prepare report")
+
+        with patch.object(parallel, "worker_budget", return_value={"workers": 2}), self.assertRaises(OSError):
+            parallel.schedule_groups(self.runner, groups, start, finish)
+        finish.assert_called_once_with(groups[0], peer)
+
+    def test_built_groups_overlap_but_dev_probes_and_timing_tests_are_exclusive(self):
+        self.catalog["timing"] = ("ui-performance.spec.ts", [])
+        self.contents["ui-performance.spec.ts"] = "original"
+        launched = []
+        gate = threading.Barrier(2, timeout=5)
+
+        def overlap(group, port, directory):
+            launched.append((group.engine, port, directory))
+            if group.engine in {"chromium", "firefox"} and not group.exclusive:
+                gate.wait()
+
+        with patch("verification_parallel.worker_budget", return_value={"workers": 2}):
+            totals = self.run_groups("parallel", on_launch=overlap)
+        summary = json.loads((self.state / "parallel/browser-results.json").read_text())
+        self.assertEqual(summary["peak_groups"], 2)
+        self.assertEqual(len({port for _, port, _ in launched}), 5)
+        self.assertEqual(len({path for _, _, path in launched}), 5)
+        self.assertEqual([row[0] for row in launched[:2]], ["chromium", "chromium"])
+        self.assertEqual(sum(row["verified"] for row in totals.values()), 5)
+        self.assertTrue(all("--workers=1" in row["command"] for row in summary["groups"]))
+        reports.verify_files(summary)
+
+    def test_failed_parallel_group_drains_its_peer_without_starting_another(self):
+        gate = threading.Barrier(2, timeout=5)
+        self.fail_group = ("chromium", True)
+        with (
+            patch("verification_parallel.worker_budget", return_value={"workers": 2}),
+            self.assertRaisesRegex(RuntimeError, "interrupted"),
+        ):
+            self.run_groups("fail", on_launch=lambda group, *_: gate.wait() if group.built else None)
+        summary = json.loads((self.state / "fail/browser-results.json").read_text())
+        self.assertEqual(summary["status"], "failed")
+        self.assertEqual([g["status"] for g in summary["groups"]], ["passed", "failed", "passed"])
+        self.assertEqual(summary["groups"][1]["name"], "chromium-02")
+        self.fail_group = None
+        self.calls.clear()
+        self.run_groups("resume")
+        self.assertEqual(self.calls, [("chromium", True), ("webkit", True)])
 
     def test_untagged_business_change_runs_the_selected_webkit_smoke_without_firefox(self):
         self.assertEqual(browsers.ENGINES, ("chromium", "webkit"))

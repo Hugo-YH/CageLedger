@@ -23,6 +23,7 @@ from release_tools import release_converter
 from verification_browsers import ALL_ENGINES, ENGINES, run_batches
 from verification_host import host_task_lock
 from verification_impact import release_plan
+from verification_parallel import CAPS, worker_budget
 
 MODES = (
     "affected",
@@ -146,12 +147,26 @@ def verification_guard(output):
 
 def job_environment(mode, job, environment):
     result = dict(environment)
+    if verification_cache.kind(job) == "frontend-unit":
+        # Vitest gives this environment override precedence over the explicit CLI argument.
+        result.pop("VITEST_MAX_WORKERS", None)
     # Only the container packager may fetch a missing pinned runtime. Keep this
     # network binding out of application tests and frontend/source packaging.
     key = "CAGELEDGER_GITEA_REGISTRY_BASIC"
     if mode == "package" and job == ["npm", "run", "package:container"] and key in os.environ:
         result[key] = os.environ[key]
     return result
+
+
+def resolve_job(job, guard, environment, cache, no_reuse):
+    budget = None
+    if verification_cache.kind(job) == "frontend-unit":
+        budget = worker_budget(guard, "vitest")
+        job = list(job)
+        job[job.index("--maxWorkers=1")] = f"--maxWorkers={budget['workers']}"
+    key = verification_cache.cache_key(ROOT, job, environment)
+    prior = None if no_reuse else verification_cache.lookup(cache, key, job)
+    return job, budget, key, prior
 
 
 @contextmanager
@@ -236,6 +251,8 @@ def main():
             jobs[-1].append("--with-firefox")
     if args.dry_run:
         preview = {**plan, "engines": engines, "commands": jobs} if plan else jobs
+        if plan and sys.platform == "linux":
+            preview["adaptive_worker_caps"] = CAPS
         print(json.dumps(preview, ensure_ascii=False, indent=2))
         return
     started = time.monotonic()
@@ -296,11 +313,9 @@ def main():
             if engines:
                 print("浏览器：" + ", ".join(engines))
         cache_directory = ROOT.parent / (ROOT.name + "-verify-cache")
-        keys = [verification_cache.cache_key(ROOT, job, environment) for job in jobs]
-        reused = [
-            None if args.no_reuse else verification_cache.lookup(cache_directory, key, job)
-            for key, job in zip(keys, jobs, strict=True)
-        ]
+        if isinstance(guard, LinuxTestGuard) and any(verification_cache.kind(job) == "frontend-unit" for job in jobs):
+            require(guard.check(), guard.reason)
+        resolved = [resolve_job(job, guard, environment, cache_directory, args.no_reuse) for job in jobs]
         print(f"验证范围：{args.mode}；证据目录：{directory}", flush=True)
         summary = {
             "scope": args.mode,
@@ -311,17 +326,23 @@ def main():
             "admission_seconds": 0,
         }
         try:
-            if engines or not all(reused):
+            if engines or not all(prior for _, _, _, prior in resolved):
                 admitting = time.monotonic()
                 require(guard.check(admission=True) if focused else guard.admit(), guard.reason)
                 summary["admission_seconds"] = round(time.monotonic() - admitting, 3)
-            for index, job in enumerate(jobs):
+            for index, (job, budget, key, prior) in enumerate(resolved):
+                if budget and not prior:
+                    # Earlier stages can change the headroom. Rebind both the command and its proof.
+                    require(guard.check(), guard.reason)
+                    job, budget, key, prior = resolve_job(
+                        jobs[index], guard, environment, cache_directory, args.no_reuse
+                    )
                 log = directory / f"step-{index + 1}" / "command.log"
                 print(f"[{index + 1}/{len(jobs)}] {' '.join(job)}", flush=True)
                 with recorded_step(results, command=job) as entry:
-                    run_step(
-                        runner, args.mode, job, log, environment, cache_directory, keys[index], reused[index], entry
-                    )
+                    if budget:
+                        entry["parallelism"] = budget
+                    run_step(runner, args.mode, job, log, environment, cache_directory, key, prior, entry)
                     entry["proof"] = verification_cache.command_proof(Path(entry["evidence"]))
                 print(f"{entry['status']} · {entry['elapsed_seconds']}s", flush=True)
                 atomic_json(directory / "results.json", {**summary, "status": "running"})

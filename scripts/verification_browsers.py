@@ -1,4 +1,4 @@
-"""One host admission for multiple independent, serial Playwright groups."""
+"""One host admission for isolated Playwright groups with a single worker per database."""
 
 import json
 import os
@@ -21,6 +21,7 @@ from release_runtime import (
     require,
     tool_tree,
 )
+from verification_parallel import schedule_groups
 from verification_reports import (
     catalog_cases,
     groups,
@@ -112,7 +113,8 @@ def discover(repo, runner, directory, environment, engine):
 
 
 def execute_group(runner, environment, directory, port, group, command):
-    require(runner.guard.check(admission=True), runner.guard.reason)
+    with runner.guard_lock:
+        require(runner.guard.check(admission=True), runner.guard.reason)
     ports_available(port)
     health = {}
     with tempfile.TemporaryDirectory(prefix="cl-batch-") as scratch:
@@ -135,6 +137,22 @@ def execute_group(runner, environment, directory, port, group, command):
     atomic_json(directory / "isolation.json", {**health, "removed": True, "built": group.built})
 
 
+def preflight(runner, env, directory, engines, checks):
+    if os.uname().sysname != "Linux":
+        return
+    for engine in engines:
+        output = directory / "preflight" / engine
+        log = output / "command.log"
+        checks[engine] = {"log": str(log), "status": "failed"}
+        runner.run(
+            ["node", "scripts/test_desktop_compat.mjs", "--check-host"],
+            log,
+            env={**env, "CAGELEDGER_MANAGED_COMPAT_ENGINE": engine, "CAGELEDGER_COMPAT_OUTPUT_DIR": str(output)},
+            timeout_seconds=180,
+        )
+        checks[engine].update(status="passed", proof=verification_cache.command_proof(log))
+
+
 def run_batches(
     runner,
     environment,
@@ -153,21 +171,24 @@ def run_batches(
     repo = runner.repo
     env = {k: v for k, v in environment.items() if not k.startswith("UI_DESKTOP_")}
     state = directory.parent
-    inputs = browser_inputs(repo, env, engines, use_build)
-    fingerprint = hashed(inputs)
     report = {
-        "input": fingerprint,
+        "preflight": {},
         "status": "running",
         "targets": list(targets),
         "compat_targets": list(compat_targets),
         "catalogs": {},
         "engines": {},
         "groups": [],
+        "peak_groups": 0,
     }
     summary = directory / "browser-results.json"
     executed = defaultdict(list)
     selected = {}
+    running = {}
     try:
+        preflight(runner, env, directory, engines, report["preflight"])
+        inputs = browser_inputs(repo, env, engines, use_build)
+        report["input"] = fingerprint = hashed(inputs)
         for engine in engines:
             key = hashed(["catalog", fingerprint, engine])
             cached = None if no_reuse else lookup_catalog(cache, key, state, repo, engine)
@@ -192,42 +213,56 @@ def run_batches(
         for info in report["catalogs"].values():
             if not info["reused"]:
                 atomic_json(cache / (info["fingerprint"] + ".json"), info)
-        for engine, catalog in selected.items():
-            for group in groups(engine, catalog, use_build):
-                runner.healthy()
-                started = time.monotonic()
-                name = f"{engine}-{len(report['groups']) + 1:02d}"
-                command = browser_command(group)
-                key = group.key(inputs, command, catalog, env)
-                run = directory / name
-                entry = {
-                    "name": name,
-                    "engine": engine,
-                    "built": group.built,
-                    "command": command,
-                    "status": "running",
-                    "fingerprint": key,
-                    "count": len(group.ids),
-                }
-                report["groups"].append(entry)
-                atomic_json(summary, report)
-                kind = "构建" if group.built else "开发"
-                print(f"{name} · {kind} · {len(group.ids)} 项", flush=True)
-                evidence = None if no_reuse else lookup_group(cache, key, state, group, catalog)
-                if evidence is None:
-                    (cache / (key + ".json")).unlink(missing_ok=True)
-                    execute_group(runner, env, run, 5713 + len(report["groups"]) * 4, group, command)
-                    evidence = inspect_group(run, group, catalog)
-                    require(runner.guard.check(), runner.guard.reason)
-                    require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
-                    save_group(cache, key, run, evidence)
-                    entry["status"] = "passed"
-                else:
-                    entry["status"] = "reused"
-                executed[engine].extend(evidence["ids"])
-                entry.update(**evidence, elapsed_seconds=round(time.monotonic() - started, 3))
-                atomic_json(summary, report)
-                print(f"{name} {entry['status']} · {entry['elapsed_seconds']}s", flush=True)
+
+        def record(group, evidence, status):
+            entry, started = running.pop(group)
+            executed[group.engine].extend(evidence["ids"])
+            entry.update(**evidence, status=status, elapsed_seconds=round(time.monotonic() - started, 3))
+            atomic_json(summary, report)
+            print(f"{entry['name']} {status} · {entry['elapsed_seconds']}s", flush=True)
+
+        def start(pool, group, budget):
+            catalog = selected[group.engine]
+            sequence = len(report["groups"]) + 1
+            name = f"{group.engine}-{sequence:02d}"
+            command = browser_command(group)
+            key = group.key(inputs, command, catalog, env)
+            entry = {
+                "name": name,
+                "engine": group.engine,
+                "built": group.built,
+                "command": command,
+                "status": "running",
+                "fingerprint": key,
+                "count": len(group.ids),
+            }
+            running[group] = (entry, time.monotonic())
+            report["groups"].append(entry)
+            evidence = None if no_reuse else lookup_group(cache, key, state, group, catalog)
+            if evidence is not None:
+                record(group, evidence, "reused")
+                return None
+            (cache / (key + ".json")).unlink(missing_ok=True)
+            entry.update(parallelism=budget, port=5713 + sequence * 4)
+            report["peak_groups"] = max(report["peak_groups"], len(running))
+            atomic_json(summary, report)
+            kind = "构建" if group.built else "开发"
+            print(f"{name} · {kind} · {len(group.ids)} 项 · 运行中 {len(running)} 组", flush=True)
+            return pool.submit(execute_group, runner, env, directory / name, entry["port"], group, command)
+
+        def finish(group, future):
+            entry, _ = running[group]
+            run = directory / entry["name"]
+            future.result()
+            evidence = inspect_group(run, group, selected[group.engine])
+            with runner.guard_lock:
+                require(runner.guard.check(), runner.guard.reason)
+            require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
+            save_group(cache, entry["fingerprint"], run, evidence)
+            record(group, evidence, "passed")
+
+        planned = (group for engine, catalog in selected.items() for group in groups(engine, catalog, use_build))
+        schedule_groups(runner, planned, start, finish)
         verify_totals(selected, executed)
         verify_files(report)
         require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
@@ -246,9 +281,11 @@ def run_batches(
         return report["engines"]
     except BaseException:
         report["status"] = "failed"
-        if report["groups"] and report["groups"][-1]["status"] == "running":
-            report["groups"][-1].update(
-                status="failed", directory=str(run), elapsed_seconds=round(time.monotonic() - started, 3)
+        for entry, started in running.values():
+            entry.update(
+                status="failed",
+                directory=str(directory / entry["name"]),
+                elapsed_seconds=round(time.monotonic() - started, 3),
             )
         raise
     finally:

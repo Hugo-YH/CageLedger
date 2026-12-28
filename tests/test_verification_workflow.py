@@ -94,6 +94,26 @@ class VerificationScopeTests(unittest.TestCase):
         self.assertEqual(verify.commands("python", ["tests.test_example"])[0][-1], "tests.test_example")
         self.assertNotIn("discover", verify.commands("python", ["tests.test_example"])[0])
 
+    def test_adaptive_vitest_rebinds_cache_to_the_exact_worker_count(self):
+        job = verify.commands("related", ["src/example.ts"], grep="--maxWorkers=1")[0]
+        with (
+            patch.object(verify, "worker_budget", side_effect=[{"workers": 2}, {"workers": 1}]),
+            patch.object(verify.verification_cache, "cache_key", side_effect=["parallel", "serial"]) as key,
+            patch.object(verify.verification_cache, "lookup", return_value={"log": "cached"}) as lookup,
+        ):
+            args, budget, fingerprint, prior = verify.resolve_job(job, Mock(), {}, "cache", False)
+            self.assertIn("--maxWorkers=2", args)
+            self.assertEqual(args[-1], "--maxWorkers=1")
+            self.assertEqual((budget["workers"], fingerprint, prior["log"]), (2, "parallel", "cached"))
+            key.assert_called_with(verify.ROOT, args, {})
+            lookup.assert_called_with("cache", "parallel", args)
+            serial, _, fingerprint, prior = verify.resolve_job(job, Mock(), {}, "cache", True)
+            self.assertEqual(serial, job)
+            self.assertNotIn("--maxWorkers=2", serial)
+            self.assertEqual((fingerprint, prior), ("serial", None))
+            lookup.assert_called_once()
+            self.assertNotIn("VITEST_MAX_WORKERS", verify.job_environment("unit", args, {"VITEST_MAX_WORKERS": "9"}))
+
     def test_package_scope_is_serial_and_does_not_publish(self):
         self.assertEqual(
             verify.commands("package", []),

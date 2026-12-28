@@ -1,4 +1,4 @@
-"""Exact-once Playwright coverage and resumable evidence for managed, serial browser checks."""
+"""Exact-once Playwright coverage and resumable evidence for managed browser checks."""
 
 import json
 import re
@@ -15,6 +15,8 @@ DEV_PROBES = {"dashboard-performance.spec.ts", "scanner-focus.spec.ts", "intake-
 # Split receipts are historical records. The API rightly refuses a fixture DELETE.
 # Give each scenario its own disposable server so list ordering and counts stay independent.
 ISOLATED_SPECS = {"husbandry.spec.ts", "intake-split-delivery.spec.ts", "quantity-purchase.spec.ts"}
+# Keep timing measurements independent without serializing unrelated functional checks.
+TIMING_SPECS = {"ui-performance.spec.ts"}
 # Leave margin under the unchanged one-hour per-process cap. Never split a fixture file.
 MAX_CASES = 64
 
@@ -33,6 +35,11 @@ class Group:
     built: bool
     files: tuple[str, ...]
     ids: tuple[str, ...]
+
+    @property
+    def exclusive(self):
+        # Development servers share Vite's cache.
+        return not self.built or not TIMING_SPECS.isdisjoint(self.files)
 
     def key(self, inputs, command, catalog, environment):
         shared, contents = inputs
@@ -91,7 +98,7 @@ def groups(engine, selected, use_build, *, limit=MAX_CASES):
     def batch(built, names, ids):
         return Group(engine, built, tuple(names), tuple(sorted(ids)))
 
-    for file in sorted(files.keys() & ISOLATED_SPECS):
+    for file in sorted(files.keys() & (ISOLATED_SPECS | TIMING_SPECS)):
         yield batch(use_build, [file], files.pop(file))
 
     # Keep a stable order and distinct databases for the source probes and checked build.
@@ -211,6 +218,8 @@ def lookup_catalog(cache, key, state, repo, engine):
 
 def verify_files(report):
     """Fail the combined run if earlier groups or source catalogs changed while later tests ran."""
+    for info in report.get("preflight", {}).values():
+        require(command_proof(Path(info["log"])) == info["proof"], "Browser preflight evidence changed")
     for info in report["catalogs"].values():
         path = Path(info["path"])
         require(path.resolve() == path and digest(path) == info["sha256"], "Browser catalog changed")

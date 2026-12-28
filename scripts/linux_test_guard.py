@@ -15,6 +15,25 @@ class LinuxTestGuard(HostGuard):
         self.cgroup = Path(cgroup)
         self.baseline_events = None
         self.baseline_swap = None
+        self.cpu_window = None
+        self.throttled_pct = None
+
+    def _cpu_pressure(self, now):
+        """Use recent cgroup throttling, not host load averages shared with other tenants."""
+        try:
+            stats = dict(line.split() for line in (self.cgroup / "cpu.stat").read_text().splitlines())
+            periods, throttled = int(stats["nr_periods"]), int(stats["nr_throttled"])
+        except (OSError, ValueError, KeyError):
+            self.cpu_window = None
+            return None
+        if self.cpu_window is None:
+            self.cpu_window = (now, periods, throttled)
+            return None
+        start, previous, blocked = self.cpu_window
+        if now - start >= 5:
+            self.cpu_window = (now, periods, throttled)
+            self.throttled_pct = 100 * (throttled - blocked) / max(1, periods - previous)
+        return self.throttled_pct
 
     def check(self, admission=False):
         if self.reason:
@@ -51,6 +70,7 @@ class LinuxTestGuard(HostGuard):
                 "memory_limit_bytes": limit,
                 "memory_used_bytes": used,
                 "memory_working_bytes": working,
+                "cpu_throttled_pct": self._cpu_pressure(now),
                 "inactive_file_bytes": inactive_file,
                 "swap_mib": swap / 1024**2,
                 "events": events,
