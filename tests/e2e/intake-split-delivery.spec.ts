@@ -120,6 +120,11 @@ test("one reservation receives 37, 50 and 13 animals using distinct QR issues", 
     expect(batch.receipts.at(-1)).not.toHaveProperty("usedCardCount");
     expect(batch.finalCardCount).toBe(20);
     await expect(dialog).toBeHidden();
+    if (remaining <= 63) {
+      // Hover pauses the success notices over the history buttons in both lists.
+      await page.mouse.move(0, 0);
+      await expect(button("关闭通知")).toHaveCount(0);
+    }
     if (remaining === 63) {
       await row.getByRole("button", { name: "接收记录" }).click();
       await expect(page.getByText(/实收 37 只/)).toBeVisible();
