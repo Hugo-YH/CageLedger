@@ -19,6 +19,13 @@ from server_app.web import read_quantity_actions
 STAFF = {"id": "staff", "username": "staff", "role": "room_admin", "displayName": "饲养员"}
 ADMIN = {"id": "admin", "username": "admin", "role": "admin", "displayName": "管理员"}
 MONTH = "2024-03"
+ROOM_A = {"id": "a", "name": "一室", "facility": "zhujiang", "facilityName": "珠江新城", "area": ""}
+ROOM_B = {"id": "b", "name": "一室", "facility": "bioisland", "facilityName": "生物岛", "area": ""}
+UNUSED_ROOM = {**ROOM_A, "id": "unused", "name": "空房"}
+
+
+def room_usage(room, cage_days, share):
+    return {**room, "cageDays": cage_days, "share": share}
 
 
 class MonthlyCagesTests(unittest.TestCase):
@@ -110,6 +117,7 @@ class MonthlyCagesTests(unittest.TestCase):
         for level in (report, report["principals"][0], report["principals"][0]["protocols"][0]):
             self.assertEqual(level["days"], [1] * 30)
             self.assertEqual((level["average"], level["closing"], level["cageDays"]), (1, 1, 30))
+        self.assertEqual(report["principals"][0]["protocols"][0]["rooms"], [room_usage(ROOM_B, 30, 1)])
         handler = Mock()
         handler.require_user.return_value = ADMIN
         with patch.object(read_quantity_actions, "connect_db", self.connection):
@@ -242,6 +250,7 @@ class MonthlyCagesTests(unittest.TestCase):
                             "iacuc": "Z2024001",
                             "owner": "",
                             "days": [None, 10, 11, 0],
+                            "rooms": [room_usage(ROOM_A, 21, 1)],
                             "average": 7,
                             "closing": 0,
                             "cageDays": 21,
@@ -261,6 +270,7 @@ class MonthlyCagesTests(unittest.TestCase):
                             "iacuc": "Z2024001",
                             "owner": "",
                             "days": [None, None, 2, 2],
+                            "rooms": [room_usage(UNUSED_ROOM, 4, 1)],
                             "average": 4 / 3,
                             "closing": 2,
                             "cageDays": 4,
@@ -287,6 +297,7 @@ class MonthlyCagesTests(unittest.TestCase):
                     "iacuc": "Z2024001",
                     "owner": "张三、李四、王五",
                     "days": [3] * 4,
+                    "rooms": [room_usage(ROOM_A, 8, 2 / 3), room_usage(ROOM_B, 4, 1 / 3)],
                     "average": 3,
                     "closing": 3,
                     "cageDays": 12,
@@ -296,16 +307,27 @@ class MonthlyCagesTests(unittest.TestCase):
                     "iacuc": "Z2024002",
                     "owner": "赵六",
                     "days": [None, None, 4, 4],
+                    "rooms": [room_usage(ROOM_A, 8, 1)],
                     "average": 2,
                     "closing": 4,
                     "cageDays": 8,
                     "share": 8 / 24,
                 },
-                {"iacuc": "", "owner": "", "days": [1] * 4, "average": 1, "closing": 1, "cageDays": 4, "share": 4 / 24},
+                {
+                    "iacuc": "",
+                    "owner": "",
+                    "days": [1] * 4,
+                    "rooms": [room_usage(ROOM_B, 4, 1)],
+                    "average": 1,
+                    "closing": 1,
+                    "cageDays": 4,
+                    "share": 4 / 24,
+                },
                 {
                     "iacuc": "Z2024003",
                     "owner": "",
                     "days": [0] * 4,
+                    "rooms": [room_usage(ROOM_A, 0, None)],
                     "average": 0,
                     "closing": 0,
                     "cageDays": 0,
@@ -315,10 +337,45 @@ class MonthlyCagesTests(unittest.TestCase):
         )
         self.assertEqual(second["protocols"][0]["cageDays"], 16)
         self.assertEqual(second["protocols"][0]["owner"], "周七")
+        self.assertEqual(second["protocols"][0]["rooms"], [room_usage(ROOM_B, 16, 1)])
         subset = self.query(roomIds=["a"])["principals"][0]["protocols"]
         self.assertEqual((subset[0]["owner"], subset[0]["days"]), ("张三、李四", [2] * 4))
+        self.assertEqual(subset[0]["rooms"], [room_usage(ROOM_A, 8, 1)])
         self.assertEqual(
             [(p["iacuc"], p["share"]) for p in subset], [("Z2024001", 0.5), ("Z2024002", 0.5), ("Z2024003", 0)]
+        )
+
+    def test_room_shares_merge_known_cage_days_and_keep_unregistered_areas_blank(self):
+        with self.conn:
+            self.conn.execute("UPDATE rooms SET payload=json_set(payload, '$.area', '  A 区  ') WHERE id='a'")
+            self.conn.execute("UPDATE rooms SET area=' 南区 ' WHERE id='b'")
+        self.sheet("first", initialCageCount=1)
+        self.sheet("later", rows=[{"date": "2024-03-03", "cageCount": 2}])
+        self.sheet("missing")
+        self.sheet("rabbit", "b", billingUnit="animal_day", initialAnimalCount=1)
+        self.sheet("zero", "unused", rows=[{"date": "2024-03-01", "cageCount": 0}])
+        self.sheet("unknown", "gone", roomName="8103")
+        result = self.query()
+        room_a = {**ROOM_A, "area": "A 区"}
+        room_b = {**ROOM_B, "area": "南区"}
+        gone = {"id": "gone", "name": "8103", "facility": "unknown", "facilityName": "设施待核对", "area": ""}
+        self.assertEqual(result["options"]["rooms"], [room_b, gone, room_a, UNUSED_ROOM])
+        protocol = result["principals"][0]["protocols"][0]
+        self.assertEqual((protocol["days"], protocol["cageDays"]), ([2, 2, 4, 4], 12))
+        self.assertEqual(
+            protocol["rooms"],
+            [
+                room_usage(room_a, 8, 2 / 3),
+                room_usage(room_b, 4, 1 / 3),
+                room_usage(UNUSED_ROOM, 0, 0),
+                room_usage(gone, None, None),
+            ],
+        )
+        subset = self.query(facilities=["zhujiang"])
+        self.assertEqual(subset["options"], result["options"])
+        self.assertEqual(
+            subset["principals"][0]["protocols"][0]["rooms"],
+            [room_usage(room_a, 8, 1), room_usage(UNUSED_ROOM, 0, 0)],
         )
 
     def test_calendar_month_total_daily_series_and_shares_use_raw_cage_days(self):
@@ -375,6 +432,7 @@ class MonthlyCagesTests(unittest.TestCase):
                         "iacuc": "Z2024001",
                         "owner": "",
                         "days": [6, 0, 0, 0],
+                        "rooms": [room_usage(ROOM_A, 6, 1)],
                         "average": 1.5,
                         "closing": 0,
                         "cageDays": 6,
@@ -422,6 +480,7 @@ class MonthlyCagesTests(unittest.TestCase):
                         "iacuc": "Z2024001",
                         "owner": "",
                         "days": [None] * 4,
+                        "rooms": [room_usage(ROOM_A, None, None)],
                         "average": None,
                         "closing": None,
                         "cageDays": None,
@@ -442,6 +501,7 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(report, self.query(facilities=["bioisland"], roomIds=["a", "b"]))
         self.assertEqual(report["days"], [7] * 4)
         self.assertEqual(report["sheetCount"], 2)
+        self.assertEqual(report["principals"][0]["protocols"][0]["rooms"], [room_usage(ROOM_B, 28, 1)])
         self.assertEqual(self.query(roomIds=["a", "b"], facilities=["bioisland", "zhujiang"])["closing"], 8)
         self.assertEqual(report["options"], self.query()["options"])
         rooms = report["options"]["rooms"]
@@ -518,6 +578,10 @@ class MonthlyCagesTests(unittest.TestCase):
             before = version()
             with self.conn:
                 self.conn.execute("UPDATE rooms SET name='新房名' WHERE id='a'")
+            reject(version=before)
+            before = version()
+            with self.conn:
+                self.conn.execute("UPDATE rooms SET payload=json_set(payload, '$.area', '东区') WHERE id='a'")
             reject(version=before)
             before = version()
             sheet["initialCageCount"] = 8

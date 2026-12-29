@@ -51,6 +51,8 @@ def monthly_quantity_sheets(conn, month):
     return conn.execute(
         """SELECT q.id, q.room_id, q.room_name, q.payload, r.name AS current_name,
                   json_extract(r.payload, '$.facility') AS facility,
+                  CASE WHEN json_type(r.payload, '$.area') = 'text'
+                       THEN json_extract(r.payload, '$.area') ELSE r.area END AS area,
                   json_extract(r.payload, '$.defaultSpecies') AS defaultSpecies,
                   json_extract(r.payload, '$.defaultBillingItem') AS defaultBillingItem,
                   json_extract(r.payload, '$.billingProfileConfirmed') AS billingProfileConfirmed

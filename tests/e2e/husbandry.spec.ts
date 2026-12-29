@@ -20,9 +20,9 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
   const ref = "Z2026731";
   const rooms = [
     { name: "8014", id: "room-e2e-8014", pi, iacuc: ref, base: 36 },
-    { name: "8031", id: tag + "-2", pi: "运行示例乙组", iacuc: "Z2026732", base: 24 },
-    { name: "8032", id: tag + "-3", pi: "运行示例丙组", iacuc: "Z2026733", base: 18 },
-    { name: "8033", id: tag + "-4", pi: "运行示例丁组、运行示例戊组、联合平台测试负责人", iacuc: "Z2026734", base: 13 },
+    { name: "8105", id: tag + "-2", pi: "运行示例乙组", iacuc: "Z2026732", base: 24 },
+    { name: "8104", id: tag + "-3", pi: "运行示例丙组", iacuc: "Z2026733", base: 18 },
+    { name: "8103", id: tag + "-4", pi: "运行示例丁组、运行示例戊组、联合平台测试负责人", iacuc: "Z2026734", base: 13 },
     { name: "岛区 201", id: tag + "-5", pi: "运行示例己组", iacuc: "Z2026735", base: 8 },
   ];
   try {
@@ -35,7 +35,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
               id: room.id,
               name: room.name,
               roomManager: "测试管理员",
-              area: "E2E",
+              area: i <= 2 ? "保种区" : "实验区",
               facility: island ? "bioisland" : "zhujiang",
               defaultSpecies: island ? "rabbit" : "mouse",
               defaultBillingItem: island ? "rabbit" : "mouse_standard",
@@ -114,6 +114,8 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       saved.push((await result.json()).item.id);
     }
     await page.goto("/app");
+    // The sidebar mounts before the initial dashboard. Let its layout settle before expanding a submenu.
+    await expect(page.getByRole("combobox", { name: "选择统计月份", exact: true })).toBeVisible();
     let release = () => {};
     const barrier = new Promise<void>((resolve) => {
       release = resolve;
@@ -257,11 +259,13 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await expect(region.getByRole("cell")).toHaveText([
       ref,
       owner,
+      /E2E\s*8014 100\.0%/,
       "29",
       "27",
       "74.4%",
       "Z2026736",
       "王悦",
+      /E2E\s*8014 100\.0%/,
       "10",
       "10",
       "25.6%",
@@ -323,7 +327,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await cleared.getByRole("button").click();
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "0"]);
     await expect(region.getByRole("region", { name: "检索示例5的每日在养趋势" })).toContainText("16日 0 笼");
-    await expect(region.getByRole("cell")).toHaveText(["Z2026745", "—", "1", "0", "100.0%"]);
+    await expect(region.getByRole("cell")).toHaveText(["Z2026745", "—", /E2E\s*8014 100\.0%/, "1", "0", "100.0%"]);
     await region.getByRole("button", { name: "返回总趋势" }).click();
     await expect(search).toHaveValue("检索示例5");
     await search.fill("");
@@ -333,6 +337,84 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await expect(region.getByRole("row").filter({ hasText: "检索示例2" })).toContainText("0.6%");
     await expect(primary).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("husbandry-search-mobile.png") });
+
+    // A single protocol spans two rooms in one area, another area and Bio Island.
+    // A second protocol distinguishes the PI share from the room percentages.
+    for (const [i, room] of rooms.entries()) {
+      const cageCount = [5, 10, 5, 3, 2][i];
+      const sheet = {
+        id: tag + "-areas-" + i,
+        month: "2026-08",
+        pi,
+        owner: "易佳",
+        iacuc: i ? ref : "Z2026736",
+        roomName: room.name,
+        roomId: room.id,
+        billingUnit: i === 4 ? "animal_day" : "cage_day",
+        animalDetailEnabled: true,
+        rows: [{ date: "2026-08-01", cageCount, animalCount: cageCount }],
+      };
+      const response = await api.post("/api/quantity-sheets", {
+        multipart: { payload: JSON.stringify({ sheet }), file: quantityPaperPhoto("sample.png") },
+      });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      saved.push((await response.json()).item.id);
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await month.fill("2026-08");
+    await month.press("Enter");
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["25", "25"]);
+    await primary.click();
+    const row = region.getByRole("row").filter({ hasText: ref });
+    await expect(row.getByRole("cell").last()).toHaveText("80.0%");
+    await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区", "实验区", "生物岛"]);
+    await expect(row.locator(".husbandry-room")).toHaveText([
+      "8105 50.0%",
+      "8104 25.0%",
+      "8103 15.0%",
+      "岛区 201 10.0%",
+    ]);
+    for (const [i, color] of ["blue", "orange", "green"].entries()) {
+      await expect(row.locator(".husbandry-area-tag").nth(i)).toHaveClass(new RegExp("ant-tag-" + color + "\\b"));
+    }
+    await page.mouse.move(0, 0);
+    for (const [width, height] of [
+      [1366, 900],
+      [1180, 850],
+      [760, 970],
+      [844, 390],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(() =>
+          row
+            .locator(".husbandry-cell, .husbandry-room, .husbandry-area")
+            .evaluateAll((cells) =>
+              cells.every(
+                (cell) => cell.scrollWidth <= cell.clientWidth + 1 && cell.getBoundingClientRect().right <= innerWidth,
+              ),
+            ),
+        )
+        .toBe(true);
+      const separated = await row
+        .locator(".husbandry-area")
+        .first()
+        .locator(".husbandry-room")
+        .evaluateAll(([a, b]) => {
+          const first = a.getBoundingClientRect();
+          const next = b.getBoundingClientRect();
+          return next.left > first.right || next.top > first.bottom;
+        });
+      expect(separated).toBe(true);
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath("husbandry-rooms-" + width + ".png"), fullPage: true });
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await choose("饲养间", "珠江新城 · 8104");
+    await primary.click();
+    await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区"]);
+    await expect(row.locator(".husbandry-room")).toHaveText(["8104 100.0%"]);
   } finally {
     for (const id of saved.reverse()) await api.delete("/api/quantity-sheets/" + id);
     for (const id of added) await api.delete("/api/rooms/" + id);
@@ -383,7 +465,14 @@ test("single-housed animals supplement the saved preview and searchable protocol
     await region.getByRole("button", { name: "查看" + pi + "的在养趋势" }).click();
     const search = region.getByLabel("搜索伦理编号或实验负责人");
     await search.fill("示例人员0");
-    await expect(region.getByRole("cell")).toHaveText(["S2025810", "示例人员0", "1", "1", "1.5%"]);
+    await expect(region.getByRole("cell")).toHaveText([
+      "S2025810",
+      "示例人员0",
+      /区域待核对\s*示例兔饲养间8 100\.0%/,
+      "1",
+      "1",
+      "1.5%",
+    ]);
     await region.getByRole("button", { name: "查看S2025810的在养趋势" }).click();
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "1"]);
     await expect(region.getByRole("region", { name: pi + " · S2025810的每日在养趋势" })).toContainText("30日 1 笼");

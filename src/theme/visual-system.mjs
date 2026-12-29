@@ -22,6 +22,7 @@ export const tagColors = {
     error: "error",
   },
   feeType: { feeding: "green", technical_service: "magenta" },
+  husbandryArea: { breeding: "blue", experiment: "orange", bioisland: "green" },
   document: { statement: "blue", reimbursement: "green" },
   workflow: {
     statement_generated: "gold",

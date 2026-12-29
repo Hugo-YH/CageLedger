@@ -92,6 +92,7 @@
 
 [data-feature="billing"] .husbandry-table .husbandry-name {
   padding: 0;
+  justify-self: start;
   max-width: 100%;
   min-height: var(--control-height);
   height: auto;
@@ -128,7 +129,66 @@
   min-width: 8ch;
 }
 
+[data-feature="billing"] .husbandry-distribution {
+  display: grid;
+  gap: var(--space-1);
+  text-align: start;
+}
+
+[data-feature="billing"] .husbandry-area {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+[data-feature="billing"] .husbandry-area-tag {
+  flex: none;
+  max-width: 45%;
+  margin-inline-end: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-room-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  min-width: 0;
+}
+
+[data-feature="billing"] .husbandry-room > span {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 @container husbandry (width < 760px) {
+  /* Keep the room breakdown with its protocol, below the five summary cells. */
+  [data-feature="billing"] .husbandry-protocols :is(table, thead, tbody) {
+    display: block;
+  }
+
+  [data-feature="billing"] .husbandry-protocols tr:has(.husbandry-room-cell) {
+    display: grid;
+    grid-template-columns: 24% 21% 17% 17% 21%;
+  }
+
+  [data-feature="billing"] .husbandry-protocols th.husbandry-room-cell {
+    display: none;
+  }
+
+  [data-feature="billing"] .husbandry-protocols td.husbandry-room-cell {
+    grid-area: 2 / 1 / 3 / -1;
+    padding-block-start: 0;
+  }
+
+  [data-feature="billing"] .husbandry-protocols tr:has(.husbandry-room-cell) td:not(.husbandry-room-cell) {
+    display: grid;
+    align-items: center;
+    border-block-end: none;
+    padding-block: 0;
+  }
+
   [data-feature="billing"] .husbandry-filters {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
   }
@@ -149,6 +209,10 @@
 }
 
 @container husbandry (width < 540px) {
+  [data-feature="billing"] .husbandry-protocols tr:has(.husbandry-room-cell) {
+    grid-template-columns: 28% 23% 14% 14% 21%;
+  }
+
   [data-feature="billing"] .husbandry-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

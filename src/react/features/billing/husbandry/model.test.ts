@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { count, previousMonth, roomChoices, selectFacilities, shareLabel } from "./model";
+import { count, groupRooms, previousMonth, roomChoices, selectFacilities, shareLabel } from "./model";
 
 describe("月度在养笼数", () => {
   it("按北京时间取上个完整自然月，不受月末和跨年的影响", () => {
@@ -9,15 +9,31 @@ describe("月度在养笼数", () => {
   });
   it("按设施收窄同名房间，保留仍可选的房间，清空筛选表示全部", () => {
     const rooms = [
-      { id: "a", name: "101", facility: "zhujiang", facilityName: "珠江新城" },
-      { id: "b", name: "101", facility: "bioisland", facilityName: "生物岛" },
-      { id: "c", name: "102", facility: "zhujiang", facilityName: "珠江新城" },
+      { id: "a", name: "101", facility: "zhujiang", facilityName: "珠江新城", area: "保种区" },
+      { id: "b", name: "101", facility: "bioisland", facilityName: "生物岛", area: "" },
+      { id: "c", name: "102", facility: "zhujiang", facilityName: "珠江新城", area: "实验区" },
     ];
     const filters = { period: "2026-11", facilities: [], roomIds: ["a", "b"] };
     expect(roomChoices(rooms, [])).toEqual(rooms);
     expect(roomChoices(rooms, ["zhujiang"])).toEqual([rooms[0], rooms[2]]);
     expect(selectFacilities(filters, ["bioisland"], rooms).roomIds).toEqual(["b"]);
     expect(selectFacilities(filters, ["zhujiang", "bioisland"], rooms).roomIds).toEqual(["a", "b"]);
+  });
+  it("按区域聚合同一伦理的房间，保留同名房间和缺失区域，不用房号推断", () => {
+    const room = { facility: "zhujiang", facilityName: "珠江新城", cageDays: 1, share: 0.2, name: "8105" };
+    const rooms = [
+      { ...room, id: "x", area: " 实验区 ", name: "8103" },
+      { ...room, id: "a", area: "保种区" },
+      { ...room, id: "b", area: "保种", name: "8104" },
+      { ...room, id: "c", facility: "bioisland", facilityName: "生物岛", area: "实验区" },
+      { ...room, id: "d", area: "" },
+    ];
+    expect(groupRooms(rooms)).toEqual([
+      ["保种区", [rooms[1], rooms[2]]],
+      ["实验区", [rooms[0]]],
+      ["生物岛", [rooms[3]]],
+      ["区域待核对", [rooms[4]]],
+    ]);
   });
   it("区分未填、明确为零、很小的份额和完整占比", () => {
     expect(count(null)).toBe("—");

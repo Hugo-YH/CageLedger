@@ -1,4 +1,4 @@
-import type { CageMonthFilters, ReportRoom } from "../../../../contracts/husbandry";
+import type { CageMonthFilters, ReportRoom, RoomCages } from "../../../../contracts/husbandry";
 
 export function previousMonth(now = new Date()) {
   const local = new Date(now.getTime() + 8 * 3600_000);
@@ -7,6 +7,27 @@ export function previousMonth(now = new Date()) {
 
 export function roomChoices(rooms: ReportRoom[], facilities: string[]) {
   return rooms.filter((room) => !facilities.length || facilities.includes(room.facility));
+}
+
+function roomArea(room: ReportRoom) {
+  if (room.facility === "bioisland") return "生物岛";
+  const area = room.area.trim();
+  if (area === "保种" || area === "实验") return area + "区";
+  return area || "区域待核对";
+}
+
+const areaOrder = ["保种区", "实验区", "生物岛"];
+
+export function groupRooms(rooms: RoomCages[]) {
+  const groups = new Map<string, RoomCages[]>();
+  for (const room of rooms) {
+    const area = roomArea(room);
+    const group = groups.get(area);
+    if (group) group.push(room);
+    else groups.set(area, [room]);
+  }
+  const rank = (area: string) => (areaOrder.includes(area) ? areaOrder.indexOf(area) : areaOrder.length);
+  return [...groups].sort(([a], [b]) => rank(a) - rank(b));
 }
 
 export function selectFacilities(filters: CageMonthFilters, facilities: string[], rooms: ReportRoom[]) {

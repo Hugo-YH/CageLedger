@@ -30,6 +30,7 @@ def _room(row):
         "name": name or "房间待核对",
         "facility": facility,
         "facilityName": FACILITIES.get(facility, FACILITIES[""]),
+        "area": (row["area"] or "").strip(),
     }
 
 
@@ -42,14 +43,34 @@ def _totals(days, recorded):
     }
 
 
+def _share(part, total):
+    return part / total if total and part is not None else None
+
+
 def _contribution(days, recorded, total):
     measures = _totals(days, recorded)
-    part = measures["cageDays"]
-    return {**measures, "share": part / total if total and part is not None else None}
+    return {**measures, "share": _share(measures["cageDays"], total)}
 
 
 def _usage_order(row, key):
     return (row["cageDays"] is None, -(row["cageDays"] or 0), row[key])
+
+
+def _protocol(code, group, rooms, recorded, total):
+    series, owners, room_totals = group
+    measures = _contribution(series, recorded, total)
+    usage = [
+        {**rooms[key], "cageDays": count, "share": _share(count, measures["cageDays"])}
+        for key, count in room_totals.items()
+    ]
+    usage.sort(key=lambda row: _usage_order(row, "id"))
+    return {
+        "iacuc": code,
+        "owner": "、".join(dict.fromkeys(owners)),
+        "days": series,
+        "rooms": usage,
+        **measures,
+    }
 
 
 def inferred_cages(sheet, room):
@@ -98,13 +119,17 @@ def snapshot(conn, body, *, export=False):
         single_housing = single_housing_sheet(sheet, profile)
         sources.append(digest([row["id"], room["id"], sheet, single_housing]))
         place = location(sheet)
-        group, owners = by_pi.setdefault(place["pi"], {}).setdefault(place["iacuc"], ([None] * length, []))
+        by_iacuc = by_pi.setdefault(place["pi"], {})
+        series, owners, room_totals = by_iacuc.setdefault(place["iacuc"], ([None] * length, [], {}))
         owners.extend(split_person_names(sheet.get("owner")))
+        room_days = room_totals.get(room["id"])
         for index, (cages, _) in enumerate(operating_cage_days(sheet, length, single_housing)):
             if cages is not None:
                 coverage[index] += 1
                 days[index] = (days[index] or 0) + cages
-                group[index] = (group[index] or 0) + cages
+                series[index] = (series[index] or 0) + cages
+                room_days = (room_days or 0) + cages
+        room_totals[room["id"]] = room_days
 
     options = sorted(rooms.values(), key=lambda r: (r["facility"], r["name"], r["id"]))
     version = digest([VIEW, period, cutoff, filters, options, sources])
@@ -116,18 +141,10 @@ def snapshot(conn, body, *, export=False):
     principals = []
     for pi, by_iacuc in by_pi.items():
         # All averages use the same recorded days, but each share is relative to its parent.
-        series_by_protocol = (series for series, _ in by_iacuc.values())
+        series_by_protocol = (series for series, _, _ in by_iacuc.values())
         values = [known_sum(day) for day in zip(*series_by_protocol, strict=True)]
         measures = _contribution(values, recorded, totals["cageDays"])
-        protocols = [
-            {
-                "iacuc": code,
-                "owner": "、".join(dict.fromkeys(owners)),
-                "days": series,
-                **_contribution(series, recorded, measures["cageDays"]),
-            }
-            for code, (series, owners) in by_iacuc.items()
-        ]
+        protocols = [_protocol(code, group, rooms, recorded, measures["cageDays"]) for code, group in by_iacuc.items()]
         protocols.sort(key=lambda row: _usage_order(row, "iacuc"))
         principals.append({"pi": pi, "days": values, **measures, "protocols": protocols})
     principals.sort(key=lambda row: _usage_order(row, "pi"))

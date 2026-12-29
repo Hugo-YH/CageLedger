@@ -106,6 +106,8 @@
 
 项目负责人按数量表的 `pi` 组合分组，组内按规范化的伦理编号 `iacuc` 汇总。`principals[].protocols[].owner` 是对应数量表登记的实验负责人，按姓名去重后用顿号连接，缺失时返回空字符串。项目负责人和伦理的 `share` 分别以所选范围总笼日和所属项目负责人总笼日为分母。
 
+`principals[].protocols[].rooms[]` 按房间标识合并当前筛选范围的数量表。每项包含房间 `id`、`name`、设施 `facility`、`facilityName`、档案区域 `area`、已知笼日 `cageDays` 和占该伦理已知笼日的比例 `share`。没有已知笼日或分母为零时，比例为 `null`。`options.rooms[]` 也返回 `area`，未填时为空字符串。
+
 `POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源、补算适用范围或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。省略 `view` 时，查询和导出兼容原月报、年报及分表。
 
 账单快照支持旧JSON和按版本无损压缩的明细块，接口继续返回完整项目、日期、单位、数量、单价和金额。`billing_statement_line_blocks`保存codec、原始长度、SHA-256、行数和压缩数据，逐日表保留列表摘要；小快照沿用JSON，历史数据不在启动时自动重写。压缩块校验失败或缺失时明确报错，不用实时项目数据替代历史账单。

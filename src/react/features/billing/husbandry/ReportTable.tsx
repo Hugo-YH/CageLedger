@@ -1,15 +1,48 @@
-import { Card, Flex, Progress, Table, Typography, type TableProps } from "antd";
+import { Card, Flex, Progress, Table, Tag, Typography, type TableProps } from "antd";
 import { useState } from "react";
-import type { PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
+import type { PrincipalCages, ProtocolCages, RoomCages } from "../../../../contracts/husbandry";
+import { tagColors } from "../../../../theme/visual-system.mjs";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { count, principalName, protocolName, shareLabel } from "./model";
+import { count, groupRooms, principalName, protocolName, shareLabel } from "./model";
 
 type UsageRow = PrincipalCages | ProtocolCages;
 
 function rowName(row: UsageRow) {
   return "pi" in row ? principalName(row.pi) : protocolName(row.iacuc);
+}
+
+const areaColors = new Map([
+  ["保种区", tagColors.husbandryArea.breeding],
+  ["实验区", tagColors.husbandryArea.experiment],
+  ["生物岛", tagColors.husbandryArea.bioisland],
+]);
+
+function RoomShares({ rooms }: { rooms: RoomCages[] }) {
+  if (!rooms?.length) return <>—</>;
+  return (
+    <div className="husbandry-distribution" role="group" aria-label="饲养间笼日占比">
+      {groupRooms(rooms).map(([area, members]) => (
+        <div className="husbandry-area" key={area}>
+          <Tag
+            className="husbandry-area-tag"
+            variant="outlined"
+            color={areaColors.get(area) ?? tagColors.status.default}
+          >
+            {area}
+          </Tag>
+          <div className="husbandry-room-list">
+            {members.map((room) => (
+              <span className="husbandry-room" key={room.id}>
+                {room.name} <span>{shareLabel(room.share)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function ReportTable({
@@ -41,6 +74,7 @@ export function ReportTable({
     {
       title: label,
       key: selected ? "iacuc" : "pi",
+      width: selected ? "14%" : undefined,
       render: (_, row) => (
         <Button
           type="link"
@@ -65,8 +99,14 @@ export function ReportTable({
           {
             title: "实验负责人",
             dataIndex: "owner",
-            width: mobile ? "23%" : "19%",
+            width: "13%",
             render: (owner: string) => owner || "—",
+          },
+          {
+            title: "区域 / 饲养间占比",
+            dataIndex: "rooms",
+            className: "husbandry-room-cell",
+            render: (rooms: RoomCages[]) => <RoomShares rooms={rooms} />,
           },
         ]
       : []),
@@ -74,20 +114,20 @@ export function ReportTable({
       title: mobile ? "日均" : "日均（笼）",
       dataIndex: "average",
       align: "right",
-      width: mobile ? (selected ? "14%" : "21%") : "18%",
+      width: selected ? "12%" : mobile ? "21%" : "18%",
       render: (value: number | null) => <strong>{count(value)}</strong>,
     },
     {
       title: mobile ? "月末" : "月末（笼）",
       dataIndex: "closing",
       align: "right",
-      width: mobile ? (selected ? "14%" : "19%") : "18%",
+      width: selected ? "12%" : mobile ? "19%" : "18%",
       render: count,
     },
     {
       title: mobile ? "占比" : "笼日占比",
       dataIndex: "share",
-      width: selected ? (mobile ? "21%" : "27%") : mobile ? "26%" : "35%",
+      width: selected ? "20%" : mobile ? "26%" : "35%",
       align: "right",
       render: (share: number | null) => (
         <div className="husbandry-share">
@@ -106,7 +146,7 @@ export function ReportTable({
           </Typography.Text>
           <Typography.Text type="secondary" className="husbandry-note">
             {selected
-              ? `点伦理编号查看趋势。占比按${principalName(selected.pi)}的总笼日计算`
+              ? `点伦理编号查看趋势。房间占比按本伦理计算，末列按${principalName(selected.pi)}的总笼日计算`
               : "点姓名查看个人趋势和伦理明细"}
           </Typography.Text>
         </Flex>
@@ -123,7 +163,7 @@ export function ReportTable({
       </Flex>
       <Table<UsageRow>
         size="small"
-        className="husbandry-table"
+        className={selected ? "husbandry-table husbandry-protocols" : "husbandry-table"}
         classNames={{ body: { cell: "husbandry-cell" }, header: { cell: "husbandry-cell" } }}
         tableLayout="fixed"
         pagination={false}

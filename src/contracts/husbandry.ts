@@ -50,7 +50,11 @@ export interface CageMonthFilters {
   roomIds: string[];
 }
 
-export type ReportRoom = { id: string; name: string; facility: string; facilityName: string };
+export type ReportRoom = { id: string; name: string; facility: string; facilityName: string; area: string };
+export interface RoomCages extends ReportRoom {
+  cageDays: number | null;
+  share: number | null;
+}
 interface CageTotals {
   days: (number | null)[];
   average: number | null;
@@ -60,6 +64,7 @@ interface CageTotals {
 export interface ProtocolCages extends CageTotals {
   iacuc: string;
   owner: string;
+  rooms: RoomCages[];
   share: number | null;
 }
 export interface PrincipalCages extends CageTotals {
