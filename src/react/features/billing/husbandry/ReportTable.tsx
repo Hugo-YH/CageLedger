@@ -1,11 +1,11 @@
 import { Card, Flex, Progress, Table, Tag, Typography, type TableProps } from "antd";
 import { useState } from "react";
-import type { PrincipalCages, ProtocolCages, RoomCages } from "../../../../contracts/husbandry";
+import type { PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
 import { tagColors } from "../../../../theme/visual-system.mjs";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { count, groupRooms, principalName, protocolName, shareLabel } from "./model";
+import { count, groupRooms, principalName, principalRooms, protocolName, shareLabel } from "./model";
 
 type UsageRow = PrincipalCages | ProtocolCages;
 
@@ -19,7 +19,8 @@ const areaColors = new Map([
   ["生物岛", tagColors.husbandryArea.bioisland],
 ]);
 
-function RoomCounts({ rooms }: { rooms: RoomCages[] }) {
+function RoomCounts({ row }: { row: UsageRow }) {
+  const rooms = "pi" in row ? principalRooms(row.protocols) : row.rooms;
   if (!rooms?.length) return <>—</>;
   return (
     <div className="husbandry-distribution" role="group" aria-label="饲养间及月末笼数">
@@ -75,7 +76,7 @@ export function ReportTable({
     {
       title: label,
       key: selected ? "iacuc" : "pi",
-      width: selected ? "14%" : undefined,
+      width: selected ? "14%" : "18%",
       render: (_, row) => (
         <Button
           type="link"
@@ -103,32 +104,32 @@ export function ReportTable({
             width: "13%",
             render: (owner: string) => owner || "—",
           },
-          {
-            title: "饲养间及笼数",
-            dataIndex: "rooms",
-            className: "husbandry-room-cell",
-            render: (rooms: RoomCages[]) => <RoomCounts rooms={rooms} />,
-          },
         ]
       : []),
+    {
+      title: "饲养间及笼数",
+      key: "rooms",
+      className: "husbandry-room-cell",
+      render: (_, row) => <RoomCounts row={row} />,
+    },
     {
       title: mobile ? "日均" : "日均（笼）",
       dataIndex: "average",
       align: "right",
-      width: selected ? "12%" : mobile ? "21%" : "18%",
+      width: "12%",
       render: (value: number | null) => <strong>{count(value)}</strong>,
     },
     {
       title: mobile ? "月末" : "月末（笼）",
       dataIndex: "closing",
       align: "right",
-      width: selected ? "12%" : mobile ? "19%" : "18%",
+      width: "12%",
       render: count,
     },
     {
       title: mobile ? "占比" : "笼日占比",
       dataIndex: "share",
-      width: selected ? "20%" : mobile ? "26%" : "35%",
+      width: selected ? "20%" : "22%",
       align: "right",
       render: (share: number | null) => (
         <div className="husbandry-share">
@@ -148,7 +149,7 @@ export function ReportTable({
           <Typography.Text type="secondary" className="husbandry-note">
             {selected
               ? `点伦理编号查看趋势。各饲养间显示月末笼数，末列占比按${principalName(selected.pi)}的总笼日计算`
-              : "点姓名查看个人趋势和伦理明细"}
+              : "点姓名查看个人趋势和伦理明细。各饲养间显示月末笼数"}
           </Typography.Text>
         </Flex>
         {entries.length > 10 && (

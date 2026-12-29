@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { count, groupRooms, previousMonth, roomChoices, selectFacilities, shareLabel } from "./model";
+import { count, groupRooms, previousMonth, principalRooms, roomChoices, selectFacilities, shareLabel } from "./model";
 
 describe("月度在养笼数", () => {
   it("按北京时间取上个完整自然月，不受月末和跨年的影响", () => {
@@ -34,6 +34,30 @@ describe("月度在养笼数", () => {
       ["生物岛", [rooms[3]]],
       ["区域待核对", [rooms[4]]],
     ]);
+  });
+  it("按负责人合并不同伦理的同一饲养间，保留同名房间、零和未知的区别", () => {
+    const room = (id: string, closing: number | null) => ({
+      id,
+      closing,
+      name: "8105",
+      area: "保种区",
+      facility: "zhujiang",
+      facilityName: "珠江新城",
+      cageDays: null,
+      share: null,
+    });
+    const protocols = [
+      { rooms: [room("a", 2), room("b", null), room("c", null), room("d", null)] },
+      { rooms: [room("a", 4), room("b", 0), room("c", null), room("d", 1)] },
+      { rooms: [room("a", null)] },
+    ];
+    expect(principalRooms(protocols).map(({ id, closing }) => [id, closing])).toEqual([
+      ["a", 6],
+      ["d", 1],
+      ["b", 0],
+      ["c", null],
+    ]);
+    expect(protocols[0].rooms.map(({ closing }) => closing)).toEqual([2, null, null, null]);
   });
   it("区分未填、明确为零、很小的份额和完整占比", () => {
     expect(count(null)).toBe("—");

@@ -150,6 +150,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     const protocolTrend = region.getByRole("region", { name: pi + " · " + ref + "的每日在养趋势" });
     const firstRow = region.getByRole("row").filter({ hasText: pi });
     await expect(firstRow).toContainText("34.4%");
+    await expect(firstRow.locator(".husbandry-room")).toHaveText(["8014（37笼）"]);
     const plots = region.locator(".husbandry-trend");
     await expect(plots.locator("canvas")).toHaveCount(1);
     const samples = [];
@@ -206,7 +207,8 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
           return { left, right, overflow: header.scrollWidth - header.clientWidth };
         }),
       );
-      expect(columns).toHaveLength(4);
+      expect(columns).toHaveLength(regionWidth >= 760 ? 5 : 4);
+      await expect(firstRow.locator(".husbandry-room")).toBeVisible();
       expect(
         columns.every((c) => c.left >= 0 && c.right <= width && c.overflow <= 1),
         JSON.stringify(columns),
@@ -322,7 +324,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     const search = region.getByLabel("搜索项目负责人", { exact: true });
     await search.fill("检索示例5");
     const cleared = region.getByRole("row").filter({ hasText: "检索示例5" });
-    await expect(cleared.getByRole("cell")).toHaveText(["检索示例5", "1", "0", "0.6%"]);
+    await expect(cleared.getByRole("cell")).toHaveText(["检索示例5", /E2E\s*8014（0笼）/, "1", "0", "0.6%"]);
     await expect(primary).toHaveCount(0);
     await cleared.getByRole("button").click();
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "0"]);
@@ -345,7 +347,8 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
 
     // A single protocol spans two rooms in one area, another area and Bio Island.
     // A last-day change distinguishes the closing count from the rounded average.
-    for (const [i, room] of rooms.entries()) {
+    // Both protocols use 8105. Only the principal summary should combine their balances.
+    for (const [i, room] of [rooms[1], ...rooms.slice(1)].entries()) {
       const cageCount = [5, 10, 5, 3, 2][i];
       const sheet = {
         id: tag + "-areas-" + i,
@@ -372,6 +375,30 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await month.fill("2026-08");
     await month.press("Enter");
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["25", "26"]);
+    await expect(region.getByRole("columnheader")).toHaveText([
+      "项目负责人",
+      "饲养间及笼数",
+      "日均（笼）",
+      "月末（笼）",
+      "笼日占比",
+    ]);
+    await expect(firstRow.locator(".husbandry-area-tag")).toHaveText(["保种区", "实验区", "生物岛"]);
+    await expect(firstRow.locator(".husbandry-room")).toHaveText([
+      "8105（16笼）",
+      "8104（5笼）",
+      "8103（3笼）",
+      "饲养间1（2笼）",
+    ]);
+    await expect(firstRow.getByRole("cell").nth(3)).toHaveText("26");
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: info.outputPath("principal-rooms-1366.png"), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(region.getByRole("columnheader")).toHaveText(["项目负责人", "日均", "月末", "占比"]);
+    await expect(firstRow.locator(".husbandry-room").last()).toBeVisible();
+    await expect.poll(() => firstRow.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await firstRow.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("principal-rooms-390.png"), fullPage: true });
+    await page.setViewportSize({ width: 1366, height: 900 });
     await primary.click();
     const row = region.getByRole("row").filter({ hasText: ref });
     await expect(region.getByRole("columnheader", { name: "饲养间及笼数" })).toBeVisible();
@@ -422,6 +449,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     }
     await page.setViewportSize({ width: 1366, height: 900 });
     await choose("饲养间", "珠江新城 · 8104");
+    await expect(firstRow.locator(".husbandry-room")).toHaveText(["8104（5笼）"]);
     await primary.click();
     await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区"]);
     await expect(row.locator(".husbandry-room")).toHaveText(["8104（5笼）"]);
@@ -472,6 +500,7 @@ test("single-housed animals supplement the saved preview and searchable protocol
     await page.goto("/app");
     await openNavigationEntry(page, "饲养管理", "饲养运行数据");
     const region = page.getByRole("region", { name: "饲养运行数据工作区" });
+    await expect(region.locator(".husbandry-room")).toHaveText(["示例兔饲养间8（66笼）"]);
     await region.getByRole("button", { name: "查看" + pi + "的在养趋势" }).click();
     const search = region.getByLabel("搜索伦理编号或实验负责人");
     await search.fill("示例人员0");

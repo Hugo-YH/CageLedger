@@ -1,4 +1,4 @@
-import type { CageMonthFilters, ReportRoom, RoomCages } from "../../../../contracts/husbandry";
+import type { CageMonthFilters, ProtocolCages, ReportRoom, RoomCages } from "../../../../contracts/husbandry";
 
 export function previousMonth(now = new Date()) {
   const local = new Date(now.getTime() + 8 * 3600_000);
@@ -9,7 +9,21 @@ export function roomChoices(rooms: ReportRoom[], facilities: string[]) {
   return rooms.filter((room) => !facilities.length || facilities.includes(room.facility));
 }
 
-function roomArea(room: ReportRoom) {
+type RoomCount = Pick<RoomCages, "id" | "name" | "area" | "facility" | "closing">;
+
+export function principalRooms(protocols: Pick<ProtocolCages, "rooms">[]) {
+  const totals = new Map<string, RoomCount>();
+  for (const protocol of protocols) {
+    for (const { id, name, area, facility, closing } of protocol.rooms ?? []) {
+      const room = totals.get(id);
+      if (!room) totals.set(id, { id, name, area, facility, closing });
+      else if (closing != null) room.closing = (room.closing ?? 0) + closing;
+    }
+  }
+  return [...totals.values()].sort((a, b) => (b.closing ?? -1) - (a.closing ?? -1));
+}
+
+function roomArea(room: RoomCount) {
   if (room.facility === "bioisland") return "生物岛";
   const area = room.area.trim();
   if (area === "保种" || area === "实验") return area + "区";
@@ -18,8 +32,8 @@ function roomArea(room: ReportRoom) {
 
 const areaOrder = ["保种区", "实验区", "生物岛"];
 
-export function groupRooms(rooms: RoomCages[]) {
-  const groups = new Map<string, RoomCages[]>();
+export function groupRooms(rooms: RoomCount[]) {
+  const groups = new Map<string, RoomCount[]>();
   for (const room of rooms) {
     const area = roomArea(room);
     const group = groups.get(area);
