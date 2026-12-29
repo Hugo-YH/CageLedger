@@ -259,13 +259,13 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await expect(region.getByRole("cell")).toHaveText([
       ref,
       owner,
-      /E2E\s*8014 100\.0%/,
+      /E2E\s*8014（27笼）/,
       "29",
       "27",
       "74.4%",
       "Z2026736",
       "王悦",
-      /E2E\s*8014 100\.0%/,
+      /E2E\s*8014（10笼）/,
       "10",
       "10",
       "25.6%",
@@ -327,7 +327,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await cleared.getByRole("button").click();
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "0"]);
     await expect(region.getByRole("region", { name: "检索示例5的每日在养趋势" })).toContainText("16日 0 笼");
-    await expect(region.getByRole("cell")).toHaveText(["Z2026745", "—", /E2E\s*8014 100\.0%/, "1", "0", "100.0%"]);
+    await expect(region.getByRole("cell")).toHaveText(["Z2026745", "—", /E2E\s*8014（0笼）/, "1", "0", "100.0%"]);
     await region.getByRole("button", { name: "返回总趋势" }).click();
     await expect(search).toHaveValue("检索示例5");
     await search.fill("");
@@ -339,7 +339,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await page.screenshot({ path: info.outputPath("husbandry-search-mobile.png") });
 
     // A single protocol spans two rooms in one area, another area and Bio Island.
-    // A second protocol distinguishes the PI share from the room percentages.
+    // A last-day change distinguishes the closing count from the rounded average.
     for (const [i, room] of rooms.entries()) {
       const cageCount = [5, 10, 5, 3, 2][i];
       const sheet = {
@@ -352,7 +352,10 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
         roomId: room.id,
         billingUnit: i === 4 ? "animal_day" : "cage_day",
         animalDetailEnabled: true,
-        rows: [{ date: "2026-08-01", cageCount, animalCount: cageCount }],
+        rows: [
+          { date: "2026-08-01", cageCount, animalCount: cageCount },
+          ...(i === 1 ? [{ date: "2026-08-31", cageCount: 11, animalCount: 11 }] : []),
+        ],
       };
       const response = await api.post("/api/quantity-sheets", {
         multipart: { payload: JSON.stringify({ sheet }), file: quantityPaperPhoto("sample.png") },
@@ -363,16 +366,18 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await page.setViewportSize({ width: 1366, height: 900 });
     await month.fill("2026-08");
     await month.press("Enter");
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["25", "25"]);
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["25", "26"]);
     await primary.click();
     const row = region.getByRole("row").filter({ hasText: ref });
+    await expect(region.getByRole("columnheader", { name: "饲养间及笼数" })).toBeVisible();
+    await expect(row.getByRole("cell").nth(4)).toHaveText("21");
     await expect(row.getByRole("cell").last()).toHaveText("80.0%");
     await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区", "实验区", "生物岛"]);
     await expect(row.locator(".husbandry-room")).toHaveText([
-      "8105 50.0%",
-      "8104 25.0%",
-      "8103 15.0%",
-      "岛区 201 10.0%",
+      "8105（11笼）",
+      "8104（5笼）",
+      "8103（3笼）",
+      "岛区 201（2笼）",
     ]);
     for (const [i, color] of ["blue", "orange", "green"].entries()) {
       await expect(row.locator(".husbandry-area-tag").nth(i)).toHaveClass(new RegExp("ant-tag-" + color + "\\b"));
@@ -414,7 +419,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await choose("饲养间", "珠江新城 · 8104");
     await primary.click();
     await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区"]);
-    await expect(row.locator(".husbandry-room")).toHaveText(["8104 100.0%"]);
+    await expect(row.locator(".husbandry-room")).toHaveText(["8104（5笼）"]);
   } finally {
     for (const id of saved.reverse()) await api.delete("/api/quantity-sheets/" + id);
     for (const id of added) await api.delete("/api/rooms/" + id);
@@ -468,7 +473,7 @@ test("single-housed animals supplement the saved preview and searchable protocol
     await expect(region.getByRole("cell")).toHaveText([
       "S2025810",
       "示例人员0",
-      /区域待核对\s*示例兔饲养间8 100\.0%/,
+      /区域待核对\s*示例兔饲养间8（1笼）/,
       "1",
       "1",
       "1.5%",

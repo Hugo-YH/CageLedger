@@ -53,6 +53,7 @@ export interface CageMonthFilters {
 export type ReportRoom = { id: string; name: string; facility: string; facilityName: string; area: string };
 export interface RoomCages extends ReportRoom {
   cageDays: number | null;
+  closing: number | null;
   share: number | null;
 }
 interface CageTotals {

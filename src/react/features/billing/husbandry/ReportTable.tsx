@@ -19,10 +19,10 @@ const areaColors = new Map([
   ["生物岛", tagColors.husbandryArea.bioisland],
 ]);
 
-function RoomShares({ rooms }: { rooms: RoomCages[] }) {
+function RoomCounts({ rooms }: { rooms: RoomCages[] }) {
   if (!rooms?.length) return <>—</>;
   return (
-    <div className="husbandry-distribution" role="group" aria-label="饲养间笼日占比">
+    <div className="husbandry-distribution" role="group" aria-label="饲养间及月末笼数">
       {groupRooms(rooms).map(([area, members]) => (
         <div className="husbandry-area" key={area}>
           <Tag
@@ -35,7 +35,8 @@ function RoomShares({ rooms }: { rooms: RoomCages[] }) {
           <div className="husbandry-room-list">
             {members.map((room) => (
               <span className="husbandry-room" key={room.id}>
-                {room.name} <span>{shareLabel(room.share)}</span>
+                {room.name}
+                <span>（{room.closing == null ? "—" : count(room.closing) + "笼"}）</span>
               </span>
             ))}
           </div>
@@ -103,10 +104,10 @@ export function ReportTable({
             render: (owner: string) => owner || "—",
           },
           {
-            title: "区域 / 饲养间占比",
+            title: "饲养间及笼数",
             dataIndex: "rooms",
             className: "husbandry-room-cell",
-            render: (rooms: RoomCages[]) => <RoomShares rooms={rooms} />,
+            render: (rooms: RoomCages[]) => <RoomCounts rooms={rooms} />,
           },
         ]
       : []),
@@ -146,7 +147,7 @@ export function ReportTable({
           </Typography.Text>
           <Typography.Text type="secondary" className="husbandry-note">
             {selected
-              ? `点伦理编号查看趋势。房间占比按本伦理计算，末列按${principalName(selected.pi)}的总笼日计算`
+              ? `点伦理编号查看趋势。各饲养间显示月末笼数，末列占比按${principalName(selected.pi)}的总笼日计算`
               : "点姓名查看个人趋势和伦理明细"}
           </Typography.Text>
         </Flex>

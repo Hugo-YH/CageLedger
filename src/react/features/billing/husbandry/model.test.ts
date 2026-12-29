@@ -20,7 +20,7 @@ describe("月度在养笼数", () => {
     expect(selectFacilities(filters, ["zhujiang", "bioisland"], rooms).roomIds).toEqual(["a", "b"]);
   });
   it("按区域聚合同一伦理的房间，保留同名房间和缺失区域，不用房号推断", () => {
-    const room = { facility: "zhujiang", facilityName: "珠江新城", cageDays: 1, share: 0.2, name: "8105" };
+    const room = { facility: "zhujiang", facilityName: "珠江新城", cageDays: 1, closing: 1, share: 0.2, name: "8105" };
     const rooms = [
       { ...room, id: "x", area: " 实验区 ", name: "8103" },
       { ...room, id: "a", area: "保种区" },

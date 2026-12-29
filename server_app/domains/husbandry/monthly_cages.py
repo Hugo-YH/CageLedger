@@ -60,8 +60,8 @@ def _protocol(code, group, rooms, recorded, total):
     series, owners, room_totals = group
     measures = _contribution(series, recorded, total)
     usage = [
-        {**rooms[key], "cageDays": count, "share": _share(count, measures["cageDays"])}
-        for key, count in room_totals.items()
+        {**rooms[key], "closing": closing, "cageDays": count, "share": _share(count, measures["cageDays"])}
+        for key, (count, closing) in room_totals.items()
     ]
     usage.sort(key=lambda row: _usage_order(row, "id"))
     return {
@@ -122,14 +122,16 @@ def snapshot(conn, body, *, export=False):
         by_iacuc = by_pi.setdefault(place["pi"], {})
         series, owners, room_totals = by_iacuc.setdefault(place["iacuc"], ([None] * length, [], {}))
         owners.extend(split_person_names(sheet.get("owner")))
-        room_days = room_totals.get(room["id"])
+        room_days, room_closing = room_totals.get(room["id"], (None, None))
         for index, (cages, _) in enumerate(operating_cage_days(sheet, length, single_housing)):
             if cages is not None:
                 coverage[index] += 1
                 days[index] = (days[index] or 0) + cages
                 series[index] = (series[index] or 0) + cages
                 room_days = (room_days or 0) + cages
-        room_totals[room["id"]] = room_days
+                if index == length - 1:
+                    room_closing = (room_closing or 0) + cages
+        room_totals[room["id"]] = room_days, room_closing
 
     options = sorted(rooms.values(), key=lambda r: (r["facility"], r["name"], r["id"]))
     version = digest([VIEW, period, cutoff, filters, options, sources])
