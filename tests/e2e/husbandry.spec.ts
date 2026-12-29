@@ -50,12 +50,20 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
         const size = 4;
         const split = !prior && i === 0;
         const opening = room.base - (prior ? 3 : split ? 10 : 0);
+        const movement = (addedCount: number, removedCount: number) => ({
+          date: month + "-16",
+          addedCount,
+          addedType: "购入",
+          removedCount,
+          removedType: "取材",
+        });
         const rows = [
           { date: month + "-01", animalCount: opening * size, cageCount: opening },
           ...(!prior
             ? [
                 { date: month + "-0" + (i + 2), cageCount: opening + 3, addedCount: 3 * size, addedType: "购入" },
                 { date: month + "-1" + (i + 2), cageCount: opening + 5, addedCount: 2 * size, addedType: "分笼" },
+                ...(split ? [movement(6, 4)] : []),
                 { date: month + "-2" + (i + 1), cageCount: opening + 2, removedCount: 3 * size, removedType: "取材" },
                 { date: month + "-28", cageCount: opening + 1, removedCount: size, removedType: "死亡" },
               ]
@@ -80,7 +88,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
             id: sheet.id + "-second",
             iacuc: "Z2026736",
             owner: "王悦",
-            rows: [{ date: month + "-01", animalCount: 10 * size, cageCount: 10 }],
+            rows: [{ date: month + "-01", animalCount: 10 * size, cageCount: 10 }, movement(5, 3)],
           });
         }
         for (const item of sheets) {
@@ -115,6 +123,8 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     }
     await page.goto("/app");
     // The sidebar mounts before the initial dashboard. Let its layout settle before expanding a submenu.
+    await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible();
+    await expect(page.getByRole("status", { name: "业务工作区正在加载" })).toBeHidden();
     await expect(page.getByRole("combobox", { name: "选择统计月份", exact: true })).toBeVisible();
     let release = () => {};
     const barrier = new Promise<void>((resolve) => {
@@ -142,9 +152,14 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     const report: MonthlyCages = await (await reportRequest).json();
     expect(report).toMatchObject({ period: "2026-10", sheetCount: 6, closing: 104, cageDays: 3514, recordedDays: 31 });
     expect(report.days[0]).toBe(99);
+    expect([report.added[15], report.removed[15]]).toEqual([19, 7]);
+    const metrics = region.locator(".husbandry-metrics strong");
+    const total = ["99", "113", "104", "↑111", "↓87"];
+    const personal = ["36", "39", "37", "↑31", "↓23"];
+    const single = ["26", "29", "27", "↑26", "↓20"];
     expect(report.principals[0]).toMatchObject({ pi, average: 39, closing: 37, cageDays: 1209, share: 1209 / 3514 });
     await expect(download).toBeEnabled();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113", "104"]);
+    await expect(metrics).toHaveText(total);
     const primary = region.getByRole("button", { name: "查看" + pi + "的在养趋势" });
     const protocol = region.getByRole("button", { name: "查看" + ref + "的在养趋势" });
     const protocolTrend = region.getByRole("region", { name: pi + " · " + ref + "的每日在养趋势" });
@@ -153,6 +168,9 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await expect(firstRow.locator(".husbandry-room")).toHaveText(["8014（37笼）"]);
     const plots = region.locator(".husbandry-trend");
     await expect(plots.locator("canvas")).toHaveCount(1);
+    await expect(region.locator(".husbandry-legend")).toContainText("新增动物减少动物");
+    await expect(plots).toContainText("16日新增 19 只，减少 7 只");
+    await expect(firstRow.locator(".husbandry-comparison")).toHaveText([/\+1$/, /\+2.8%$/]);
     const samples = [];
     for (const [width, height] of [
       [1366, 900],
@@ -165,8 +183,15 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       const regionWidth = await region.evaluate((el) => el.clientWidth);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await expect
+        .poll(() =>
+          region
+            .locator(".husbandry-metrics")
+            .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length),
+        )
+        .toBe(regionWidth >= 760 ? 5 : 6);
+      await expect
         .poll(() => plots.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length))
-        .toBe(regionWidth >= 760 ? 2 : 1);
+        .toBe(1);
       // The chart resizes asynchronously after a change in grid layout.
       await expect.poll(() => plots.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await expect
@@ -207,7 +232,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
           return { left, right, overflow: header.scrollWidth - header.clientWidth };
         }),
       );
-      expect(columns).toHaveLength(regionWidth >= 760 ? 5 : 4);
+      expect(columns).toHaveLength(regionWidth >= 760 ? 8 : 4);
       await expect(firstRow.locator(".husbandry-room")).toBeVisible();
       expect(
         columns.every((c) => c.left >= 0 && c.right <= width && c.overflow <= 1),
@@ -255,44 +280,68 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await expect(primary).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(region.getByRole("region", { name: pi + "的每日在养趋势" })).toContainText("31日 37 笼");
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["39", "37"]);
+    await expect(metrics).toHaveText(personal);
+    await expect(plots).toContainText("16日新增 11 只，减少 7 只");
     await expect(firstRow).toHaveCount(0);
     await expect(region.getByText("伦理用笼情况", { exact: true })).toBeVisible();
     await expect(region.getByRole("cell")).toHaveText([
       ref,
       owner,
       /E2E\s*8014（27笼）/,
+      "月初 26",
       "29",
       "27",
       "74.4%",
       "Z2026736",
       "王悦",
       /E2E\s*8014（10笼）/,
+      "月初 10",
       "10",
       "10",
       "25.6%",
     ]);
     await page.screenshot({ path: info.outputPath("husbandry-protocols.png"), fullPage: true });
+    await plots.locator("canvas").hover();
+    await expect(plots.getByTitle("41 笼", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("11 只", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("7 只", { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("husbandry-pi-tooltip.png") });
     await protocol.press("Enter");
     await expect(protocolTrend).toBeFocused();
     await expect(protocolTrend).toContainText("1日 26 笼，2日 29 笼");
     await expect(protocolTrend).toContainText("31日 27 笼");
     await expect(protocol).toHaveAttribute("aria-current", "true");
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["29", "27"]);
+    await expect(metrics).toHaveText(single);
     await plots.locator("canvas").hover();
     await expect(plots.getByTitle("31 笼", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("6 只", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("4 只", { exact: true })).toBeVisible();
+    await expect(protocolTrend).toContainText("16日新增 6 只，减少 4 只");
+    await page.screenshot({ path: info.outputPath("husbandry-turnover-tooltip.png") });
+    await region.getByText("按只数", { exact: true }).click();
+    await expect(plots).toContainText("16日 126 只");
+    await expect(metrics).toHaveText(["104", "117", "110", "↑26", "↓20"]);
+    await plots.locator("canvas").hover();
+    await expect(plots.getByTitle("126 只", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("6 只", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("4 只", { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("husbandry-turnover-animals.png") });
+    await region.getByText("按笼数", { exact: true }).click();
+    await expect(metrics).toHaveText(single);
     await region.getByRole("button", { name: "查看Z2026736的在养趋势" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["10", "10"]);
+    await expect(metrics).toHaveText(["10", "10", "10", "↑5", "↓3"]);
     await expect(protocol).not.toHaveAttribute("aria-current", "true");
     await plots.locator("canvas").hover();
     await expect(plots.getByTitle("10 笼", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("5 只", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("3 只", { exact: true })).toBeVisible();
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.screenshot({ path: info.outputPath("husbandry-protocol-dark.png") });
     await region.getByRole("button", { name: "返回项目负责人趋势" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["39", "37"]);
+    await expect(metrics).toHaveText(personal);
     await expect(protocol).toBeVisible();
     await region.getByRole("button", { name: "返回总趋势" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113", "104"]);
+    await expect(metrics).toHaveText(total);
     await expect(firstRow).toContainText("34.4%");
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     async function choose(name: string, label: string) {
@@ -311,25 +360,42 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     expect((await choose("饲养间", "生物岛 · 饲养间1")).closing).toBe(9);
     const combined = await choose("饲养间", "珠江新城 · 8014");
     expect(combined.principals.map((row) => row.pi)).toEqual([pi, rooms[4].pi]);
-    await expect(region.locator(".husbandry-metrics strong").last()).toHaveText("46");
+    await expect(metrics.nth(2)).toHaveText("46");
     await page.screenshot({ path: info.outputPath("husbandry-combined.png") });
     expect((await choose("设施", "珠江新城")).closing).toBe(9);
     await region.getByRole("button", { name: "重置筛选" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["113", "104"]);
+    await expect(metrics).toHaveText(total);
     await choose("设施", "生物岛");
     const month = region.getByLabel("报表月份", { exact: true });
     await month.fill("2026-09");
     await month.press("Enter");
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["87", "84"]);
+    await expect(metrics).toHaveText(["90", "87", "84", "↑0", "↓0"]);
     const search = region.getByLabel("搜索项目负责人", { exact: true });
     await search.fill("检索示例5");
     const cleared = region.getByRole("row").filter({ hasText: "检索示例5" });
-    await expect(cleared.getByRole("cell")).toHaveText(["检索示例5", /E2E\s*8014（0笼）/, "1", "0", "0.6%"]);
+    await expect(cleared.getByRole("cell")).toHaveText([
+      "检索示例5",
+      /E2E\s*8014（0笼）/,
+      "月初 1",
+      "1",
+      "0",
+      "净变化 −1",
+      "变化率 −100.0%",
+      "0.6%",
+    ]);
     await expect(primary).toHaveCount(0);
     await cleared.getByRole("button").click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "0"]);
+    await expect(metrics).toHaveText(["1", "1", "0", "↑0", "↓0"]);
     await expect(region.getByRole("region", { name: "检索示例5的每日在养趋势" })).toContainText("16日 0 笼");
-    await expect(region.getByRole("cell")).toHaveText(["Z2026745", "—", /E2E\s*8014（0笼）/, "1", "0", "100.0%"]);
+    await expect(region.getByRole("cell")).toHaveText([
+      "Z2026745",
+      "—",
+      /E2E\s*8014（0笼）/,
+      "月初 1",
+      "1",
+      "0",
+      "100.0%",
+    ]);
     await region.getByRole("button", { name: "返回总趋势" }).click();
     await expect(search).toHaveValue("检索示例5");
     await search.fill("");
@@ -374,12 +440,15 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await page.setViewportSize({ width: 1366, height: 900 });
     await month.fill("2026-08");
     await month.press("Enter");
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["25", "26"]);
+    await expect(metrics).toHaveText(["25", "25", "26", "↑0", "↓0"]);
     await expect(region.getByRole("columnheader")).toHaveText([
       "项目负责人",
       "饲养间及笼数",
+      "月初",
       "日均（笼）",
       "月末（笼）",
+      "净变化",
+      "变化率",
       "笼日占比",
     ]);
     await expect(firstRow.locator(".husbandry-area-tag")).toHaveText(["保种区", "实验区", "生物岛"]);
@@ -389,7 +458,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       "8103（3笼）",
       "饲养间1（2笼）",
     ]);
-    await expect(firstRow.getByRole("cell").nth(3)).toHaveText("26");
+    await expect(firstRow.getByRole("cell").nth(4)).toHaveText("26");
     await page.mouse.move(0, 0);
     await page.screenshot({ path: info.outputPath("principal-rooms-1366.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -402,7 +471,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await primary.click();
     const row = region.getByRole("row").filter({ hasText: ref });
     await expect(region.getByRole("columnheader", { name: "饲养间及笼数" })).toBeVisible();
-    await expect(row.getByRole("cell").nth(4)).toHaveText("21");
+    await expect(row.getByRole("cell").nth(5)).toHaveText("21");
     await expect(row.getByRole("cell").last()).toHaveText("80.0%");
     await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区", "实验区", "生物岛"]);
     await expect(row.locator(".husbandry-room")).toHaveText([
@@ -508,12 +577,13 @@ test("single-housed animals supplement the saved preview and searchable protocol
       "S2025810",
       "示例人员0",
       /区域待核对\s*示例兔饲养间8（1笼）/,
+      "月初 1",
       "1",
       "1",
       "1.5%",
     ]);
     await region.getByRole("button", { name: "查看S2025810的在养趋势" }).click();
-    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "1"]);
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "1", "1", "↑0", "↓0"]);
     await expect(region.getByRole("region", { name: pi + " · S2025810的每日在养趋势" })).toContainText("30日 1 笼");
     await page.screenshot({ path: info.outputPath("single-cage-trend.png"), animations: "disabled" });
     await region.getByRole("button", { name: "返回项目负责人趋势" }).click();

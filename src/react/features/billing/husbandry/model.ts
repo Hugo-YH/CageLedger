@@ -67,3 +67,27 @@ export function principalName(pi: string) {
 export function protocolName(iacuc: string) {
   return iacuc || "伦理编号待核对";
 }
+
+export type BalanceUnit = "笼" | "只";
+
+export function movementTotal(values: (number | null)[]) {
+  return values.reduce<number | null>((sum, value) => (value == null ? sum : (sum ?? 0) + value), null);
+}
+
+export function cageChange({
+  opening,
+  closing,
+  closingComplete,
+}: Pick<ProtocolCages, "opening" | "closing" | "closingComplete">) {
+  const difference = closingComplete && opening != null && closing != null ? closing - opening : null;
+  const rate = difference != null && opening ? difference / opening : null;
+  return { difference, rate };
+}
+
+export function changeLabel(value: number | null, rate = false) {
+  if (value == null) return "—";
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  const size = Math.abs(value);
+  if (!rate) return sign + count(size);
+  return sign + (size > 0 && size < 0.001 ? "<0.1" : (size * 100).toFixed(1)) + "%";
+}

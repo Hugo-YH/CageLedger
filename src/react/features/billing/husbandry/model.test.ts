@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { count, groupRooms, previousMonth, principalRooms, roomChoices, selectFacilities, shareLabel } from "./model";
+import {
+  cageChange,
+  changeLabel,
+  movementTotal,
+  count,
+  groupRooms,
+  previousMonth,
+  principalRooms,
+  roomChoices,
+  selectFacilities,
+  shareLabel,
+} from "./model";
 
 describe("月度在养笼数", () => {
   it("按北京时间取上个完整自然月，不受月末和跨年的影响", () => {
@@ -77,5 +88,26 @@ describe("月度在养笼数", () => {
     expect(count(450 / 31)).toBe("15");
     expect(count(0.5)).toBe("1");
     expect(count(0.49)).toBe("0");
+  });
+});
+
+describe("动物增减与月度用笼变化", () => {
+  it("分开合计新增和减少，缺报留空，明确的零可参与合计", () => {
+    expect(movementTotal([6, null, 2])).toBe(8);
+    expect(movementTotal([4, 1, null])).toBe(5);
+    expect(movementTotal([null, 0])).toBe(0);
+    expect(movementTotal([null, null])).toBeNull();
+  });
+  it("只比较完整的期初和期末，期初为零不显示增长率", () => {
+    const closing = { closing: 6, closingComplete: true };
+    expect(cageChange({ ...closing, opening: 4 })).toEqual({ difference: 2, rate: 0.5 });
+    expect(cageChange({ ...closing, opening: 0 })).toEqual({ difference: 6, rate: null });
+    expect(cageChange({ ...closing, opening: null })).toEqual({ difference: null, rate: null });
+    expect(cageChange({ ...closing, opening: 4, closingComplete: false })).toEqual({ difference: null, rate: null });
+    expect(cageChange({ opening: 10, closing: 0, closingComplete: true })).toEqual({ difference: -10, rate: -1 });
+    expect(changeLabel(-1, true)).toBe("−100.0%");
+    expect(changeLabel(1.5, true)).toBe("+150.0%");
+    expect(changeLabel(0, true)).toBe("0.0%");
+    expect(changeLabel(null)).toBe("—");
   });
 });

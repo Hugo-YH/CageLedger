@@ -1,9 +1,11 @@
-"""Monthly cage balances with read-only supplements to the saved quantity calendar."""
+"""Monthly cage and animal balances with separate movements from the saved quantity calendar."""
 
 import json
+from collections import defaultdict
 
 from server_app.repositories.person_names import split_person_names
 from server_app.shared.concurrency import require_exact_version
+from server_app.shared.quantity_balances import movement_field, row_count
 
 from . import repository
 from .arrivals import today
@@ -34,21 +36,175 @@ def _room(row):
     }
 
 
-def _totals(days, recorded):
-    cage_days = known_sum(days)
-    return {
-        "average": cage_days / recorded if cage_days is not None and recorded else None,
-        "closing": days[-1],
-        "cageDays": cage_days,
-    }
+def _movement(row, field, animal_source):
+    """An old mirror on an animal sheet can contain movements in cages."""
+    raw = row.get(field)
+    if raw in (None, ""):
+        return 0, False
+    count = row_count(raw)
+    if count is None:
+        return None, True
+    if not count:
+        return 0, False
+    source = row.get("transferSourceSheetId")
+    if source and not animal_source(source):
+        return None, True
+    missing = False
+    direction = "out_to_in" if field == "addedCount" else "in_to_out"
+    contributions = row.get("transferMirrorContrib") or {}
+    if not isinstance(contributions, dict):
+        return None, True
+    for key, value in contributions.items():
+        parts = key.rsplit(":", 3)
+        if len(parts) != 4 or parts[-1] not in ("out_to_in", "in_to_out"):
+            return None, True
+        if parts[-1] != direction or animal_source(parts[0]):
+            continue
+        # Keep the separately recorded local part of a merged row.
+        amount = row_count(value)
+        if amount is None or amount > count:
+            return None, True
+        if amount:
+            missing = True
+            count -= amount
+    return (count or None) if missing else count, missing
+
+
+def _add_movement(total, value):
+    # An invalid row cannot manufacture a recorded zero or erase another row's movement.
+    if total is None or value is None:
+        return total or value or None
+    return total + value
+
+
+def _opening(sheet, first_rows, detailed, single_housing):
+    cages = row_count(sheet.get("initialCageCount")) or None
+    animals = (row_count(sheet.get("initialAnimalCount")) or None) if detailed else None
+    # A day-one balance can supply a missing opening only before the first movement.
+    for row in first_rows:
+        if any(row.get(k) not in (None, "", 0, "0") for k in ("addedCount", "removedCount")):
+            break
+        if animals is None and detailed:
+            animals = row_count(row.get("animalCount"))
+        if cages is None:
+            cages = row_count(row.get("cageCount"))
+    if cages is None and single_housing:
+        cages = animals
+    return cages, animals
+
+
+def _animal_day(rows, animals, animal_source):
+    added = removed = 0
+    missing = False
+    for row in rows:
+        incoming, invalid_in = _movement(row, "addedCount", animal_source)
+        outgoing, invalid_out = _movement(row, "removedCount", animal_source)
+        added = _add_movement(added, incoming)
+        removed = _add_movement(removed, outgoing)
+        missing |= invalid_in or invalid_out
+        # Recorded balances take precedence, even when they differ from recorded movements.
+        if row.get("animalCount") not in (None, ""):
+            animals = row_count(row["animalCount"])
+        elif invalid_in or invalid_out:
+            animals = None
+        elif animals is not None:
+            animals = row_count(animals + incoming - outgoing)
+    return animals, added, removed, missing
+
+
+def _include_sheet(sheet, length, single_housing, animal_source, groups):
+    """Fold each sheet into its scope, principal and protocol in one calendar traversal."""
+    detailed = movement_field(sheet) == "animalCount"
+    missing = not detailed
+    cage_days = None
+    animals = added = removed = None
+    for index, (cages, _, rows) in enumerate(operating_cage_days(sheet, length, single_housing)):
+        if index == 0:
+            opening, animals = _opening(sheet, rows, detailed, single_housing)
+            for group in groups:
+                group.cages.add_opening(opening)
+                group.animals.add_opening(animals)
+        if detailed:
+            animals, added, removed, incomplete = _animal_day(rows, animals, animal_source)
+            missing |= incomplete
+        if cages is not None:
+            cage_days = (cage_days or 0) + cages
+        for group in groups:
+            group.add_day(index, cages, animals, added, removed)
+    for group in groups:
+        group.count += 1
+        group.missing += missing
+    return cage_days, cages
+
+
+class _Balance:
+    """Partial days use known balances. An opening must cover every sheet to support comparisons."""
+
+    def __init__(self, length):
+        self.opening = 0
+        self.days = [None] * length
+        self.coverage = [0] * length
+
+    def add_opening(self, value):
+        self.opening = self.opening + value if self.opening is not None and value is not None else None
+
+    def add_day(self, index, value):
+        if value is not None:
+            self.coverage[index] += 1
+            self.days[index] = (self.days[index] or 0) + value
+
+    @property
+    def recorded(self):
+        return sum(n > 0 for n in self.coverage)
+
+    def summary(self, count, denominator):
+        total = known_sum(self.days)
+        return {
+            "opening": self.opening if count else None,
+            "days": self.days,
+            "recordedDays": self.recorded,
+            "partialDays": sum(0 < n < count for n in self.coverage),
+            "average": total / denominator if total is not None and denominator else None,
+            "closing": self.days[-1],
+        }
+
+
+class _Trend:
+    def __init__(self, length):
+        self.count = self.missing = 0
+        self.cages = _Balance(length)
+        self.animals = _Balance(length)
+        self.added = [None] * length
+        self.removed = [None] * length
+
+    def add_day(self, index, cages, animals, added, removed):
+        self.cages.add_day(index, cages)
+        self.animals.add_day(index, animals)
+        if added is not None:
+            self.added[index] = (self.added[index] or 0) + added
+        if removed is not None:
+            self.removed[index] = (self.removed[index] or 0) + removed
+
+    def summary(self, scope):
+        # Keep the full selection's denominator at all three levels, independently per unit.
+        return {
+            **self.cages.summary(self.count, scope.cages.recorded),
+            "closingComplete": self.count > 0 and self.cages.coverage[-1] == self.count,
+            "cageDays": known_sum(self.cages.days),
+            "animals": self.animals.summary(self.count, scope.animals.recorded),
+            "added": self.added,
+            "removed": self.removed,
+            "sheetCount": self.count,
+            "movementMissingSheets": self.missing,
+        }
 
 
 def _share(part, total):
     return part / total if total and part is not None else None
 
 
-def _contribution(days, recorded, total):
-    measures = _totals(days, recorded)
+def _contribution(trend, scope, total):
+    measures = trend.summary(scope)
     return {**measures, "share": _share(measures["cageDays"], total)}
 
 
@@ -56,9 +212,9 @@ def _usage_order(row, key):
     return (row["cageDays"] is None, -(row["cageDays"] or 0), row[key])
 
 
-def _protocol(code, group, rooms, recorded, total):
+def _protocol(code, group, rooms, scope, total):
     series, owners, room_totals = group
-    measures = _contribution(series, recorded, total)
+    measures = _contribution(series, scope, total)
     usage = [
         {**rooms[key], "closing": closing, "cageDays": count, "share": _share(count, measures["cageDays"])}
         for key, (count, closing) in room_totals.items()
@@ -67,7 +223,6 @@ def _protocol(code, group, rooms, recorded, total):
     return {
         "iacuc": code,
         "owner": "、".join(dict.fromkeys(owners)),
-        "days": series,
         "rooms": usage,
         **measures,
     }
@@ -85,7 +240,7 @@ def inferred_cages(sheet, room):
         return {}
     return {
         f"{period}-{day:02d}": cages
-        for day, (cages, inferred) in enumerate(operating_cage_days(sheet, length, True), 1)
+        for day, (cages, inferred, _) in enumerate(operating_cage_days(sheet, length, True), 1)
         if inferred
     }
 
@@ -101,13 +256,26 @@ def snapshot(conn, body, *, export=False):
     facilities, room_ids = set(filters["facilities"]), set(filters["roomIds"])
     rooms = {}
     sources = []
-    by_pi = {}
-    days = [None] * length
-    coverage = [0] * length
-    for row in repository.monthly_quantity_sheets(conn, period):
+    # Retain encoded rows, not the full month's expanded JSON. Only load out-of-filter
+    # sheets if their unit is needed for a transfer mirror within the selected rooms.
+    rows = {row["id"]: row for row in repository.monthly_quantity_sheets(conn, period)}
+    mirror_units = {}
+
+    def animal_source(key):
+        if not isinstance(key, str):
+            return False
+        if key not in mirror_units:
+            source = rows.get(key)
+            mirror_units[key] = source is not None and movement_field(json.loads(source["payload"])) == "animalCount"
+        return mirror_units[key]
+
+    scope = _Trend(length)
+    by_pi = defaultdict(lambda: (_Trend(length), defaultdict(lambda: (_Trend(length), [], {}))))
+    for row in rows.values():
         room = _room(row)
-        rooms.setdefault(room["id"], room)
-        if (facilities and room["facility"] not in facilities) or (room_ids and room["id"] not in room_ids):
+        room_id = room["id"]
+        rooms.setdefault(room_id, room)
+        if (facilities and room["facility"] not in facilities) or (room_ids and room_id not in room_ids):
             continue
         sheet = json.loads(row["payload"])
         profile = {
@@ -117,51 +285,35 @@ def snapshot(conn, body, *, export=False):
             "billingProfileConfirmed": row["billingProfileConfirmed"],
         }
         single_housing = single_housing_sheet(sheet, profile)
-        sources.append(digest([row["id"], room["id"], sheet, single_housing]))
+        sources.append(digest([row["id"], room_id, sheet, single_housing]))
         place = location(sheet)
-        by_iacuc = by_pi.setdefault(place["pi"], {})
-        series, owners, room_totals = by_iacuc.setdefault(place["iacuc"], ([None] * length, [], {}))
+        principal, by_iacuc = by_pi[place["pi"]]
+        protocol, owners, room_totals = by_iacuc[place["iacuc"]]
         owners.extend(split_person_names(sheet.get("owner")))
-        room_days, room_closing = room_totals.get(room["id"], (None, None))
-        for index, (cages, _) in enumerate(operating_cage_days(sheet, length, single_housing)):
-            if cages is not None:
-                coverage[index] += 1
-                days[index] = (days[index] or 0) + cages
-                series[index] = (series[index] or 0) + cages
-                room_days = (room_days or 0) + cages
-                if index == length - 1:
-                    room_closing = (room_closing or 0) + cages
-        room_totals[room["id"]] = room_days, room_closing
+        cage_days, closing = _include_sheet(sheet, length, single_housing, animal_source, (scope, principal, protocol))
+        room_days, room_closing = room_totals.get(room_id, (None, None))
+        room_totals[room_id] = known_sum((room_days, cage_days)), known_sum((room_closing, closing))
 
     options = sorted(rooms.values(), key=lambda r: (r["facility"], r["name"], r["id"]))
-    version = digest([VIEW, period, cutoff, filters, options, sources])
+    version = digest([VIEW, period, cutoff, filters, options, sources, mirror_units])
     if export:
         require_exact_version(version, body.get("version"), "数量表或筛选范围已变化，请刷新后重新导出")
-    count = len(sources)
-    recorded = sum(n > 0 for n in coverage)
-    totals = _totals(days, recorded)
+    totals = scope.summary(scope)
     principals = []
-    for pi, by_iacuc in by_pi.items():
-        # All averages use the same recorded days, but each share is relative to its parent.
-        series_by_protocol = (series for series, _, _ in by_iacuc.values())
-        values = [known_sum(day) for day in zip(*series_by_protocol, strict=True)]
-        measures = _contribution(values, recorded, totals["cageDays"])
-        protocols = [_protocol(code, group, rooms, recorded, measures["cageDays"]) for code, group in by_iacuc.items()]
+    for pi, (principal, by_iacuc) in by_pi.items():
+        measures = _contribution(principal, scope, totals["cageDays"])
+        protocols = [_protocol(code, group, rooms, scope, measures["cageDays"]) for code, group in by_iacuc.items()]
         protocols.sort(key=lambda row: _usage_order(row, "iacuc"))
-        principals.append({"pi": pi, "days": values, **measures, "protocols": protocols})
+        principals.append({"pi": pi, **measures, "protocols": protocols})
     principals.sort(key=lambda row: _usage_order(row, "pi"))
     result = {
         "period": period,
         "asOf": cutoff,
         "version": version,
         "options": {"rooms": options},
-        "sheetCount": count,
-        "recordedDays": recorded,
-        "partialDays": sum(0 < n < count for n in coverage),
         **totals,
-        "days": days,
         "principals": principals,
     }
     if export:
-        result.update(view=VIEW, filters=filters, coverage=coverage)
+        result.update(view=VIEW, filters=filters, coverage=scope.cages.coverage)
     return result

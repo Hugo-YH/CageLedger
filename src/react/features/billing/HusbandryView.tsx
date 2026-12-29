@@ -1,5 +1,5 @@
 import { FileExcelOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Empty } from "antd";
+import { Alert, Empty, Segmented } from "antd";
 import { useState, type ReactNode } from "react";
 import type { CageMonthFilters } from "../../../contracts/husbandry";
 import { exportMonthlyCages, useMonthlyCages } from "../../api/husbandry";
@@ -11,7 +11,7 @@ import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { TrendCard } from "./husbandry/HusbandryPlots";
 import { ReportTable } from "./husbandry/ReportTable";
-import { previousMonth, roomChoices, selectFacilities } from "./husbandry/model";
+import { type BalanceUnit, previousMonth, roomChoices, selectFacilities } from "./husbandry/model";
 
 function allRooms(period: string): CageMonthFilters {
   return { period, facilities: [], roomIds: [] };
@@ -20,6 +20,7 @@ function allRooms(period: string): CageMonthFilters {
 export default function HusbandryView({ navigationAction }: { navigationAction?: ReactNode }) {
   const [filters, setFilters] = useState(() => allRooms(previousMonth()));
   const [selection, setSelection] = useState<{ pi: string; iacuc?: string }>();
+  const [unit, setUnit] = useState<BalanceUnit>("笼");
   const [failure, setFailure] = useState("");
   const [exporting, setExporting] = useState(false);
   const query = useMonthlyCages(filters);
@@ -72,11 +73,19 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
         context={
           <HelpPopover label="饲养运行数据说明">
             <p>
-              只统计所选月份已保存的数量统计表。每天取各表最后的结余笼数，无变动时沿用已知结余。明确登记的 0 也计入。
+              只统计所选月份已保存的数量统计表。按笼数或按只数切换月初、日均、月末和在养折线。每天取各表最后的已知结余，无变动时沿用。明确登记的
+              0 也计入。
+            </p>
+            <p>
+              上下两根柱分别表示当天新增、减少的动物只数，含按只登记的分笼和转入转出，两项分别合计。仅登记笼数的表不计入动物增减。未登记的数量不从结余差额推算。
+            </p>
+            <p>
+              月初取表内期初或 1 日首次变动前的结余。月初或月末数据不全时不计算净变化，月初为 0
+              时不计算变化率。下方用笼表和 Excel 始终按笼统计。
             </p>
             <p>兔、犬、猴按只登记时，缺少的笼数按一只一笼补算。手填笼数优先，补算不改原表和结算。</p>
             <p>
-              日均笼数用累计笼日除以有笼数记录的天数，四舍五入显示为整笼。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
+              日均用每天的已知结余合计除以筛选范围内该单位有记录的天数，四舍五入显示。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
             </p>
             <p>
               房号后显示月末结余笼数，同一项目负责人在同一饲养间的多个伦理合并统计，缺少记录时显示“—”。点姓名查看个人趋势、各伦理的实验负责人和分房间笼数。点伦理编号查看该伦理的每日趋势。伦理占比按该项目负责人的总笼日计算。导出包含所选范围全部项目负责人的汇总和逐日笼数。
@@ -130,6 +139,18 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
           value={filters.roomIds}
           onChange={(roomIds) => change({ ...filters, roomIds })}
         />
+        <Segmented<BalanceUnit>
+          className="husbandry-units"
+          aria-label="在养趋势单位"
+          size={mobile ? "large" : "middle"}
+          block
+          options={[
+            { label: "按笼数", value: "笼" },
+            { label: "按只数", value: "只" },
+          ]}
+          value={unit}
+          onChange={setUnit}
+        />
         <Button
           disabled={exporting || (!filters.facilities.length && !filters.roomIds.length)}
           onClick={() => change(allRooms(filters.period))}
@@ -154,33 +175,14 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
         />
       )}
       {report ? (
-        !report.recordedDays ? (
+        !report.sheetCount ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              report.sheetCount
-                ? "所选范围的数量统计表中没有笼数记录"
-                : filters.period + " 所选范围没有已保存的数量统计表"
-            }
+            description={filters.period + " 所选范围没有已保存的数量统计表"}
           />
         ) : (
           <>
-            {(report.partialDays > 0 || report.recordedDays < report.days.length) && (
-              <Alert
-                type="warning"
-                showIcon
-                title={
-                  [
-                    report.days.length > report.recordedDays &&
-                      `${report.days.length - report.recordedDays} 天没有笼数记录`,
-                    report.partialDays > 0 && `${report.partialDays} 天只有部分表有笼数`,
-                  ]
-                    .filter(Boolean)
-                    .join("，") + `。日均按 ${report.recordedDays} 天的已知笼数计算。`
-                }
-              />
-            )}
-            <TrendCard report={report} selected={selected} protocol={protocol} onSelect={selectTrend} />
+            <TrendCard report={report} selected={selected} protocol={protocol} unit={unit} onSelect={selectTrend} />
             <ReportTable
               key={report.version}
               rows={report.principals}

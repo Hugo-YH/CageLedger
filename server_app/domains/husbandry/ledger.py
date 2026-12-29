@@ -92,19 +92,19 @@ def fill_single_housing_cages(sheet, room):
 
 
 def operating_cage_days(sheet, length, single_housing):
-    """Yield daily cage counts and whether they supplement the saved calendar. Never change the sheet."""
+    """Yield cage counts, the supplement marker and source rows from the same read-only calendar."""
     animals = row_count(sheet.get("initialAnimalCount")) or None
     cages = row_count(sheet.get("initialCageCount")) or animals
     for rows, _, recorded in sheet_calendar(sheet, length):
         if not single_housing:
-            yield recorded, False
+            yield recorded, False, rows
             continue
         for row in rows:
             animals, cages = _single_housing_step(animals, cages, row)
         if cages is None:
-            yield recorded, False
+            yield recorded, False, rows
         else:
-            yield cages, cages != recorded
+            yield cages, cages != recorded, rows
 
 
 def _balance(old, raw, delta, issues):

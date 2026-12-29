@@ -28,6 +28,27 @@ def room_usage(room, cage_days, share, closing):
     return {**room, "cageDays": cage_days, "share": share, "closing": closing}
 
 
+def legacy_counts(opening, recorded=4, sheets=1):
+    return {
+        "opening": opening,
+        "closingComplete": True,
+        "recordedDays": recorded,
+        "partialDays": 0,
+        "sheetCount": sheets,
+        "animals": {
+            "opening": None,
+            "closing": None,
+            "average": None,
+            "days": [None] * 4,
+            "recordedDays": 0,
+            "partialDays": 0,
+        },
+        "added": [None] * 4,
+        "removed": [None] * 4,
+        "movementMissingSheets": sheets,
+    }
+
+
 class MonthlyCagesTests(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
@@ -203,6 +224,174 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(self.query()["days"], [None] * 4)
         self.assertEqual(self.call("export", version=first["version"]).status, 409)
 
+    def test_independent_movement_totals_follow_scope_protocol_room_and_cutoff(self):
+        self.sheet(
+            "first",
+            billingUnit="cage_day",
+            animalDetailEnabled=True,
+            rows=[
+                {"date": "2024-03-01", "animalCount": 10, "cageCount": 3},
+                {"date": "2024-03-02", "addedCount": 5, "addedType": "购入", "removedCount": 2, "removedType": "死亡"},
+                {
+                    "date": "2024-03-02",
+                    "addedCount": 1,
+                    "addedType": "分笼",
+                    "removedCount": 4,
+                    "removedType": "取材",
+                    "animalCount": 25,
+                    "cageCount": 5,
+                },
+                {"date": "2024-03-03", "removedCount": 3, "removedType": "转出"},
+                {"date": "2024-03-05", "addedCount": 100, "removedCount": 75},
+            ],
+        )
+        self.sheet(
+            "same",
+            "b",
+            billingUnit="animal_day",
+            initialAnimalCount=4,
+            rows=[
+                {"date": "2024-03-02", "addedCount": 2, "removedCount": 1},
+                {"date": "2024-03-04", "animalCount": 0},
+            ],
+        )
+        self.sheet(
+            "second",
+            iacuc="Z2024002",
+            billingUnit="animal_day",
+            initialCageCount=1,
+            initialAnimalCount=2,
+            rows=[{"date": "2024-03-03", "addedCount": 3, "addedType": "转入", "transferSourceSheetId": "first"}],
+        )
+        self.sheet(
+            "other",
+            pi="乙",
+            billingUnit="animal_day",
+            initialCageCount=1,
+            initialAnimalCount=5,
+            rows=[{"date": "2024-03-02", "removedCount": 4}],
+        )
+        before = self.conn.total_changes
+        result = self.query()
+        self.assertEqual((result["opening"], result["closing"], result["closingComplete"]), (9, 7, True))
+        self.assertEqual(result["added"], [0, 8, 3, 0])
+        self.assertEqual(result["removed"], [0, 11, 3, 0])
+        self.assertEqual(
+            result["animals"],
+            {
+                "opening": 21,
+                "closing": 28,
+                "days": [21, 33, 33, 28],
+                "average": 115 / 4,
+                "recordedDays": 4,
+                "partialDays": 0,
+            },
+        )
+        self.assertEqual(result["movementMissingSheets"], 0)
+        first, second = result["principals"]
+        self.assertEqual((first["sheetCount"], first["added"], first["removed"]), (3, [0, 8, 3, 0], [0, 7, 3, 0]))
+        self.assertEqual((second["pi"], second["removed"]), ("乙", [0, 4, 0, 0]))
+        protocol, transfer = first["protocols"]
+        self.assertEqual(
+            (protocol["sheetCount"], protocol["added"], protocol["removed"]), (2, [0, 8, 0, 0], [0, 7, 3, 0])
+        )
+        self.assertEqual(protocol["animals"]["days"], [14, 30, 27, 22])
+        self.assertEqual((transfer["animals"]["days"], transfer["added"]), ([2, 2, 5, 5], [0, 0, 3, 0]))
+        subset = self.query(facilities=["bioisland"], roomIds=["b"])
+        for level in (subset, subset["principals"][0], subset["principals"][0]["protocols"][0]):
+            self.assertEqual((level["opening"], level["closing"]), (4, 0))
+            self.assertEqual(level["animals"]["days"], [4, 5, 5, 0])
+            self.assertEqual((level["added"], level["removed"]), ([0, 2, 0, 0], [0, 1, 0, 0]))
+        self.assertEqual(self.conn.total_changes, before)
+
+    def test_unknown_opening_partial_closing_and_late_animal_balances_are_not_zero(self):
+        self.sheet("legacy", initialCageCount=2, rows=[{"date": "2024-03-03", "addedCount": 15}])
+        self.sheet(
+            "late",
+            pi="乙",
+            billingUnit="animal_day",
+            initialAnimalCount=0,
+            rows=[
+                {"date": "2024-03-01", "addedCount": 6},
+                {"date": "2024-03-03", "animalCount": 3},
+                {"date": "2024-03-04", "removedCount": 3},
+            ],
+        )
+        self.sheet(
+            "early",
+            pi="丙",
+            billingUnit="animal_day",
+            initialCageCount=0,
+            rows=[
+                {"date": "2024-03-01", "animalCount": 0, "cageCount": 0},
+                {"date": "2024-03-02", "addedCount": 3, "cageCount": 1},
+            ],
+        )
+        report = self.query()
+        self.assertIsNone(report["opening"])
+        self.assertIsNone(report["animals"]["opening"])
+        self.assertEqual((report["closing"], report["closingComplete"]), (18, False))
+        self.assertEqual((report["movementMissingSheets"], report["added"]), (1, [6, 3, 0, 0]))
+        self.assertEqual(report["animals"]["days"], [0, 3, 6, 3])
+        self.assertEqual(report["animals"]["partialDays"], 4)
+        legacy, early, late = report["principals"]
+        self.assertEqual(legacy["added"], [None] * 4)
+        self.assertEqual((early["opening"], early["animals"]["opening"]), (0, 0))
+        self.assertEqual(late["animals"]["days"], [None, None, 3, 0])
+        self.assertEqual((late["animals"]["recordedDays"], late["animals"]["average"]), (2, 3 / 4))
+
+    def test_mirror_units_are_checked_across_filters_and_change_the_export_version(self):
+        source = self.sheet("source", initialCageCount=4)
+        self.sheet(
+            "target",
+            "b",
+            iacuc="Z2024002",
+            billingUnit="animal_day",
+            initialAnimalCount=7,
+            rows=[
+                {"date": "2024-03-02", "addedCount": 3, "transferSourceSheetId": "source"},
+                {
+                    "date": "2024-03-03",
+                    "addedCount": 5,
+                    "removedCount": 1,
+                    "transferMirrorContrib": {"source:row:Z2024002:out_to_in": 3},
+                },
+                {"date": "2024-03-04", "animalCount": 12},
+            ],
+        )
+        report = self.query(roomIds=["b"])
+        self.assertEqual(report["movementMissingSheets"], 1)
+        self.assertEqual(report["added"], [0, None, 2, 0])
+        self.assertEqual(report["removed"], [0, 0, 1, 0])
+        self.assertEqual(report["animals"]["days"], [7, None, None, 12])
+        source["animalDetailEnabled"] = True
+        with self.conn:
+            update_quantity_sheet(self.conn, source, quantity_sheet_db_values(source))
+        current = self.query(roomIds=["b"])
+        self.assertEqual(current["movementMissingSheets"], 0)
+        self.assertEqual(current["added"], [0, 3, 5, 0])
+        self.assertEqual(current["animals"]["days"], [7, 10, 14, 12])
+        self.assertNotEqual(current["version"], report["version"])
+        self.assertEqual(self.call("export", roomIds=["b"], version=report["version"]).status, 409)
+
+    def test_invalid_legacy_rows_do_not_mask_known_movements_or_invent_animal_balances(self):
+        self.sheet(
+            "bad",
+            animalDetailEnabled=True,
+            initialAnimalCount=1,
+            rows=[
+                {"date": "2024-03-01", "removedCount": 2},
+                {"date": "2024-03-02", "animalCount": 2},
+                {"date": "2024-03-03", "addedCount": -1, "removedCount": 2},
+                {"date": "2024-03-04", "addedCount": 3, "removedCount": "bad", "animalCount": 5},
+            ],
+        )
+        report = self.query()
+        self.assertEqual(report["animals"]["days"], [None, 2, None, 5])
+        self.assertEqual(report["movementMissingSheets"], 1)
+        self.assertEqual(report["added"], [0, 0, None, 3])
+        self.assertEqual(report["removed"], [2, 0, 2, None])
+
     def test_other_species_calendar_matches_quantity_pdf_without_conversion_or_extra_transfer(self):
         legacy = self.sheet(
             "legacy",
@@ -235,11 +424,26 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual((result["asOf"], result["sheetCount"]), (self.today, 2))
         self.assertEqual((result["recordedDays"], result["partialDays"]), (3, 1))
         self.assertEqual((result["average"], result["closing"], result["cageDays"]), (25 / 3, 2, 25))
+        detailed_counts = {
+            **legacy_counts(None, recorded=2),
+            "animals": {
+                "opening": 9,
+                "days": [9, 9, 15, 19],
+                "average": 13,
+                "closing": 19,
+                "recordedDays": 4,
+                "partialDays": 0,
+            },
+            "added": [0, 0, 0, 4],
+            "removed": [0] * 4,
+            "movementMissingSheets": 0,
+        }
         self.assertEqual(
             result["principals"],
             [
                 {
                     "pi": "甲",
+                    **legacy_counts(None, recorded=3),
                     "days": [None, 10, 11, 0],
                     "average": 7,
                     "closing": 0,
@@ -249,6 +453,7 @@ class MonthlyCagesTests(unittest.TestCase):
                         {
                             "iacuc": "Z2024001",
                             "owner": "",
+                            **legacy_counts(None, recorded=3),
                             "days": [None, 10, 11, 0],
                             "rooms": [room_usage(ROOM_A, 21, 1, 0)],
                             "average": 7,
@@ -260,6 +465,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 },
                 {
                     "pi": "乙、丙",
+                    **detailed_counts,
                     "days": [None, None, 2, 2],
                     "average": 4 / 3,
                     "closing": 2,
@@ -269,6 +475,7 @@ class MonthlyCagesTests(unittest.TestCase):
                         {
                             "iacuc": "Z2024001",
                             "owner": "",
+                            **detailed_counts,
                             "days": [None, None, 2, 2],
                             "rooms": [room_usage(UNUSED_ROOM, 4, 1, 2)],
                             "average": 4 / 3,
@@ -296,6 +503,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 {
                     "iacuc": "Z2024001",
                     "owner": "张三、李四、王五",
+                    **legacy_counts(3, sheets=2),
                     "days": [3] * 4,
                     "rooms": [room_usage(ROOM_A, 8, 2 / 3, 2), room_usage(ROOM_B, 4, 1 / 3, 1)],
                     "average": 3,
@@ -306,6 +514,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 {
                     "iacuc": "Z2024002",
                     "owner": "赵六",
+                    **legacy_counts(None, recorded=2),
                     "days": [None, None, 4, 4],
                     "rooms": [room_usage(ROOM_A, 8, 1, 4)],
                     "average": 2,
@@ -316,6 +525,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 {
                     "iacuc": "",
                     "owner": "",
+                    **legacy_counts(1),
                     "days": [1] * 4,
                     "rooms": [room_usage(ROOM_B, 4, 1, 1)],
                     "average": 1,
@@ -326,6 +536,7 @@ class MonthlyCagesTests(unittest.TestCase):
                 {
                     "iacuc": "Z2024003",
                     "owner": "",
+                    **legacy_counts(0),
                     "days": [0] * 4,
                     "rooms": [room_usage(ROOM_A, 0, None, 0)],
                     "average": 0,
@@ -451,6 +662,7 @@ class MonthlyCagesTests(unittest.TestCase):
             result["principals"][1],
             {
                 "pi": "甲",
+                **legacy_counts(6),
                 "days": [6, 0, 0, 0],
                 "average": 1.5,
                 "cageDays": 6,
@@ -460,6 +672,7 @@ class MonthlyCagesTests(unittest.TestCase):
                     {
                         "iacuc": "Z2024001",
                         "owner": "",
+                        **legacy_counts(6),
                         "days": [6, 0, 0, 0],
                         "rooms": [room_usage(ROOM_A, 6, 1, 0)],
                         "average": 1.5,
@@ -495,10 +708,18 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(result["partialDays"], 4)
         self.assertEqual(result["principals"][0]["pi"], "甲、乙")
         self.assertEqual(result["principals"][0]["share"], 1)
+        detailed_counts = {
+            **legacy_counts(None, recorded=0),
+            "closingComplete": False,
+            "added": [10, 0, 0, 0],
+            "removed": [0] * 4,
+            "movementMissingSheets": 0,
+        }
         self.assertEqual(
             result["principals"][1],
             {
                 "pi": "甲",
+                **detailed_counts,
                 "days": [None] * 4,
                 "average": None,
                 "closing": None,
@@ -508,6 +729,7 @@ class MonthlyCagesTests(unittest.TestCase):
                     {
                         "iacuc": "Z2024001",
                         "owner": "",
+                        **detailed_counts,
                         "days": [None] * 4,
                         "rooms": [room_usage(ROOM_A, None, None, None)],
                         "average": None,

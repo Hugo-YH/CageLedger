@@ -102,7 +102,7 @@
 
 `GET /api/quantity-sheets/{id}` 返回原表 `item`。如有补算结果与原表日历不同，顶层另附 `inferredCages`，按日期 `YYYY-MM-DD` 列出补算的日末笼数，包含明确的 0。单表预览在这些数值旁标注 `*`。编辑、打印、数量表 PDF 和结算均使用原表。
 
-`options.rooms` 包含当月全部候选房间。所选范围、各项目负责人 `principals[]` 和各项目负责人下的伦理 `protocols[]` 均返回逐日笼数 `days`、日均笼数 `average`、截止日笼数 `closing` 和累计笼日 `cageDays`。`days` 从 1 日排至 `asOf`，切换趋势直接使用这些数据。
+`options.rooms` 包含当月全部候选房间。所选范围、各项目负责人 `principals[]` 和各项目负责人下的伦理 `protocols[]` 均返回逐日笼数 `days`、日均笼数 `average`、截止日笼数 `closing` 和累计笼日 `cageDays`。`days` 从 1 日排至 `asOf`，切换趋势直接使用这些数据。三层还返回月初笼数 `opening`、截止日笼数完整标记 `closingComplete`、在养只数 `animals`、逐日新增只数 `added` 和减少只数 `removed`。两项增减分别累计，不能按只统计的表计入 `movementMissingSheets`。
 
 项目负责人按数量表的 `pi` 组合分组，组内按规范化的伦理编号 `iacuc` 汇总。`principals[].protocols[].owner` 是对应数量表登记的实验负责人，按姓名去重后用顿号连接，缺失时返回空字符串。项目负责人和伦理的 `share` 分别以所选范围总笼日和所属项目负责人总笼日为分母。
 

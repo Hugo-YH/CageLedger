@@ -10,7 +10,7 @@
 [data-feature="billing"] .husbandry-filters {
   display: grid;
   align-items: center;
-  grid-template-columns: 152px minmax(0, 2fr) minmax(0, 3fr) auto auto;
+  grid-template-columns: 140px minmax(0, 2fr) minmax(0, 3fr) auto auto auto;
   gap: var(--space-2);
 }
 
@@ -38,35 +38,72 @@
   font-weight: var(--weight-strong);
 }
 
-[data-feature="billing"] .husbandry-guide,
-[data-feature="billing"] .husbandry-note {
+[data-feature="billing"] .husbandry-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-legend,
+[data-feature="billing"] .husbandry-axes,
+[data-feature="billing"] .husbandry-note,
+[data-feature="billing"] .husbandry-mobile-label {
   color: var(--muted);
   font-size: var(--text-xs);
 }
 
-[data-feature="billing"] .husbandry-guide::before {
+[data-feature="billing"] .husbandry-legend > span::before {
   content: "";
   display: inline-block;
-  width: 20px;
+  width: 18px;
   margin-inline-end: var(--space-1);
   vertical-align: middle;
+}
+
+[data-feature="billing"] .husbandry-legend .husbandry-guide::before {
   border-block-start: 1px dashed var(--muted);
+}
+
+[data-feature="billing"] .husbandry-legend .husbandry-balance::before {
+  border-block-start: 2px solid var(--primary);
+}
+
+[data-feature="billing"] .husbandry-legend :is(.husbandry-added, .husbandry-removed)::before {
+  width: 12px;
+  height: 10px;
+  background: var(--green);
+  opacity: 0.4;
+}
+
+[data-feature="billing"] .husbandry-legend .husbandry-removed::before {
+  background: var(--danger);
 }
 
 [data-feature="billing"] .husbandry-trend {
   display: grid;
-  align-items: center;
-  grid-template-columns: minmax(170px, 18%) minmax(0, 1fr);
-  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+}
+
+[data-feature="billing"] .husbandry-axes {
+  display: flex;
+  justify-content: space-between;
 }
 
 [data-feature="billing"] .husbandry-metrics {
   display: grid;
-  margin: 0;
-  padding-inline: var(--space-4);
-  gap: var(--space-6);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: var(--space-1) 0;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-metrics > div {
+  padding-inline: var(--space-4);
+}
+
+[data-feature="billing"] .husbandry-metrics > div + div {
+  border-inline-start: 1px solid var(--line);
 }
 
 [data-feature="billing"] .husbandry-metrics dd {
@@ -80,9 +117,27 @@
   font-weight: var(--weight-strong);
 }
 
-[data-feature="billing"] .husbandry-metrics > div:first-child strong {
-  font-size: calc(var(--text-2xl) * 1.4);
+[data-feature="billing"] .husbandry-metrics strong span {
+  margin-inline-end: var(--space-1);
+  font-size: var(--text-lg);
+}
+
+[data-feature="billing"] .husbandry-metrics .husbandry-closing strong {
   color: var(--primary-text);
+}
+
+[data-feature="billing"] .husbandry-metrics .husbandry-added strong,
+[data-feature="billing"] .husbandry-comparison .husbandry-added {
+  color: var(--success-text);
+}
+
+[data-feature="billing"] .husbandry-metrics .husbandry-removed strong,
+[data-feature="billing"] .husbandry-comparison .husbandry-removed {
+  color: var(--danger-text);
+}
+
+[data-feature="billing"] .husbandry-mobile-label {
+  display: none;
 }
 
 /* The billing sheet default is 720px. Both breakdowns fit the card. */
@@ -162,6 +217,16 @@
   white-space: nowrap;
 }
 
+@container husbandry (width < 960px) {
+  [data-feature="billing"] .husbandry-metrics > div {
+    padding-inline: var(--space-2);
+  }
+
+  [data-feature="billing"] .husbandry-table .husbandry-cell {
+    padding-inline: var(--space-1);
+  }
+}
+
 @container husbandry (width < 760px) {
   /* Show rooms beneath the summary cells for both principals and protocols. */
   [data-feature="billing"] .husbandry-table :is(table, thead, tbody) {
@@ -177,12 +242,12 @@
     grid-template-columns: 24% 21% 17% 17% 21%;
   }
 
-  [data-feature="billing"] .husbandry-table th.husbandry-room-cell {
+  [data-feature="billing"] .husbandry-table th:is(.husbandry-room-cell, .husbandry-comparison, .husbandry-opening) {
     display: none;
   }
 
   [data-feature="billing"] .husbandry-table td.husbandry-room-cell {
-    grid-area: 2 / 1 / 3 / -1;
+    grid-area: 3 / 1 / 4 / -1;
     padding-block-start: 0;
   }
 
@@ -193,22 +258,59 @@
     padding-block: 0;
   }
 
+  [data-feature="billing"] .husbandry-mobile-label {
+    display: inline;
+  }
+
+  [data-feature="billing"] .husbandry-table td.husbandry-opening {
+    grid-area: 2 / 1 / 3 / 2;
+    justify-items: start;
+  }
+
+  [data-feature="billing"] .husbandry-table td.husbandry-comparison {
+    grid-area: 2 / 2 / 3 / 4;
+    justify-items: center;
+  }
+
+  [data-feature="billing"] .husbandry-table td.husbandry-comparison + td.husbandry-comparison {
+    grid-column: 4 / -1;
+    justify-items: end;
+  }
+
   [data-feature="billing"] .husbandry-filters {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
   }
 
   [data-feature="billing"] .husbandry-rooms {
-    grid-area: 2 / 1 / 3 / -1;
+    grid-area: 3 / 1 / 4 / -1;
   }
 
-  [data-feature="billing"] .husbandry-trend {
-    grid-template-columns: minmax(0, 1fr);
+  [data-feature="billing"] .husbandry-units {
+    grid-area: 2 / 3 / 3 / -1;
   }
 
   [data-feature="billing"] .husbandry-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: var(--space-2);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div {
+    grid-column: span 2;
     padding-inline: var(--space-1);
-    gap: var(--space-2);
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
+  [data-feature="billing"] .husbandry-metrics > div:nth-child(4) {
+    border-inline-start: none;
+  }
+
+  [data-feature="billing"] .husbandry-metrics strong {
+    font-size: var(--text-xl);
   }
 }
 
@@ -219,6 +321,14 @@
 
   [data-feature="billing"] .husbandry-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-feature="billing"] .husbandry-rooms {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
+  [data-feature="billing"] .husbandry-units {
+    grid-area: 3 / 1 / 4 / -1;
   }
 
   [data-feature="billing"] .husbandry-share {
@@ -232,7 +342,6 @@
   }
 
   [data-feature="billing"] .husbandry-table .husbandry-cell {
-    padding-inline: var(--space-1);
     font-size: var(--text-xs);
   }
 

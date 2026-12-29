@@ -56,11 +56,22 @@ export interface RoomCages extends ReportRoom {
   closing: number | null;
   share: number | null;
 }
-interface CageTotals {
+export interface DailyBalances {
   days: (number | null)[];
+  opening: number | null;
+  recordedDays: number;
+  partialDays: number;
   average: number | null;
   closing: number | null;
+}
+export interface CageTotals extends DailyBalances {
   cageDays: number | null;
+  closingComplete: boolean;
+  animals: DailyBalances;
+  added: (number | null)[];
+  removed: (number | null)[];
+  sheetCount: number;
+  movementMissingSheets: number;
 }
 export interface ProtocolCages extends CageTotals {
   iacuc: string;
@@ -78,9 +89,6 @@ export interface MonthlyCages extends CageTotals {
   asOf: string;
   version: string;
   options: { rooms: ReportRoom[] };
-  sheetCount: number;
-  recordedDays: number;
-  partialDays: number;
   principals: PrincipalCages[];
 }
 

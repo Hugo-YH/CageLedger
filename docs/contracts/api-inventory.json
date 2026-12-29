@@ -576,9 +576,9 @@
         {
           "method": "POST",
           "path": "/api/husbandry/report",
-          "purpose": "按月查询总笼数、各项目负责人及其名下伦理的用笼趋势与占比",
+          "purpose": "按月查询总览、项目负责人及伦理的在养笼数、只数、动物增减和笼日占比",
           "request": "view=monthlyCages,period,facilities?,roomIds?。省略 view 兼容原月报和年报的 period,section,page,facility,roomId,species,pi,iacuc",
-          "response": "{period,asOf,version,options,days,principals,sheetCount,recordedDays,partialDays,average,closing,cageDays}。principals[].protocols[] 含 iacuc,owner,days,average,closing,cageDays,share。兼容响应保留 sections,pageSize,charts",
+          "response": "{period,asOf,version,options,principals}。总览、principals[] 和 protocols[] 均含 sheetCount,days,opening,average,closing,closingComplete,cageDays,recordedDays,partialDays,animals,added,removed,movementMissingSheets。伦理另含 iacuc,owner,rooms,share。兼容响应保留 sections,pageSize,charts",
           "protection": "read"
         },
         {

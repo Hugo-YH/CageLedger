@@ -5,7 +5,16 @@ import { tagColors } from "../../../../theme/visual-system.mjs";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import { count, groupRooms, principalName, principalRooms, protocolName, shareLabel } from "./model";
+import {
+  cageChange,
+  changeLabel,
+  count,
+  groupRooms,
+  principalName,
+  principalRooms,
+  protocolName,
+  shareLabel,
+} from "./model";
 
 type UsageRow = PrincipalCages | ProtocolCages;
 
@@ -18,6 +27,32 @@ const areaColors = new Map([
   ["实验区", tagColors.husbandryArea.experiment],
   ["生物岛", tagColors.husbandryArea.bioisland],
 ]);
+
+function changeColumn(key: "difference" | "rate", title: string): NonNullable<TableProps<UsageRow>["columns"]>[number] {
+  return {
+    title,
+    key,
+    width: "10%",
+    align: "right",
+    className: "husbandry-comparison",
+    sorter: (a, b, order) => {
+      const left = cageChange(a)[key];
+      const right = cageChange(b)[key];
+      if (left == null || right == null)
+        return (Number(left == null) - Number(right == null)) * (order === "descend" ? -1 : 1);
+      return left - right;
+    },
+    render: (_, row) => {
+      const value = cageChange(row)[key];
+      return (
+        <span className={value ? (value > 0 ? "husbandry-added" : "husbandry-removed") : undefined}>
+          <span className="husbandry-mobile-label">{title} </span>
+          {changeLabel(value, key === "rate")}
+        </span>
+      );
+    },
+  };
+}
 
 function RoomCounts({ row }: { row: UsageRow }) {
   const rooms = "pi" in row ? principalRooms(row.protocols) : row.rooms;
@@ -76,7 +111,7 @@ export function ReportTable({
     {
       title: label,
       key: selected ? "iacuc" : "pi",
-      width: selected ? "14%" : "18%",
+      width: selected ? "14%" : "13%",
       render: (_, row) => (
         <Button
           type="link"
@@ -101,7 +136,7 @@ export function ReportTable({
           {
             title: "实验负责人",
             dataIndex: "owner",
-            width: "13%",
+            width: "12%",
             render: (owner: string) => owner || "—",
           },
         ]
@@ -113,23 +148,37 @@ export function ReportTable({
       render: (_, row) => <RoomCounts row={row} />,
     },
     {
+      title: "月初",
+      key: "opening",
+      className: "husbandry-opening",
+      align: "right",
+      width: "8%",
+      render: (_, row) => (
+        <span>
+          <span className="husbandry-mobile-label">月初 </span>
+          {count(row.opening)}
+        </span>
+      ),
+    },
+    {
       title: mobile ? "日均" : "日均（笼）",
       dataIndex: "average",
       align: "right",
-      width: "12%",
+      width: "10%",
       render: (value: number | null) => <strong>{count(value)}</strong>,
     },
     {
       title: mobile ? "月末" : "月末（笼）",
       dataIndex: "closing",
       align: "right",
-      width: "12%",
+      width: "10%",
       render: count,
     },
+    ...(selected ? [] : [changeColumn("difference", "净变化"), changeColumn("rate", "变化率")]),
     {
       title: mobile ? "占比" : "笼日占比",
       dataIndex: "share",
-      width: selected ? "20%" : "22%",
+      width: selected ? "16%" : "14%",
       align: "right",
       render: (share: number | null) => (
         <div className="husbandry-share">
@@ -148,7 +197,7 @@ export function ReportTable({
           </Typography.Text>
           <Typography.Text type="secondary" className="husbandry-note">
             {selected
-              ? `点伦理编号查看趋势。各饲养间显示月末笼数，末列占比按${principalName(selected.pi)}的总笼日计算`
+              ? `点伦理编号查看趋势。末列占比按${principalName(selected.pi)}的总笼日计算`
               : "点姓名查看个人趋势和伦理明细。各饲养间显示月末笼数"}
           </Typography.Text>
         </Flex>
@@ -164,6 +213,7 @@ export function ReportTable({
         )}
       </Flex>
       <Table<UsageRow>
+        key={label}
         size="small"
         className={selected ? "husbandry-table husbandry-protocols" : "husbandry-table"}
         classNames={{ body: { cell: "husbandry-cell" }, header: { cell: "husbandry-cell" } }}
