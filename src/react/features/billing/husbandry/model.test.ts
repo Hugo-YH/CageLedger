@@ -4,6 +4,7 @@ import {
   changeLabel,
   movementTotal,
   count,
+  dailyRows,
   groupRooms,
   previousMonth,
   principalRooms,
@@ -54,6 +55,8 @@ describe("月度在养笼数", () => {
       area: "保种区",
       facility: "zhujiang",
       facilityName: "珠江新城",
+      opening: null,
+      average: null,
       cageDays: null,
       share: null,
     });
@@ -92,6 +95,20 @@ describe("月度在养笼数", () => {
 });
 
 describe("动物增减与月度用笼变化", () => {
+  it("伦理明细逐日对齐笼数和只数，保留缺报、清零和同日双向变化", () => {
+    expect(
+      dailyRows({
+        days: [null, 0, 4],
+        animals: { days: [null, 0, 12], recordedDays: 2, partialDays: 0, opening: null, average: 6, closing: 12 },
+        added: [null, 0, 16],
+        removed: [null, 0, 4],
+      }),
+    ).toEqual([
+      { day: 1, cages: null, animals: null, added: null, removed: null },
+      { day: 2, cages: 0, animals: 0, added: 0, removed: 0 },
+      { day: 3, cages: 4, animals: 12, added: 16, removed: 4 },
+    ]);
+  });
   it("分开合计新增和减少，缺报留空，明确的零可参与合计", () => {
     expect(movementTotal([6, null, 2])).toBe(8);
     expect(movementTotal([4, 1, null])).toBe(5);

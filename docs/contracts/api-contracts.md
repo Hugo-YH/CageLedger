@@ -424,7 +424,7 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 - 总览、项目负责人、伦理均返回本层的 `sheetCount`、`recordedDays`、`partialDays` 和 `opening`。月初取登记期初正数，缺少时取 1 日首次增减前的明确结余（含 0），兔、犬、猴按单笼规则补算。任一表期初不明则对应单位的月初为 `null`。`closingComplete` 表示本层有数量表且截止日每张表都有笼数。负责人月度净变化只在月初、月末笼数完整时计算，变化率另要求月初大于 0。
 - 三层的 `animals` 包含按只登记的 `days`、`opening`、`average`、`closing`、`recordedDays`、`partialDays`。只数以逐行明确结余为先，缺少时可从上一次已知结余加减有效登记量，结果为负、增减无效或镜像单位不明则停止推算。各层日均只数共用顶层 `animals.recordedDays` 分母。
 - `added`、`removed` 是与 `days` 同序的两组逐日动物只数。分别加总表内按只登记的 `addedCount` 和 `removedCount`，同日多行不相抵，含分笼、转入和转出。明细无增减记 0，仅笼数表不参与。按当月来源表核实转移镜像单位，排除无法确认按只记录的镜像份额。全部未知返回 `null`，部分已知返回已知合计。`movementMissingSheets` 统计不能提供完整增减只数的表数。
-- `protocols[].rooms[]` 仅列出该项目负责人名下该伦理在筛选范围内的房间，沿用 `options.rooms[]` 的字段，另含 `closing`、`cageDays` 和 `share`。`closing` 是同一房间各表在截止日的已知结余笼数之和。明确为零时返回 0，全未知时返回 `null`。页面在房号后显示该值。`share` 为该房间已知笼日除以该伦理已知总笼日。分母为零或缺值、房间笼日未知时占比为 `null`。按已知笼日降序排列，缺值排最后。
+- `protocols[].rooms[]` 仅列出该项目负责人名下该伦理在筛选范围内的房间，沿用 `options.rooms[]` 的字段，另含 `opening`、`average`、`closing`、`cageDays` 和 `share`。`opening` 合计房间内各表的月初笼数，任一表缺少期初时为 `null`。`average` 为该房间的已知笼日除以筛选范围的 `recordedDays`，没有已知笼日或分母为零时为 `null`。`closing` 是同一房间各表在截止日的已知结余笼数之和。明确为零时返回 0，全未知时返回 `null`。页面在房号后显示该值。`share` 为该房间已知笼日除以该伦理已知总笼日。分母为零或缺值、房间笼日未知时占比为 `null`。按已知笼日降序排列，缺值排最后。
 
 逐表复用数量表 PDF 的 `sheet_calendar` 按日期归集明细，同日按已保存顺序处理，无变动日结转已知结余。统计时不额外添加转移、接收或隔离记录。没有可用笼数时返回 `null`，明确登记的 0 参与合计与日均。
 

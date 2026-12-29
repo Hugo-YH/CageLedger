@@ -134,7 +134,15 @@ def _include_sheet(sheet, length, single_housing, animal_source, groups):
     for group in groups:
         group.count += 1
         group.missing += missing
-    return cage_days, cages
+    return opening, cage_days, cages
+
+
+def _merge_opening(total, value):
+    return total + value if total is not None and value is not None else None
+
+
+def _average(total, recorded):
+    return total / recorded if total is not None and recorded else None
 
 
 class _Balance:
@@ -142,20 +150,19 @@ class _Balance:
 
     def __init__(self, length):
         self.opening = 0
+        self.recorded = 0
         self.days = [None] * length
         self.coverage = [0] * length
 
     def add_opening(self, value):
-        self.opening = self.opening + value if self.opening is not None and value is not None else None
+        self.opening = _merge_opening(self.opening, value)
 
     def add_day(self, index, value):
         if value is not None:
+            if not self.coverage[index]:
+                self.recorded += 1
             self.coverage[index] += 1
             self.days[index] = (self.days[index] or 0) + value
-
-    @property
-    def recorded(self):
-        return sum(n > 0 for n in self.coverage)
 
     def summary(self, count, denominator):
         total = known_sum(self.days)
@@ -164,7 +171,7 @@ class _Balance:
             "days": self.days,
             "recordedDays": self.recorded,
             "partialDays": sum(0 < n < count for n in self.coverage),
-            "average": total / denominator if total is not None and denominator else None,
+            "average": _average(total, denominator),
             "closing": self.days[-1],
         }
 
@@ -216,8 +223,15 @@ def _protocol(code, group, rooms, scope, total):
     series, owners, room_totals = group
     measures = _contribution(series, scope, total)
     usage = [
-        {**rooms[key], "closing": closing, "cageDays": count, "share": _share(count, measures["cageDays"])}
-        for key, (count, closing) in room_totals.items()
+        {
+            **rooms[key],
+            "opening": opening,
+            "average": _average(count, scope.cages.recorded),
+            "closing": closing,
+            "cageDays": count,
+            "share": _share(count, measures["cageDays"]),
+        }
+        for key, (opening, count, closing) in room_totals.items()
     ]
     usage.sort(key=lambda row: _usage_order(row, "id"))
     return {
@@ -290,9 +304,15 @@ def snapshot(conn, body, *, export=False):
         principal, by_iacuc = by_pi[place["pi"]]
         protocol, owners, room_totals = by_iacuc[place["iacuc"]]
         owners.extend(split_person_names(sheet.get("owner")))
-        cage_days, closing = _include_sheet(sheet, length, single_housing, animal_source, (scope, principal, protocol))
-        room_days, room_closing = room_totals.get(room_id, (None, None))
-        room_totals[room_id] = known_sum((room_days, cage_days)), known_sum((room_closing, closing))
+        opening, cage_days, closing = _include_sheet(
+            sheet, length, single_housing, animal_source, (scope, principal, protocol)
+        )
+        room_opening, room_days, room_closing = room_totals.get(room_id, (0, None, None))
+        room_totals[room_id] = (
+            _merge_opening(room_opening, opening),
+            known_sum((room_days, cage_days)),
+            known_sum((room_closing, closing)),
+        )
 
     options = sorted(rooms.values(), key=lambda r: (r["facility"], r["name"], r["id"]))
     version = digest([VIEW, period, cutoff, filters, options, sources, mirror_units])

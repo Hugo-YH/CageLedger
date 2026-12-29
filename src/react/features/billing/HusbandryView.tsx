@@ -1,7 +1,7 @@
 import { FileExcelOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Empty, Segmented } from "antd";
 import { useState, type ReactNode } from "react";
-import type { CageMonthFilters } from "../../../contracts/husbandry";
+import type { CageMonthFilters, MonthlyCages } from "../../../contracts/husbandry";
 import { exportMonthlyCages, useMonthlyCages } from "../../api/husbandry";
 import { CommandBar, DateInput, HelpPopover } from "../../components/ui";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
@@ -10,6 +10,7 @@ import { PageSkeleton } from "../../components/WorkspaceUi";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
 import { TrendCard } from "./husbandry/HusbandryPlots";
+import { ProtocolDetails } from "./husbandry/ProtocolDetails";
 import { ReportTable } from "./husbandry/ReportTable";
 import { type BalanceUnit, previousMonth, roomChoices, selectFacilities } from "./husbandry/model";
 
@@ -19,7 +20,6 @@ function allRooms(period: string): CageMonthFilters {
 
 export default function HusbandryView({ navigationAction }: { navigationAction?: ReactNode }) {
   const [filters, setFilters] = useState(() => allRooms(previousMonth()));
-  const [selection, setSelection] = useState<{ pi: string; iacuc?: string }>();
   const [unit, setUnit] = useState<BalanceUnit>("笼");
   const [failure, setFailure] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -27,17 +27,11 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
   const report = query.isPlaceholderData ? undefined : query.data;
   const rooms = query.data?.options.rooms ?? [];
   const facilities = new Map(rooms.map((room) => [room.facility, room.facilityName]));
-  const selected = report?.principals.find((row) => row.pi === selection?.pi);
-  const protocol = selected?.protocols.find((row) => row.iacuc === selection?.iacuc);
   const mobile = useIsMobileLayout();
   const feedback = useOperationFeedback();
   const canExport = !!report?.sheetCount && !query.isFetching && !query.isError;
-  function selectTrend(pi?: string, iacuc?: string) {
-    setSelection(pi === undefined ? undefined : { pi, iacuc });
-  }
   function change(next: CageMonthFilters) {
     setFilters(next);
-    selectTrend();
     setFailure("");
   }
   function reload() {
@@ -88,7 +82,7 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
               日均用每天的已知结余合计除以筛选范围内该单位有记录的天数，四舍五入显示。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
             </p>
             <p>
-              房号后显示月末结余笼数，同一项目负责人在同一饲养间的多个伦理合并统计，缺少记录时显示“—”。点姓名查看个人趋势、各伦理的实验负责人和分房间笼数。点伦理编号查看该伦理的每日趋势。伦理占比按该项目负责人的总笼日计算。导出包含所选范围全部项目负责人的汇总和逐日笼数。
+              房号后显示月末结余笼数，同一项目负责人在同一饲养间的多个伦理合并统计，缺少记录时显示“—”。点姓名查看个人趋势、各伦理的实验负责人和分房间笼数。点伦理编号查看该伦理的饲养间分布及每日明细。用顶部下拉框切换同一项目负责人名下的伦理。房间占比按当前伦理的总笼日计算。伦理占比按该项目负责人的总笼日计算。导出包含所选范围全部项目负责人的汇总和逐日笼数。
             </p>
           </HelpPopover>
         }
@@ -181,20 +175,47 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
             description={filters.period + " 所选范围没有已保存的数量统计表"}
           />
         ) : (
-          <>
-            <TrendCard report={report} selected={selected} protocol={protocol} unit={unit} onSelect={selectTrend} />
-            <ReportTable
-              key={report.version}
-              rows={report.principals}
-              selected={selected}
-              protocol={protocol}
-              onSelect={selectTrend}
-            />
-          </>
+          <ReportContent key={report.version} report={report} unit={unit} />
         )
       ) : (
         !query.isError && <PageSkeleton variant="table" label="加载饲养运行数据" />
       )}
     </section>
+  );
+}
+
+function ReportContent({ report, unit }: { report: MonthlyCages; unit: BalanceUnit }) {
+  const [selection, setSelection] = useState<{ pi: string; iacuc?: string }>();
+  const [principalSearch, setPrincipalSearch] = useState("");
+  const [protocolSearch, setProtocolSearch] = useState("");
+  const selected = report.principals.find((row) => row.pi === selection?.pi);
+  const protocol = selected?.protocols.find((row) => row.iacuc === selection?.iacuc);
+  function selectTrend(pi?: string, iacuc?: string) {
+    if (!selected) setProtocolSearch("");
+    setSelection(pi === undefined ? undefined : { pi, iacuc });
+  }
+  if (selected && protocol) {
+    return (
+      <ProtocolDetails
+        key={protocol.iacuc}
+        report={report}
+        selected={selected}
+        protocol={protocol}
+        unit={unit}
+        onSelect={selectTrend}
+      />
+    );
+  }
+  return (
+    <>
+      <TrendCard report={report} selected={selected} unit={unit} onSelect={selectTrend} />
+      <ReportTable
+        rows={report.principals}
+        selected={selected}
+        search={selected ? protocolSearch : principalSearch}
+        onSearch={selected ? setProtocolSearch : setPrincipalSearch}
+        onSelect={selectTrend}
+      />
+    </>
   );
 }

@@ -1,32 +1,16 @@
-import { Card, Flex, Progress, Table, Tag, Typography, type TableProps } from "antd";
-import { useState } from "react";
+import { Card, Flex, Table, Typography, type TableProps } from "antd";
 import type { PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
-import { tagColors } from "../../../../theme/visual-system.mjs";
+import { AreaTag, CageShare } from "./RoomUsage";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { ResponsiveSearch } from "../../../components/ui/ResponsiveSearch";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
-import {
-  cageChange,
-  changeLabel,
-  count,
-  groupRooms,
-  principalName,
-  principalRooms,
-  protocolName,
-  shareLabel,
-} from "./model";
+import { cageChange, changeLabel, count, groupRooms, principalName, principalRooms, protocolName } from "./model";
 
 type UsageRow = PrincipalCages | ProtocolCages;
 
 function rowName(row: UsageRow) {
   return "pi" in row ? principalName(row.pi) : protocolName(row.iacuc);
 }
-
-const areaColors = new Map([
-  ["保种区", tagColors.husbandryArea.breeding],
-  ["实验区", tagColors.husbandryArea.experiment],
-  ["生物岛", tagColors.husbandryArea.bioisland],
-]);
 
 function changeColumn(key: "difference" | "rate", title: string): NonNullable<TableProps<UsageRow>["columns"]>[number] {
   return {
@@ -61,13 +45,7 @@ function RoomCounts({ row }: { row: UsageRow }) {
     <div className="husbandry-distribution" role="group" aria-label="饲养间及月末笼数">
       {groupRooms(rooms).map(([area, members]) => (
         <div className="husbandry-area" key={area}>
-          <Tag
-            className="husbandry-area-tag"
-            variant="outlined"
-            color={areaColors.get(area) ?? tagColors.status.default}
-          >
-            {area}
-          </Tag>
+          <AreaTag area={area} />
           <div className="husbandry-room-list">
             {members.map((room) => (
               <span className="husbandry-room" key={room.id}>
@@ -85,18 +63,17 @@ function RoomCounts({ row }: { row: UsageRow }) {
 export function ReportTable({
   rows,
   selected,
-  protocol,
+  search,
+  onSearch,
   onSelect,
 }: {
   rows: PrincipalCages[];
   selected?: PrincipalCages;
-  protocol?: ProtocolCages;
+  search: string;
+  onSearch: (value: string) => void;
   onSelect: (pi: string, iacuc?: string) => void;
 }) {
   const mobile = useIsMobileLayout();
-  const [principalSearch, setPrincipalSearch] = useState("");
-  const [protocolSearch, setProtocolSearch] = useState("");
-  const search = selected ? protocolSearch : principalSearch;
   const label = selected ? "伦理编号" : "项目负责人";
   const searchLabel = selected ? "伦理编号或实验负责人" : label;
   const entries = selected ? selected.protocols : rows;
@@ -117,10 +94,8 @@ export function ReportTable({
           type="link"
           className="husbandry-name"
           aria-label={"查看" + rowName(row) + "的在养趋势" + ("pi" in row ? "和伦理用笼情况" : "")}
-          aria-current={row === protocol || undefined}
           onClick={() => {
             if ("pi" in row) {
-              setProtocolSearch("");
               onSelect(row.pi);
             } else if (selected) {
               onSelect(selected.pi, row.iacuc);
@@ -180,12 +155,7 @@ export function ReportTable({
       dataIndex: "share",
       width: selected ? "16%" : "14%",
       align: "right",
-      render: (share: number | null) => (
-        <div className="husbandry-share">
-          {share != null && <Progress aria-hidden percent={share * 100} showInfo={false} size="small" />}
-          <span>{shareLabel(share)}</span>
-        </div>
-      ),
+      render: (share: number | null) => <CageShare share={share} />,
     },
   ];
   return (
@@ -197,7 +167,7 @@ export function ReportTable({
           </Typography.Text>
           <Typography.Text type="secondary" className="husbandry-note">
             {selected
-              ? `点伦理编号查看趋势。末列占比按${principalName(selected.pi)}的总笼日计算`
+              ? `点伦理编号查看详情。末列占比按${principalName(selected.pi)}的总笼日计算`
               : "点姓名查看个人趋势和伦理明细。各饲养间显示月末笼数"}
           </Typography.Text>
         </Flex>
@@ -208,7 +178,7 @@ export function ReportTable({
             className="husbandry-search"
             allowClear
             value={search}
-            onChange={selected ? setProtocolSearch : setPrincipalSearch}
+            onChange={onSearch}
           />
         )}
       </Flex>
@@ -220,7 +190,6 @@ export function ReportTable({
         tableLayout="fixed"
         pagination={false}
         rowKey={selected ? "iacuc" : "pi"}
-        rowClassName={(row) => (row === protocol ? "husbandry-current" : "")}
         locale={{ emptyText: "没有匹配的" + label }}
         columns={columns}
         dataSource={visible}

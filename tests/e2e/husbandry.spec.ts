@@ -7,7 +7,8 @@ const monthlyTrend = "monthly cage trends and PI shares follow the selected quan
 test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) => {
   test.setTimeout(125000);
   const api = page.request;
-  await page.clock.setFixedTime(new Date(2026, 10, 24, 11));
+  // Pin the reporting month but let G2 measure elapsed time between tooltip interactions.
+  await page.clock.install({ time: new Date(2026, 10, 24, 11) });
   await page.setViewportSize({ width: 1440, height: 970 });
   await expect(await api.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).toBeOK();
   expect((await (await api.get("/api/health")).json()).database).toContain("cageledger-e2e-");
@@ -163,6 +164,8 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     const primary = region.getByRole("button", { name: "查看" + pi + "的在养趋势" });
     const protocol = region.getByRole("button", { name: "查看" + ref + "的在养趋势" });
     const protocolTrend = region.getByRole("region", { name: pi + " · " + ref + "的每日在养趋势" });
+    const switcher = region.getByRole("combobox", { name: "切换伦理编号" });
+    const daily = region.locator(".husbandry-daily");
     const firstRow = region.getByRole("row").filter({ hasText: pi });
     await expect(firstRow).toContainText("34.4%");
     await expect(firstRow.locator(".husbandry-room")).toHaveText(["8014（37笼）"]);
@@ -258,7 +261,13 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       await protocol.click();
       await expect(protocolTrend).toBeInViewport();
       await expect(protocolTrend).toContainText("项目负责人 " + pi);
-      await expect(protocolTrend).toContainText("伦理编号 " + ref);
+      await expect(protocolTrend.locator(".husbandry-switch")).toContainText(ref);
+      await expect(protocolTrend).toContainText("实验负责人 " + owner);
+      await expect(region.getByText("伦理用笼情况", { exact: true })).toHaveCount(0);
+      await expect(protocol).toHaveCount(0);
+      await expect(region.locator(".husbandry-only-room")).toContainText("8014");
+      await expect(region.locator(".husbandry-only-room")).toContainText("月末 27 笼");
+      await expect(daily.getByRole("button", { name: /定位到/ })).toHaveCount(31);
       await expect(plots.locator("canvas")).toBeVisible();
       const details = await region
         .locator(".husbandry-cell, .husbandry-heading")
@@ -272,6 +281,19 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       samples.push({ width, height, layout, columns, details });
       await page.screenshot({ path: info.outputPath("husbandry-protocol-" + width + ".png"), fullPage: true });
+      if (width === 390) {
+        await region.getByLabel("切换伦理编号", { exact: true }).click();
+        await page.locator(".mobile-options").getByText("Z2026736", { exact: true }).click();
+        await expect(metrics).toHaveText(["10", "10", "10", "↑5", "↓3"]);
+        await expect(region.locator(".husbandry-owner")).toContainText("王悦");
+        await expect(daily.getByRole("row").filter({ hasText: "10/16" }).getByRole("cell")).toHaveText([
+          "10/16",
+          "10",
+          "42",
+          "5",
+          "3",
+        ]);
+      }
       await region.getByRole("button", { name: "返回总趋势" }).click();
     }
     await writeFile(info.outputPath("husbandry-layout.json"), JSON.stringify(samples, null, 2));
@@ -310,27 +332,52 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await expect(protocolTrend).toBeFocused();
     await expect(protocolTrend).toContainText("1日 26 笼，2日 29 笼");
     await expect(protocolTrend).toContainText("31日 27 笼");
-    await expect(protocol).toHaveAttribute("aria-current", "true");
+    await expect(switcher).toBeEnabled();
+    await expect(daily.getByRole("row").filter({ hasText: "10月16日" }).getByRole("cell")).toHaveText([
+      "10月16日",
+      "31",
+      "126",
+      "6",
+      "4",
+    ]);
     await expect(metrics).toHaveText(single);
+    await expect(daily.getByRole("button", { name: "定位到10月16日" })).toBeVisible();
     await plots.locator("canvas").hover();
     await expect(plots.getByTitle("31 笼", { exact: true })).toBeVisible();
     await expect(plots.getByTitle("6 只", { exact: true })).toBeVisible();
     await expect(plots.getByTitle("4 只", { exact: true })).toBeVisible();
     await expect(protocolTrend).toContainText("16日新增 6 只，减少 4 只");
     await page.screenshot({ path: info.outputPath("husbandry-turnover-tooltip.png") });
+    await expect(daily.locator(".husbandry-current")).toContainText("10月16日");
+    await daily.getByRole("button", { name: "定位到10月12日" }).click();
+    await expect(plots.getByText("10月12日", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("8 只", { exact: true })).toBeVisible();
+    await expect(daily.locator(".husbandry-current")).toContainText("10月12日");
+    await daily.getByRole("button", { name: "定位到10月21日" }).press("Enter");
+    await expect(plots.getByText("10月21日", { exact: true })).toBeVisible();
+    await expect(plots.getByTitle("12 只", { exact: true })).toBeVisible();
+    await expect(daily.locator(".husbandry-current")).toContainText("10月21日");
     await region.getByText("按只数", { exact: true }).click();
     await expect(plots).toContainText("16日 126 只");
     await expect(metrics).toHaveText(["104", "117", "110", "↑26", "↓20"]);
+    await expect(daily.getByRole("button", { name: "定位到10月16日" })).toBeVisible();
     await plots.locator("canvas").hover();
     await expect(plots.getByTitle("126 只", { exact: true })).toBeVisible();
     await expect(plots.getByTitle("6 只", { exact: true })).toBeVisible();
     await expect(plots.getByTitle("4 只", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("husbandry-turnover-animals.png") });
+    await switcher.click();
+    const list = page.locator(".ant-select-dropdown:visible .ant-select-item-option");
+    await expect(list.getByText(rooms[1].iacuc, { exact: true })).toHaveCount(0);
+    await list.getByText("Z2026736", { exact: true }).click();
+    await expect(metrics).toHaveText(["40", "41", "42", "↑5", "↓3"]);
+    await expect(region.locator(".husbandry-owner")).toContainText("王悦");
+    await expect(region.locator(".husbandry-only-room")).toContainText("月末 10 笼");
     await region.getByText("按笼数", { exact: true }).click();
-    await expect(metrics).toHaveText(single);
-    await region.getByRole("button", { name: "查看Z2026736的在养趋势" }).click();
     await expect(metrics).toHaveText(["10", "10", "10", "↑5", "↓3"]);
-    await expect(protocol).not.toHaveAttribute("aria-current", "true");
+    await expect(protocol).toHaveCount(0);
+    await expect(region.locator(".husbandry-switch")).toContainText("Z2026736");
+    await expect(daily.getByRole("button", { name: "定位到10月16日" })).toBeVisible();
     await plots.locator("canvas").hover();
     await expect(plots.getByTitle("10 笼", { exact: true })).toBeVisible();
     await expect(plots.getByTitle("5 只", { exact: true })).toBeVisible();
@@ -516,12 +563,39 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       await row.scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath("husbandry-rooms-" + width + ".png"), fullPage: true });
     }
+    await protocol.click();
+    await expect(region.getByText("饲养间分布", { exact: true })).toBeVisible();
+    const roomDetail = region.locator(".husbandry-detail-table:not(.husbandry-daily)");
+    await expect(roomDetail.locator(".husbandry-area-tag")).toHaveText(["保种区", "保种区", "实验区", "生物岛"]);
+    await expect(roomDetail.getByRole("row").filter({ hasText: "8105" }).getByRole("cell")).toHaveText([
+      /保种区\s*8105/,
+      "10",
+      "10",
+      "11",
+      "50.1%",
+    ]);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await roomDetail.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("husbandry-detail-rooms-390.png"), fullPage: true });
     await page.setViewportSize({ width: 1366, height: 900 });
+    await expect(roomDetail.getByRole("row").filter({ hasText: "饲养间1" }).getByRole("cell")).toHaveText([
+      /生物岛\s*饲养间1/,
+      "2",
+      "2",
+      "2",
+      "10.0%",
+    ]);
+    await roomDetail.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("husbandry-detail-rooms-1366.png"), fullPage: true });
     await choose("饲养间", "珠江新城 · 8104");
     await expect(firstRow.locator(".husbandry-room")).toHaveText(["8104（5笼）"]);
     await primary.click();
     await expect(row.locator(".husbandry-area-tag")).toHaveText(["保种区"]);
     await expect(row.locator(".husbandry-room")).toHaveText(["8104（5笼）"]);
+    await protocol.click();
+    await expect(switcher).toBeDisabled();
+    await expect(region.locator(".husbandry-only-room")).toContainText("8104");
+    await expect(roomDetail).toHaveCount(0);
   } finally {
     for (const id of saved.reverse()) await api.delete("/api/quantity-sheets/" + id);
     for (const id of added) await api.delete("/api/rooms/" + id);
@@ -586,6 +660,13 @@ test("single-housed animals supplement the saved preview and searchable protocol
     await expect(region.locator(".husbandry-metrics strong")).toHaveText(["1", "1", "1", "↑0", "↓0"]);
     await expect(region.getByRole("region", { name: pi + " · S2025810的每日在养趋势" })).toContainText("30日 1 笼");
     await page.screenshot({ path: info.outputPath("single-cage-trend.png"), animations: "disabled" });
+    const select = region.getByRole("combobox", { name: "切换伦理编号" });
+    await select.fill("S2025820");
+    await page
+      .locator(".ant-select-dropdown:visible .ant-select-item-option")
+      .getByText("S2025820", { exact: true })
+      .click();
+    await expect(region.locator(".husbandry-metrics strong")).toHaveText(["11", "11", "11", "↑0", "↓0"]);
     await region.getByRole("button", { name: "返回项目负责人趋势" }).click();
     await expect(search).toHaveValue("示例人员0");
     await search.fill("s2025820");

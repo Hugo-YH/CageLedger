@@ -15,6 +15,7 @@
 }
 
 [data-feature="billing"] .husbandry-title {
+  text-wrap: balance;
   font-size: var(--text-lg);
   line-height: var(--leading-section);
 }
@@ -141,7 +142,7 @@
 }
 
 /* The billing sheet default is 720px. Both breakdowns fit the card. */
-[data-feature="billing"] .husbandry-table table {
+[data-feature="billing"] :is(.husbandry-table, .husbandry-detail-table) table {
   min-width: 0;
 }
 
@@ -156,7 +157,7 @@
   overflow-wrap: anywhere;
 }
 
-[data-feature="billing"] .husbandry-table .husbandry-cell {
+[data-feature="billing"] :is(.husbandry-table, .husbandry-detail-table) .husbandry-cell {
   overflow-wrap: anywhere;
 }
 
@@ -164,9 +165,51 @@
   background: var(--selection-soft);
 }
 
-[data-feature="billing"] .husbandry-current .husbandry-name {
+[data-feature="billing"] .husbandry-switch,
+[data-feature="billing"] .husbandry-location {
+  max-width: 100%;
+  min-width: 0;
+}
+
+[data-feature="billing"] .husbandry-switch-input {
+  width: 168px;
+  min-width: 0;
   font-weight: var(--weight-strong);
-  text-decoration: underline;
+}
+
+[data-feature="billing"] .husbandry-location {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+[data-feature="billing"] .husbandry-location .husbandry-area-tag {
+  max-width: 100%;
+}
+
+[data-feature="billing"] .husbandry-owner,
+[data-feature="billing"] .husbandry-location {
+  overflow-wrap: anywhere;
+}
+
+[data-feature="billing"] .husbandry-day {
+  padding-block: 0;
+  padding-inline: 0;
+  height: auto;
+  min-height: var(--control-height);
+  font-size: inherit;
+}
+
+[data-feature="billing"] .husbandry-daily .husbandry-cell {
+  padding-block: var(--space-1);
+}
+
+[data-feature="billing"] .husbandry-daily .husbandry-added {
+  color: var(--success-text);
+}
+
+[data-feature="billing"] .husbandry-daily .husbandry-removed {
+  color: var(--danger-text);
 }
 
 [data-feature="billing"] .husbandry-search {
@@ -222,7 +265,7 @@
     padding-inline: var(--space-2);
   }
 
-  [data-feature="billing"] .husbandry-table .husbandry-cell {
+  [data-feature="billing"] :is(.husbandry-table, .husbandry-detail-table) .husbandry-cell {
     padding-inline: var(--space-1);
   }
 }
@@ -341,8 +384,26 @@
     min-width: 0;
   }
 
-  [data-feature="billing"] .husbandry-table .husbandry-cell {
+  [data-feature="billing"] :is(.husbandry-table, .husbandry-detail-table) .husbandry-cell {
     font-size: var(--text-xs);
+  }
+
+  [data-feature="billing"] .husbandry-switch {
+    width: 100%;
+  }
+
+  [data-feature="billing"] .husbandry-switch-input {
+    flex: 1;
+    width: auto;
+  }
+
+  [data-feature="billing"] .husbandry-location {
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  [data-feature="billing"] .husbandry-day {
+    min-height: var(--cl-action-height-mobile);
   }
 
   [data-feature="billing"] .husbandry-table .husbandry-name {

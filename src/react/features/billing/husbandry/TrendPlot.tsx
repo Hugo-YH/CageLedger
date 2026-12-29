@@ -1,5 +1,6 @@
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, memo, Suspense, useMemo } from "react";
 import { Skeleton, theme } from "antd";
+import type { G2Chart } from "@ant-design/plots/es/core/base/chart";
 import type { DualAxesConfig } from "@ant-design/plots/es/components/dual-axes";
 import type { CageTotals } from "../../../../contracts/husbandry";
 import { useIsMobileLayout } from "../../../hooks/useIsMobileLayout";
@@ -26,7 +27,20 @@ function integerTick(value: string) {
   return Number.isInteger(+value) ? count(+value) : "";
 }
 
-export function TrendPlot({ data, unit, month }: { data: CageTotals; unit: BalanceUnit; month: number }) {
+export type TrendChart = Pick<G2Chart, "on" | "off" | "emit">;
+
+// Giving the daily table a chart handle must not redraw the same plot and clear its tooltip.
+export const TrendPlot = memo(function TrendPlot({
+  data,
+  unit,
+  month,
+  onChart,
+}: {
+  data: CageTotals;
+  unit: BalanceUnit;
+  month: number;
+  onChart?: (instance: TrendChart) => void;
+}) {
   const { token } = theme.useToken();
   const mode = useResolvedTheme();
   const mobile = useIsMobileLayout();
@@ -172,9 +186,17 @@ export function TrendPlot({ data, unit, month }: { data: CageTotals; unit: Balan
       </div>
       <Suspense fallback={<Skeleton title={false} paragraph={{ rows: 5 }} />}>
         <div aria-hidden="true" style={{ height: config.height }}>
-          <DualAxes key={mode + unit} {...config} />
+          <DualAxes
+            key={mode + unit}
+            {...config}
+            onReady={(plot) => {
+              if (!onChart) return;
+              const chart = plot.chart as G2Chart;
+              chart.once("afterrender", () => onChart(chart));
+            }}
+          />
         </div>
       </Suspense>
     </>
   );
-}
+});

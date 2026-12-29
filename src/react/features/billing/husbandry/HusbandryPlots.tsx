@@ -2,9 +2,10 @@ import { useEffect, useRef } from "react";
 import { ArrowLeftOutlined } from "@ant-design/icons";
 import { Alert, Card, Empty, Flex, Tag, Typography } from "antd";
 import type { CageTotals, MonthlyCages, PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
+import { ResponsiveSelect as Select } from "../../../components/ui/ResponsiveSelect";
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { type BalanceUnit, count, movementTotal, principalName, protocolName } from "./model";
-import { TrendPlot } from "./TrendPlot";
+import { TrendPlot, type TrendChart } from "./TrendPlot";
 
 function coverageNote(data: CageTotals, report: MonthlyCages, unit: BalanceUnit) {
   const balance = unit === "笼" ? data : data.animals;
@@ -58,12 +59,14 @@ export function TrendCard({
   protocol,
   unit,
   onSelect,
+  onChart,
 }: {
   report: MonthlyCages;
   selected?: PrincipalCages;
   protocol?: ProtocolCages;
   unit: BalanceUnit;
-  onSelect: (pi?: string) => void;
+  onSelect: (pi?: string, iacuc?: string) => void;
+  onChart?: (instance: TrendChart) => void;
 }) {
   const data = protocol ?? selected ?? report;
   const { opening, average, closing } = unit === "笼" ? data : data.animals;
@@ -97,9 +100,24 @@ export function TrendCard({
             项目负责人 <strong>{name}</strong>
           </Tag>
           {protocol && (
-            <Tag color="blue" className="husbandry-scope">
-              伦理编号 <strong>{protocolName(protocol.iacuc)}</strong>
-            </Tag>
+            <>
+              <Flex align="center" gap="small" className="husbandry-switch">
+                <Typography.Text type="secondary">伦理编号</Typography.Text>
+                <Select<string>
+                  aria-label="切换伦理编号"
+                  className="husbandry-switch-input"
+                  value={protocol.iacuc}
+                  options={selected.protocols.map((item) => ({ value: item.iacuc, label: protocolName(item.iacuc) }))}
+                  showSearch={{ optionFilterProp: "label" }}
+                  disabled={selected.protocols.length < 2}
+                  onChange={(iacuc) => onSelect(selected.pi, iacuc)}
+                />
+              </Flex>
+              <Typography.Text className="husbandry-owner">
+                <Typography.Text type="secondary">实验负责人 </Typography.Text>
+                {protocol.owner || "—"}
+              </Typography.Text>
+            </>
           )}
         </Flex>
       )}
@@ -138,7 +156,13 @@ export function TrendCard({
                 <span>{average != null && "在养（" + unit + "）"}</span>
                 {movements && <span>动物增减（只）</span>}
               </div>
-              <TrendPlot key={scope} data={data} unit={unit} month={Number(report.period.slice(-2))} />
+              <TrendPlot
+                key={scope}
+                onChart={onChart}
+                data={data}
+                unit={unit}
+                month={Number(report.period.slice(-2))}
+              />
             </>
           )}
         </div>

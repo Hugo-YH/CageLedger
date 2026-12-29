@@ -23,7 +23,7 @@ export function principalRooms(protocols: Pick<ProtocolCages, "rooms">[]) {
   return [...totals.values()].sort((a, b) => (b.closing ?? -1) - (a.closing ?? -1));
 }
 
-function roomArea(room: RoomCount) {
+export function roomArea(room: RoomCount) {
   if (room.facility === "bioisland") return "生物岛";
   const area = room.area.trim();
   if (area === "保种" || area === "实验") return area + "区";
@@ -90,4 +90,14 @@ export function changeLabel(value: number | null, rate = false) {
   const size = Math.abs(value);
   if (!rate) return sign + count(size);
   return sign + (size > 0 && size < 0.001 ? "<0.1" : (size * 100).toFixed(1)) + "%";
+}
+
+export function dailyRows(protocol: Pick<ProtocolCages, "days" | "animals" | "added" | "removed">) {
+  return protocol.days.map((cages, index) => ({
+    day: index + 1,
+    cages,
+    animals: protocol.animals.days[index],
+    added: protocol.added[index],
+    removed: protocol.removed[index],
+  }));
 }
