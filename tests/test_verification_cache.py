@@ -7,7 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import frontend_build
 import verification_cache as cache
+from verification_inputs import JobInputs
 
 
 class VerificationEvidenceTests(unittest.TestCase):
@@ -143,6 +145,104 @@ class VerificationEvidenceTests(unittest.TestCase):
                         else:
                             path.write_text("initial")
                         self.assertEqual(key(), first)
+
+    def test_spec_edit_invalidates_its_static_checks_but_not_independent_tests_or_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            spec = "tests/e2e/billing/flow.spec.ts"
+            sources = {
+                spec: 'test("one", () => {});',
+                "tests/e2e/fixtures.ts": "shared",
+                "tests/test_business.py": "from tests.test_helpers import lookup",
+                "tests/test_helpers.py": "def lookup(): return 1",
+                "src/flow.test.ts": "it('flow', () => {});",
+                "server.py": "pass",
+                "node_modules/.package-lock.json": "{}",
+                "node": "installed",
+            }
+            for name, content in sources.items():
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            python = [sys.executable, "scripts/run_python_tests.py", "tests.test_business"]
+            independent = [
+                python,
+                ["node", "node_modules/vitest/vitest.mjs", "run", "src/flow.test.ts"],
+                ["npm", "run", "check:api"],
+                ["npm", "run", "check:ui-contract"],
+                ["npm", "run", "check:antd-design"],
+                ["npm", "run", "check:style-ownership"],
+                ["npm", "run", "check:frontend-lifecycle"],
+            ]
+            readers = [
+                ["npm", "run", "typecheck"],
+                ["npm", "run", "check:architecture", "--", "--enforce"],
+                ["node_modules/.bin/eslint", "--", spec],
+                ["node", "node_modules/prettier/bin/prettier.cjs", "--check", "--", spec],
+                ["node", "--test", "scripts/inspect.mjs"],
+            ]
+
+            def fingerprints():
+                wave = JobInputs(repo, {})
+                wave.node = wave.python = wave.rendering = "installed"
+                result = [wave.key(job) for job in independent + readers]
+                self.assertTrue(all(result))
+                return result
+
+            def build():
+                with patch.object(frontend_build, "command", return_value=json.dumps({"path": str(repo / "node")})):
+                    return frontend_build.build_inputs(repo)
+
+            first, output = fingerprints(), build()
+            (repo / spec).write_text('test("two", () => {});')
+            updated = fingerprints()
+            for job, old, new in zip(independent + readers, first, updated, strict=True):
+                self.assertEqual(old == new, job in independent, job)
+            self.assertEqual(build(), output)
+            (repo / spec).unlink()
+            self.assertEqual(fingerprints()[: len(independent)], first[: len(independent)])
+            (repo / "tests/e2e/fixtures.ts").write_text("shared changed")
+            self.assertNotEqual(fingerprints()[0], first[0])
+            self.assertNotEqual(build(), output)
+
+    def test_python_retains_spec_inputs_for_consumers_and_uncertain_scans(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            spec = repo / "tests/e2e/example.spec.ts"
+            spec.parent.mkdir(parents=True)
+            (repo / "tests/test_domain.py").write_text("from tests import helpers")
+            helper = repo / "tests/helpers.py"
+            job = [sys.executable, "scripts/run_python_tests.py", "tests.test_domain"]
+
+            def key(content):
+                spec.write_text(content)
+                wave = JobInputs(repo, {})
+                wave.tracked = {"tests/test_domain.py", "tests/helpers.py", "tests/e2e/example.spec.ts"}
+                wave.node = wave.python = wave.rendering = "installed"
+                key = wave.key(job)
+                self.assertIsNotNone(key)
+                return key
+
+            for source in (
+                'Path("tests/e2e/example.spec.ts").read_text()',
+                'files = Path(".").rglob("*.ts")',
+                'class Inventory: files = Path(".").glob("**/*")',
+                "def lookup(path): return list(path.iterdir())",
+                "def lookup(path, pattern): return list(path.glob(pattern))",
+                'def lookup(): return os.listdir("tests")',
+                "def lookup(name): return import_module(name)",
+                'def lookup(path):\n    with tempfile.TemporaryDirectory() as tmp:\n        return list(path.rglob("*"))',
+            ):
+                with self.subTest(source=source):
+                    helper.write_text(source)
+                    self.assertNotEqual(key("spec one"), key("spec two"))
+            helper.write_text(
+                "class Attachments:\n"
+                "    def setUp(self): self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))\n"
+                '    def test_files(self): return list(self.root.rglob("*"))\n'
+            )
+            self.assertEqual(key("spec one"), key("spec two"))
 
     def test_only_whole_frontend_results_can_seed_cache(self):
         command = ["node", "node_modules/vitest/vitest.mjs", "run"]

@@ -11,6 +11,7 @@ import verification_reports as reports
 import verify_local
 from release_runtime import RELEASE_ENGINES, atomic_json, digest, hashed, require
 from verification_browsers import ALL_ENGINES, run_batches
+from verification_case_cache import BATCH, identities, inspect_origin
 from verification_impact import SMOKE, release_plan
 from verification_parallel import CAPS
 
@@ -22,7 +23,9 @@ def _mac_checks(pipeline, plan, fingerprint):
     journal, runner = pipeline.journal, pipeline.runner
     key = hashed([fingerprint, plan, commands])
     attempt = journal.begin("check", key)
-    directory = journal.directory / "checks-cache" / fingerprint
+    # Keep the journal bound to the entire tree. Individual cache entries
+    # already sign their own source inputs within the verified runtime.
+    directory = journal.directory / "checks-cache" / pipeline.runtime
     summary = {"plan": plan, "steps": [], "status": "failed"}
     try:
         env = pipeline.environment
@@ -66,7 +69,7 @@ def _mac_browsers(pipeline, plan, fingerprint):
             pipeline.runner,
             pipeline.environment,
             attempt,
-            journal.directory / "browser-cache" / fingerprint,
+            journal.directory / "browser-cache" / pipeline.runtime,
             RELEASE_ENGINES,
             use_build=False,
             targets=targets,
@@ -175,19 +178,32 @@ def _check_browsers(repo, plan, directory, engines, step):
             selected, _, _ = reports.filter_catalog(engine, raw, selected, selectors)
         expected[engine] = reports.selected_cases(engine, selected, targets, compat_targets=compat)
     actual = defaultdict(list)
+    reused = Counter()
+    if any(row["status"] == "reused" for row in report["groups"]):
+        root = repo / "tests/e2e"
+        files = {path.relative_to(root).as_posix(): digest(path) for path in root.rglob("*.spec.ts")}
+        keys, _, _ = identities(repo, files, report["catalogs"], expected, report["case_contexts"], True)
     for row in report["groups"]:
         engine = row["engine"]
         require(engine in expected and row["status"] in ("passed", "reused"), "浏览器组未通过")
         files = {expected[engine][key][0] for key in row["ids"]}
         require(files and all(row["built"] is (file not in reports.DEV_PROBES) for file in files), "浏览器构建模式不符")
         group = reports.Group(engine, row["built"], tuple(sorted(files)), tuple(row["ids"]))
-        checked = reports.inspect_group(Path(row["directory"]), group, expected[engine])
+        if row["status"] == "reused":
+            subset = {case: keys[engine, case] for case in group.ids}
+            checked = inspect_origin(Path(row["directory"]), row["sha256"][BATCH], engine, group.built, subset)
+            reused[engine] += len(subset)
+        else:
+            checked = reports.inspect_group(Path(row["directory"]), group, expected[engine])
         require(all(row[key] == value for key, value in checked.items()), "浏览器组原始证据已变化")
         actual[engine].extend(checked["ids"])
     reports.verify_totals(expected, actual)
     for engine, catalog in expected.items():
         counts = report["engines"][engine]
-        require(catalog and counts["verified"] == counts["selected"] == len(catalog), "浏览器覆盖数量不符")
+        require(
+            catalog and counts["verified"] == counts["selected"] == len(catalog) and counts["reused"] == reused[engine],
+            "浏览器覆盖数量不符",
+        )
 
 
 def validate_record(repo, plan, path, fingerprint):

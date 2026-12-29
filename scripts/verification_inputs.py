@@ -5,9 +5,8 @@ import shutil
 from functools import cached_property
 
 from release_runtime import command, digest, hashed
-from verification_cache import kind, node_install, python_install, render_tools
-from verification_dependencies import test_imports
-from verification_quality import static_paths
+from verification_cache import kind, node_install, python_install, python_test_files, render_tools
+from verification_quality import playwright_spec, static_paths
 
 
 class JobInputs:
@@ -50,7 +49,8 @@ class JobInputs:
                 paths = {
                     p
                     for p in paths
-                    if p not in {"AGENTS.md", "CONTRIBUTING.md", "README.md"}
+                    if not playwright_spec(p)
+                    and p not in {"AGENTS.md", "CONTRIBUTING.md", "README.md"}
                     and not (p.startswith(("docs/analysis/", "docs/contracts/")) and p.endswith(".md"))
                 }
             if category == "backend-unit":
@@ -65,8 +65,6 @@ class JobInputs:
                         and p.endswith(".py")
                         or p.startswith("tests/test_")
                         and p.endswith(".py")
-                        or p.startswith("tests/e2e/")
-                        and p.endswith(".spec.ts")
                         or p.startswith("src/")
                         and p.endswith((".test.ts", ".test.tsx"))
                     )
@@ -75,22 +73,9 @@ class JobInputs:
         return self.shared[category]
 
     def python_scope(self, job):
-        if job[1:2] != ["scripts/run_python_tests.py"]:
+        specs = python_test_files(self.repo, job)
+        if specs is None:
             return self.shared_source("global")
-        pending = ["/".join(name.split(".")[:2]) + ".py" for name in job[2:]]
-        specs = set()
-        while pending:
-            path = pending.pop()
-            if path in specs:
-                continue
-            source = (self.repo / path).read_text()
-            if any(
-                token in source
-                for token in ("__import__", "import_module", "glob(", "listdir(", "test_*.py", "discover(", ".md")
-            ):
-                return self.shared_source("global")
-            specs.add(path)
-            pending.extend(test_imports(path, source) - specs)
         return [self.shared_source("backend-unit"), self.source(specs)]
 
     def key(self, job):
@@ -155,7 +140,7 @@ class JobInputs:
                 }
                 if not specs or not specs <= self.tracked:
                     return None
-                readers = (".md", "import.meta.glob", "node:fs", "readFile", "readdir")
+                readers = (".md", ".spec.", "tests/e2e", "import.meta.glob", "node:fs", "readFile", "readdir")
                 if any(
                     any(token in text for token in readers) for text in ((self.repo / p).read_text() for p in specs)
                 ):

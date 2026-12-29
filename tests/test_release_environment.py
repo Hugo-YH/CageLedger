@@ -174,7 +174,7 @@ class ReleaseEnvironmentTests(unittest.TestCase):
         final.finish.assert_called_once()
 
     def mac_pipeline(self):
-        instance = Mock(repo=self.root.resolve() / "repo", environment={})
+        instance = Mock(repo=self.root.resolve() / "repo", environment={}, runtime=runtime.hashed("pinned"))
         instance.journal = runtime.Journal(self.root.resolve() / "release", {"version": "1.2.3"})
         instance.fingerprint.return_value = "same"
         instance.runner.stopping.is_set.return_value = False
@@ -209,6 +209,7 @@ class ReleaseEnvironmentTests(unittest.TestCase):
         nested.assert_not_called()
         self.assertIs(prepared.call_args.args[2], instance.runner.guard)
         self.assertEqual(prepared.call_args.args[1], [quality])
+        self.assertEqual(prepared.call_args.args[4].name, instance.runtime)
         self.assertEqual(instance.journal.data["stages"]["check"]["status"], "passed")
         instance.stage.assert_called_once_with(
             "build", ["npm", "run", "build"], [instance.repo / "web-dist", instance.repo / ".vitepress/dist"]
@@ -244,6 +245,7 @@ class ReleaseEnvironmentTests(unittest.TestCase):
         ):
             verification._mac_browsers(instance, {"scope": "docs"}, "same")
         self.assertEqual(run.call_args.args[4], ("chromium", "webkit"))
+        self.assertEqual(run.call_args.args[3].name, instance.runtime)
         self.assertEqual(run.call_args.kwargs["targets"], [verification.SMOKE])
         self.assertEqual(run.call_args.kwargs["compat_targets"], [verification.SMOKE])
         self.assertEqual(run.call_args.kwargs["case_targets"][verification.SMOKE], [{"tag": "compat-startup-motion"}])

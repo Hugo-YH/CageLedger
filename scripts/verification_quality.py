@@ -7,13 +7,16 @@ from release_runtime import require
 
 JS = (".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx")
 FORMAT = (*JS, ".css", ".md", ".json", ".jsonc", ".yml", ".yaml", ".html")
-STATIC = {
-    "check:architecture",
+APPLICATION_CHECKS = {
     "check:frontend-lifecycle",
     "check:api",
     "check:ui-contract",
     "check:style-ownership",
     "check:antd-design",
+}
+STATIC = {
+    *APPLICATION_CHECKS,
+    "check:architecture",
     "typecheck",
     "lint:md",
     "lint:ts",
@@ -101,6 +104,10 @@ def quality_jobs(repo, plan):
     return [list(job) for job in dict.fromkeys(map(tuple, jobs))]
 
 
+def playwright_spec(path):
+    return path.startswith("tests/e2e/") and path.endswith(".spec.ts")
+
+
 def static_paths(repo, job, tracked):
     """Return auditable scope for the input signature, including configuration and shared rules."""
     if (
@@ -125,6 +132,10 @@ def static_paths(repo, job, tracked):
             ):
                 files.add(name)
         return files
+    # The application contract checkers scan production sources and their
+    # manifests. Architecture, ESLint and tsc also read Playwright sources.
+    if job[:2] == ["npm", "run"] and job[2] in APPLICATION_CHECKS:
+        return {p for p in tracked if not playwright_spec(p)}
     if job[:3] == ["npm", "run", "typecheck"]:
         return {p for p in tracked if p.startswith(("src/", "tests/e2e/", "vite.config.", "playwright", "tsconfig"))}
     if job[0].endswith("stylelint"):

@@ -229,8 +229,8 @@ def groups(engine, selected, use_build, *, limit=MAX_CASES, seconds=None, lanes=
             yield batch(built, ordered_files, [key for name in ordered_files for key in files[name]])
 
 
-def verify_report(group, report, catalog):
-    ids = sorted(case for case, _ in cases(report, group.engine, True))
+def verify_report(group, report, catalog, *, executed=True):
+    ids = sorted(case for case, _ in cases(report, group.engine, executed))
     require(tuple(ids) == group.ids and not report["config"].get("shard"), "Browser case set differs from plan")
     for spec in specs(report["suites"]):
         require(catalog[spec["id"]] == (spec["file"], sorted(spec.get("tags", []))), "Browser spec or tags changed")
@@ -252,13 +252,46 @@ def evidence_files(group):
     return paths
 
 
-def inspect_group(directory, group, catalog):
+def mixed_failures(report, engine):
+    """A completed failing run may prove independent passes, never an interrupted or incomplete run."""
+    cases(report, engine, False)
+    failures = []
+    passed = 0
+    for spec in specs(report["suites"]):
+        (test,) = spec["tests"]
+        (result,) = test["results"]
+        require(result["retry"] == 0, "Retried browser case")
+        errors = result.get("error") or result.get("errors")
+        if spec["ok"] and test["status"] == "expected" and result["status"] == "passed" and not errors:
+            passed += 1
+        else:
+            require(
+                spec["ok"] is False
+                and test["status"] == "unexpected"
+                and result["status"] in ("failed", "timedOut")
+                and errors,
+                "Incomplete browser case",
+            )
+            failures.append(spec["id"])
+    stats = report["stats"]
+    require(
+        failures
+        and stats["unexpected"] == len(failures)
+        and stats["expected"] == passed
+        and stats["flaky"] == stats["skipped"] == 0,
+        "Incomplete browser failure statistics",
+    )
+    return sorted(failures)
+
+
+def inspect_group(directory, group, catalog, *, failed=False):
     files = evidence_files(group)
     for name in files:
         path = directory / name
         require(path.is_file() and path.resolve() == path, "Missing or redirected browser evidence")
     report = json.loads((directory / files[0]).read_text())
-    ids = verify_report(group, report, catalog)
+    failures = mixed_failures(report, group.engine) if failed else []
+    ids = verify_report(group, report, catalog, executed=not failed)
     for spec in specs(report["suites"]):
         for test in spec["tests"]:
             for item in test["results"][0].get("attachments", []):
@@ -282,11 +315,12 @@ def inspect_group(directory, group, catalog):
     if group.engine != "chromium":
         runs = json.loads((directory / "compat/run-summary.json").read_text())["runs"]
         require(
-            len(runs) == 1 and runs[0]["browser"] == group.engine and runs[0]["exitCode"] == 0,
+            len(runs) == 1 and runs[0]["browser"] == group.engine and runs[0]["exitCode"] == int(failed),
             "Incomplete compatibility run",
         )
     return {
         "ids": ids,
+        **({"failed_ids": failures} if failed else {}),
         "directory": str(directory),
         "report": str(directory / files[0]),
         "sha256": {name: digest(directory / name) for name in files},

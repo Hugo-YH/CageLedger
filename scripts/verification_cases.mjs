@@ -1,5 +1,6 @@
 // Attribute a change to Playwright registration sites without loading test modules.
 // An absent entry leaves the entire file in the verification plan.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -227,7 +228,10 @@ function regions(source, labels) {
       if (statement.declarationList.declarations.length !== 1 || !ts.isIdentifier(declaration.name)) return false;
       item.name = declaration.name.text;
       // Changes to mutable state or initialization calls can affect the whole suite.
-      if (!(statement.declarationList.flags & ts.NodeFlags.Const)) item.global = true;
+      if (!(statement.declarationList.flags & ts.NodeFlags.Const)) {
+        item.global = true;
+        item.mutable = true;
+      }
       walk(declaration, (node) => {
         if (ts.isFunctionLike(node)) return false;
         if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAssignmentExpression(node, true))
@@ -285,10 +289,53 @@ function markEdits(items, previous) {
   return index === previous.length;
 }
 
+// A shared container mutated by one test may be read by a later sibling,
+// even when its declaration itself is unchanged. Never split that cohort.
+function independent(source, items) {
+  if (items.some((item) => item.mutable)) return false;
+  const globals = new Set(items.map((item) => item.name).filter(Boolean));
+  const mutators = new Set([
+    "push",
+    "pop",
+    "splice",
+    "shift",
+    "unshift",
+    "sort",
+    "reverse",
+    "fill",
+    "copyWithin",
+    "set",
+    "add",
+    "delete",
+    "clear",
+  ]);
+  function shared(node) {
+    while (node && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) node = node.expression;
+    return node && ts.isIdentifier(node) && globals.has(node.text);
+  }
+  let unsafe = false;
+  walk(source, (node) => {
+    if (ts.isIdentifier(node) && ["beforeAll", "afterAll", "serial", "configure"].includes(node.text)) unsafe = true;
+    if (ts.isAssignmentExpression(node, true) && shared(node.left)) unsafe = true;
+    if (ts.isDeleteExpression(node) && shared(node.expression)) unsafe = true;
+    if (
+      (ts.isPostfixUnaryExpression(node) || ts.isPrefixUnaryExpression(node)) &&
+      [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(node.operator) &&
+      shared(node.operand)
+    )
+      unsafe = true;
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      if (mutators.has(node.expression.name.text) && shared(node.expression.expression)) unsafe = true;
+      if (node.expression.getText() === "Object.assign" && shared(node.arguments[0])) unsafe = true;
+    }
+  });
+  return !unsafe;
+}
+
 function select(file, { symbols = [], labels = [], before }) {
   const source = parse(file, fs.readFileSync(file, "utf8"));
   const items = regions(source, labels);
-  if (!items) return;
+  if (!items || (file.endsWith(".spec.ts") && !independent(source, items))) return;
   const bindings = fixtureBindings(source, symbols);
   if (!bindings) return;
   const names = new Set(bindings.keys());
@@ -335,10 +382,47 @@ function select(file, { symbols = [], labels = [], before }) {
   return selected.map((item) => item.site);
 }
 
-const { files } = JSON.parse(fs.readFileSync(0, "utf8"));
+// Use the same registration boundaries as the impact planner. Hash the selected
+// body, enclosing loops/suites, shared setup and helpers reachable from them.
+// Locations locate the body in THIS catalog only. A preceding insertion must
+// not change the identity of a later, otherwise identical registration.
+function signatures(file) {
+  const source = parse(file, fs.readFileSync(file, "utf8"));
+  const items = regions(source, []);
+  if (!items || !independent(source, items)) return;
+  const shared = [];
+  const declarations = new Map();
+  for (const item of items) {
+    if (item.name) {
+      if (!declarations.has(item.name)) declarations.set(item.name, []);
+      declarations.get(item.name).push(item);
+    }
+    if (item.global) shared.push(item);
+    if (!item.site) continue;
+    const args = item.registration.arguments;
+    const callback = args.at(-1);
+    if (!(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return;
+    // Unknown registration-time effects, serial setup and state shared across
+    // tests cannot be separated reliably. Keep their original file boundary.
+    if (args.length > 3 || (args.length === 3 && args[1].expression?.getText() !== "compatibilityCase")) return;
+  }
+  const result = {};
+  for (const site of items.filter((item) => item.site)) {
+    const required = new Set([...shared, site]);
+    for (const item of required) {
+      if (item.parent !== null) required.add(items[item.parent]);
+      for (const name of item.refs) for (const declaration of declarations.get(name) ?? []) required.add(declaration);
+    }
+    const code = items.filter((item) => required.has(item)).map((item) => item.code);
+    result[`${site.site.line}:${site.site.column}`] = createHash("sha256").update(JSON.stringify(code)).digest("hex");
+  }
+  return result;
+}
+
+const { files, fingerprint } = JSON.parse(fs.readFileSync(0, "utf8"));
 const selected = {};
 for (const [file, request] of Object.entries(files)) {
-  const sites = select(file, request);
+  const sites = fingerprint ? signatures(file) : select(file, request);
   if (sites) selected[file] = sites;
 }
 process.stdout.write(JSON.stringify(selected));

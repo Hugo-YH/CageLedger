@@ -1,5 +1,6 @@
 """Reuse completed local checks by source content, selected command and tool inputs."""
 
+import ast
 import json
 import re
 import shutil
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from release_runtime import atomic_json, command, digest, hashed, require, source_fingerprint
 from validation_inputs import metadata
+from verification_dependencies import imports
 from verification_quality import static_job
 from verification_results import vitest_counts
 
@@ -49,6 +51,111 @@ def render_tools(environment):
     return {str(p): metadata(Path(p).resolve().parent) for p in paths if p}
 
 
+def _temp_depth(expr, known):
+    """Recognize a path rooted in a TemporaryDirectory, without evaluating test code."""
+    if isinstance(expr, ast.Call):
+        function = ast.unparse(expr.func)
+        if function in {"tempfile.TemporaryDirectory", "TemporaryDirectory"}:
+            return 0
+        if function in {"Path", "self.enterContext"} and len(expr.args) == 1:
+            return _temp_depth(expr.args[0], known)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div) and isinstance(expr.right, ast.Constant):
+        part = expr.right.value
+        if isinstance(part, str) and part not in {"", ".", ".."} and "/" not in part:
+            base = _temp_depth(expr.left, known)
+            return base + 1 if base is not None else None
+    if isinstance(expr, ast.Attribute) and expr.attr in {"parent", "name"}:
+        base = _temp_depth(expr.value, known)
+        if expr.attr == "name":
+            return base
+        return base - 1 if base else None
+    return known.get(ast.unparse(expr))
+
+
+def _scans_repository(source):
+    if "glob" not in source and "iterdir" not in source:
+        return False
+    # Glob checks on temporary attachments and cache files are common in
+    # domain tests. Unresolved scans still require all repository inputs.
+    tree = ast.parse(source)
+    scans = {
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"glob", "rglob", "iterdir"}
+    }
+    if not scans:
+        return False
+    classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+    for cls in [tree, *classes]:
+        setup = {}
+        functions = [fn for fn in cls.body if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef)]
+        for fn in sorted(functions, key=lambda item: item.name != "setUp"):
+            known = setup.copy()
+            for node in sorted(ast.walk(fn), key=lambda item: getattr(item, "lineno", 0)):
+                if isinstance(node, ast.With):
+                    for item in node.items:
+                        if item.optional_vars:
+                            known[ast.unparse(item.optional_vars)] = _temp_depth(item.context_expr, known)
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        known[ast.unparse(target)] = _temp_depth(node.value, known)
+                if node not in scans:
+                    continue
+                scans.remove(node)
+                if _temp_depth(node.func.value, known) is not None:
+                    continue
+                # These cache-file patterns cannot match any excluded source.
+                if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in {"*.cache", "*.tmp"}:
+                    continue
+                return True
+            if fn.name == "setUp":
+                setup = {k: v for k, v in known.items() if k.startswith("self.")}
+    # Module and class initializers have no proven local temporary root.
+    return bool(scans)
+
+
+def python_test_files(repo, job):
+    """Return an explicit test closure or None for readers that need the full checkout."""
+    if job[1:2] != ["scripts/run_python_tests.py"] or not job[2:]:
+        return None
+    pending = ["/".join(name.split(".")[:2]) + ".py" for name in job[2:]]
+    specs = set()
+    readers = (
+        "__import__",
+        "import_module",
+        "listdir",
+        "scandir",
+        "os.walk",
+        "test_*.py",
+        "discover(",
+        ".md",
+        ".spec.",
+        "e2e",
+        "ls-files",
+        "from glob import",
+        "verification_",
+        "release_runtime",
+        "verify_local",
+    )
+    while pending:
+        path = pending.pop()
+        if path in specs:
+            continue
+        source = (repo / path).read_text()
+        if any(token in source for token in readers) or _scans_repository(source):
+            return None
+        specs.add(path)
+        for module, _ in imports(path, source):
+            if module.startswith("tests."):
+                base = module.replace(".", "/")
+                for fixture in (base + ".py", base + "/__init__.py"):
+                    if (repo / fixture).is_file():
+                        pending.append(fixture)
+    return specs
+
+
 def inputs(repo, job, environment, *, category=None):
     category = category or kind(job)
     if category is None:
@@ -65,6 +172,8 @@ def inputs(repo, job, environment, *, category=None):
         "frontend-unit": PYTHON_ONLY + PLAYWRIGHT_SPECS,
         "browser": PYTHON_TESTS + PLAYWRIGHT_SPECS,
     }.get(category, ())
+    if category == "backend-unit" and python_test_files(repo, job) is not None:
+        exclude = PLAYWRIGHT_SPECS
     return hashed(
         {
             "schema": 2,

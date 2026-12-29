@@ -101,12 +101,19 @@ def isolated_run(runner, job, log, env):
     require(not Path(temp).exists(), "Python 分片临时目录未清理")
 
 
+def failure_marker(cache_dir, template):
+    # Scheduling hint only. Use the unbound command so a different Vitest
+    # worker budget or a fix to the source does not lose the failure.
+    return cache_dir / "last-failures" / (hashed(template) + ".json")
+
+
 def execute(runner, root, directory, cache_dir, jobs, environment, environment_for, summary, no_reuse):
     steps = summary["steps"]
     path = cache_dir / "job-times.json"
     times = load_timings(path)
     samples = {}
     active = {}
+    markers = [failure_marker(cache_dir, job[0]) for job in jobs]
     waves = defaultdict(list)
     for i, (job, *_) in enumerate(jobs):
         waves[workload(job)].append(i)
@@ -145,8 +152,10 @@ def execute(runner, root, directory, cache_dir, jobs, environment, environment_f
             if future and cache.kind(job):
                 require(cache.test_evidence(job, log), "缺少完整的验证证据")
                 samples[hashed(jobs[index][0])] = time.monotonic() - begin
+            markers[index].unlink(missing_ok=True)
         except BaseException:
             entry["status"] = "failed"
+            atomic_json(markers[index], {"evidence": entry["evidence"]})
             raise
         finally:
             entry.update(ended=datetime.now(UTC).isoformat(), elapsed_seconds=round(time.monotonic() - begin, 3))
@@ -192,6 +201,10 @@ def execute(runner, root, directory, cache_dir, jobs, environment, environment_f
                 indexes = ordered(indexes, {i: times.get(hashed(jobs[i][0])) for i in indexes})
             if kind == "python":
                 indexes.sort(key=lambda i: exclusive(jobs[i][0]))
+            # Respect build dependencies and resource barriers. A failure in
+            # an earlier wave still stops later waves.
+            if kind != "build":
+                indexes.sort(key=lambda i: not markers[i].is_file())
             schedule_tasks(runner, kind, indexes, start, complete, exclusive=lambda i: exclusive(jobs[i][0]))
         require(len(steps) == len(jobs) and all(s["status"] in {"passed", "reused"} for s in steps), "检查未全部执行")
     finally:

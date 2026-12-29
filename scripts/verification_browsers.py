@@ -12,6 +12,7 @@ import frontend_build
 import verification_cache
 from release_runtime import (
     RELEASE_ENGINES,
+    CommandFailed,
     atomic_json,
     browser_installations,
     database_probe,
@@ -21,6 +22,7 @@ from release_runtime import (
     require,
     tool_tree,
 )
+from verification_case_cache import CaseCache, context, identities
 from verification_parallel import CAPS, schedule_groups, worker_budget
 from verification_reports import (
     browser_history,
@@ -29,8 +31,6 @@ from verification_reports import (
     groups,
     inspect_group,
     lookup_catalog,
-    lookup_group,
-    save_group,
     selected_cases,
     verify_files,
     verify_totals,
@@ -163,10 +163,20 @@ def execute_group(runner, environment, directory, port, group, command):
         if group.engine != "chromium":
             env.update(CAGELEDGER_COMPAT_PORT=str(port), CAGELEDGER_MANAGED_COMPAT_ENGINE=group.engine)
         probe = database_probe(port, health, api_offset=0 if group.built else 1, temporary_root=scratch)
-        runner.run(command, directory / "command.log", env=env, probe=probe)
+        failure = None
+        try:
+            runner.run(command, directory / "command.log", env=env, probe=probe)
+        except CommandFailed as exc:
+            if exc.returncode != 1:
+                raise
+            # Preserve isolation evidence on a normal test failure. Exceptions
+            # from resource guards, signals or cleanup are never resumable.
+            failure = exc
         require(health.get("owned_listener") is True, "Missing isolated browser server receipt")
     require(not Path(scratch).exists(), "Browser temporary directory remained")
     atomic_json(directory / "isolation.json", {**health, "removed": True, "built": group.built})
+    if failure:
+        raise failure
 
 
 def preflight(runner, env, directory, engines, checks):
@@ -284,9 +294,27 @@ def run_batches(
             if not info["reused"]:
                 atomic_json(cache / (info["fingerprint"] + ".json"), info)
 
+        contexts = report["case_contexts"] = {engine: context(inputs[0], engine, env) for engine in engines}
+        keys, labels, atomic = identities(repo, inputs[1], report["catalogs"], selected, contexts, use_build)
+        receipts = CaseCache(cache, state, selected, keys, atomic)
+        pending, reused = receipts.lookup(use_build, no_reuse)
+        priority = receipts.prioritize(pending)
+        for row in reused:
+            row["name"] = f"{row['engine']}-reused-{len(report['groups']) + 1:02d}"
+            report["groups"].append(row)
+            executed[row["engine"]].extend(row["ids"])
+        for engine, catalog in selected.items():
+            print(
+                f"{engine} · 选中 {len(catalog)} 项 · 复用 {len(executed[engine])} 项 · "
+                f"优先复测 {len(priority[engine])} 项 · 其余待测 {len(pending[engine])} 项",
+                flush=True,
+            )
+        atomic_json(summary, report)
+
         def record(group, evidence, status):
             entry, started = running.pop(group)
-            executed[group.engine].extend(evidence["ids"])
+            if status == "passed":
+                executed[group.engine].extend(evidence["ids"])
             entry.update(**evidence, status=status, elapsed_seconds=round(time.monotonic() - started, 3))
             atomic_json(summary, report)
             print(f"{entry['name']} {status} · {entry['elapsed_seconds']}s", flush=True)
@@ -296,13 +324,19 @@ def run_batches(
             sequence = len(report["groups"]) + 1
             name = f"{group.engine}-{sequence:02d}"
             command = browser_command(group, positions.get(group.engine))
-            key = group.key(inputs, command, catalog, env)
+            key = hashed([keys[group.engine, case] for case in group.ids])
             # Playwright location filters can't distinguish iterations registered
             # at the same column. Use exact top-level titles for literal tables.
             skipped = [
                 f"{file} › {title}" for file in group.files for title in excluded.get(group.engine, {}).get(file, ())
             ]
-            if skipped:
+            # Repacking or a mixed failure can leave just a subset of a
+            # registration, including a single iteration at a shared site.
+            if any(file in group.files and case not in group.ids for case, (file, _) in catalog.items()):
+                manifest = directory / (name + "-include.txt")
+                manifest.write_text("".join(labels[group.engine, case] + "\n" for case in group.ids))
+                command.extend(["--test-list", str(manifest)])
+            elif skipped:
                 manifest = directory / (name + "-exclude.txt")
                 manifest.write_text("\n".join(skipped) + "\n")
                 command.extend(["--test-list-invert", str(manifest)])
@@ -320,11 +354,7 @@ def run_batches(
                 entry["estimated_seconds"] = round(durations[group], 3)
             running[group] = (entry, time.monotonic())
             report["groups"].append(entry)
-            evidence = None if no_reuse else lookup_group(cache, key, state, group, catalog)
-            if evidence is not None:
-                record(group, evidence, "reused")
-                return None
-            (cache / (key + ".json")).unlink(missing_ok=True)
+            receipts.invalidate(group)
             entry.update(parallelism=budget, port=5713 + sequence * 4)
             report["peak_groups"] = max(report["peak_groups"], len(running))
             atomic_json(summary, report)
@@ -335,17 +365,34 @@ def run_batches(
         def finish(group, future):
             entry, _ = running[group]
             run = directory / entry["name"]
-            future.result()
-            evidence = inspect_group(run, group, selected[group.engine])
+            failure = None
+            try:
+                future.result()
+            except CommandFailed as exc:
+                if exc.returncode != 1:
+                    raise
+                failure = exc
+            try:
+                evidence = inspect_group(run, group, selected[group.engine], failed=failure is not None)
+            except Exception as invalid:
+                if failure:
+                    raise failure from invalid
+                raise
+            runner.healthy()
             with runner.guard_lock:
                 require(runner.guard.check(), runner.guard.reason)
             require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
-            save_group(cache, entry["fingerprint"], run, evidence)
-            record(group, evidence, "passed")
+            receipts.save(group, run, entry["command"], evidence)
+            record(group, evidence, "failed" if failure else "passed")
+            if failure:
+                raise failure
 
-        # Use the shared input here. Editing one spec should not repack unrelated groups.
-        planned, durations = plan_groups(runner, cache, state, selected, use_build, inputs[0])
-        schedule_groups(runner, planned, start, finish)
+        # Drain previously failed cases before launching any slow, untested
+        # groups. A failed priority wave prevents dispatching the next wave.
+        for wave in (priority, pending):
+            if any(wave.values()):
+                planned, durations = plan_groups(runner, cache, state, wave, use_build, inputs[0])
+                schedule_groups(runner, planned, start, finish)
         verify_totals(selected, executed)
         verify_files(report)
         require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")

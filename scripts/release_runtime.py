@@ -449,6 +449,14 @@ class OwnedProcesses:
         require(not self.live, "Owned descendants remain; inspect before resuming")
 
 
+class CommandFailed(RuntimeError):
+    """The child exited normally with a nonzero code, distinct from a guard or cleanup failure."""
+
+    def __init__(self, output, returncode):
+        super().__init__(f"Command failed; see {output}")
+        self.returncode = returncode
+
+
 class Runner:
     def __init__(self, repo, guard):
         self.repo, self.guard = repo, guard
@@ -499,7 +507,8 @@ class Runner:
                         process.wait(timeout=1)
                     except subprocess.TimeoutExpired:
                         pass
-                require(process.returncode == 0, f"Command failed; see {output}")
+                if process.returncode:
+                    raise CommandFailed(output, process.returncode)
             finally:
                 cleaned = False
                 try:

@@ -116,6 +116,45 @@ class VerificationScopeTests(unittest.TestCase):
             lookup.assert_called_once()
             self.assertNotIn("VITEST_MAX_WORKERS", verify.job_environment("unit", args, {"VITEST_MAX_WORKERS": "9"}))
 
+    def test_previously_failed_command_precedes_slow_checks_without_reordering_build_steps(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            runner = Mock()
+            runner.guard_lock = threading.Lock()
+            runner.guard.check.return_value = True
+            jobs_list = [
+                ["npm", "run", "typecheck"],
+                ["npm", "run", "check:architecture"],
+                ["npm", "run", "build:shared"],
+                ["npm", "run", "package:offline"],
+            ]
+            pending = [(job, job, None, None, None) for job in jobs_list]
+            calls = []
+
+            def run(command, log, **_):
+                calls.append(command)
+                if command == jobs_list[1] and len(calls) == 2:
+                    raise RuntimeError("deliberate failure")
+
+            runner.run.side_effect = run
+
+            def dispatch():
+                jobs.execute(runner, root, root, root, pending, {}, lambda job: {}, {"steps": []}, False)
+
+            with (
+                patch.object(jobs, "worker_budget", return_value={"workers": 1}),
+                patch("verification_parallel.worker_budget", return_value={"workers": 1}),
+                patch.object(jobs.cache, "command_proof", return_value={}),
+                patch.object(jobs.cache, "test_evidence", return_value=True),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "deliberate failure"):
+                    dispatch()
+                self.assertEqual(calls, jobs_list[:2])
+                calls.clear()
+                dispatch()
+                self.assertEqual(calls, [jobs_list[1], jobs_list[0], *jobs_list[2:]])
+                self.assertFalse(jobs.failure_marker(root, jobs_list[1]).exists())
+
     def test_package_scope_is_serial_and_does_not_publish(self):
         self.assertEqual(
             verify.commands("package", []),
