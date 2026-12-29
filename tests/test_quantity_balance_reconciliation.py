@@ -36,6 +36,79 @@ class QuantityBalanceReconciliationTests(unittest.TestCase):
     def balances(self, *sheets):
         return resolve_quantity_sheet_daily_counts(sheets, {})
 
+    def test_cage_only_opening_is_a_saved_reference_not_a_count(self):
+        def save_prior(animals):
+            return self.save(
+                self.sheet(
+                    "prior",
+                    "Z2026001",
+                    month="2026-09",
+                    roomId="room-a",
+                    animalDetailEnabled=True,
+                    rows=[{"date": "2026-09-30", "animalCount": animals, "cageCount": 4}],
+                )
+            )
+
+        save_prior(18)
+        sheet = self.save(
+            self.sheet(
+                "current",
+                "Z2026001",
+                roomId="room-a",
+                rows=[{"date": "2026-10-01", "cageCount": 4}],
+            )
+        )
+        reference = {"date": "2026-09-30", "animalCount": 18}
+        self.assertEqual(sheet["openingAnimalReference"], reference)
+        self.assertFalse(sheet["animalDetailEnabled"])
+        self.assertIsNone(sheet["rows"][0]["animalCount"])
+        self.assertIsNone(quantity_sheet_pages(sheet)[0][0]["animalCount"])
+        lines = quantity_sheet_statement_lines([sheet], 0, [{"id": "room-a"}])
+        self.assertEqual([(line["animalCount"], line["cageCount"]) for line in lines], [(0, 4)] * 31)
+        carry = previous_month_opening_balance(self.conn, "2026-11", sheet["iacuc"], sheet["roomId"])
+        self.assertEqual(carry, {"date": "2026-10-01", "animalCount": None, "cageCount": 4})
+
+        save_prior(99)
+        sheet["openingAnimalReference"]["animalCount"] = 999
+        sheet["rows"][0]["cageCount"] = 5
+        saved = self.save(sheet)
+        self.assertEqual(saved["openingAnimalReference"], reference)
+        saved["animalDetailEnabled"] = True
+        saved["rows"][0]["animalCount"] = 17
+        detailed = self.save(saved)
+        self.assertNotIn("openingAnimalReference", detailed)
+        self.assertEqual(detailed["rows"][0]["animalCount"], 17)
+        self.assertEqual(detailed["rows"][0]["cageCount"], 5)
+
+    def test_cage_only_opening_distinguishes_missing_zero_and_scope_changes(self):
+        for index, animals in enumerate((None, 0)):
+            iacuc = f"Z202602{index}"
+            self.save(
+                self.sheet(
+                    f"prev-{index}",
+                    iacuc,
+                    month="2026-09",
+                    roomId="room-a",
+                    animalDetailEnabled=animals is not None,
+                    rows=[{"date": "2026-09-30", "animalCount": animals, "cageCount": 4}],
+                )
+            )
+            current = self.save(
+                self.sheet(
+                    f"current-{index}",
+                    iacuc,
+                    roomId="room-a",
+                    openingAnimalReference={"date": "2026-09-30", "animalCount": 999},
+                    rows=[{"date": "2026-10-01", "cageCount": 4}],
+                )
+            )
+            if animals is None:
+                self.assertNotIn("openingAnimalReference", current)
+            else:
+                self.assertEqual(current["openingAnimalReference"]["animalCount"], 0)
+                current["roomId"] = "room-b"
+                self.assertNotIn("openingAnimalReference", self.save(current))
+
     def test_standalone_mirror_is_charged_once_and_missing_legacy_side_is_inferred(self):
         target_before = self.save(self.sheet("target", "Z2026002", roomId="external"))
         source = self.save(

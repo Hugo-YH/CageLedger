@@ -463,6 +463,8 @@ Animal Record ID 在批次生成、打印、接收、待进驻、占用和公开
 
 `GET /api/quantity-sheets/opening-balance` 接收 `month`、`iacuc`、`roomId`，沿用数量统计表登录与跨房间读取权限。按规范化伦理号和稳定房间 ID 查上一个自然月，只有单一来源且当前月未有同范围表时返回 `{item:{date,animalCount,cageCount}}`。`date` 是结余依据的最后登记日期。只数和笼数分别返回可核对的值，缺项用 `null`，明确登记的零保留。无合适来源时返回 `{item:null}`。此读取用于填入新表草稿，由用户编辑并执行正常保存。
 
+仅登记笼数的新表在首次保存时，由服务端在写事务内按同一规则保留上月已知只数。首行日期为 1 日、未填只数且无已知期初只数时，详情可返回只读的 `openingAnimalReference: {date, animalCount}`。未取得只数时省略该字段，明确的 0 保留。客户端不能指定参考值。编辑同范围表时沿用首次保存的值，切换月份、房间或伦理后失效。打开动物数量并保存后，使用正式登记的结余，移除参考值。仅供编辑的参考值不计入结算、报表、助手查询及下一期结余。
+
 `sheet.customBillingSegments[]` 增加可选 `quantityMode: "fixed" | "all"`。`fixed` 必须填写正整数 `quantity`；`all` 保存为 `quantity: null`，区间内按每天实际结余只数或笼数核算。缺少模式的旧区间按数量推断（`null` 为全部）。全部结余区间不能与其他自定义区间重叠，固定数量区间仍校验同日合计不超过结余。结算明细保留 `customBillingQuantityMode` 与当天实际数量，打印说明据此区分固定数量和每日全部结余。
 
 | 方法     | 路径                                           | 请求或参数                               | 响应                                                                   |

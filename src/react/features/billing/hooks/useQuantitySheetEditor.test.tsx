@@ -163,6 +163,42 @@ describe("quantity editor draft lifecycle", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("restores only the saved opening animals when enabling details in the original scope", async () => {
+    const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
+    await waitFor(() => expect(result.current.metadataReady).toBe(true));
+    const sheet = savedSheet();
+    const reference = { date: "2026-08-31", animalCount: 0 };
+    act(() => result.current.loadForEdit({ ...sheet, openingAnimalReference: reference }));
+    expect(result.current.openingBalance).toBeUndefined();
+    act(() => result.current.setField("animalDetailEnabled", true));
+    expect(result.current.openingBalance).toEqual({ ...reference, cageCount: null });
+    act(() => result.current.setField("iacuc", "Z2"));
+    expect(result.current.openingBalance).toBeUndefined();
+    act(() => result.current.setField("iacuc", "Z1"));
+    act(() => result.current.setField("month", "2026-10"));
+    expect(result.current.openingBalance).toBeUndefined();
+    act(() => result.current.setField("month", "2026-09"));
+    act(() => result.current.chooseRoom("rabbit"));
+    expect(result.current.openingBalance).toBeUndefined();
+    act(() => result.current.loadForEdit(sheet));
+    act(() => result.current.setField("animalDetailEnabled", true));
+    expect(result.current.openingBalance).toBeUndefined();
+    expect(result.current.editorRows[0]).toMatchObject({ animalCount: null, cageCount: 2 });
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes("opening-balance"))).toBe(false);
+  });
+
+  it("prevents treating saved cage movements as animal movements when editing", async () => {
+    const { result } = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
+    await waitFor(() => expect(result.current.metadataReady).toBe(true));
+    const sheet = savedSheet();
+    sheet.rows[0].addedCount = 2;
+    act(() => result.current.loadForEdit(sheet));
+    result.current.rowRefs.current = [{ getRow: () => sheet.rows[0], setCalculated: vi.fn() }];
+    act(() => result.current.setField("animalDetailEnabled", true));
+    expect(result.current.animalDetails).toBe(false);
+    expect(result.current.notice).toContain("已有按笼登记的增减");
+  });
+
   it("blocks saving after metadata failure and keeps the draft through retry", async () => {
     let failing = true;
     vi.mocked(globalThis.fetch).mockImplementation((input) => {

@@ -68,3 +68,25 @@ def previous_month_opening_balance(conn, month, iacuc, room_id):
         raise ValueError("月份格式应为有效的 YYYY-MM") from exc
     source = find_quantity_sheet_opening_source(conn, month, previous_month, iacuc, room_id)
     return _closing_balance(source, previous_month) if isinstance(source, dict) else None
+
+
+def retain_opening_animal_reference(conn, sheet, previous):
+    """Keep a cage-only sheet's suggestion outside the balances used for billing and the next month."""
+    if movement_field(sheet) != "cageCount" or not sheet["roomId"] or not sheet["rows"]:
+        return
+    first = sheet["rows"][0]
+    if first["date"] != sheet["month"] + "-01" or first["animalCount"] is not None or sheet["initialAnimalCount"]:
+        return
+    if previous is None:
+        opening = previous_month_opening_balance(conn, sheet["month"], sheet["iacuc"], sheet["roomId"])
+    else:
+        # An edit must not re-read a changed source or apply the old value to another scope.
+        if (
+            previous["month"] != sheet["month"]
+            or previous.get("roomId") != sheet["roomId"]
+            or normalize_iacuc_number(previous["iacuc"]).upper() != normalize_iacuc_number(sheet["iacuc"]).upper()
+        ):
+            return
+        opening = previous.get("openingAnimalReference")
+    if opening and opening.get("animalCount") is not None:
+        sheet["openingAnimalReference"] = {"date": opening["date"], "animalCount": opening["animalCount"]}

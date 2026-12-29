@@ -138,7 +138,12 @@ class AnimalLedgerTests(unittest.TestCase):
         self.assertEqual(rows[1]["note"], "月初登记结余")
 
     def test_two_cage_only_sheets_report_their_latest_balances_and_keep_animals_unknown(self):
-        self.sheet("first", "2026-11", [entry("2026-11-29", cageCount=3), entry("2026-11-01", cageCount=10)])
+        self.sheet(
+            "first",
+            "2026-11",
+            [entry("2026-11-29", cageCount=3), entry("2026-11-01", cageCount=10)],
+            openingAnimalReference={"date": "2026-10-31", "animalCount": 50},
+        )
         self.sheet("second", "2026-11", [entry("2026-11-30", cageCount="5")], iacuc="Z102")
         reply = self.answer()
         (group,) = reply["summary"]["groups"]

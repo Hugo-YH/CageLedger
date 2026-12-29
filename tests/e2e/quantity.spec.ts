@@ -116,6 +116,7 @@ test("a new quantity sheet brings in an editable count from the previous month",
     await expect(page.getByRole("textbox", { name: "第 1 行日期", exact: true })).toHaveValue("2026-12-01");
     const cages = page.getByLabel("第 1 行结余笼数", { exact: true });
     await expect(cages).toHaveValue("8");
+    await expect(page.getByLabel("第 1 行结余总数", { exact: true })).toHaveValue("");
     await expect(page.getByText("已带入上月结余（登记至 2026-11-30）", { exact: true })).toBeVisible();
     const currentList = new URLSearchParams({ month: "2026-12", iacuc, roomId });
     const draftCheck = await page.request.get(`/api/quantity-sheets?${currentList}`);
@@ -139,9 +140,92 @@ test("a new quantity sheet brings in an editable count from the previous month",
     const { item } = await response.json();
     currentId = item.id;
     expect(item.paperAttachment).toBeNull();
-    expect(item.rows[0]).toMatchObject({ date: "2026-12-01", cageCount: 9 });
+    expect(item.rows[0]).toMatchObject({ date: "2026-12-01", cageCount: 9, animalCount: null });
     const prior = await (await page.request.get(`/api/quantity-sheets/${sourceId}`)).json();
     expect(prior.item.rows.at(-1).cageCount).toBe(8);
+  } finally {
+    if (currentId) await page.request.delete(`/api/quantity-sheets/${currentId}`);
+    await page.request.delete(`/api/quantity-sheets/${sourceId}`);
+  }
+});
+
+test("a cage-only save keeps the opening animals for later editing without recording them", async ({ page }) => {
+  const iacuc = "Z2026882";
+  const sourceId = "quantity-opening-hidden-source";
+  await page.clock.setFixedTime(new Date("2026-12-20T12:00:00Z"));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(
+    await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
+  ).toBeOK();
+  await seedTestInfrastructure(page.request);
+  const source = await page.request.post("/api/quantity-sheets", {
+    data: {
+      sheet: {
+        id: sourceId,
+        month: "2026-11",
+        roomId: "room-e2e-8014",
+        iacuc,
+        pi: "期初测试负责人",
+        animalDetailEnabled: true,
+        rows: [{ date: "2026-11-30", cageCount: 8, animalCount: 35 }],
+      },
+    },
+  });
+  expect(source.status(), await source.text()).toBe(201);
+  let currentId = "";
+  try {
+    await page.goto("/app");
+    await openQuantityEntry(page);
+    await page.getByRole("combobox", { name: "房间号", exact: true }).click();
+    await page.locator(".ant-select-dropdown:visible").getByText("8014", { exact: true }).click();
+    await page.getByRole("switch", { name: "动物数量", exact: true }).setChecked(false);
+    await page.getByRole("combobox", { name: "IACUC 编号", exact: true }).fill(iacuc);
+    await page.locator("form").getByLabel("项目负责人", { exact: true }).fill("期初测试负责人");
+    const animals = page.getByLabel("第 1 行结余总数", { exact: true });
+    const cages = page.getByLabel("第 1 行结余笼数", { exact: true });
+    await expect(animals).toHaveCount(0);
+    await expect(cages).toHaveValue("8");
+    await cages.fill("9");
+    await page.getByRole("button", { name: "保存统计表", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "确认保存数量统计表", exact: true });
+    const [created] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/quantity-sheets") && r.request().method() === "POST"),
+      confirm.getByRole("button", { name: "确认保存", exact: true }).click(),
+    ]);
+    expect(created.status(), await created.text()).toBe(201);
+    const { item } = await created.json();
+    currentId = item.id;
+    expect(item.animalDetailEnabled).toBe(false);
+    expect(item.rows[0]).toMatchObject({ animalCount: null, cageCount: 9 });
+    expect(item.openingAnimalReference).toEqual({ animalCount: 35, date: "2026-11-30" });
+    await expect(confirm).toHaveCount(0);
+    const notice = page.getByRole("status").filter({ hasText: "数量统计表已保存" });
+    await notice.getByRole("button", { name: "关闭通知", exact: true }).click();
+
+    await openSavedQuantitySheets(page);
+    const saved = page.getByRole("row").filter({ hasText: iacuc }).filter({ hasText: "2026-12" });
+    await saved.getByRole("button", { name: "编辑", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "编辑数量统计表", exact: true });
+    const toggle = editor.getByRole("switch", { name: "动物数量", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await expect(animals).toHaveCount(0);
+    await toggle.click();
+    await expect(animals).toHaveValue("35");
+    await expect(cages).toHaveValue("9");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(animals).toHaveValue("35");
+    await editor.getByRole("button", { name: "保存统计表", exact: true }).click();
+    const [updated] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith("/api/quantity-sheets/" + currentId) && r.request().method() === "PUT",
+      ),
+      confirm.getByRole("button", { name: "确认保存", exact: true }).click(),
+    ]);
+    expect(updated.status(), await updated.text()).toBe(200);
+    const result = (await updated.json()).item;
+    expect(result.animalDetailEnabled).toBe(true);
+    expect(result.rows[0]).toMatchObject({ animalCount: 35, cageCount: 9 });
+    expect(result.openingAnimalReference).toBeUndefined();
   } finally {
     if (currentId) await page.request.delete(`/api/quantity-sheets/${currentId}`);
     await page.request.delete(`/api/quantity-sheets/${sourceId}`);

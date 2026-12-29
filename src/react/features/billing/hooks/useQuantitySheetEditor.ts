@@ -4,7 +4,12 @@ import { useLatestRequest } from "../../../hooks/useLatestRequest";
 import { useOperationFeedback } from "../../../hooks/useOperationFeedback";
 import { useWorkspaceMemory } from "../../../state/workspaceMemory";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { QuantitySheet, QuantitySheetPaperAttachment, SessionUser } from "../../../api/contracts";
+import type {
+  QuantitySheet,
+  QuantitySheetOpeningBalance,
+  QuantitySheetPaperAttachment,
+  SessionUser,
+} from "../../../api/contracts";
 import { usePrincipalIdentities } from "../../../api/administration";
 import {
   useQuantitySheetOpeningBalance,
@@ -65,7 +70,13 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   );
   const iacucLookup = useQuantityIacuc(draft.iacuc, fillFromIacuc);
   const [editorRows, setEditorRows] = useState(() => makeEditorRows(draft));
-  const [exists, setExists] = useState(false);
+  const [savedScope, setSavedScope] = useState<{
+    month: string;
+    roomId: string;
+    iacuc: string;
+    opening?: QuantitySheetOpeningBalance;
+  }>();
+  const exists = Boolean(savedScope);
   const [paperFiles, setPaperDraft] = useState<File[]>([]);
   const [savedPaperAttachment, setSavedPaperAttachment] = useState<QuantitySheetPaperAttachment>();
   const [notice, setNotice] = useState("");
@@ -80,7 +91,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   useEffect(() => saveRequest.invalidate(), [confirmSave, saveRequest]);
   const [optionsExpanded, setOptionsExpanded] = useState(false);
   const selectedRoom = rooms.find((room) => room.id === draft.roomId);
-  const openingBalance = useQuantitySheetOpeningBalance(
+  const newOpening = useQuantitySheetOpeningBalance(
     draft.month,
     draft.iacuc,
     draft.roomId,
@@ -89,6 +100,14 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   const unit = roomBillingUnit(selectedRoom);
   const billingProfile = roomBillingProfile(selectedRoom);
   const animalDetails = unit === "animal_day" || draft.animalDetailEnabled;
+  const openingBalance = savedScope
+    ? animalDetails &&
+      savedScope.month === draft.month &&
+      savedScope.roomId === draft.roomId &&
+      savedScope.iacuc === normalizeIacuc(draft.iacuc)
+      ? savedScope.opening
+      : undefined
+    : newOpening;
   const purchases = usePurchaseDraft(
     draft,
     setDraft,
@@ -154,6 +173,11 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       current.filter((issue) => issue.field !== key && !(key === "month" && issue.field === "customBillingSegments")),
     );
     if (key === "animalDetailEnabled") {
+      if (value && !animalDetails && hasMovements() && hiddenMovements.current !== draft.id) {
+        setNotice("已有按笼登记的增减，不能直接改为按只登记。");
+        setNoticeKind("info");
+        return;
+      }
       hiddenMovements.current = !value && hasMovements() ? draft.id : "";
       unitChoice.current = draft.id;
     }
@@ -286,7 +310,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       setDraft(next);
       resetValidation();
       setEditorRows(makeEditorRows(next));
-      setExists(false);
+      setSavedScope(undefined);
       setPaperDraft([]);
       setSavedPaperAttachment(undefined);
       setConfirmSave(null);
@@ -315,7 +339,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     const next = createQuantitySheet(defaultQuantitySheetMonth(), user.displayName);
     setDraft(next);
     setEditorRows(makeEditorRows(next));
-    setExists(false);
+    setSavedScope(undefined);
     setConfirmSave(null);
     setPaperDraft([]);
     setSavedPaperAttachment(undefined);
@@ -332,7 +356,12 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     peopleEdits.current = { code: normalizeIacuc(next.iacuc), pi: true, owner: true };
     setDraft(next);
     setEditorRows(makeEditorRows(next));
-    setExists(true);
+    setSavedScope({
+      month: next.month,
+      roomId: next.roomId,
+      iacuc: normalizeIacuc(next.iacuc),
+      opening: sheet.openingAnimalReference ? { ...sheet.openingAnimalReference, cageCount: null } : undefined,
+    });
     setConfirmSave(null);
     setPaperDraft([]);
     setSavedPaperAttachment(sheet.paperAttachment ?? undefined);

@@ -23,6 +23,7 @@ from server_app.domains.quantity.facade import (
     get_quantity_sheet,
     list_quantity_sheets_by_month_pi,
 )
+from server_app.domains.quantity.opening_balance import retain_opening_animal_reference
 from server_app.domains.quantity.validation_context import QuantityValidationContext
 from server_app.domains.workflow.constants import FROZEN_WORKFLOW_STATUSES
 from server_app.repositories.billing import (
@@ -155,6 +156,7 @@ def save_quantity_sheet(conn, payload, actor, sheet_id=None, *, paper_attachment
     validate_quantity_sheet_free_cage_settings(conn, sheet, context=context)
     validate_quantity_sheet_tier_priority(conn, sheet, context=context)
     husbandry_links.prepare(conn, sheet, payload, room, actor, now, previous_sheet)
+    retain_opening_animal_reference(conn, sheet, previous_sheet)
     db_values = quantity_sheet_db_values(sheet)
     if exists:
         update_quantity_sheet_repository(conn, sheet, db_values)

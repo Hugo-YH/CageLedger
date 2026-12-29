@@ -145,6 +145,21 @@ export function QuantitySheetView({
       保存统计表
     </ActionButton>
   );
+  const animalControl = (
+    <Tooltip content={unit === "animal_day" ? "当前房间按只/天计费，动物数量必须填写。" : "打开后记录动物数量变化。"}>
+      <div
+        className={`quantity-animal-control ${animalDetails ? "enabled" : ""} ${unit === "animal_day" ? "required locked" : ""}`}
+      >
+        <Switch
+          aria-label="动物数量"
+          checked={animalDetails}
+          disabled={unit === "animal_day"}
+          onChange={(checked) => setField("animalDetailEnabled", checked)}
+        />
+        <span>动物数量</span>
+      </div>
+    </Tooltip>
+  );
   const entryToolbar =
     mode === "entry" ? (
       <CommandBar
@@ -152,23 +167,7 @@ export function QuantitySheetView({
         title="录入数量统计表"
         className="quantity-entry-toolbar"
         sticky
-        context={
-          <Tooltip
-            content={unit === "animal_day" ? "当前房间按只/天计费，动物数量必须填写。" : "打开后记录动物数量变化。"}
-          >
-            <div
-              className={`quantity-animal-control ${animalDetails ? "enabled" : ""} ${unit === "animal_day" ? "required locked" : ""}`}
-            >
-              <Switch
-                aria-label="动物数量"
-                checked={animalDetails}
-                disabled={unit === "animal_day"}
-                onChange={(checked) => setField("animalDetailEnabled", checked)}
-              />
-              <span>动物数量</span>
-            </div>
-          </Tooltip>
-        }
+        context={animalControl}
         actions={
           <>
             {navigationAction}
@@ -332,6 +331,7 @@ export function QuantitySheetView({
                       action={<Button onClick={retryMetadata}>重试</Button>}
                     />
                   ) : null}
+                  {animalControl}
                   <QuantitySheetEditorForm onEdited={markEdited} editor={editor} user={user} mode={mode} />
                 </div>
               )}

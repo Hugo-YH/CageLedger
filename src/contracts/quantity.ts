@@ -40,6 +40,8 @@ export interface QuantitySheetRow {
 
 export interface QuantitySheet {
   husbandry?: HusbandrySave;
+  /** Server snapshot for editing a cage-only sheet. Excluded from recorded balances. */
+  readonly openingAnimalReference?: { date: string; animalCount: number };
   id: string;
   month: string;
   roomId: string;
