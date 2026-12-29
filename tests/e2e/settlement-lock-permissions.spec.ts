@@ -189,6 +189,8 @@ test("lock operator withdraws a foreign workflow from the list with a required r
   await page.getByRole("row").filter({ hasText: pi }).getByRole("button", { name: "撤回", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "撤回结算流程", exact: true });
   await expect(dialog.getByRole("button", { name: "确认撤回", exact: true })).toBeDisabled();
+  // Wait for the zoom transition to finish so the button cannot move between pointer down and up.
+  await expect(page.locator(".workflow-revoke-modal .ant-modal")).not.toHaveClass(/-(?:enter|appear)(?:-|\s|$)/);
   await dialog.getByLabel("撤回原因").fill("锁定授权人员核对后撤回");
   await dialog.getByRole("button", { name: "确认撤回", exact: true }).click();
   await expect(dialog).toHaveCount(0);

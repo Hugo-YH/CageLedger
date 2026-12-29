@@ -18,8 +18,6 @@ from server_app.repositories.billing_candidates import (
     upsert_billing_candidate_snapshot,
 )
 
-from .candidate_calculation import CandidateCalculation
-
 SETTLEMENT_CANDIDATE_PAGE_CACHE_TTL_SECONDS = 15
 
 
@@ -53,6 +51,10 @@ def dashboard_candidate_snapshots(conn, month, calculate=None, now=None, *, prep
 
 
 def _reset_prepared(calculate, prepare_calculations):
+    # Loading billing.snapshot_codec from the storage adapter must not import
+    # the frozen-statement reader before that adapter has finished loading.
+    from .candidate_calculation import CandidateCalculation
+
     for prepared in (calculate, getattr(prepare_calculations, "__self__", None)):
         if isinstance(prepared, CandidateCalculation):
             prepared.reset_prepared()

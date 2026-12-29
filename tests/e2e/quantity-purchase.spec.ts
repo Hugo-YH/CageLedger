@@ -130,9 +130,16 @@ test("received purchase stays editable and month close, report and workbook agre
     expect(row).toMatchObject({ average: 3, closing: 3, cageDays: 90, days: Array(30).fill(3) });
     await expect(region.getByRole("row").filter({ hasText: "运行报表验收" })).toContainText("3");
     await expect(region.locator("canvas")).toHaveCount(1);
-    const downloaded = page.waitForEvent("download");
     await region.getByRole("button", { name: "导出 Excel" }).click();
-    expect((await downloaded).suggestedFilename()).toContain("2026-11.xlsx");
+    const dialog = page.getByRole("dialog", { name: "导出饲养运行数据" });
+    await dialog.getByText("负责人汇总", { exact: true }).click();
+    await expect(dialog.getByRole("radio", { name: "负责人汇总" })).toBeChecked();
+    const downloaded = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "下载 Excel" }).click();
+    const workbook = await downloaded;
+    expect(workbook.suggestedFilename()).toBe("月度在养笼数_2026-11.xlsx");
+    await workbook.saveAs(testInfo.outputPath(workbook.suggestedFilename()));
+    await expect(dialog).toBeHidden();
     await dismissNotice();
     const month = region.getByLabel("报表月份", { exact: true });
     await month.fill("2024-01");

@@ -159,6 +159,8 @@ async function chooseSettlementPageSize(page: Page, size: number) {
 }
 
 test("settlement candidates merge a principal investigator's IACUC sheets", async ({ page }) => {
+  // Other specs can leave issued workflows in the current month of the shared test database.
+  const month = "2025-07";
   // Include both real exports, the preview and the subsequent batch write in this test's budget.
   test.setTimeout(60_000);
   await openAdminWorkspaceWithRooms(page);
@@ -167,7 +169,7 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
   for (const [index, id] of sheetIds.entries()) {
     const cageCount = index === 0 ? 6 : index === 1 ? 12 : 8;
     const pi = index < 2 ? "E2E 合表负责人" : index === 2 ? "E2E 批量负责人" : `E2E 分页负责人 ${index - 2}`;
-    await page.request.post("/api/quantity-sheets", {
+    const saved = await page.request.post("/api/quantity-sheets", {
       data: {
         sheet: {
           id,
@@ -190,6 +192,7 @@ test("settlement candidates merge a principal investigator's IACUC sheets", asyn
         },
       },
     });
+    expect(saved.ok(), await saved.text()).toBe(true);
   }
 
   await page.reload();

@@ -1,6 +1,8 @@
 import hashlib
 import json
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 import zlib
@@ -22,6 +24,17 @@ from server_app.repositories.billing_statements import (
 from server_app.repositories.billing_workflows import delete_billing_workflow_tree
 
 ADMIN = {"id": "admin", "username": "admin", "displayName": "测试管理员", "role": "admin"}
+
+
+class SnapshotCommandTests(unittest.TestCase):
+    def test_offline_converter_starts_without_an_initialized_application(self):
+        script = Path(__file__).resolve().parents[1] / "scripts" / "compact_billing_snapshots.py"
+        result = subprocess.run(
+            [sys.executable, "-I", str(script), "--help"], capture_output=True, text=True, timeout=15
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--database", result.stdout)
+        self.assertIn("--output", result.stdout)
 
 
 class BillingSnapshotStorageTests(unittest.TestCase):

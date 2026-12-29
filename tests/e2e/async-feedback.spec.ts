@@ -162,6 +162,8 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel("密码", { exact: true }).fill("admin123");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
+  // The shell mounts before the dashboard. Let its initial layout finish before expanding the sidebar.
+  await expect(page.getByRole("combobox", { name: "选择统计月份", exact: true })).toBeVisible();
 });
 
 test(
