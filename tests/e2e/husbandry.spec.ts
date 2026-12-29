@@ -689,3 +689,99 @@ test("single-housed animals supplement the saved preview and searchable protocol
     await api.delete("/api/rooms/" + room.id);
   }
 });
+test("the room report downloads the selected month as named Excel files or a ZIP", async ({ page }, info) => {
+  const api = page.request;
+  await page.clock.install({ time: new Date(2026, 11, 15, 11) });
+  await expect(await api.post("/api/auth/login", { data: { username: "admin", password: "admin123" } })).toBeOK();
+  expect((await (await api.get("/api/health")).json()).database).toContain("cageledger-e2e-");
+  const saved: string[] = [];
+  const created: string[] = [];
+  try {
+    for (const [i, name] of ["8104", "8105"].entries()) {
+      const id = "export-room-" + name;
+      const item = {
+        id,
+        name,
+        roomManager: "示例",
+        facility: "zhujiang",
+        defaultSpecies: "mouse",
+        defaultBillingItem: "mouse_standard",
+      };
+      await expect(await api.post("/api/rooms", { data: { item } })).toBeOK();
+      created.push(id);
+      const sheet = {
+        month: "2026-11",
+        roomId: id,
+        roomName: name,
+        pi: "示例组",
+        owner: "示例人员",
+        iacuc: "Z20268" + (10 + i),
+        billingUnit: "cage_day",
+        animalDetailEnabled: true,
+        rows: [{ date: "2026-11-01", animalCount: 16, cageCount: 4 }],
+      };
+      const response = await api.post("/api/quantity-sheets", {
+        multipart: { payload: JSON.stringify({ sheet }), file: quantityPaperPhoto("sample.png") },
+      });
+      await expect(response).toBeOK();
+      saved.push((await response.json()).item.id);
+    }
+    await page.goto("/app");
+    await openNavigationEntry(page, "饲养管理", "饲养运行数据");
+    const region = page.getByRole("region", { name: "饲养运行数据工作区" });
+    const open = region.getByRole("button", { name: "导出 Excel" });
+    const dialog = page.getByRole("dialog", { name: "导出饲养运行数据" });
+    const option = (text: string) =>
+      page.locator(".ant-select-dropdown:visible .ant-select-item-option").getByText(text, { exact: true }).click();
+    await open.click();
+    await expect(dialog).toContainText("2026-11-30");
+    await expect(dialog).toContainText("6、13、20、27、30 日");
+    await dialog.getByText(/存档打印版/).click();
+    await page.screenshot({ path: info.outputPath("room-export.png"), animations: "disabled" });
+    const request = page.waitForRequest((r) => r.url().endsWith("/api/husbandry/export"));
+    const zip = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "下载 ZIP" }).click();
+    expect((await request).postDataJSON()).toMatchObject({
+      layout: "roomMonthly",
+      archive: true,
+      period: "2026-11",
+    });
+    const bundle = await zip;
+    await bundle.saveAs(info.outputPath(bundle.suggestedFilename()));
+    expect(bundle.suggestedFilename()).toBe("饲养月报表-珠江新城（2026年11月） 2个饲养间.zip");
+    await expect(dialog).toBeHidden();
+    const update = page.waitForResponse((r) => r.url().endsWith("/api/husbandry/report"));
+    await region.getByRole("combobox", { name: "饲养间", exact: true }).click();
+    await option("8104");
+    await page.keyboard.press("Escape");
+    expect((await update).ok()).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open.click();
+    await expect(dialog).toContainText("珠江新城 · 8104");
+    await expect
+      .poll(() =>
+        dialog.evaluate((element) => {
+          for (let node: Element | null = element; node; node = node.parentElement) {
+            if (getComputedStyle(node).opacity !== "1") return false;
+          }
+          return element.scrollWidth <= element.clientWidth;
+        }),
+      )
+      .toBe(true);
+    await page.screenshot({ path: info.outputPath("room-export-mobile.png"), animations: "disabled" });
+    const excel = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "下载 Excel" }).click();
+    const file = await excel;
+    await file.saveAs(info.outputPath(file.suggestedFilename()));
+    expect(file.suggestedFilename()).toBe("饲养月报表-珠江新城（2026年11月） 8104.xlsx");
+    await expect(dialog).toBeHidden();
+    await open.click();
+    await dialog.getByText("负责人汇总", { exact: true }).click();
+    const summary = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "下载 Excel" }).click();
+    expect((await summary).suggestedFilename()).toBe("月度在养笼数_2026-11.xlsx");
+  } finally {
+    for (const id of saved) await api.delete("/api/quantity-sheets/" + id);
+    for (const id of created) await api.delete("/api/rooms/" + id);
+  }
+});

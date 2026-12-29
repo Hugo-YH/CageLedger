@@ -10,22 +10,33 @@ from server_app.shared import new_id, now_iso
 from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.web.response import JsonResponse
 
-from . import links, monthly_cages, service, workbook
+from . import links, monthly_cages, room_workbook, service, workbook
 from .arrivals import candidates
 
 
-def _download(handler, actor, report):
+def _download(handler, actor, report, body):
     from server_app.http import send_file_download
 
     with TemporaryDirectory() as folder:
-        path = Path(folder) / "report.xlsx"
-        workbook.write_workbook(report, path)
         period = report["period"]
         monthly = report.get("view") == monthly_cages.VIEW
         title = "月度在养笼数" if monthly else "饲养运行报表"
         details = {k: report[k] for k in ("version", "period", "asOf", "filters")}
         if monthly:
             details["view"] = monthly_cages.VIEW
+        if monthly and body.get("layout") == monthly_cages.LAYOUT:
+            path, filename, mime, options = room_workbook.room_download(
+                report, body, Path(folder), workbook.write_workbook
+            )
+            title = "饲养月报表"
+            details.update(options, filename=filename)
+        else:
+            if monthly and ("layout" in body or "inventoryDays" in body or "archive" in body):
+                raise ValueError("请核对饲养运行数据的导出格式")
+            path = Path(folder) / "report.xlsx"
+            workbook.write_workbook(report, path)
+            filename = f"月度在养笼数_{period}.xlsx" if monthly else f"实验动物饲养运行报表_{period}.xlsx"
+            mime = room_workbook.XLSX
         with connect_db() as conn:
             begin_write(conn)
             write_audit_events(
@@ -46,12 +57,7 @@ def _download(handler, actor, report):
             )
             conn.commit()
         with path.open("rb") as source:
-            send_file_download(
-                handler,
-                source,
-                f"月度在养笼数_{period}.xlsx" if monthly else f"实验动物饲养运行报表_{period}.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
+            send_file_download(handler, source, filename, mime)
     return True
 
 
@@ -95,7 +101,7 @@ def handle(handler, params):
                 report = provider.snapshot(conn, body, export=action == "export")
         if action == "export":
             with log_stage("husbandry", "export", component="husbandry", slow_only=True):
-                return _download(handler, actor, report)
+                return _download(handler, actor, report, body)
         return JsonResponse(report)
     except StaleWriteError as exc:
         return JsonResponse({"error": str(exc)}, 409)

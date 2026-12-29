@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   BalanceReview,
   MonthlyCages,
+  RoomMonthlyExport,
   IsolationEvent,
   PurchaseCandidate,
   CageMonthFilters,
@@ -49,8 +50,8 @@ export function useMonthlyCages(filters: CageMonthFilters) {
     retry: false,
   });
 }
-export function exportMonthlyCages(filters: CageMonthFilters, version: string) {
-  return requestDownload("/api/husbandry/export", post({ ...reportBody(filters), version }));
+export function exportMonthlyCages(filters: CageMonthFilters, version: string, options?: RoomMonthlyExport) {
+  return requestDownload("/api/husbandry/export", post({ ...reportBody(filters), version, ...options }));
 }
 export function useReviewIsolation() {
   const client = useQueryClient();

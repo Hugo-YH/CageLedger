@@ -49,7 +49,7 @@ def legacy_counts(opening, recorded=4, sheets=1):
     }
 
 
-class MonthlyCagesTests(unittest.TestCase):
+class MonthlyCagesFixture(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
         self.addCleanup(self.conn.close)
@@ -103,6 +103,8 @@ class MonthlyCagesTests(unittest.TestCase):
         self.assertEqual(response.status, 200, response.payload)
         return response.payload
 
+
+class MonthlyCagesTests(MonthlyCagesFixture):
     def test_locked_rabbit_sheet_supplements_daily_trends_and_preview_without_rewriting_evidence(self):
         self.today = "2026-12-15"
         period = "2026-11"

@@ -271,7 +271,7 @@
       "version": "预览版本必填，来源变化返回409",
       "idempotency": "每次成功导出记录审计",
       "transaction": "只读快照生成Excel后独立短事务记录审计",
-      "audit": "husbandry.exported 记录筛选条件、统计期、截止日及版本，月度笼数另记 view",
+      "audit": "husbandry.exported 记录筛选条件、统计期、截止日及版本，月度笼数另记 view，分房月报另记 layout、盘点日、打印选项和文件名",
       "effects": "export_audit"
     },
     "husbandry_isolation": {
@@ -584,9 +584,9 @@
         {
           "method": "POST",
           "path": "/api/husbandry/export",
-          "purpose": "按预览版本导出全部匹配负责人的汇总与逐日笼数",
-          "request": "view=monthlyCages,period,version,facilities?,roomIds?。省略 view 兼容原 period,version,facility,roomId,species,pi,iacuc",
-          "response": "Excel 工作簿，月度笼数含负责人汇总和逐日趋势。缺少版本或版本冲突返回 409",
+          "purpose": "按预览版本导出饲养间月报表或负责人汇总与逐日笼数",
+          "request": "view=monthlyCages,period,version,facilities?,roomIds?,layout=roomMonthly?,archive?。省略 view 兼容原 period,version,facility,roomId,species,pi,iacuc",
+          "response": "分房月报单间 Excel、多间 ZIP。省略 layout 时为汇总和逐日趋势 Excel。缺少版本或版本冲突返回 409",
           "protection": "husbandry_export"
         },
         {

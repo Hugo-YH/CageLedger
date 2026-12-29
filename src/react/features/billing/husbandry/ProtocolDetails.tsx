@@ -16,7 +16,7 @@ function RoomName({ room }: { room: RoomCages }) {
   return (
     <span className="husbandry-location">
       <AreaTag area={roomArea(room)} />
-      <span>{room.name}</span>
+      <span>{room.displayName ?? room.name}</span>
     </span>
   );
 }

@@ -108,7 +108,7 @@
 
 `principals[].protocols[].rooms[]` 按房间标识合并当前筛选范围的数量表。每项包含房间 `id`、`name`、设施 `facility`、`facilityName`、档案区域 `area`、月初笼数 `opening`、日均笼数 `average`、截止日结余笼数 `closing`、已知笼日 `cageDays` 和该房间占伦理已知笼日的比例 `share`。页面用 `closing` 展示房间笼数，未知时返回 `null`。`options.rooms[]` 也返回 `area`，未填时为空字符串。
 
-`POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源、补算适用范围或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。省略 `view` 时，查询和导出兼容原月报、年报及分表。
+`POST /api/husbandry/export` 携带相同参数与预览的 `version`，来源、补算适用范围或筛选发生变化时返回 409。导出包含全部匹配的负责人，并记录 `husbandry.exported` 审计。传 `layout: "roomMonthly"` 按饲养间生成月报表，单间返回 Excel，多间返回 ZIP。查询返回的 `inventoryDays` 包含当月每个周五和月末，日期重合只列一次。总只数取月末。`archive: true` 生成存档打印版。省略 `layout` 保留汇总和逐日趋势。省略 `view` 时，查询和导出兼容原月报、年报及分表。
 
 账单快照支持旧JSON和按版本无损压缩的明细块，接口继续返回完整项目、日期、单位、数量、单价和金额。`billing_statement_line_blocks`保存codec、原始长度、SHA-256、行数和压缩数据，逐日表保留列表摘要；小快照沿用JSON，历史数据不在启动时自动重写。压缩块校验失败或缺失时明确报错，不用实时项目数据替代历史账单。
 

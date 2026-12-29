@@ -49,7 +49,7 @@ function RoomCounts({ row }: { row: UsageRow }) {
           <div className="husbandry-room-list">
             {members.map((room) => (
               <span className="husbandry-room" key={room.id}>
-                {room.name}
+                {room.displayName ?? room.name}
                 <span>（{room.closing == null ? "—" : count(room.closing) + "笼"}）</span>
               </span>
             ))}

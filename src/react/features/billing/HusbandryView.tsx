@@ -1,14 +1,15 @@
 import { FileExcelOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Empty, Segmented } from "antd";
 import { useState, type ReactNode } from "react";
-import type { CageMonthFilters, MonthlyCages } from "../../../contracts/husbandry";
+import type { CageMonthFilters, MonthlyCages, RoomMonthlyExport } from "../../../contracts/husbandry";
 import { exportMonthlyCages, useMonthlyCages } from "../../api/husbandry";
-import { CommandBar, DateInput, HelpPopover } from "../../components/ui";
+import { CommandBar, DateInput, HelpPopover, ModalPresence } from "../../components/ui";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { ResponsiveSelect as Select } from "../../components/ui/ResponsiveSelect";
 import { PageSkeleton } from "../../components/WorkspaceUi";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
 import { useOperationFeedback } from "../../hooks/useOperationFeedback";
+import { ExportDialog } from "./husbandry/ExportDialog";
 import { TrendCard } from "./husbandry/HusbandryPlots";
 import { ProtocolDetails } from "./husbandry/ProtocolDetails";
 import { ReportTable } from "./husbandry/ReportTable";
@@ -22,6 +23,7 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
   const [filters, setFilters] = useState(() => allRooms(previousMonth()));
   const [unit, setUnit] = useState<BalanceUnit>("笼");
   const [failure, setFailure] = useState("");
+  const [showExport, setShowExport] = useState(false);
   const [exporting, setExporting] = useState(false);
   const query = useMonthlyCages(filters);
   const report = query.isPlaceholderData ? undefined : query.data;
@@ -38,16 +40,17 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
     setFailure("");
     void query.refetch();
   }
-  async function download() {
+  async function download(options?: RoomMonthlyExport) {
     if (!report || exporting || !canExport) return;
     setFailure("");
     setExporting(true);
     try {
-      const file = await exportMonthlyCages(filters, report.version);
+      const file = await exportMonthlyCages(filters, report.version, options);
       feedback.success("饲养运行数据已生成", file + " 已开始下载。");
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "导出失败");
     } finally {
+      setShowExport(false);
       setExporting(false);
     }
   }
@@ -75,14 +78,14 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
             </p>
             <p>
               月初取表内期初或 1 日首次变动前的结余。月初或月末数据不全时不计算净变化，月初为 0
-              时不计算变化率。下方用笼表和 Excel 始终按笼统计。
+              时不计算变化率。下方用笼表和负责人汇总始终按笼统计。
             </p>
             <p>兔、犬、猴按只登记时，缺少的笼数按一只一笼补算。手填笼数优先，补算不改原表和结算。</p>
             <p>
               日均用每天的已知结余合计除以筛选范围内该单位有记录的天数，四舍五入显示。月末笼数取最后一天。占比按各负责人笼日占所选范围总笼日计算，联合负责人按一组统计。
             </p>
             <p>
-              房号后显示月末结余笼数，同一项目负责人在同一饲养间的多个伦理合并统计，缺少记录时显示“—”。点姓名查看个人趋势、各伦理的实验负责人和分房间笼数。点伦理编号查看该伦理的饲养间分布及每日明细。用顶部下拉框切换同一项目负责人名下的伦理。房间占比按当前伦理的总笼日计算。伦理占比按该项目负责人的总笼日计算。导出包含所选范围全部项目负责人的汇总和逐日笼数。
+              房号后显示月末结余笼数，同一项目负责人在同一饲养间的多个伦理合并统计，缺少记录时显示“—”。点姓名查看个人趋势、各伦理的实验负责人和分房间笼数。点伦理编号查看该伦理的饲养间分布及每日明细。用顶部下拉框切换同一项目负责人名下的伦理。房间占比按当前伦理的总笼日计算。伦理占比按该项目负责人的总笼日计算。导出按月份、设施和饲养间筛选。饲养月报表按房间分文件，列出每个周五和月末的笼数、六类动物增减和月末总只数。也可导出全部项目负责人的汇总和逐日笼数。
             </p>
           </HelpPopover>
         }
@@ -92,12 +95,26 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
             icon={<FileExcelOutlined />}
             loading={exporting}
             disabled={!canExport}
-            onClick={download}
+            onClick={() => setShowExport(true)}
           >
             导出 Excel
           </Button>
         }
       />
+      <ModalPresence>
+        {showExport && !query.isError && report && report.sheetCount > 0 ? (
+          <ExportDialog
+            key={report.version}
+            filters={filters}
+            report={report}
+            busy={exporting || query.isFetching}
+            onClose={() => {
+              if (!exporting) setShowExport(false);
+            }}
+            onDownload={download}
+          />
+        ) : null}
+      </ModalPresence>
       <div className="husbandry-filters">
         <DateInput
           label="报表月份"
@@ -127,8 +144,8 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
             value: room.id,
             label:
               facilities.size > 1 && filters.facilities.length !== 1
-                ? room.facilityName + " · " + room.name
-                : room.name,
+                ? room.facilityName + " · " + (room.displayName ?? room.name)
+                : (room.displayName ?? room.name),
           }))}
           value={filters.roomIds}
           onChange={(roomIds) => change({ ...filters, roomIds })}

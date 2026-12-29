@@ -9,14 +9,14 @@ export function roomChoices(rooms: ReportRoom[], facilities: string[]) {
   return rooms.filter((room) => !facilities.length || facilities.includes(room.facility));
 }
 
-type RoomCount = Pick<RoomCages, "id" | "name" | "area" | "facility" | "closing">;
+type RoomCount = Pick<RoomCages, "id" | "name" | "displayName" | "area" | "facility" | "closing">;
 
 export function principalRooms(protocols: Pick<ProtocolCages, "rooms">[]) {
   const totals = new Map<string, RoomCount>();
   for (const protocol of protocols) {
-    for (const { id, name, area, facility, closing } of protocol.rooms ?? []) {
+    for (const { id, name, displayName, area, facility, closing } of protocol.rooms ?? []) {
       const room = totals.get(id);
-      if (!room) totals.set(id, { id, name, area, facility, closing });
+      if (!room) totals.set(id, { id, name, displayName, area, facility, closing });
       else if (closing != null) room.closing = (room.closing ?? 0) + closing;
     }
   }

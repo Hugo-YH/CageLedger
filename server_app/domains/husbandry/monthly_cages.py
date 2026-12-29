@@ -12,6 +12,7 @@ from .arrivals import today
 from .ledger import last_date, operating_cage_days, single_housing_sheet
 from .projection import digest
 from .report_daily import FACILITIES, known_sum, location
+from .room_monthly import LAYOUT, RoomReports, inventory_days
 
 VIEW = "monthlyCages"
 
@@ -93,12 +94,14 @@ def _opening(sheet, first_rows, detailed, single_housing):
     return cages, animals
 
 
-def _animal_day(rows, animals, animal_source):
+def _animal_day(rows, animals, animal_source, room_row):
     added = removed = 0
     missing = False
     for row in rows:
         incoming, invalid_in = _movement(row, "addedCount", animal_source)
         outgoing, invalid_out = _movement(row, "removedCount", animal_source)
+        if room_row is not None:
+            room_row.add_movement(row, incoming, outgoing, invalid_in, invalid_out)
         added = _add_movement(added, incoming)
         removed = _add_movement(removed, outgoing)
         missing |= invalid_in or invalid_out
@@ -112,7 +115,7 @@ def _animal_day(rows, animals, animal_source):
     return animals, added, removed, missing
 
 
-def _include_sheet(sheet, length, single_housing, animal_source, groups):
+def _include_sheet(sheet, length, single_housing, animal_source, groups, room_row):
     """Fold each sheet into its scope, principal and protocol in one calendar traversal."""
     detailed = movement_field(sheet) == "animalCount"
     missing = not detailed
@@ -125,8 +128,13 @@ def _include_sheet(sheet, length, single_housing, animal_source, groups):
                 group.cages.add_opening(opening)
                 group.animals.add_opening(animals)
         if detailed:
-            animals, added, removed, incomplete = _animal_day(rows, animals, animal_source)
+            animals, added, removed, incomplete = _animal_day(rows, animals, animal_source, room_row)
             missing |= incomplete
+        elif room_row is not None:
+            for row in rows:
+                room_row.add_note(row)
+        if room_row is not None:
+            room_row.add_day(index, cages)
         if cages is not None:
             cage_days = (cage_days or 0) + cages
         for group in groups:
@@ -134,6 +142,8 @@ def _include_sheet(sheet, length, single_housing, animal_source, groups):
     for group in groups:
         group.count += 1
         group.missing += missing
+    if room_row is not None:
+        room_row.finish_sheet(sheet, detailed, animals)
     return opening, cage_days, cages
 
 
@@ -273,16 +283,21 @@ def snapshot(conn, body, *, export=False):
     # Retain encoded rows, not the full month's expanded JSON. Only load out-of-filter
     # sheets if their unit is needed for a transfer mirror within the selected rooms.
     rows = {row["id"]: row for row in repository.monthly_quantity_sheets(conn, period)}
-    mirror_units = {}
+    mirror_sources = {}
 
     def animal_source(key):
         if not isinstance(key, str):
             return False
-        if key not in mirror_units:
+        if key not in mirror_sources:
             source = rows.get(key)
-            mirror_units[key] = source is not None and movement_field(json.loads(source["payload"])) == "animalCount"
-        return mirror_units[key]
+            payload = json.loads(source["payload"]) if source is not None else None
+            mirror_sources[key] = (
+                payload is not None and movement_field(payload) == "animalCount",
+                location(payload)["iacuc"] if payload is not None else "",
+            )
+        return mirror_sources[key][0]
 
+    room_reports = RoomReports(length, mirror_sources) if export and body.get("layout") == LAYOUT else None
     scope = _Trend(length)
     by_pi = defaultdict(lambda: (_Trend(length), defaultdict(lambda: (_Trend(length), [], {}))))
     for row in rows.values():
@@ -304,8 +319,9 @@ def snapshot(conn, body, *, export=False):
         principal, by_iacuc = by_pi[place["pi"]]
         protocol, owners, room_totals = by_iacuc[place["iacuc"]]
         owners.extend(split_person_names(sheet.get("owner")))
+        room_row = room_reports.entry(room_id, place) if room_reports is not None else None
         opening, cage_days, closing = _include_sheet(
-            sheet, length, single_housing, animal_source, (scope, principal, protocol)
+            sheet, length, single_housing, animal_source, (scope, principal, protocol), room_row
         )
         room_opening, room_days, room_closing = room_totals.get(room_id, (0, None, None))
         room_totals[room_id] = (
@@ -315,7 +331,18 @@ def snapshot(conn, body, *, export=False):
         )
 
     options = sorted(rooms.values(), key=lambda r: (r["facility"], r["name"], r["id"]))
-    version = digest([VIEW, period, cutoff, filters, options, sources, mirror_units])
+    # Disambiguate against the complete month's list, so filtering cannot renumber a room.
+    counts = defaultdict(int)
+    reserved = {(r["facility"], r["name"]) for r in options}
+    for room in options:
+        key = (room["facility"], room["name"])
+        counts[key] += 1
+        if counts[key] > 1:
+            while (room["facility"], f"{room['name']}（{counts[key]}）") in reserved:
+                counts[key] += 1
+            room["displayName"] = f"{room['name']}（{counts[key]}）"
+    days = inventory_days(cutoff) if period < current[:7] else []
+    version = digest([VIEW, period, cutoff, filters, options, sources, mirror_sources, days])
     if export:
         require_exact_version(version, body.get("version"), "数量表或筛选范围已变化，请刷新后重新导出")
     totals = scope.summary(scope)
@@ -329,6 +356,7 @@ def snapshot(conn, body, *, export=False):
     result = {
         "period": period,
         "asOf": cutoff,
+        "inventoryDays": days,
         "version": version,
         "options": {"rooms": options},
         **totals,
@@ -336,4 +364,6 @@ def snapshot(conn, body, *, export=False):
     }
     if export:
         result.update(view=VIEW, filters=filters, coverage=scope.cages.coverage)
+        if room_reports is not None:
+            result["roomReports"] = room_reports.render(options)
     return result

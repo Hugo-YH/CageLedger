@@ -16,6 +16,7 @@ from .briefing import write_briefing
 from .ledger import last_date
 from .monthly_cages import VIEW as MONTHLY_CAGES
 from .report_daily import FACILITIES
+from .room_workbook import write_room
 
 _DATA_ROWS = 1_048_576 - 1  # Reserve a header on every sheet, including continuations.
 _TITLE = Font(name="Microsoft YaHei", size=10, bold=True, color="FFFFFF")
@@ -89,7 +90,7 @@ def _write_section(book, section):
 
 
 def _monthly_scope(report):
-    options = {r["id"]: f"{r['facilityName']} · {r['name']}" for r in report["options"]["rooms"]}
+    options = {r["id"]: f"{r['facilityName']} · {r.get('displayName', r['name'])}" for r in report["options"]["rooms"]}
     filters = report["filters"]
     facilities = "、".join(FACILITIES.get(code, FACILITIES[""]) for code in filters["facilities"])
     rooms = "、".join(options.get(key, "房间待核对") for key in filters["roomIds"])
@@ -165,12 +166,14 @@ def _write_monthly(book, report):
 
 
 @measure_stage("document.xlsx")
-def write_workbook(report, path):
+def write_workbook(report, path, *, room=None, options=None):
     book = Workbook(write_only=True)
     book.properties.title = f"{report.get('period', '')} 饲养统计"
     book.properties.creator = "CageLedger"
     try:
-        if report.get("view") == MONTHLY_CAGES:
+        if room is not None:
+            write_room(book, report, room, options, _cell)
+        elif report.get("view") == MONTHLY_CAGES:
             _write_monthly(book, report)
         else:
             write_briefing(book, report, _cell)
