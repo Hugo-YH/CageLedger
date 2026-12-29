@@ -23,7 +23,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     { name: "8105", id: tag + "-2", pi: "运行示例乙组", iacuc: "Z2026732", base: 24 },
     { name: "8104", id: tag + "-3", pi: "运行示例丙组", iacuc: "Z2026733", base: 18 },
     { name: "8103", id: tag + "-4", pi: "运行示例丁组、运行示例戊组、联合平台测试负责人", iacuc: "Z2026734", base: 13 },
-    { name: "岛区 201", id: tag + "-5", pi: "运行示例己组", iacuc: "Z2026735", base: 8 },
+    { name: "饲养间1", id: tag + "-5", pi: "运行示例己组", iacuc: "Z2026735", base: 8 },
   ];
   try {
     for (const [i, room] of rooms.entries()) {
@@ -306,7 +306,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     expect((await choose("设施", "生物岛")).closing).toBe(9);
     await expect(region.getByRole("row").filter({ hasText: rooms[4].pi })).toContainText("100.0%");
     expect((await choose("设施", "珠江新城")).closing).toBe(104);
-    expect((await choose("饲养间", "生物岛 · 岛区 201")).closing).toBe(9);
+    expect((await choose("饲养间", "生物岛 · 饲养间1")).closing).toBe(9);
     const combined = await choose("饲养间", "珠江新城 · 8014");
     expect(combined.principals.map((row) => row.pi)).toEqual([pi, rooms[4].pi]);
     await expect(region.locator(".husbandry-metrics strong").last()).toHaveText("46");
@@ -333,7 +333,12 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
     await search.fill("");
     await expect(primary).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await search.fill("检索示例2");
+    // The desktop input is replaced when the mobile layout mounts.
+    const mobileSearch = region
+      .locator('[data-ui="mobile-input-action"]')
+      .getByLabel("搜索项目负责人", { exact: true });
+    await mobileSearch.fill("检索示例2");
+    await expect(mobileSearch).toHaveValue("检索示例2");
     await expect(region.getByRole("row").filter({ hasText: "检索示例2" })).toContainText("0.6%");
     await expect(primary).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("husbandry-search-mobile.png") });
@@ -377,7 +382,7 @@ test(monthlyTrend, compatibilityCase("monthly-cages"), async ({ page }, info) =>
       "8105（11笼）",
       "8104（5笼）",
       "8103（3笼）",
-      "岛区 201（2笼）",
+      "饲养间1（2笼）",
     ]);
     for (const [i, color] of ["blue", "orange", "green"].entries()) {
       await expect(row.locator(".husbandry-area-tag").nth(i)).toHaveClass(new RegExp("ant-tag-" + color + "\\b"));
