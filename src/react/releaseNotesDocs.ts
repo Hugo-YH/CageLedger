@@ -4,6 +4,16 @@ import { ARCHIVED_RELEASE_NOTES } from "./releaseNotesArchive";
 
 const current: ReleaseNote[] = [
   {
+    version: "1.50.2",
+    build: "335",
+    releasedAt: "2026-12-30",
+    title: "减少发布验收时的重复测试",
+    items: [
+      "浏览器测试中断或部分失败后，续跑时优先重试失败用例。已通过的独立用例在源码、浏览器环境和原始报告核对一致后可单独复用。共享状态或需要按顺序执行的用例仍整组验证。",
+      "发布前逐个核对各浏览器的实跑和复用结果，发现用例遗漏、重复或失败时阻止发布。",
+    ],
+  },
+  {
     version: "1.50.1",
     build: "334",
     releasedAt: "2026-12-29",
