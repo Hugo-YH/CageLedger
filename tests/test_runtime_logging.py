@@ -12,6 +12,7 @@ import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from server_app import config, runtime_logging
@@ -169,12 +170,26 @@ class RuntimeLoggingTests(unittest.TestCase):
         self.assertEqual(record["requestId"], "lock-request")
         self.assertEqual(record["sqliteCode"], sqlite3.SQLITE_BUSY)
         self.assertEqual(record["sqlOperation"], "INSERT")
+        self.assertEqual(record["source"], "test_runtime_logging.py")
+        self.assertEqual(record["function"], self._testMethodName)
+        self.assertGreater(record["line"], 0)
         self.assertTrue(record["frames"])
         self.assertEqual(performance_snapshot()["database"]["lockErrors"], 1)
         self.assertNotIn("private-bind-value", (config.LOG_DIR / "runtime.jsonl").read_text())
         writer.rollback()
         contender.execute("INSERT INTO probe VALUES(?)", ("successful-retry",))
         contender.commit()
+
+    def test_database_failure_keeps_the_sqlite_error_when_frame_access_is_unavailable(self):
+        with sqlite3.connect(":memory:", factory=ObservedConnection) as conn:
+            with patch("server_app.db.sys") as runtime:
+                runtime._getframe.side_effect = PermissionError()
+                with self.assertRaises(sqlite3.OperationalError):
+                    conn.execute("SELECT * FROM missing_private_table")
+        record = self.records()[-1]
+        self.assertEqual(record["event"], "database_operation_failed")
+        self.assertNotIn("source", record)
+        self.assertNotIn("missing_private_table", json.dumps(record))
 
     def test_repeated_background_errors_are_limited_and_summarized(self):
         with patch.object(runtime_logging.time, "monotonic", side_effect=[0, 1, 2, 61]):
@@ -354,6 +369,60 @@ class RuntimeLoggingTests(unittest.TestCase):
         for raw in (secret, token, "b" * 32):
             self.assertNotIn(raw, json.dumps(self.records()))
             self.assertNotIn(raw, json.dumps(performance_snapshot()))
+
+    def test_only_slow_and_5xx_requests_report_thread_deltas_and_missing_counters_are_safe(
+        self,
+    ):
+        class Probe(CageLedgerHttpHandler):
+            def do_GET(self):
+                self.send_json({}, 500 if self.path.endswith("failure") else 200)
+
+        initial = SimpleNamespace(ru_utime=1.0, ru_stime=2.0, ru_inblock=31, ru_oublock=6, ru_majflt=1)
+        final = SimpleNamespace(ru_utime=1.04, ru_stime=2.02, ru_inblock=47, ru_oublock=8, ru_majflt=2)
+        for threshold, path, expected, samples in (
+            (100000, "/api/audit-events", 200, [initial]),
+            (0, "/api/audit-events", 200, [initial, final]),
+            (100000, "/api/failure", 500, [initial, final]),
+            (0, "/api/audit-events", 200, [OSError()]),
+            (0, "/api/audit-events", 200, [initial, OSError()]),
+        ):
+            with (
+                self.subTest(path=path, threshold=threshold),
+                patch("server_app.web.handler.SLOW_REQUEST_THRESHOLD_MS", threshold),
+                patch.object(performance_context, "RUSAGE_THREAD", 1),
+                patch.object(performance_context, "getrusage", side_effect=samples, create=True) as sample,
+                ThreadingHTTPServer(("127.0.0.1", 0), Probe) as server,
+            ):
+                server.daemon_threads = False
+                conn = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    conn.request("GET", path)
+                    server.handle_request()
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, expected)
+                    self.assertEqual(json.loads(response.read()), {})
+                finally:
+                    conn.close()
+            self.assertEqual(sample.call_count, len(samples))
+            request = self.records()[-1]
+            self.assertEqual(request["event"], "http_request")
+            metrics = {k: v for k, v in request.items() if k.startswith("thread") and k != "thread"}
+            if expected == 200:
+                self.assertEqual(request["action"], "audit.list")
+            self.assertEqual(
+                metrics,
+                dict(
+                    threadCpuMs=60.0,
+                    threadInBlocks=16,
+                    threadOutBlocks=2,
+                    threadMajorFaults=1,
+                )
+                if samples[-1] is final
+                else {},
+            )
+        with patch.object(performance_context, "RUSAGE_THREAD", None):
+            self.assertIsNone(performance_context.thread_usage())
+            self.assertEqual(performance_context.slow_request_usage(initial), {})
 
     def test_api_bursts_ignore_probes_and_are_distinct_from_action_idle(self):
         activity = performance_context.api_activity

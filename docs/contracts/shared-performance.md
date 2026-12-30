@@ -63,6 +63,8 @@ PDF文件目录枚举、排序和批量清理不占用任务元数据锁；源�
 - `action` 标注重点业务动作，`activity` 区分该动作在当前进程的首次、静置至少 5 分钟后的首次和连续请求。`apiActivity` 独立描述全站 API，取值为 `first`、`after_idle`、`resuming`（启动或恢复后 15 秒内的后续请求）、`active`，忽略健康检查与预检。这些标记不能证明主机休眠或缓存命中。
 - `intake.list`、`intake.statistics` 和 `intake.summary` 分别标记列表、统计和 Word 汇总。新增、修改、取打印数据、标记打印、单批和多批接收独立标记。接收管理使用 `reception.registration`、`reception.confirm`、`reception.preview` 和 `reception.export` 区分详情、登记保存、预览和导出。只记录固定名称，不拼接路径中的业务编号。
 - `stageMs` 累计本次请求同名阶段的毫秒数，成功和异常均计时。阶段可能嵌套或并行，各阶段时间和 P95 均不能直接相加。独立慢阶段事件沿用原阈值策略。用 `applicationMs` 与 `durationMs` 区分开始响应之前和整个请求，`requestBytes` 取有效的 Content-Length，`downloadFormat` 仅记录格式类别。静态文件的 `assetSource` 区分 304、内存、预压缩文件、原文件与即时压缩。
+- 慢请求或服务端 5xx 在平台支持时附带当前处理线程的 CPU 毫秒数 `threadCpuMs`、块输入输出计数增量 `threadInBlocks` / `threadOutBlocks` 和主缺页增量 `threadMajorFaults`。数值取请求开始和结束的差，缺少计数器时省略。不代表设备延迟、后台任务、连接排队或完整磁盘吞吐。禁止把墙钟时间减去线程 CPU 直接解释为磁盘等待。
+- 慢 SQL、锁错误及数据库操作异常共享查询标识、源码文件名、函数和行号。锁错误标明等待者调用点，不能据此认定持锁者。按固定动作区分审计列表、结算候选和按负责人试算。月度在养预览的 `husbandry.sheets` 记录读取及排序，`husbandry.aggregate` 仅在实际聚合时出现，两者都包含在报表总耗时内。
 - `sqliteOperations`、`sqliteMs` 和 `lockErrors` 沿用 SQLite 操作口径，`fetchedRows` 为已观测取数行数。新建连接（含连接设置）、结果取数和 JSON 解码另有计时。`cacheHits` 和 `cacheMisses` 按共享缓存访问统计，过期计为未命中。同一请求可能多次检查缓存。
 - 下载以 `document.xlsx`、`document.docx`、`document.pdf`、`document.conversion` 和 `document.zip` 区分工作簿、Word、PDF 渲染、Word 转 PDF 及打包。通用附件的 `document.send` 只统计服务端读取与发送正文，无法判断客户端保存完成时间。命中已有文件时可只有发送阶段，后台生成与后续下载分别计时。
 - 伦理查询拆分加载和匹配，数量表拆分分页、锁定检查和附件，设施与笼位拆分写锁等待、关联读取、校验、审计、提交和各自的回填或快照。预约筛选按列类别计时，接收管理区分项目、计数、分页和筛选。饲养区分报表、核对、购入建议和导出。兼容报表另记录来源读取、版本和汇总。

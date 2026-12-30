@@ -4,11 +4,20 @@ import re
 import threading
 import time
 
+try:
+    from resource import RUSAGE_THREAD, getrusage
+except ImportError:  # Platform without per-thread resource accounting.
+    RUSAGE_THREAD = None
+
+
 _ACTIONS = {
     ("GET", "/api/iacuc-index"): "iacuc.search",
     ("GET", "/api/iacuc-index/expiry"): "iacuc.expiry",
     ("POST", "/api/iacuc-index/lookup"): "iacuc.principals",
     ("GET", "/api/quantity-sheets"): "quantity.list",
+    ("GET", "/api/audit-events"): "audit.list",
+    ("GET", "/api/settlement-candidates"): "settlement.candidates",
+    ("POST", "/api/billing-statements/generate-by-pi"): "billing.generate",
     ("POST", "/api/infrastructure"): "infrastructure.save",
     ("PUT", "/api/infrastructure"): "infrastructure.save",
     ("POST", "/api/occupancies"): "occupancy.create",
@@ -98,3 +107,26 @@ def download_format(mime):
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
     }.get(mime, "other")
+
+
+def thread_usage():
+    """One OS counter read, no file access. Never substitute process-wide counters."""
+    if RUSAGE_THREAD is None:
+        return None
+    try:
+        return getrusage(RUSAGE_THREAD)
+    except (OSError, ValueError):
+        return None
+
+
+def slow_request_usage(start):
+    """Only attach deltas to an existing slow or server-error HTTP event."""
+    if start is None or (end := thread_usage()) is None:
+        return {}
+    cpu = (end.ru_utime - start.ru_utime) + (end.ru_stime - start.ru_stime)
+    return {
+        "threadCpuMs": round(max(0.0, cpu) * 1000, 1),
+        "threadInBlocks": max(0, end.ru_inblock - start.ru_inblock),
+        "threadOutBlocks": max(0, end.ru_oublock - start.ru_oublock),
+        "threadMajorFaults": max(0, end.ru_majflt - start.ru_majflt),
+    }

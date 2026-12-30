@@ -8,6 +8,7 @@ from unittest.mock import patch
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.domains.husbandry import monthly_cages as monthly
 from server_app.domains.quantity.application import quantity_sheet_db_values
+from server_app.performance import request_stages, request_timings
 from server_app.repositories.quantity_sheets import update_quantity_sheet
 from server_app.shared.concurrency import StaleWriteError
 from tests.test_husbandry_monthly_cages import MONTH, MonthlyCagesFixture
@@ -38,6 +39,14 @@ class MonthlyPreviewTests(MonthlyCagesFixture):
             return monthly.prepare_snapshot(reader, {**self.body, **overrides}, export=export, room_only=room_only)
         finally:
             reader.close()
+
+    def test_preview_times_reads_even_when_the_aggregation_is_reused(self):
+        for aggregate in (True, False):
+            with self.subTest(aggregate=aggregate), request_stages():
+                self.prepare()()
+                stages = request_timings()["stageMs"]
+                self.assertIn("husbandry.sheets", stages)
+                self.assertEqual("husbandry.aggregate" in stages, aggregate)
 
     def test_simultaneous_readers_coalesce_and_never_share_mutable_responses(self):
         expected = self.query(roomIds=["a"])

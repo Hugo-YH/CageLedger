@@ -10,7 +10,13 @@ from server_app.http import send_json as send_json_response
 from server_app.performance import record_request, request_observability, request_stages
 from server_app.runtime_logging import emit_event, log_context, update_log_context
 from server_app.web.origin import is_origin_allowed
-from server_app.web.performance_context import api_activity, download_format, request_fields
+from server_app.web.performance_context import (
+    api_activity,
+    download_format,
+    request_fields,
+    slow_request_usage,
+    thread_usage,
+)
 from server_app.web.request_body import RequestBodyError, parse_json_object, read_body
 
 
@@ -33,6 +39,7 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
             self._handle_observed_request()
 
     def _handle_observed_request(self):
+        usage = thread_usage()
         try:
             super().handle_one_request()
         except RequestBodyError as exc:
@@ -95,6 +102,7 @@ class CageLedgerHttpHandler(SimpleHTTPRequestHandler):
                         actorId=self._actor_id,
                         category=category,
                         slow=slow,
+                        **(slow_request_usage(usage) if slow or self._response_status >= 500 else {}),
                     )
 
     def parse_request(self):

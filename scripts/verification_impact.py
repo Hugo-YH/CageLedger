@@ -59,6 +59,7 @@ AREAS = {
     "build-cache": Area("", "frontend_build", ""),
     "official-gate": Area("", "cloud_release release_smoke verification_artifact", ""),
     "quality-tools": Area("", "verification_workflow", ""),
+    "restore-api": Area("", "restore_drill_api", ""),
     "storage": Area(
         "", "database_ restore_ storage_ audit_ legacy_ catalog_schema data_quality_upgrade cage_transactions", ""
     ),
@@ -285,6 +286,9 @@ def areas_for(path):
         return {"intake", "receipts"}
     if path in {"server_app/repositories/intake_codes.py", "server_app/repositories/intake_transactions.py"}:
         return {"receipts"}
+    # The API drill starts this fixture with python -m, outside the import graph.
+    if path == "tests/restore_drill_fixture.py":
+        return {"restore-api"}
     if path == "tests/e2e/compatibility-catalog.json":
         return {"catalog"}
     if path in VERSION_FILES:

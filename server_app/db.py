@@ -77,6 +77,21 @@ class ObservedCursor(sqlite3.Cursor):
         return super().close()
 
 
+def _sql_caller():
+    try:
+        caller = sys._getframe(2)
+        while caller.f_code.co_filename == __file__ and caller.f_back is not None:
+            caller = caller.f_back
+        return {
+            "source": Path(caller.f_code.co_filename).name,
+            "function": caller.f_code.co_name,
+            "line": caller.f_lineno,
+        }
+    except (AttributeError, ValueError, RuntimeError, OSError):
+        # Frame access is optional. Preserve the original SQLite error.
+        return {}
+
+
 class ObservedConnection(ClosingConnection):
     def cursor(self, factory=ObservedCursor):
         return super().cursor(factory)
@@ -113,41 +128,38 @@ class ObservedConnection(ClosingConnection):
                 slow=elapsed_ms >= SLOW_DATABASE_THRESHOLD_MS,
                 locked=locked,
             )
-            if elapsed_ms >= SLOW_DATABASE_THRESHOLD_MS and failure is None:
+            if elapsed_ms >= SLOW_DATABASE_THRESHOLD_MS or failure is not None:
                 statement = args[0] if args and isinstance(args[0], str) else ""
-                caller = sys._getframe(2)
-                while caller.f_code.co_filename == __file__ and caller.f_back is not None:
-                    caller = caller.f_back
-                emit_event(
-                    "database_slow_operation",
-                    level=logging.WARNING,
-                    rate_limit=True,
+                details = dict(
                     operation=operation.__name__,
                     queryId=hashlib.sha256(" ".join(statement.split()).encode("utf-8", "surrogatepass")).hexdigest()[
                         :16
                     ],
-                    source=Path(caller.f_code.co_filename).name,
-                    function=caller.f_code.co_name,
-                    line=caller.f_lineno,
                     durationMs=round(elapsed_ms, 1),
+                    **_sql_caller(),
                 )
-            if failure is not None:
-                tokens = args[0].split(None, 1) if args and isinstance(args[0], str) else []
-                sql = tokens[0].upper() if tokens else ""
-                emit_event(
-                    "database_lock_error" if locked else "database_operation_failed",
-                    level=logging.WARNING if locked or isinstance(failure, sqlite3.IntegrityError) else logging.ERROR,
-                    error=failure,
-                    rate_limit=True,
-                    operation=operation.__name__,
-                    queryId=hashlib.sha256(
-                        " ".join(args[0].split()).encode("utf-8", "surrogatepass")
-                        if args and isinstance(args[0], str)
-                        else b""
-                    ).hexdigest()[:16],
-                    sqlOperation=sql if sql in {"SELECT", "INSERT", "UPDATE", "DELETE", "BEGIN", "PRAGMA"} else "OTHER",
-                    durationMs=round(elapsed_ms, 1),
-                )
+                if failure is None:
+                    emit_event(
+                        "database_slow_operation",
+                        level=logging.WARNING,
+                        rate_limit=True,
+                        **details,
+                    )
+                else:
+                    tokens = statement.split(None, 1)
+                    sql = tokens[0].upper() if tokens else ""
+                    emit_event(
+                        "database_lock_error" if locked else "database_operation_failed",
+                        level=logging.WARNING
+                        if locked or isinstance(failure, sqlite3.IntegrityError)
+                        else logging.ERROR,
+                        error=failure,
+                        rate_limit=True,
+                        sqlOperation=sql
+                        if sql in {"SELECT", "INSERT", "UPDATE", "DELETE", "BEGIN", "PRAGMA"}
+                        else "OTHER",
+                        **details,
+                    )
 
 
 def configure_database(schema_initializer):

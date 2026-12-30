@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from functools import partial
 
+from server_app.performance import measure_stage
 from server_app.repositories.person_names import split_person_names
 from server_app.shared.concurrency import require_exact_version
 from server_app.shared.quantity_balances import movement_field, row_count
@@ -286,7 +287,8 @@ def prepare_snapshot(conn, body, *, export=False, room_only=False):
     filters = {key: _selection(body, key) for key in ("facilities", "roomIds")}
     days = inventory_days(cutoff) if period < current[:7] else []
     # Keep the source rows for mirrors even when their rooms are outside the selection.
-    rows = {row["id"]: row for row in repository.monthly_quantity_sheets(conn, period)}
+    with measure_stage("husbandry.sheets"):
+        rows = {row["id"]: row for row in repository.monthly_quantity_sheets(conn, period)}
     build = partial(_aggregate, rows, period, cutoff, filters, days, body, export, room_only)
     if (
         not export
@@ -298,6 +300,7 @@ def prepare_snapshot(conn, body, *, export=False, room_only=False):
     return build
 
 
+@measure_stage("husbandry.aggregate")
 def _aggregate(rows, period, cutoff, filters, days, body, export, room_only):
     length = int(cutoff[-2:])
     facilities, room_ids = set(filters["facilities"]), set(filters["roomIds"])

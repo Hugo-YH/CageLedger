@@ -85,6 +85,20 @@ class ImpactTests(unittest.TestCase):
         self.assertNotIn("src/react/api/releaseAnnouncement.test.ts", plan["frontend"])
         self.assertEqual(verify.planned_commands(plan)[-1], ["npm", "run", "build:shared"])
 
+    def test_restore_fixture_subprocess_and_shared_import_select_the_api_drill(self):
+        self.write("tests/test_restore_drill_api.py")
+        self.write("tests/test_restore_drill_quantity.py")
+        self.save()
+        base = self.git("rev-parse", "HEAD")
+        self.write("tests/restore_drill_fixture.py", "from server_app.runtime_logging import emit_event")
+        self.assertEqual(impact.release_plan(self.repo, base)["backend"], ["tests/test_restore_drill_api.py"])
+        self.save()
+        base = self.git("rev-parse", "HEAD")
+        self.write("server_app/runtime_logging.py", "def emit_event(): pass")
+        plan = impact.release_plan(self.repo, base)
+        self.assertEqual(plan["scope"], "affected")
+        self.assertEqual(plan["backend"], ["tests/test_restore_drill_api.py"])
+
     def test_moves_keep_both_domains_and_deleted_tests_escalate(self):
         self.git("mv", "src/react/features/billing/husbandry/model.ts", "src/react/features/feedback/model.ts")
         self.assertEqual(impact.release_plan(self.repo)["areas"], ["feedback", "husbandry"])
