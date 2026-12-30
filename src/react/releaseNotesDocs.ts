@@ -4,6 +4,17 @@ import { ARCHIVED_RELEASE_NOTES } from "./releaseNotesArchive";
 
 const current: ReleaseNote[] = [
   {
+    version: "1.50.3",
+    build: "336",
+    releasedAt: "2026-12-30",
+    title: "加快饲养月报重复预览和按饲养间导出",
+    items: [
+      "重复查看饲养月报时，系统会先核对数量表和房间信息，再复用未变化的计算结果。按饲养间导出 Excel 时，减少重复计算和写入，原有统计口径和导出格式保持不变。",
+      "在饲养运行数据中切换趋势图和明细、在笼位图中拖动笼架时，减少重复绘制。录入数量表时，按 Tab 或 Shift+Tab 在同一天内跳转，无需扫描整张表。",
+      "优化多人同时读取数据时的连接复用。慢请求日志补充资源消耗和 SQLite 等待位置，方便排查长时间等待的原因。",
+    ],
+  },
+  {
     version: "1.50.2",
     build: "335",
     releasedAt: "2026-12-30",
