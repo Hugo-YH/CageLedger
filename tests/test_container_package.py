@@ -92,6 +92,7 @@ class DirectContainerPackageTests(unittest.TestCase):
         for name in (
             "build_container_package.sh",
             "container_archive.py",
+            "setup_cloud_builder.py",
             "run_python.mjs",
             "python_runtime.mjs",
             "docker_local.sh",
@@ -147,12 +148,23 @@ class DirectContainerPackageTests(unittest.TestCase):
                 if args[0].startswith('--host='): args.pop(0)
                 with Path(os.environ['MOCK_DOCKER_LOG']).open('a') as out:
                     out.write(json.dumps(args) + '\\n')
+                log = Path(os.environ['MOCK_DOCKER_LOG']).read_text().splitlines()
+                exported = any(json.loads(line)[:2] == ['buildx', 'build'] for line in log)
+                if args[:2] == ['inspect', '--type=container']:
+                    print(('b' if exported and os.environ.get('MOCK_REPLACE_CONTAINER') else 'a') * 64)
                 if args[:2] == ['context', 'show']:
                     print('colima')
                 if args[:2] == ['context', 'inspect']:
                     print('unix:///Users/example/.colima/default/docker.sock')
                 if args[:2] == ['buildx', 'inspect']:
-                    print('Driver: docker-container\\nEndpoint: unix:///var/run/docker.sock')
+                    name = args[2]
+                    print('Name:', name)
+                    print('Driver: docker-container')
+                    print('Name:', name + '0')
+                    print('Endpoint:', os.environ.get('MOCK_ENDPOINT', 'unix:///var/run/docker.sock'))
+                    print(' org.mobyproject.buildkit.worker.snapshotter:', os.environ.get('MOCK_SNAPSHOTTER','fuse-overlayfs'))
+                    if os.environ.get('MOCK_SWITCH_ENDPOINT') and exported:
+                        print('Endpoint: tcp://unexpected')
                 if args[:3] == ['buildx', 'imagetools', 'inspect']:
                     print(json.dumps({'manifests': [{'platform': {'os': 'linux', 'architecture': 'arm64'}}]}))
                 if args[:2] == ['buildx', 'build'] and '--output' in args and 'type=docker' in args[args.index('--output') + 1]:
@@ -250,6 +262,63 @@ class DirectContainerPackageTests(unittest.TestCase):
         self.assertEqual(len(prunes), 1)
         self.assertEqual(prunes[0][prunes[0].index("--max-used-space") + 1], "12GB")
         self.assertNotIn("--all", prunes[0])
+
+    def test_fuse_automatic_gc_after_export_checks_builder_twice(self):
+        self.env.update(CAGELEDGER_BUILDX_BUILDER="cageledger-cloud-fuse", CAGELEDGER_BUILD_CACHE_LIMIT="auto")
+        result = self.run_package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = [args for args in self.commands() if args[:1] == ["buildx"] and args[1] != "version"]
+        self.assertEqual([args[1] for args in commands], ["inspect", "build", "inspect", "prune"])
+        self.assertEqual(
+            commands[-1][2:], ["--builder", "cageledger-cloud-fuse", "--max-used-space", "12GB", "--force"]
+        )
+
+    def test_automatic_budget_never_prunes_a_custom_override(self):
+        self.env.update(CAGELEDGER_BUILDX_BUILDER="cageledger-cloud-fuse", CAGELEDGER_BUILD_CACHE_LIMIT="auto")
+        result = self.run_package("--builder", "cageledger-cloud-1504")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("cleanup skipped", result.stdout)
+        self.assertFalse(any(args[:2] == ["buildx", "prune"] for args in self.commands()))
+        self.env["CAGELEDGER_BUILD_CACHE_LIMIT"] = "8GB"
+        self.assertNotEqual(self.run_package("--builder", "cageledger-cloud-1504").returncode, 0)
+        self.assertEqual(sum(args[:2] == ["buildx", "build"] for args in self.commands()), 1)
+
+    def test_mismatched_worker_or_budget_never_starts_export(self):
+        self.env.update(
+            CAGELEDGER_BUILDX_BUILDER="cageledger-cloud-fuse",
+            CAGELEDGER_BUILD_CACHE_LIMIT="auto",
+            MOCK_SNAPSHOTTER="native",
+        )
+        self.assertNotEqual(self.run_package().returncode, 0)
+        self.env.pop("MOCK_SNAPSHOTTER")
+        self.env["CAGELEDGER_BUILD_CACHE_LIMIT"] = "0GB"
+        self.assertNotEqual(self.run_package().returncode, 0)
+        self.assertFalse(any(args[:2] in (["buildx", "build"], ["buildx", "prune"]) for args in self.commands()))
+
+    def test_custom_remote_builder_cannot_receive_context_even_if_gc_would_be_skipped(self):
+        self.env.update(CAGELEDGER_BUILD_CACHE_LIMIT="auto", MOCK_ENDPOINT="tcp://remote")
+        self.assertNotEqual(self.run_package("--builder", "temporary").returncode, 0)
+        self.assertFalse(any(args[:2] in (["buildx", "build"], ["buildx", "prune"]) for args in self.commands()))
+
+    def test_same_name_container_replacement_is_never_pruned(self):
+        self.env.update(CAGELEDGER_BUILDX_BUILDER="cageledger-cloud-fuse", MOCK_REPLACE_CONTAINER="1")
+        result = self.run_package("--prune-cache")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("container changed", result.stderr)
+        self.assertFalse(any(args[:2] == ["buildx", "prune"] for args in self.commands()))
+
+    def test_changed_builder_after_export_blocks_cleanup_and_keeps_archive(self):
+        self.env.update(
+            CAGELEDGER_BUILDX_BUILDER="cageledger-cloud-fuse",
+            CAGELEDGER_BUILD_CACHE_LIMIT="auto",
+            MOCK_SWITCH_ENDPOINT="1",
+        )
+        previous = self.previous_packages()
+        self.assertNotEqual(self.run_package().returncode, 0)
+        self.assertTrue(any(args[:2] == ["buildx", "build"] for args in self.commands()))
+        self.assertFalse(any(args[:2] == ["buildx", "prune"] for args in self.commands()))
+        for path, content in previous.items():
+            self.assertEqual(path.read_bytes(), content)
 
     def test_darwin_colima_export_produces_checked_archive_without_loading_or_pulling(self):
         uname = self.root / "bin/uname"

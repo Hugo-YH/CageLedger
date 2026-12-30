@@ -8,6 +8,11 @@ import re
 import tarfile
 from pathlib import Path
 
+if __package__:
+    from . import setup_cloud_builder as builder
+else:
+    import setup_cloud_builder as builder
+
 
 def read_archive_json(archive, name):
     member = archive.getmember(name)
@@ -43,14 +48,20 @@ def validate_archive(path, architecture, version, revision, image_tag):
             raise ValueError("The Docker archive has missing or invalid image layers.")
 
 
-def check_prune_builder(name, description):
-    # Only builders created for this cloud task may lose their build cache.
-    if name not in {"cageledger-cloud", "cageledger-cloud-arm64-probe"}:
+def check_prune_builder(name, description, limit=None):
+    # Resolve auto only after the CLI has selected the final builder. An explicit
+    # request (including a full prune) must never silently target a different one.
+    if name != builder.DEFAULT_BUILDER and name not in builder.LEGACY_BUILDERS:
+        if limit == "auto":
+            builder.check_local_builder(name, description, allow_default=True)
+            return ""
         raise ValueError("Cache pruning is allowed only for the dedicated CageLedger cloud builder.")
-    driver = re.search(r"^Driver:\s+(\S+)", description, re.MULTILINE)
-    endpoints = re.findall(r"^Endpoint:\s+(\S+)", description, re.MULTILINE)
-    if not driver or driver.group(1) != "docker-container" or endpoints != ["unix:///var/run/docker.sock"]:
-        raise ValueError("Refusing to prune a builder outside the dedicated local Docker container.")
+    builder.check_local_builder(name, description, fuse=name == builder.DEFAULT_BUILDER)
+    if limit == "auto":
+        return "12GB"
+    if limit is not None and not re.fullmatch(r"[1-9]\d*(?:\.\d+)?(?:[kmgtp]i?)?b?", limit, re.IGNORECASE):
+        raise ValueError("Invalid CAGELEDGER_BUILD_CACHE_LIMIT. Use a positive size such as 12GB.")
+    return limit
 
 
 def finalize_packages(staging, output, version, repository):
@@ -98,6 +109,7 @@ def main():
         validate.add_argument(f"--{option}", required=True)
     check_builder = commands.add_parser("check-builder")
     check_builder.add_argument("--name", required=True)
+    check_builder.add_argument("--cache-limit")
     finalize = commands.add_parser("finalize")
     for option in ("staging", "output"):
         finalize.add_argument(f"--{option}", type=Path, required=True)
@@ -112,7 +124,9 @@ def main():
         elif arguments.command == "check-builder":
             import sys
 
-            check_prune_builder(arguments.name, sys.stdin.read())
+            limit = check_prune_builder(arguments.name, sys.stdin.read(), arguments.cache_limit)
+            if limit:
+                print(limit)
         else:
             finalize_packages(arguments.staging, arguments.output, arguments.version, arguments.repository)
     except (KeyError, OSError, TypeError, ValueError, tarfile.TarError) as error:

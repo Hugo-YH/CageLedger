@@ -62,6 +62,29 @@ class ImpactTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "sample")
 
+    def test_container_shellcheck_includes_the_sourced_local_docker_helper(self):
+        script, helper = "scripts/build_container_package.sh", "scripts/docker_local.sh"
+        self.write(script)
+        self.write(helper)
+        for changed in ([script], [script, helper]):
+            jobs = verify.quality_jobs(self.repo, {"scope": "affected", "changed": changed})
+            self.assertIn(["shellcheck", "--", script, helper], jobs)
+
+    def test_builder_setup_covers_the_archive_runtime_and_smoke_consumers(self):
+        tests = {
+            "tests/test_" + name + ".py"
+            for name in ("cloud_builder", "container_package", "runtime_image", "release_smoke")
+        }
+        for path in tests:
+            self.write(path)
+        self.save()
+        self.git("tag", "v1.0.1")
+        self.write("scripts/setup_cloud_builder.py")
+        plan = impact.release_plan(self.repo)
+        self.assertEqual(plan["scope"], "affected")
+        self.assertTrue(tests.issubset(plan["backend"]))
+        self.assertEqual(plan["image"]["scenarios"], ["core"])
+
     def test_since_stable_includes_committed_staged_unstaged_and_untracked_changes(self):
         self.write("src/react/features/billing/husbandry/model.ts", "changed")
         self.save()

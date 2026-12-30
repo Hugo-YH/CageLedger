@@ -273,10 +273,12 @@ class SmokeTests(unittest.TestCase):
 
     def test_only_owned_builder_is_removed_even_after_failure(self):
         runner = Mock()
-        ok = SimpleNamespace(returncode=0, stdout="fuse-overlayfs")
+        ok = SimpleNamespace(returncode=0)
         with (
-            patch.object(smoke.builder, "docker", side_effect=[SimpleNamespace(returncode=1), ok, ok]) as docker,
+            patch.object(smoke.builder, "docker", side_effect=[SimpleNamespace(returncode=1), ok]) as docker,
             patch.object(smoke.builder, "create_builder") as create,
+            patch.object(smoke.builder, "bootstrap") as bootstrap,
+            patch.object(smoke.builder, "fuse_helper_command", return_value=["exec", "owned"]) as helper,
         ):
             with (
                 self.assertRaisesRegex(RuntimeError, "failed check"),
@@ -284,6 +286,11 @@ class SmokeTests(unittest.TestCase):
             ):
                 raise RuntimeError("failed check")
             create.assert_called_once_with(name, fuse=True)
+            bootstrap.assert_called_once_with(name, fuse=True)
+            helper.assert_called_once_with(name)
+            self.assertEqual(
+                runner.run.call_args.args[0], ["docker", "--host=" + smoke.builder.SOCKET, "exec", "owned"]
+            )
             self.assertTrue(name.startswith("cageledger-smoke-"))
             docker.assert_called_with("buildx", "rm", name, capture=True)
         with (

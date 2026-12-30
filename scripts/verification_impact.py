@@ -69,7 +69,9 @@ AREAS = {
         "",
     ),
     "catalog": Area("", "verification_browsers", "visual-system"),
-    "image-check": Area("", "release_smoke cloud_registry docker_local", ""),
+    "image-check": Area(
+        "", "release_smoke cloud_registry cloud_builder container_package docker_local runtime_image", ""
+    ),
     "api-contract": Area("", "api_contracts api_inventory", ""),
     "frontend-contract": Area("", "", ""),
     "navigation": Area(

@@ -94,20 +94,11 @@ def temporary_builder(runner, job, env):
     require(builder.docker("buildx", "inspect", name, capture=True).returncode != 0, "镜像验收构建器名称已占用")
     builder.create_builder(name, fuse=True)
     try:
-        bootstrap = builder.docker("buildx", "inspect", name, "--bootstrap", capture=True)
-        require(not bootstrap.returncode and "fuse-overlayfs" in bootstrap.stdout, "临时分层构建器未能启动")
+        builder.bootstrap(name, fuse=True)
         # Only the pinned BuildKit container receives the signed Alpine helper. No
         # tool, proxy, certificate or registry credential enters the application.
         runner.run(
-            [
-                "docker",
-                "--host=" + builder.SOCKET,
-                "exec",
-                "buildx_buildkit_" + name + "0",
-                "sh",
-                "-ec",
-                "command -v fuse-overlayfs || apk add --no-cache fuse-overlayfs",
-            ],
+            ["docker", "--host=" + builder.SOCKET, *builder.fuse_helper_command(name)],
             job / "helper.log",
             env=env,
             timeout_seconds=120,

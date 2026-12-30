@@ -65,6 +65,9 @@ def quality_jobs(repo, plan):
     py = [p for p in files if p.endswith(".py")]
     css = [p for p in files if p.endswith(".css")]
     sh = [p for p in files if p.endswith(".sh")]
+    # Include the sourced helper in both ShellCheck and its cache key.
+    if "scripts/build_container_package.sh" in sh and "scripts/docker_local.sh" not in sh:
+        sh.append("scripts/docker_local.sh")
     add(["node_modules/.bin/eslint", "--max-warnings", "0", "--"], js)
     add(["node_modules/.bin/stylelint", "--"], css)
     add([sys.executable, "-m", "ruff", "check", "--"], py)

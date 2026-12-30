@@ -12,6 +12,9 @@ import tempfile
 from pathlib import Path
 
 SOCKET = "unix:///var/run/docker.sock"
+DEFAULT_BUILDER = "cageledger-cloud-fuse"
+LEGACY_BUILDERS = {"cageledger-cloud", "cageledger-cloud-arm64-probe"}
+FUSE_HELPER = "command -v fuse-overlayfs || apk add --no-cache fuse-overlayfs"
 BUILDKIT_IMAGE = "moby/buildkit@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe"
 PROBE_IMAGE = "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
 
@@ -23,13 +26,14 @@ def docker_environment():
     return environment
 
 
-def docker(*arguments, capture=False):
+def docker(*arguments, capture=False, timeout=None):
     return subprocess.run(
         ["docker", f"--host={SOCKET}", *arguments],
         env=docker_environment(),
         capture_output=capture,
         text=True,
         check=False,
+        timeout=timeout,
     )
 
 
@@ -89,18 +93,63 @@ def create_builder(name, *, fuse=False):
             raise RuntimeError("Could not create the cloud builder; check local Docker and its proxy configuration.")
 
 
-def ensure_builder(name):
-    existing = docker("buildx", "inspect", name, capture=True)
-    if existing.returncode == 0:
-        driver = re.search(r"^Driver:\s+(\S+)", existing.stdout, re.MULTILINE)
-        endpoints = re.findall(r"^Endpoint:\s+(\S+)", existing.stdout, re.MULTILINE)
-        if not driver or driver.group(1) != "docker-container" or endpoints != [SOCKET]:
-            raise RuntimeError("The builder name is already used by another configuration; choose --name.")
-    else:
-        create_builder(name)
+def check_local_builder(name, description, *, fuse=False, allow_default=False):
+    """Check the actual worker, not just a flag echoed in the daemon arguments."""
+
+    def values(field):
+        return re.findall(rf"^[ \t]*{re.escape(field)}:[ \t]+(\S+)", description, re.MULTILINE)
+
+    if allow_default and name == "default" and values("Driver") == ["docker"]:
+        if values("Name") == ["default", "default"] and values("Endpoint") in (["default"], [SOCKET]):
+            return
+    if (
+        values("Name") != [name, name + "0"]
+        or values("Driver") != ["docker-container"]
+        or values("Endpoint") != [SOCKET]
+    ):
+        raise ValueError("Expected a dedicated single-node builder on the local Docker socket. Choose another --name.")
+    if fuse and values("org.mobyproject.buildkit.worker.snapshotter") != ["fuse-overlayfs"]:
+        raise ValueError(
+            "The BuildKit worker is not using fuse-overlayfs. Check /dev/fuse and the builder configuration."
+        )
+
+
+def fuse_helper_command(name):
+    # Resolve the verified node to a container ID so a reused name cannot redirect exec.
+    result = docker(
+        "inspect",
+        "--type=container",
+        "--format",
+        "{{.Id}} {{.Config.Image}}",
+        "buildx_buildkit_" + name + "0",
+        capture=True,
+    )
+    identifier, _, image = result.stdout.strip().partition(" ")
+    if result.returncode or not re.fullmatch("[0-9a-f]{64}", identifier) or image != BUILDKIT_IMAGE:
+        raise RuntimeError("Refusing to install the FUSE helper outside the pinned BuildKit container.")
+    return ["exec", identifier, "sh", "-ec", FUSE_HELPER]
+
+
+def bootstrap(name, *, fuse):
     result = docker("buildx", "inspect", name, "--bootstrap", capture=True)
     if result.returncode:
-        raise RuntimeError("Could not start the existing cloud builder; inspect its container logs.")
+        raise RuntimeError("Could not start the cloud builder. Check Docker, /dev/fuse and the builder logs.")
+    check_local_builder(name, result.stdout, fuse=fuse)
+
+
+def ensure_builder(name):
+    fuse = name not in LEGACY_BUILDERS
+    existing = docker("buildx", "inspect", name, capture=True)
+    if existing.returncode == 0:
+        check_local_builder(name, existing.stdout)
+    else:
+        create_builder(name, fuse=fuse)
+    bootstrap(name, fuse=fuse)
+    if fuse:
+        result = docker(*fuse_helper_command(name), capture=True, timeout=120)
+        if result.returncode:
+            raise RuntimeError("Could not install fuse-overlayfs in BuildKit. Check its Alpine mirror, proxy and CA.")
+        print(f"Verified BuildKit snapshotter: fuse-overlayfs ({name})")
 
 
 def verify_arm64(name):
@@ -132,17 +181,21 @@ def verify_arm64(name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--name", default="cageledger-cloud", help="Dedicated local builder name")
+    parser.add_argument(
+        "--name",
+        default=os.environ.get("CAGELEDGER_BUILDX_BUILDER") or DEFAULT_BUILDER,
+        help="Dedicated local builder name",
+    )
     arguments = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]*", arguments.name):
         parser.error("Invalid builder name")
     try:
         ensure_builder(arguments.name)
         verify_arm64(arguments.name)
-    except (OSError, ValueError, RuntimeError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
     print(f"ARM64 execution verified: {arguments.name}")
-    print(f"CAGELEDGER_BUILDX_BUILDER={arguments.name} npm run package:container")
+    print(f"CAGELEDGER_BUILDX_BUILDER={arguments.name} npm run package:managed")
 
 
 if __name__ == "__main__":

@@ -107,16 +107,18 @@ npm run runtime:refresh -- --rebuild
 只有明确要求构建或交付的任务才执行打包；普通开发修改、提交或代码推送仍只做按影响范围的测试，不自动升级为全量或软件包构建。云端执行：
 
 ```bash
-python scripts/setup_cloud_builder.py
-export CAGELEDGER_BUILDX_BUILDER=cageledger-cloud
+source scripts/cloud_env.sh
+node scripts/run_python.mjs scripts/setup_cloud_builder.py
 npm run package:managed
 ```
 
 `package:managed` 共用宿主锁和资源保护，先执行可复用的 `build:shared`，再串行执行 `package:offline` 与 `package:container`。源码包复用已验证的应用/文档输出，生成 `dist/CageLedger-offline-<version>.tar.gz`；镜像也通过受验证的命名上下文复用同一 `web-dist`，只构建 ARM64 运行时，直接导出 `docker load` 兼容镜像包、加载说明和 SHA256，校验通过后才替换最终产物。打包入口本身不上传，不与受管浏览器或其他重任务重叠。交付时复用同一最终源码状态的有效测试证据，记录确切来源 revision；构建后出现新修改须重新判断测试与产物是否失效，不能将脏工作区产物仅标记成旧 HEAD 的干净构建。
 
-Docker/Buildx 必须具有 ARM64 构建能力，能力不足明确失败。当前云端 rootless Docker 的默认 builder 不能据 binfmt 注册成功就判定可构建 ARM64。初始化命令使用固定摘要的官方 BuildKit、现有代理和 CA，创建独立 `cageledger-cloud` builder，每次实际运行 ARM64 指令探针；不切换全局 Docker context、不修改宿主 binfmt，也不重启未知 daemon。
+云端打包和运行环境刷新共用专用构建器 `cageledger-cloud-fuse`。初次创建使用固定摘要的官方 BuildKit、现有代理和 CA。脚本检查本地单节点、实际快照驱动和容器镜像，在该容器中按需从 Alpine 签名软件源安装 `fuse-overlayfs`，避免每次复制文件都重写完整运行环境。再次初始化沿用同名构建器及缓存，每次都实际执行无缓存的 ARM64 指令探针。构建器支持 ARM64 不代表宿主 Docker 可直接运行 ARM64 容器。
 
-`cloud_env.sh` 默认保留可复用依赖缓存，并以 `CAGELEDGER_BUILD_CACHE_LIMIT=12GB` 在导出后对专用 builder 执行有界GC；不再每次全清并重新安装依赖。确需完全清理时显式设置 `CAGELEDGER_BUILD_PRUNE=1`。任何自动清理仍拒绝默认或未知 builder。环境恢复后必要时重新初始化；BuildKit ARM64 构建成功不等同于宿主 Docker 可以直接运行 ARM64 容器。
+恢复环境后先重新运行初始化。若构建器的代理或 CA 已过期，可先 `export CAGELEDGER_BUILDX_BUILDER=cageledger-cloud-recovery`，再执行上面的初始化和打包命令，让两步使用同一新名称。缺少 FUSE 支持时可显式选择原有的 `cageledger-cloud`，仍需通过 ARM64 探针。脚本不会自动更换快照驱动、删除旧构建器、切换全局 Docker context、修改宿主 binfmt 或重启未知 daemon。
+
+`cloud_env.sh` 默认设置 `CAGELEDGER_BUILD_CACHE_LIMIT=auto`。打包按最终选中的构建器判断清理范围，导出后只对本地专用的 `cageledger-cloud-fuse`、`cageledger-cloud` 和 `cageledger-cloud-arm64-probe` 执行 12 GB 有界清理，临时名称和 Docker 默认构建器跳过。显式指定正数容量（如 `8GB`）可调整上限，显式空值关闭有界清理。`CAGELEDGER_BUILD_PRUNE=1` 优先请求全清。显式清理非专用构建器会在构建前被拒绝。实际清理前再次核对构建器身份。
 
 可选的 Mac mini 备用构建仅手动触发，使用原生 ARM64 Docker Desktop／Colima context，保留缓存，不套用云端激活脚本和 builder 配置。
 

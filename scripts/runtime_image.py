@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from cloud_registry import BASE, IMAGE, Client, Publisher, RegistryError, blob_path, descriptor, digest, encoded, save
 from release_runtime import ROOT
+from setup_cloud_builder import DEFAULT_BUILDER
 
 LOCK = "runtime-image.lock.json"
 LABEL = "org.cageledger.runtime.inputs"
@@ -314,7 +315,7 @@ def refresh(repo, *, rebuild=False):
             require(guard.admit(), guard.reason)
             options = [
                 "--builder",
-                os.environ.get("CAGELEDGER_BUILDX_BUILDER", "cageledger-cloud"),
+                os.environ.get("CAGELEDGER_BUILDX_BUILDER") or DEFAULT_BUILDER,
                 "--platform",
                 "linux/arm64",
                 "--target",
