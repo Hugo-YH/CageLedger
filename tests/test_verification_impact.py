@@ -85,6 +85,27 @@ class ImpactTests(unittest.TestCase):
         self.assertNotIn("src/react/api/releaseAnnouncement.test.ts", plan["frontend"])
         self.assertEqual(verify.planned_commands(plan)[-1], ["npm", "run", "build:shared"])
 
+    def test_log_field_addition_keeps_image_coverage_for_unaffected_source_callers(self):
+        log = "server_app/runtime_logging.py"
+        before = (
+            "_FIELDS = frozenset({'route'})\n"
+            "def _safe_fields(values): return {k: v for k, v in values.items() if k in _FIELDS}\n"
+            "def emit_event(event, **kw): return _safe_fields(kw)\n"
+        )
+        self.write(log, before)
+        self.write("tests/test_runtime_logging.py", "from server_app.runtime_logging import emit_event")
+        upload = "server_app/web/intake_ai.py"
+        self.write(upload, "from server_app.runtime_logging import emit_event\nemit_event('upload', route='test')")
+        self.save()
+        base = self.git("rev-parse", "HEAD")
+        self.write(log, before.replace("'route'", "'route', 'threadCpuMs'"))
+        plan = impact.release_plan(self.repo, base)
+        self.assertEqual(plan["scope"], "affected")
+        self.assertEqual(plan["backend"], ["tests/test_runtime_logging.py"])
+        self.assertEqual(plan["dependencies"][log]["added_fields"], ["threadCpuMs"])
+        self.assertNotIn("recognition", plan["areas"])
+        self.assertEqual(plan["image"]["reasons"]["upload"], [upload])
+
     def test_restore_fixture_subprocess_and_shared_import_select_the_api_drill(self):
         self.write("tests/test_restore_drill_api.py")
         self.write("tests/test_restore_drill_quantity.py")

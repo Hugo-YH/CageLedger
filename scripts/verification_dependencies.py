@@ -7,6 +7,8 @@ from collections import defaultdict
 from importlib.util import resolve_name
 from pathlib import Path
 
+from verification_logging import LOGGING, added_fields, field_consumers
+
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -200,12 +202,31 @@ class Consumers:
             self.graphs[kind] = backend_edges(self.repo, self.files) if kind == "backend" else frontend_edges(self.repo)
         graph = self.graphs[kind]
         symbols = None
+        fields = None
         if kind == "backend" and path in self.files:
             old = subprocess.run(
                 ["git", "show", f"{self.base}:{path}"], cwd=self.repo, capture_output=True, text=True, check=False
             )
             if old.returncode == 0:
-                symbols = changed_symbols(old.stdout, (self.repo / path).read_text())
+                current = (self.repo / path).read_text()
+                symbols = changed_symbols(old.stdout, current)
+                if path == LOGGING and "tests/test_runtime_logging.py" in graph.get(path, {}):
+                    fields = added_fields(old.stdout, current)
+        if fields:
+            callers, tests = field_consumers(self.repo, graph, fields)
+            targets = self.walk(path, kind, areas_for, callers=callers)
+            return {
+                "symbols": ["_FIELDS"],
+                "added_fields": sorted(fields),
+                "field_callers": sorted(callers),
+                "consumers": sorted(targets | tests),
+            }
+        targets = self.walk(path, kind, areas_for, symbols=symbols)
+        return {"symbols": sorted(symbols) if symbols else ["*"], "consumers": sorted(targets)}
+
+    def walk(self, path, kind, areas_for, *, symbols=None, callers=None):
+        """Expand importers from the module or from a proven subset of its direct callers."""
+        graph = self.graphs[kind]
         pending = [path]
         visited = set()
         consumers = set()
@@ -219,6 +240,8 @@ class Consumers:
                 # because some other caller has a known suite.
                 consumers.add(current)
             for caller, names in graph.get(current, {}).items():
+                if current == path and callers is not None and caller not in callers:
+                    continue
                 if current == path and symbols and "*" not in names and symbols.isdisjoint(names):
                     continue
                 if caller.endswith((".test.ts", ".test.tsx")) or caller.startswith("tests/test_"):
@@ -227,4 +250,4 @@ class Consumers:
                     pending.append(caller)
                 else:
                     consumers.add(caller)
-        return {"symbols": sorted(symbols) if symbols else ["*"], "consumers": sorted(consumers)}
+        return consumers

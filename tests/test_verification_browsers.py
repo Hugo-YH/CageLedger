@@ -68,6 +68,31 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertCountEqual([key for group in limited for key in group.ids], catalog)
         self.assertEqual(len(list(reports.groups("chromium", catalog, False, seconds=timings, lanes=6))), 1)
 
+    def test_packing_caps_batch_size_and_predicted_time_but_keeps_large_files_whole(self):
+        catalog = {str(n): (f"flow-{n}.spec.ts", []) for n in range(65)}
+        cold = list(reports.groups("chromium", catalog, True))
+        self.assertTrue(all(len(group.ids) <= 24 for group in cold))
+        self.assertCountEqual((key for group in cold for key in group.ids), catalog)
+        # With six 160s files, total / 300 alone underestimates the required groups.
+        subset = {key: catalog[key] for key in list(catalog)[:6]}
+        subset.update({"a": ("large.spec.ts", []), "b": ("large.spec.ts", [])})
+        times = dict.fromkeys(subset, 160)
+        warm = list(reports.groups("chromium", subset, True, seconds=times))
+        self.assertCountEqual((key for group in warm for key in group.ids), subset)
+        self.assertIn(("a", "b"), [group.ids for group in warm])
+        self.assertTrue(all(len(group.files) == 1 for group in warm))
+
+    def test_recent_failures_and_scanner_are_exclusive_without_changing_probe_mode(self):
+        catalog = {**self.catalog, "scan": ("scanner-multi.spec.ts", [])}
+        parts = list(reports.groups("chromium", catalog, True, recent_failures={"one", "probe"}))
+        by_key = {key: group for group in parts for key in group.ids}
+        self.assertCountEqual((key for group in parts for key in group.ids), catalog)
+        self.assertIs(by_key["one"], by_key["two"])
+        self.assertTrue(all(by_key[k].exclusive for k in ("one", "two", "scan", "probe")))
+        self.assertFalse(by_key["three"].exclusive)
+        self.assertFalse(by_key["probe"].built)
+        self.assertTrue(by_key["scan"].built)
+
     def test_partitions_never_split_a_file_or_replace_a_dev_only_probe(self):
         groups = list(reports.groups("chromium", self.catalog, True, limit=2))
         self.assertEqual(

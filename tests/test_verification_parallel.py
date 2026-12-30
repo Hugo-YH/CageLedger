@@ -93,6 +93,18 @@ class WorkerBudgetTests(unittest.TestCase):
                 self.assertTrue(self.guard.check())
             self.assertEqual(worker_budget(self.guard, "browser")["workers"], workers)
 
+    def test_browser_recovers_after_a_minute_without_requiring_optional_psi(self):
+        self.guard.admitted = True
+        for now, periods, throttled, workers in [(1, 100, 0, 2), (6, 150, 20, 1), (11, 200, 20, 1), (66, 750, 20, 2)]:
+            self.write({"cpu.stat": f"nr_periods {periods}\nnr_throttled {throttled}"})
+            with patch.object(self.guard, "monotonic", return_value=now):
+                self.assertTrue(self.guard.check())
+            plan = worker_budget(self.guard, "browser")
+            self.assertEqual(plan["workers"], workers)
+            if now == 11:
+                self.assertEqual(plan["reason"], "browser-recovery")
+                self.assertEqual(worker_budget(self.guard, "vitest")["workers"], 2)
+
     def test_native_host_stays_serial_and_guard_failures_remain_latched(self):
         host = HostGuard(self.root / "mac")
         for kind in CAPS:

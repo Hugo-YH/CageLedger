@@ -20,10 +20,11 @@ DEV_PROBES = {"dashboard-performance.spec.ts", "scanner-focus.spec.ts", "intake-
 # Split receipts are historical records. The API rightly refuses a fixture DELETE.
 # Give each scenario its own disposable server so list ordering and counts stay independent.
 ISOLATED_SPECS = {"husbandry.spec.ts", "intake-split-delivery.spec.ts", "quantity-purchase.spec.ts"}
-# Keep timing measurements independent without serializing unrelated functional checks.
-TIMING_SPECS = {"ui-performance.spec.ts"}
-# Leave margin under the unchanged one-hour per-process cap. Never split a fixture file.
-MAX_CASES = 64
+# Scanner decoding also has a short wall-clock budget.
+TIMING_SPECS = {"ui-performance.spec.ts", "scanner-multi.spec.ts"}
+# Checkpoint smaller groups. An indivisible file may exceed either packing target.
+MAX_CASES = 24
+MAX_GROUP_SECONDS = 300
 
 # A renderer override can change layout, animation timing or screenshots.
 # Mesa, llvmpipe and font settings also affect engines other than WebKit.
@@ -40,11 +41,12 @@ class Group:
     built: bool
     files: tuple[str, ...]
     ids: tuple[str, ...]
+    recent_failure: bool = False
 
     @property
     def exclusive(self):
         # Development servers share Vite's cache.
-        return not self.built or not TIMING_SPECS.isdisjoint(self.files)
+        return self.recent_failure or not self.built or not TIMING_SPECS.isdisjoint(self.files)
 
     def key(self, inputs, command, catalog, environment):
         shared, contents = inputs
@@ -162,18 +164,16 @@ def browser_history(state, selected, use_build):
             if not path.is_file() or path.resolve() != path or path.stat().st_mtime < cutoff:
                 continue
             summary = json.loads(path.read_text())
-            if summary["status"] != "passed" or not isinstance(summary["groups"], list):
+            if summary["status"] not in ("passed", "failed") or not isinstance(summary["groups"], list):
                 continue
         except invalid:
             continue
         for entry in summary["groups"]:
             try:
                 engine = entry["engine"]
-                if entry["status"] != "passed" or engine not in selected:
+                if entry["status"] not in ("passed", "failed") or engine not in selected:
                     continue
-                if not any(
-                    key in selected[engine] and len(samples.get(f"{engine}/{key}", ())) < 5 for key in entry["ids"]
-                ):
+                if not any(key in selected[engine] for key in entry["ids"]):
                     continue
                 report = Path(entry["report"])
                 if not report.is_file() or report.resolve() != report or not report.is_relative_to(path.parent):
@@ -183,7 +183,11 @@ def browser_history(state, selected, use_build):
                 if hashlib.sha256(raw).hexdigest() != entry["sha256"][str(relative)]:
                     continue
                 data = json.loads(raw)
-                if data["config"].get("shard") or sorted(key for key, _ in cases(data, engine, True)) != entry["ids"]:
+                failed = entry["status"] == "failed"
+                failures = mixed_failures(data, engine) if failed else []
+                if failures != entry.get("failed_ids", []) or data["config"].get("shard"):
+                    continue
+                if sorted(key for key, _ in cases(data, engine, not failed)) != entry["ids"]:
                     continue
                 for spec in specs(data["suites"]):
                     key, file = spec["id"], spec["file"]
@@ -192,7 +196,10 @@ def browser_history(state, selected, use_build):
                     if entry["built"] is not (use_build and file not in DEV_PROBES):
                         continue
                     duration = spec["tests"][0]["results"][0]["duration"]
-                    bucket = samples[f"{engine}/{key}"]
+                    # Keep failure durations separate. Only their presence affects
+                    # scheduling, never the median of successful runs or case reuse.
+                    prefix = "failed/" if key in failures else ""
+                    bucket = samples[f"{prefix}{engine}/{key}"]
                     if type(duration) in (int, float) and 0 < duration <= 3_600_000 and len(bucket) < 5:
                         bucket.append(duration / 1000)
             except invalid:
@@ -200,16 +207,18 @@ def browser_history(state, selected, use_build):
     return {key: median(values) for key, values in samples.items() if values}
 
 
-def groups(engine, selected, use_build, *, limit=MAX_CASES, seconds=None, lanes=1):
+def groups(engine, selected, use_build, *, limit=MAX_CASES, seconds=None, lanes=1, recent_failures=()):
     files = defaultdict(list)
     for key, (file, _) in selected.items():
         files[file].append(key)
 
-    def batch(built, names, ids):
-        return Group(engine, built, tuple(names), tuple(sorted(ids)))
+    sensitive = {selected[key][0] for key in recent_failures if key in selected}
 
-    for file in sorted(files.keys() & (ISOLATED_SPECS | TIMING_SPECS)):
-        yield batch(use_build, [file], files.pop(file))
+    def batch(built, names, ids):
+        return Group(engine, built, tuple(names), tuple(sorted(ids)), not sensitive.isdisjoint(names))
+
+    for file in sorted(files.keys() & (ISOLATED_SPECS | TIMING_SPECS | sensitive)):
+        yield batch(use_build and file not in DEV_PROBES, [file], files.pop(file))
 
     # Source probes are exclusive. Only the checked build benefits from extra groups.
     for built in (False, True):
@@ -220,11 +229,14 @@ def groups(engine, selected, use_build, *, limit=MAX_CASES, seconds=None, lanes=
         count = math.ceil(sum(sizes.values()) / limit)
         costs = estimates([key for name in names for key in files[name]], seconds or {})
         weights = {name: sum(costs[key] for key in files[name]) for name in names}
+        seconds_limit = MAX_GROUP_SECONDS if seconds else None
+        if seconds_limit:
+            count = max(count, math.ceil(sum(weights.values()) / seconds_limit))
         if built:
             # Avoid paying server startup for tiny batches. Cold runs use the case count.
             target = 45 if seconds else 12
             count = max(count, min(lanes, math.ceil(sum(weights.values()) / target)))
-        for shard in balanced_shards(names, count, weights, sizes=sizes, limit=limit):
+        for shard in balanced_shards(names, count, weights, sizes=sizes, limit=limit, seconds_limit=seconds_limit):
             ordered_files = sorted(shard)
             yield batch(built, ordered_files, [key for name in ordered_files for key in files[name]])
 

@@ -497,6 +497,12 @@ def select_tests(repo, requested, *, force_full):
                 reasons.append(f"无法解析共享依赖：{path}")
                 continue
             dependencies[path] = trace
+            if trace.get("added_fields"):
+                # Narrow source regression only. Keep the packaged runtime's
+                # scenario coverage across the entire logging import graph.
+                for module in consumers.walk(path, kind, areas_for):
+                    if not test_layer(module) and (domains := areas_for(module)):
+                        resolved[module] = sorted(domains)
             display_component = bool(affected & {"loading-ui", "filter-ui"}) and consumers.same_imports(path)
             if display_component:
                 direct["frontend"].update(consumers.unit_consumers(path))

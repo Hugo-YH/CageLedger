@@ -61,7 +61,7 @@ def ordered(items, weights):
     return sorted(items, key=costs.get, reverse=True)
 
 
-def balanced_shards(items, count, weights, *, sizes=None, limit=None):
+def balanced_shards(items, count, weights, *, sizes=None, limit=None, seconds_limit=None):
     """Longest processing time first, never splitting an indivisible test file."""
     require(count > 0, "Invalid shard count")
     items = list(items)
@@ -72,7 +72,13 @@ def balanced_shards(items, count, weights, *, sizes=None, limit=None):
     lengths = [0] * len(shards)
     for item in sorted(items, key=costs.get, reverse=True):
         size = sizes.get(item, 1)
-        candidates = (i for i, n in enumerate(lengths) if not n or limit is None or n + size <= limit)
+        candidates = (
+            i
+            for i, n in enumerate(lengths)
+            if not n
+            or (limit is None or n + size <= limit)
+            and (seconds_limit is None or loads[i] + costs[item] <= seconds_limit)
+        )
         index = min(candidates, key=loads.__getitem__, default=len(shards))
         if index == len(shards):
             shards.append([])

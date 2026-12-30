@@ -47,6 +47,7 @@ def worker_budget(guard, workload):
     result.update(
         cpu_cores=cores,
         cpu_throttled_pct=throttled,
+        seconds_since_cpu_pressure=sample.get("seconds_since_cpu_pressure"),
         cpu_usage_cores=sample.get("cpu_usage_cores"),
         io_mib_per_second=sample.get("io_mib_per_second"),
         quiet_seconds=sample.get("quiet_seconds", 0),
@@ -62,6 +63,11 @@ def worker_budget(guard, workload):
         return dict(result, reason="memory-pressure")
     if (throttled or 0) >= 25 or cpu >= 40:
         return dict(result, reason="cpu-pressure")
+    recovery = result["seconds_since_cpu_pressure"]
+    if workload == "browser" and guard.admitted and recovery is not None and recovery < 60:
+        # A single quiet sample after a saturated group is insufficient to
+        # launch two isolated servers and renderers together again.
+        return dict(result, reason="browser-recovery")
     if io >= 10:
         return dict(result, reason="io-pressure")
     observed = workload in {"vitest", "python", "quality"} and result["quiet_seconds"] >= 60
@@ -121,5 +127,8 @@ def schedule_tasks(runner, workload, tasks, start, finish, *, exclusive=None, li
         raise failure
 
 
-def schedule_groups(runner, groups, start, finish):
-    schedule_tasks(runner, "browser", groups, start, finish, exclusive=lambda group: group.exclusive)
+def schedule_groups(runner, groups, start, finish, *, retry=False):
+    # Reproduce previously failed cases without competing browser groups.
+    schedule_tasks(
+        runner, "browser", groups, start, finish, exclusive=lambda group: group.exclusive, limit=1 if retry else None
+    )

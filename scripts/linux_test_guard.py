@@ -49,6 +49,7 @@ class LinuxTestGuard(HostGuard):
         self.baseline_swap = None
         self.cpu_window = None
         self.throttled_pct = None
+        self.last_cpu_pressure = None
         self.cpu_usage = None
         self.io_rate = None
         self.quiet_since = None
@@ -126,6 +127,8 @@ class LinuxTestGuard(HostGuard):
             except (OSError, KeyError, ValueError):
                 stalls = {"pressure_unavailable": True}
             throttled = self._cpu_pressure(now)
+            if (throttled or 0) >= 25 or (stalls.get("cpu_stall_pct") or 0) >= 40:
+                self.last_cpu_pressure = now
             if (
                 broken_window
                 or throttled is None
@@ -143,6 +146,9 @@ class LinuxTestGuard(HostGuard):
                 "memory_used_bytes": used,
                 "memory_working_bytes": working,
                 "cpu_throttled_pct": throttled,
+                "seconds_since_cpu_pressure": now - self.last_cpu_pressure
+                if self.last_cpu_pressure is not None
+                else None,
                 "quiet_seconds": now - self.quiet_since if self.quiet_since is not None else 0,
                 "cpu_usage_cores": self.cpu_usage,
                 "io_mib_per_second": self.io_rate,

@@ -102,6 +102,8 @@ class CaseCacheTests(unittest.TestCase):
         first = self.summary("broken")
         self.assertEqual(first["status"], "failed")
         self.assertEqual(first["groups"][0]["failed_ids"], ["second"])
+        history = reports.browser_history(self.host.state, {"chromium": self.host.catalog}, True)
+        self.assertEqual(history, {"chromium/first": 0.012, "failed/chromium/second": 0.012})
         self.host.catalog["extra"] = (OTHER, [])
         (self.root / FILE).write_text(SOURCE.replace("return 2", "return 4"))
         with self.assertRaises(CommandFailed):
@@ -111,6 +113,10 @@ class CaseCacheTests(unittest.TestCase):
         result = self.run_attempt("fixed")
         self.assertEqual(result, {"selected": 3, "verified": 3, "reused": 1})
         self.assertEqual(self.launched, [("second",), ("extra",)])
+        rows = [row for row in self.summary("fixed")["groups"] if row["status"] == "passed"]
+        self.assertTrue(rows[0]["exclusive"] and rows[0]["priority"] and rows[0]["recent_failure"])
+        self.assertEqual(rows[0]["parallelism"]["workers"], 1)
+        self.assertFalse(rows[1]["priority"] or rows[1]["recent_failure"])
         self.assertEqual(self.run_attempt("warm")["reused"], 3)
         self.assertFalse(self.launched)
         path = self.host.state / "warm/browser-results.json"

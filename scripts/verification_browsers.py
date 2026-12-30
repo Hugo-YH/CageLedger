@@ -198,7 +198,7 @@ def preflight(runner, env, directory, engines, checks):
 def plan_groups(runner, cache, state, selected, use_build, fingerprint):
     # Freeze the packing hints for a given input and catalog. A capacity change
     # alters dispatch, not the membership or cache identity of a completed group.
-    key = hashed(["packing-v1", fingerprint, selected, use_build])
+    key = hashed(["packing-v2", fingerprint, selected, use_build])
     path = cache / "packing" / (key + ".json")
     timings = load_timings(path)
     if "lanes" not in timings:
@@ -210,8 +210,9 @@ def plan_groups(runner, cache, state, selected, use_build, fingerprint):
     planned = []
     for engine, catalog in selected.items():
         seconds = {key: timings[f"{engine}/{key}"] for key in catalog if f"{engine}/{key}" in timings}
-        planned.extend(groups(engine, catalog, use_build, seconds=seconds, lanes=lanes))
-    if not timings:
+        failed = {key for key in catalog if f"failed/{engine}/{key}" in timings}
+        planned.extend(groups(engine, catalog, use_build, seconds=seconds, lanes=lanes, recent_failures=failed))
+    if not any(not name.startswith("failed/") for name in timings):
         return planned, {}
     costs = estimates([f"{group.engine}/{key}" for group in planned for key in group.ids], timings)
     durations = {group: sum(costs[f"{group.engine}/{key}"] for key in group.ids) for group in planned}
@@ -345,6 +346,9 @@ def run_batches(
                 "name": name,
                 "engine": group.engine,
                 "built": group.built,
+                "priority": wave is priority,
+                "recent_failure": group.recent_failure,
+                "exclusive": group.exclusive or wave is priority,
                 "command": command,
                 "status": "running",
                 "fingerprint": key,
@@ -392,7 +396,7 @@ def run_batches(
         for wave in (priority, pending):
             if any(wave.values()):
                 planned, durations = plan_groups(runner, cache, state, wave, use_build, inputs[0])
-                schedule_groups(runner, planned, start, finish)
+                schedule_groups(runner, planned, start, finish, retry=wave is priority)
         verify_totals(selected, executed)
         verify_files(report)
         require(browser_inputs(repo, env, engines, use_build) == inputs, "Browser inputs changed")
