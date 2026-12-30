@@ -185,6 +185,24 @@
   font-weight: 400;
 }
 
+/* Keep the save action alongside the switch, above the anchored guide. */
+@media (width < 528px) {
+  .react-quantity-layout .quantity-entry-toolbar .mobile-command-title {
+    flex-basis: 100%;
+  }
+}
+
+.react-quantity-layout .quantity-animal-switch {
+  display: inline-flex;
+  border-radius: 999px;
+}
+
+.react-quantity-layout .quantity-animal-switch[data-guided] {
+  box-shadow:
+    0 0 0 4px var(--primary-soft),
+    0 0 0 5px var(--primary);
+}
+
 .react-quantity-layout .quantity-animal-toggle-label {
   white-space: nowrap;
 }

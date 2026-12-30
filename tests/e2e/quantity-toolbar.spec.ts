@@ -212,3 +212,77 @@ test("quantity editor restores sticky layout after zoom and a short visual viewp
   await expect(toolbar).toHaveCount(0);
   expect(await offsets()).toEqual({ padding: "17px", offset: "21px" });
 });
+
+test("quantity entry remembers the animal-count switch and snoozes its weekly reminder", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1325, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.setFixedTime(new Date("2026-11-18T12:00:00Z"));
+  await expect(
+    await page.request.post("/api/auth/login", { data: { username: "admin", password: "admin123" } }),
+  ).toBeOK();
+  await page.goto("/app");
+  const reminder = page.getByText("建议开启「动物数量」", { exact: true });
+  const guide = page.getByRole("group", { name: "动物数量录入指引" });
+  const popup = page.locator(".ant-popover").filter({ has: guide });
+  const save = page.getByRole("button", { name: "保存统计表", exact: true });
+  const toggle = page.getByRole("switch", { name: "动物数量", exact: true });
+  const animals = page.getByLabel("第 1 行结余总数", { exact: true });
+  const sheetWrites: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && new URL(request.url()).pathname.startsWith("/api/quantity-sheets")) {
+      sheetWrites.push(request.method());
+    }
+  });
+  const reenter = async () => {
+    // A display preference alone must not trigger the unsaved-draft guard.
+    await openSavedQuantitySheets(page);
+    await expect(page.getByRole("group", { name: "已保存统计表操作", exact: true })).toBeVisible();
+    await expect(reminder).toBeHidden();
+    await openQuantityEntry(page);
+    await expect(page.locator("#quantity-sheet-entry-form")).toBeVisible();
+  };
+
+  await openQuantityEntry(page);
+  await expect(page.locator("#quantity-sheet-entry-form")).toBeVisible();
+  await expect(reminder).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await expect(guide).toBeInViewport({ ratio: 1 });
+  await expect(popup).toHaveCSS("opacity", "1");
+  await save.click({ trial: true });
+  await page.screenshot({ path: testInfo.outputPath("quantity-animal-reminder.png") });
+  await page.getByRole("button", { name: "立即开启", exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await expect(animals).toBeVisible();
+  await expect(reminder).toBeHidden();
+  await reenter();
+  await expect(toggle).toBeChecked();
+  await expect(reminder).toBeHidden();
+
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(animals).toHaveCount(0);
+  await expect(reminder).toBeHidden();
+  await reenter();
+  await expect(reminder).toBeVisible();
+  await page.getByText("本周不再提示", { exact: true }).click();
+  await expect(reminder).toBeHidden();
+  await reenter();
+  await expect(toggle).not.toBeChecked();
+  await expect(reminder).toBeHidden();
+  // The new week starts at Monday 00:00 Beijing time, even on a device in another timezone.
+  await page.clock.setFixedTime(new Date("2026-11-22T16:00:00Z"));
+  await reenter();
+  await expect(reminder).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(guide).toBeInViewport({ ratio: 1 });
+  await expect(popup).toHaveCSS("opacity", "1");
+  await save.click({ trial: true });
+  await page.screenshot({ path: testInfo.outputPath("quantity-animal-reminder-mobile.png") });
+  await guide.getByRole("button", { name: "关闭指引，本周不再提示" }).click();
+  await expect(reminder).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#quantity-sheet-entry-form")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await expect(reminder).toBeHidden();
+  expect(sheetWrites).toEqual([]);
+});

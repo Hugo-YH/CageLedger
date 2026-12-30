@@ -33,6 +33,7 @@ import {
   type QuantitySaveReceipt,
 } from "../quantitySheetEditorModel";
 import { useQuantityIacuc } from "./useQuantityIacuc";
+import { useQuantityAnimalPreference } from "./useQuantityAnimalPreference";
 import { useQuantityRowBalances } from "./useQuantityRowBalances";
 import { useQuantityValidation } from "./useQuantityValidation";
 
@@ -46,7 +47,13 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
   const roomsQuery = useQuantitySheetRooms(metadataEnabled);
   const identitiesQuery = usePrincipalIdentities(metadataEnabled);
   const rooms = roomsQuery.data?.items || [];
-  const [draft, setDraft] = useState(() => createQuantitySheet(defaultQuantitySheetMonth(), user.displayName));
+  const animalPreference = useQuantityAnimalPreference(mode === "entry" ? user.id : undefined);
+  function newDraft(month = defaultQuantitySheetMonth()) {
+    const sheet = createQuantitySheet(month, user.displayName);
+    sheet.animalDetailEnabled = animalPreference.enabled ?? false;
+    return sheet;
+  }
+  const [draft, setDraft] = useState(() => newDraft());
   const rowRefs = useRef<Array<QuantityRowHandle | null>>([]);
   const { validationIssues, setValidationIssues, validationRowsExpanded, validateSheet, resetValidation } =
     useQuantityValidation(rowRefs);
@@ -117,7 +124,6 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     metadataEnabled && animalDetails && !confirmSave && !draft.lockedForSettlement,
     exists,
   );
-  const unitChoice = useRef("");
   const hiddenMovements = useRef("");
   const hasMovements = () =>
     rowRefs.current.some((handle) => {
@@ -179,7 +185,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
         return;
       }
       hiddenMovements.current = !value && hasMovements() ? draft.id : "";
-      unitChoice.current = draft.id;
+      if (!exists && unit !== "animal_day" && typeof value === "boolean") animalPreference.setEnabled(value);
     }
     if (key === "iacuc") {
       iacucLookup.reset();
@@ -209,12 +215,13 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     const room = rooms.find((item) => item.id === roomId);
     const billingUnit = roomBillingUnit(room);
     const nextBillingProfile = roomBillingProfile(room);
-    const keepUnit = exists || unitChoice.current === draft.id || (Boolean(selectedRoom) && hasMovements());
-    if (selectedRoom && billingUnit === "animal_day" && !animalDetails && hasMovements()) {
+    const movements = Boolean(selectedRoom) && hasMovements();
+    if (billingUnit === "animal_day" && !animalDetails && movements) {
       setNotice("已有笼数增减，请先清除增减再改为按只计费的房间。");
       setNoticeKind("info");
       return;
     }
+    animalPreference.hideGuide();
     setDraft((current) => ({
       ...current,
       roomId,
@@ -223,7 +230,10 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
       roomManager: room?.roomManager || "",
       billingUnit,
       animalDetailEnabled:
-        billingUnit === "animal_day" || (keepUnit ? current.animalDetailEnabled : room?.facility === "zhujiang"),
+        billingUnit === "animal_day" ||
+        (exists || movements
+          ? current.animalDetailEnabled
+          : (animalPreference.enabled ?? room?.facility === "zhujiang")),
       tierCagePriority: nextBillingProfile.tiered && billingUnit === "cage_day" ? current.tierCagePriority : null,
     }));
   }
@@ -304,7 +314,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
           savedAt: new Date().toISOString(),
         });
       }
-      const next = createQuantitySheet(normalized.month, user.displayName);
+      const next = newDraft(normalized.month);
       iacucLookup.reset();
       peopleEdits.current = { code: "", pi: false, owner: false };
       setDraft(next);
@@ -336,7 +346,7 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     resetValidation();
     iacucLookup.reset();
     peopleEdits.current = { code: "", pi: false, owner: false };
-    const next = createQuantitySheet(defaultQuantitySheetMonth(), user.displayName);
+    const next = newDraft();
     setDraft(next);
     setEditorRows(makeEditorRows(next));
     setSavedScope(undefined);
@@ -402,6 +412,10 @@ export function useQuantitySheetEditor(user: SessionUser, mode: "entry" | "saved
     unit,
     billingProfile,
     animalDetails,
+    animalGuide:
+      metadataReady && !exists && !animalDetails && animalPreference.showGuide
+        ? { hide: animalPreference.hideGuide, mute: animalPreference.muteGuide }
+        : undefined,
     validationRowsExpanded,
     validationIssues,
     validateEditor,

@@ -55,6 +55,7 @@ describe("quantity editor draft lifecycle", () => {
     paperFiles?: FormDataEntryValue[];
   }>;
   let memory: Map<string, unknown>;
+  let availableRooms: Array<(typeof rooms)[number] & { facility?: string }>;
   function wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
@@ -65,6 +66,7 @@ describe("quantity editor draft lifecycle", () => {
   beforeEach(() => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
     memory = new Map();
+    availableRooms = [...rooms];
     writes = [];
     lookupResponse = undefined;
     openingResponse = () => Response.json({ item: null });
@@ -77,7 +79,7 @@ describe("quantity editor draft lifecycle", () => {
         writes.push({ url, method: init.method, body, paperFiles: multipart?.getAll("file") });
         return saveResponse(body.sheet);
       }
-      if (url === "/api/quantity-sheet-rooms") return Response.json({ items: rooms });
+      if (url === "/api/quantity-sheet-rooms") return Response.json({ items: availableRooms });
       if (url === "/api/principal-identities") return Response.json({ items: [{ pi: "PI", freeCageAllowance: 10 }] });
       if (url.includes("/pi-history?")) return Response.json({ item: null });
       if (url.startsWith("/api/quantity-sheets/opening-balance?")) {
@@ -91,6 +93,102 @@ describe("quantity editor draft lifecycle", () => {
     cleanup();
     client.clear();
     vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("keeps explicit animal display choices across fresh drafts, saves and reloads, never room defaults", async () => {
+    availableRooms.push({ ...rooms[0], id: "zj", name: "8105", facility: "zhujiang" });
+    const first = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
+    const { result } = first;
+    expect(result.current.animalGuide).toBeUndefined();
+    await waitFor(() => expect(result.current.animalGuide).toBeDefined());
+    act(() => result.current.chooseRoom("zj"));
+    expect(result.current.animalDetails).toBe(true);
+    act(() => result.current.startNew());
+    expect(result.current.animalDetails).toBe(false);
+    act(() => result.current.setField("animalDetailEnabled", true));
+    act(() => result.current.startNew());
+    expect(result.current.animalDetails).toBe(true);
+    act(() => result.current.chooseRoom("mouse"));
+    expect(result.current.animalDetails).toBe(true);
+    act(() => result.current.setField("iacuc", "Z1"));
+    act(() => result.current.requestSave(submitEvent()));
+    await act(async () => result.current.persistSheet());
+    expect(writes[0].body.sheet.animalDetailEnabled).toBe(true);
+    expect(result.current.draft.roomId).toBe("");
+    expect(result.current.animalDetails).toBe(true);
+    first.unmount();
+    memory.clear();
+    const restored = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
+    await waitFor(() => expect(restored.result.current.metadataReady).toBe(true));
+    expect(restored.result.current.animalDetails).toBe(true);
+    expect(restored.result.current.animalGuide).toBeUndefined();
+    act(() => restored.result.current.setField("animalDetailEnabled", false));
+    expect(restored.result.current.animalGuide).toBeUndefined();
+    act(() => restored.result.current.chooseRoom("rabbit"));
+    expect(restored.result.current.animalDetails).toBe(true);
+    act(() => restored.result.current.chooseRoom("zj"));
+    expect(restored.result.current.animalDetails).toBe(false);
+    restored.unmount();
+    const saved = renderHook(() => useQuantitySheetEditor(user, "saved", true), { wrapper });
+    await waitFor(() => expect(saved.result.current.metadataReady).toBe(true));
+    act(() => saved.result.current.loadForEdit(savedSheet()));
+    expect(saved.result.current.animalGuide).toBeUndefined();
+    act(() => saved.result.current.setField("animalDetailEnabled", true));
+    saved.unmount();
+    memory.clear();
+    const returned = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
+    await waitFor(() => expect(returned.result.current.animalGuide).toBeDefined());
+    act(() => returned.result.current.chooseRoom("zj"));
+    expect(returned.result.current.animalDetails).toBe(false);
+  });
+
+  it("keeps weekly dismissal account-specific through toggles until Beijing Monday across New Year", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T08:00:00Z"));
+    const enter = async (id = user.id) => {
+      const view = renderHook(() => useQuantitySheetEditor({ ...user, id }, "entry"), { wrapper });
+      await waitFor(() => expect(view.result.current.metadataReady).toBe(true));
+      return view;
+    };
+    const first = await enter();
+    act(() => first.result.current.animalGuide!.mute());
+    act(() => first.result.current.setField("animalDetailEnabled", true));
+    const other = await enter("other");
+    expect(other.result.current.animalDetails).toBe(false);
+    expect(other.result.current.animalGuide).toBeDefined();
+    other.unmount();
+    act(() => first.result.current.setField("animalDetailEnabled", false));
+    first.unmount();
+    memory.clear();
+    now.mockReturnValue(Date.parse("2027-01-03T15:59:59Z"));
+    const sunday = await enter();
+    expect(sunday.result.current.animalGuide).toBeUndefined();
+    sunday.unmount();
+    now.mockReturnValue(Date.parse("2027-01-03T16:00:00Z"));
+    const monday = await enter();
+    expect(monday.result.current.animalGuide).toBeDefined();
+    expect(writes).toHaveLength(0);
+  });
+
+  it("falls back to the workspace when storage is denied and ignores rejected switches", async () => {
+    const deny = () => {
+      throw new Error("Storage disabled");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(deny);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(deny);
+    const first = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
+    await waitFor(() => expect(first.result.current.animalGuide).toBeDefined());
+    const row = { ...createQuantityRow("2026-09", true), addedCount: 2 };
+    first.result.current.rowRefs.current = [{ getRow: () => row, setCalculated: vi.fn() }];
+    act(() => first.result.current.setField("animalDetailEnabled", true));
+    expect(first.result.current.notice).toContain("已有按笼登记的增减");
+    act(() => first.result.current.startNew());
+    expect(first.result.current.animalDetails).toBe(false);
+    first.result.current.rowRefs.current = [];
+    act(() => first.result.current.setField("animalDetailEnabled", true));
+    first.unmount();
+    const next = renderHook(() => useQuantitySheetEditor(user, "entry"), { wrapper });
+    expect(next.result.current.animalDetails).toBe(true);
   });
 
   it("does not request editor metadata on the saved list until an edit starts", async () => {

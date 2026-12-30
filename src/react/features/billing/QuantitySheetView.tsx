@@ -1,6 +1,5 @@
 import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { useIsMobileLayout } from "../../hooks/useIsMobileLayout";
-import { ResponsiveSwitch as Switch } from "../../components/ui/ResponsiveSwitch";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ResponsiveButton as Button } from "../../components/ui/ResponsiveButton";
 import { Alert, Flex, Tooltip as AntTooltip, Typography } from "antd";
@@ -8,11 +7,11 @@ import { CloseOutlined } from "@ant-design/icons";
 import type { SessionUser } from "../../api/contracts";
 import type { AssistantTarget } from "../../../contracts/assistant";
 import { useQuantitySheetDetail } from "../../api/quantitySheets";
-import { Tooltip } from "../../components/Tooltip";
 import { ActionIcon } from "../../components/ui/ActionIcon";
 import { ActionButton, CommandBar, ModalPresence } from "../../components/ui";
 import { AsyncActionButton, ModalShell, PageSkeleton, PageState } from "../../components/WorkspaceUi";
 import { QuantitySectionMenu } from "./components/QuantityEditorNavigation";
+import { QuantityAnimalControl } from "./components/QuantityAnimalControl";
 import { ConfirmSave } from "./components/QuantitySheetModals";
 import { SavedQuantitySheets } from "./components/SavedQuantitySheets";
 import { QuantitySheetEditorForm } from "./components/QuantitySheetEditorForm";
@@ -43,9 +42,6 @@ export function QuantitySheetView({
     metadataHasData,
     metadataReady,
     retryMetadata,
-    unit,
-    animalDetails,
-    setField,
     save,
     startNew,
     loadForEdit,
@@ -99,7 +95,9 @@ export function QuantitySheetView({
     editorRows.length !== original.rowCount ||
     Boolean(editor.paperFiles?.length) ||
     (draft !== original.draft &&
-      (Object.keys(draft) as (keyof typeof draft)[]).some((key) => draft[key] !== original.draft[key]));
+      (Object.keys(draft) as (keyof typeof draft)[]).some(
+        (key) => !(mode === "entry" && key === "animalDetailEnabled") && draft[key] !== original.draft[key],
+      ));
   const dirty = (mode === "entry" || editingDialog) && changed;
   const confirmLeave = useUnsavedChanges(dirty, save.isPending);
   function leave(action: () => void) {
@@ -145,21 +143,7 @@ export function QuantitySheetView({
       保存统计表
     </ActionButton>
   );
-  const animalControl = (
-    <Tooltip content={unit === "animal_day" ? "当前房间按只/天计费，动物数量必须填写。" : "打开后记录动物数量变化。"}>
-      <div
-        className={`quantity-animal-control ${animalDetails ? "enabled" : ""} ${unit === "animal_day" ? "required locked" : ""}`}
-      >
-        <Switch
-          aria-label="动物数量"
-          checked={animalDetails}
-          disabled={unit === "animal_day"}
-          onChange={(checked) => setField("animalDetailEnabled", checked)}
-        />
-        <span>动物数量</span>
-      </div>
-    </Tooltip>
-  );
+  const animalControl = <QuantityAnimalControl editor={editor} />;
   const entryToolbar =
     mode === "entry" ? (
       <CommandBar
@@ -249,7 +233,12 @@ export function QuantitySheetView({
   }
 
   return (
-    <section className="billing-layout quantity-billing-layout react-quantity-layout">
+    <section
+      className="billing-layout quantity-billing-layout react-quantity-layout"
+      onFocusCapture={(event) => {
+        if (editor.animalGuide && event.target.closest("form")) editor.animalGuide.hide();
+      }}
+    >
       {entryHeader}
       {mode === "entry" && metadataError && metadataHasData ? (
         <Alert
