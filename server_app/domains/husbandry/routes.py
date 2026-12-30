@@ -9,6 +9,7 @@ from server_app.runtime_logging import log_stage
 from server_app.shared import new_id, now_iso
 from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.web.response import JsonResponse
+from server_app.web.server import list_database
 
 from . import links, monthly_cages, room_workbook, service, workbook
 from .arrivals import candidates
@@ -61,6 +62,17 @@ def _download(handler, actor, report, body):
     return True
 
 
+def _report(handler, body, *, export):
+    monthly = body.get("view") == monthly_cages.VIEW
+    with list_database(handler, connect_db) if monthly else connect_db() as conn:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")
+        if not monthly:
+            return service.snapshot(conn, body, export=export)
+        build = monthly_cages.prepare_snapshot(conn, body, export=export, room_only=True)
+    return build()
+
+
 def handle(handler, params):
     actor = handler.current_user()
     if not actor:
@@ -72,6 +84,13 @@ def handle(handler, params):
         body = {k: v[0] for k, v in parse_qs(path.query).items()} if action == "purchases" else handler.read_json_body()
         if not isinstance(body, dict):
             raise ValueError("请提供报表参数")
+        if action in ("report", "export"):
+            with log_stage("husbandry", "report", component="husbandry", slow_only=True):
+                report = _report(handler, body, export=action == "export")
+            if action == "export":
+                with log_stage("husbandry", "export", component="husbandry", slow_only=True):
+                    return _download(handler, actor, report, body)
+            return JsonResponse(report)
         with connect_db() as conn:
             if action == "isolation":
                 result = links.isolation(conn, body, actor)
@@ -96,13 +115,7 @@ def handle(handler, params):
                 room = read_room_payload(conn, sheet["roomId"]) or {}
                 with log_stage("husbandry", "check", component="husbandry", slow_only=True):
                     return JsonResponse(links.prepare(conn, sheet, body, room, actor, now, preview=True))
-            with log_stage("husbandry", "report", component="husbandry", slow_only=True):
-                provider = monthly_cages if body.get("view") == monthly_cages.VIEW else service
-                report = provider.snapshot(conn, body, export=action == "export")
-        if action == "export":
-            with log_stage("husbandry", "export", component="husbandry", slow_only=True):
-                return _download(handler, actor, report, body)
-        return JsonResponse(report)
+        raise ValueError("不支持的饲养操作")
     except StaleWriteError as exc:
         return JsonResponse({"error": str(exc)}, 409)
     except ValueError as exc:

@@ -74,32 +74,36 @@ function DailyTable({
   chart?: TrendChart;
   locate: () => void;
 }) {
-  const [activeDay, setActiveDay] = useState<number>();
   const table = useRef<TableRef>(null);
   const mobile = useIsMobileLayout();
   const rows = dailyRows(protocol);
   useEffect(() => {
     if (!chart) return;
+    // A tooltip only moves the highlight. Keep the table, focus and chart
+    // mounted, and scroll just the table body when the highlighted day changes.
+    let current: HTMLElement | undefined;
+    function clear() {
+      current?.classList.remove("husbandry-current");
+      current = undefined;
+    }
     function highlight(event: { data?: { data?: { x?: string } } }) {
       const day = Number(event.data?.data?.x);
-      if (Number.isInteger(day) && day > 0 && day <= protocol.days.length) setActiveDay(day);
-    }
-    function clear() {
-      setActiveDay(undefined);
+      if (!Number.isInteger(day) || day < 1 || day > protocol.days.length) return;
+      const row = table.current?.nativeElement.querySelector<HTMLElement>(`tr[data-row-key="${day}"]`);
+      if (!row || row === current) return;
+      clear();
+      current = row;
+      row.classList.add("husbandry-current");
+      table.current?.scrollTo({ top: Math.max(0, row.offsetTop - row.offsetHeight * 3) });
     }
     chart.on("tooltip:show", highlight);
     chart.on("tooltip:hide", clear);
     return () => {
       chart.off("tooltip:show", highlight);
       chart.off("tooltip:hide", clear);
+      clear();
     };
   }, [chart, protocol]);
-
-  useEffect(() => {
-    // Keep the chart under the pointer. Only scroll the body of the daily table.
-    const row = table.current?.nativeElement.querySelector<HTMLElement>(".husbandry-current");
-    if (row) table.current?.scrollTo({ top: Math.max(0, row.offsetTop - row.offsetHeight * 3) });
-  }, [activeDay]);
 
   function showDate(day: number) {
     locate();
@@ -148,7 +152,6 @@ function DailyTable({
       tableLayout="fixed"
       scroll={{ y: 320 }}
       rowKey="day"
-      rowClassName={(row) => (row.day === activeDay ? "husbandry-current" : "")}
       columns={columns}
       dataSource={rows}
       pagination={false}

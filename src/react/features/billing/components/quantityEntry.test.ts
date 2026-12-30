@@ -50,3 +50,21 @@ it("skips hidden, disabled and conditional transfer fields without measuring lat
   expect(quantityTabTarget(scope, date.input, false)).toBe(later.input);
   expect(quantityTabTarget(scope, document.createElement("input"), false)).toBeUndefined();
 });
+
+it("searches just one printed row until the logical day changes, including dynamically added transfers", () => {
+  const scope = document.createElement("table");
+  const first = scope.insertRow();
+  const second = scope.insertRow();
+  const date = field(first.insertCell(), 0, "date");
+  const cages = field(first.insertCell(), 0, "cageCount");
+  const opposite = field(first.insertCell(), 15, "date");
+  const tomorrow = field(second.insertCell(), 1, "date");
+  const scan = vi.spyOn(scope, "querySelectorAll");
+  expect(quantityTabTarget(scope, date.input, false)).toBe(cages.input);
+  const transfer = field(first.insertCell(), 0, "addedTransferIn");
+  expect(quantityTabTarget(scope, cages.input, true)).toBe(transfer.input);
+  expect(scan).not.toHaveBeenCalled();
+  expect(quantityTabTarget(scope, cages.input, false)).toBe(tomorrow.input);
+  expect(opposite.measure).not.toHaveBeenCalled();
+  expect(quantityTabTarget(scope, tomorrow.input, true)).toBe(cages.input);
+});

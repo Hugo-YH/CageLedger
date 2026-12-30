@@ -136,7 +136,7 @@ def write_room(book, report, room, options, literal):
                 # Only these program-owned formulas may be executable.
                 cell.value = _sum_formula(index, last)
             cell.font = font
-            cell.alignment = _LEFT if (index == last_col - 1 and 4 < number <= last) or number == last + 3 else _CENTER
+            cell.alignment = _LEFT if number == last + 3 else _CENTER
             if grid:
                 cell.border = _GRID
             if fill:
@@ -180,6 +180,18 @@ def write_room(book, report, room, options, literal):
         _BLUE,
     )
     line(4, [None] * 4 + [end.replace(day=d) for d in days] + [*INCOMING, *OUTGOING, None, None], 26, _BOLD, _BLUE)
+
+    # Register the two repeated body styles once per workbook. Copy only
+    # blank cells; values still go through the same literal and length checks.
+    def template(alignment):
+        cell = literal(sheet, None)
+        cell.font = _NORMAL
+        cell.alignment = alignment
+        cell.border = _GRID
+        return cell
+
+    centered, note = template(_CENTER), template(_LEFT)
+
     for index, row in enumerate(rows, 1):
         values = [
             index,
@@ -192,7 +204,13 @@ def write_room(book, report, room, options, literal):
             row["closing"],
         ]
         height = 20 * max(1, sum(1 + len(s) // 17 for s in row["notes"].splitlines()), 1 + len(row["pi"]) // 7)
-        line(index + 4, values, min(408, max(26, height)))
+        sheet.row_dimensions[index + 4].height = min(408, max(26, height))
+        sheet.append(
+            [
+                literal(sheet, value, template=note if col == last_col - 1 else centered)
+                for col, value in enumerate(values, 1)
+            ]
+        )
     line(last + 1, ["合计"] + [None] * (last_col - 1), 27, _BOLD, _TOTAL)
     line(last + 2, [None] * (last_col - 3) + ["填表人：____________"], 28, grid=False)
     if not options["archive"]:

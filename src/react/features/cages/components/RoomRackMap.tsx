@@ -1,8 +1,6 @@
 import { ResponsiveButton as Button } from "../../../components/ui/ResponsiveButton";
 import { Empty, Flex, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { cageDisplayStatus, cageOccupancyPeople, cageSpecies, slotPosition } from "../../../../domain/cages";
-import { speciesLabel } from "../../../../domain/intake";
 import {
   rackFootprint,
   rackLayoutGridDivisions,
@@ -10,19 +8,14 @@ import {
   rackOverviewBounds,
   rackPlacementFits,
 } from "../../../../domain/rackLayout";
-import type { CageRack, CageSlot, Occupancy, RackPlacement } from "../../../api/contracts";
+import type { CageRack, CageSlot, RackPlacement } from "../../../api/contracts";
 import { CageSlotButton } from "./CageSlotButton";
 import { cageProjectKey } from "./roomProjectColors";
+import { RoomRackPreview, type RoomRackPreviewData } from "./RoomRackPreview";
 
-export interface RoomRackMapData {
+export interface RoomRackMapData extends RoomRackPreviewData {
   racks: readonly CageRack[];
-  slots: readonly CageSlot[];
-  occupancyBySlot: ReadonlyMap<string, Occupancy>;
-  occupancyStrains?: Readonly<Record<string, string>>;
   roomName: string;
-  roomSpecies: string;
-  projectColors: ReadonlyMap<string, string>;
-  today: string;
 }
 
 function placementStyle(
@@ -115,7 +108,23 @@ export function RoomRackMap({
   const { columns, rows } = bounds;
   const showDetails = Boolean(onSelectSlot) && zoom >= 3;
   const showSummary = !onMove && zoom === 2;
-  const placementsByRack = new Map(placements.map((placement) => [placement.rackId, placement]));
+  const preview = { occupancyBySlot, occupancyStrains, roomSpecies, projectColors, today, showSummary };
+  const placementsByRack = useMemo(() => new Map(placements.map((item) => [item.rackId, item])), [placements]);
+  const slotsByRack = useMemo(() => {
+    const grouped = new Map(
+      racks.map((rack) => [
+        rack.id,
+        { slots: [] as CageSlot[], free: 0, grids: { 0: rackGrid(rack, 0), 90: rackGrid(rack, 90) } },
+      ]),
+    );
+    for (const slot of slots) {
+      const group = grouped.get(slot.rackId);
+      if (!group) continue;
+      group.slots.push(slot);
+      if (slot.status === "empty") group.free += 1;
+    }
+    return grouped;
+  }, [racks, slots]);
   let detailColumnsPerUnit = 0;
   let detailRowsPerUnit = 0;
   if (showDetails) {
@@ -123,20 +132,11 @@ export function RoomRackMap({
       const placement = placementsByRack.get(rack.id);
       if (!placement) continue;
       const footprint = rackFootprint(placement.rotation, rack);
-      const grid = rackGrid(rack, placement.rotation);
+      const grid = slotsByRack.get(rack.id)!.grids[placement.rotation];
       detailColumnsPerUnit = Math.max(detailColumnsPerUnit, grid.columns / footprint.columns);
       detailRowsPerUnit = Math.max(detailRowsPerUnit, grid.rows / footprint.rows);
     }
   }
-  const slotsByRack = useMemo(() => {
-    const grouped = new Map<string, CageSlot[]>();
-    for (const slot of slots) {
-      const group = grouped.get(slot.rackId);
-      if (group) group.push(slot);
-      else grouped.set(slot.rackId, [slot]);
-    }
-    return grouped;
-  }, [slots]);
 
   useEffect(() => {
     const map = board.current?.parentElement;
@@ -220,8 +220,8 @@ export function RoomRackMap({
         active.placement.column + Math.round((dx / active.unitX) * rackLayoutGridDivisions) / rackLayoutGridDivisions,
       row: active.placement.row + Math.round((dy / active.unitY) * rackLayoutGridDivisions) / rackLayoutGridDivisions,
     };
-    if (!dropTarget.current && candidate.column === active.placement.column && candidate.row === active.placement.row)
-      return;
+    const previous = dropTarget.current ?? active.placement;
+    if (candidate.column === previous.column && candidate.row === previous.row) return;
     dropTarget.current = candidate;
     setDragTarget(candidate);
   }
@@ -259,10 +259,9 @@ export function RoomRackMap({
         {racks.map((rack) => {
           const placement = placementsByRack.get(rack.id);
           if (!placement) return null;
-          const rackSlots = slotsByRack.get(rack.id) ?? [];
-          const free = rackSlots.filter((slot) => slot.status === "empty").length;
+          const { slots: rackSlots, free, grids } = slotsByRack.get(rack.id)!;
           const label = `${rack.name}，${free} 个空位`;
-          const grid = rackGrid(rack, placement.rotation);
+          const grid = grids[placement.rotation];
           const position = placementStyle(placement, bounds, rack, grid);
           if (showDetails && onSelectSlot) {
             return (
@@ -355,68 +354,9 @@ export function RoomRackMap({
                   {rack.name}
                 </Typography.Text>
               </span>
+              {/* Ant Button clones its direct children with a fresh style object. */}
               <span className="cage-room-rack-preview" aria-hidden="true">
-                {rackSlots.map((slot) => {
-                  const occupancy = occupancyBySlot.get(slot.id) ?? null;
-                  const iacuc = cageProjectKey(occupancy?.iacuc);
-                  const people = showSummary && occupancy && cageOccupancyPeople(occupancy);
-                  const storedStrain = occupancy && occupancyStrains?.[occupancy.id];
-                  const strain = typeof storedStrain === "string" ? storedStrain : "";
-                  const animal =
-                    showSummary && occupancy && (strain || speciesLabel(cageSpecies(occupancy.species, roomSpecies)));
-                  const count = occupancy?.animalCount;
-                  const { column, row } = grid.position(slot);
-                  return (
-                    <span
-                      className="cage-room-slot"
-                      key={slot.id}
-                      data-cage-status={cageDisplayStatus(slot, occupancy, today)}
-                      style={
-                        {
-                          gridArea: `${row} / ${column}`,
-                          "--cage-project-fill": projectColors.get(iacuc),
-                        } as CSSProperties
-                      }
-                    >
-                      {showSummary ? (
-                        <span className="cage-room-slot-summary">
-                          <strong className="cage-room-slot-header">{slotPosition(slot)}</strong>
-                          {iacuc || (people && people.names) ? (
-                            <span className="cage-room-slot-record">
-                              {iacuc ? (
-                                <strong className="cage-room-slot-iacuc" title={iacuc}>
-                                  {iacuc}
-                                </strong>
-                              ) : null}
-                              {people && people.names ? (
-                                <span className="cage-room-slot-people" title={people.description}>
-                                  {people.names}
-                                </span>
-                              ) : null}
-                            </span>
-                          ) : null}
-                          {animal || count != null ? (
-                            <span className="cage-room-slot-animals">
-                              {animal ? (
-                                <span
-                                  className="cage-room-slot-animal"
-                                  title={`${strain ? "动物品系" : "动物种类"} ${animal}`}
-                                >
-                                  {animal}
-                                </span>
-                              ) : null}
-                              {count != null ? (
-                                <span className="cage-room-slot-count" title={`${count} 只`}>
-                                  {count} 只
-                                </span>
-                              ) : null}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : null}
-                    </span>
-                  );
-                })}
+                <RoomRackPreview {...preview} slots={rackSlots} position={grid.position} />
               </span>
             </Button>
           );

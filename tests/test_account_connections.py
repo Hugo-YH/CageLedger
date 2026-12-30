@@ -112,6 +112,54 @@ class AccountConnectionTests(unittest.TestCase):
             self.assertNotIn("items", handler.result)
             self.assertNotIn("intake_list.quarantine", request_timings().get("stageMs", {}))
 
+    def test_audit_count_details_and_session_use_one_fresh_read_snapshot_per_page(self):
+        class Handler(HandlerSupportMixin):
+            def session_token(self):
+                return "a"
+
+            def list_filters(self, **defaults):
+                return {"limit": 20, "offset": 0}
+
+            def send_json(self, response, status=200):
+                self.result, self.status = response, status
+
+        handler = Handler()
+        handler.server = BoundedThreadingHTTPServer(("127.0.0.1", 0), object)
+        self.addCleanup(handler.server.server_close)
+        with db.connect_db() as writer:
+            writer.executescript("""
+                CREATE TABLE audit_events (id TEXT PRIMARY KEY, at TEXT, payload TEXT);
+                INSERT INTO audit_events VALUES ('one', '1', '{"id":"one"}');
+            """)
+        writes = []
+
+        def insert_between_count_and_page(sql):
+            if not sql.startswith("SELECT id,payload FROM audit_events") or writes:
+                return
+            with db.connect_db() as writer:
+                writer.execute("""INSERT INTO audit_events VALUES ('two', '2', '{"id":"two"}')""")
+            writes.append(True)
+
+        with list_database(handler, self.fail) as reader:
+            reader.set_trace_callback(insert_between_count_and_page)
+        handler.send_entity_list("audit_events")
+        self.assertEqual(writes, [True])
+        self.assertEqual(handler.result["page"]["total"], 1)
+        self.assertEqual(handler.result["items"], [{"id": "one"}])
+        with list_database(handler, self.fail) as reader:
+            self.assertFalse(reader.in_transaction)
+            reader.set_trace_callback(None)
+        with request_stages():
+            handler.send_entity_list("audit_events")
+            self.assertNotIn("database.connect", request_timings().get("stageMs", {}))
+        self.assertEqual(handler.result["page"]["total"], 2)
+        self.assertEqual(handler.result["items"], [{"id": "two"}, {"id": "one"}])
+        with db.connect_db() as writer:
+            writer.execute("DELETE FROM sessions WHERE user_id='a'")
+        handler.send_entity_list("audit_events")
+        self.assertEqual(handler.status, 401)
+        self.assertNotIn("items", handler.result)
+
     def test_overlapping_list_requests_use_distinct_handles_and_discard_errors(self):
         owner = db.ListReadConnections()
         self.addCleanup(owner.close)

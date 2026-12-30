@@ -1,6 +1,6 @@
 import { FileExcelOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, Empty, Segmented } from "antd";
-import { useState, type ReactNode } from "react";
+import { memo, useCallback, useState, type ReactNode } from "react";
 import type { CageMonthFilters, MonthlyCages, RoomMonthlyExport } from "../../../contracts/husbandry";
 import { exportMonthlyCages, useMonthlyCages } from "../../api/husbandry";
 import { CommandBar, DateInput, HelpPopover, ModalPresence } from "../../components/ui";
@@ -201,16 +201,19 @@ export default function HusbandryView({ navigationAction }: { navigationAction?:
   );
 }
 
-function ReportContent({ report, unit }: { report: MonthlyCages; unit: BalanceUnit }) {
+const ReportContent = memo(function ReportContent({ report, unit }: { report: MonthlyCages; unit: BalanceUnit }) {
   const [selection, setSelection] = useState<{ pi: string; iacuc?: string }>();
   const [principalSearch, setPrincipalSearch] = useState("");
   const [protocolSearch, setProtocolSearch] = useState("");
   const selected = report.principals.find((row) => row.pi === selection?.pi);
   const protocol = selected?.protocols.find((row) => row.iacuc === selection?.iacuc);
-  function selectTrend(pi?: string, iacuc?: string) {
-    if (!selected) setProtocolSearch("");
-    setSelection(pi === undefined ? undefined : { pi, iacuc });
-  }
+  const selectTrend = useCallback(
+    (pi?: string, iacuc?: string) => {
+      if (!selected) setProtocolSearch("");
+      setSelection(pi === undefined ? undefined : { pi, iacuc });
+    },
+    [selected],
+  );
   if (selected && protocol) {
     return (
       <ProtocolDetails
@@ -235,4 +238,4 @@ function ReportContent({ report, unit }: { report: MonthlyCages; unit: BalanceUn
       />
     </>
   );
-}
+});

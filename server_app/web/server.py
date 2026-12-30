@@ -24,6 +24,9 @@ def list_database(handler, fallback):
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     def __init__(self, server_address, handler_class, *, max_workers=HTTP_MAX_WORKERS):
         self.max_workers = max(int(max_workers), 1)
+        # Let a burst reach admission without waiting for a TCP retransmit.
+        # This only sizes the kernel accept queue, never the worker pool.
+        self.request_queue_size = max(self.request_queue_size, self.max_workers)
         self._admission = BoundedSemaphore(self.max_workers)
         self.account_connections = AccountConnections()
         self.list_connections = ListReadConnections()

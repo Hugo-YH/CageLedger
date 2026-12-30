@@ -25,7 +25,23 @@ export function quantityTabTarget(
   current: HTMLElement,
   backwards: boolean,
 ): HTMLElement | undefined {
+  // A printed row contains two different days. Stay within the current day
+  // when possible, then fall back to logical order across columns and pages.
+  const line = current.closest("tr");
+  const row = current.dataset.quantityRow;
+  const page = current.dataset.quantityPage;
+  if (line && scope.contains(line) && row && page) {
+    const next = tabTarget(line, current, backwards, row, page);
+    if (next) return next;
+  }
+  return tabTarget(scope, current, backwards);
+}
+
+function tabTarget(scope: HTMLElement, current: HTMLElement, backwards: boolean, row?: string, page?: string) {
   const fields = Array.from(scope.querySelectorAll<HTMLElement>('[data-quantity-focusable="true"]'))
+    .filter(
+      (element) => row === undefined || (element.dataset.quantityRow === row && element.dataset.quantityPage === page),
+    )
     .map((element) => ({
       element,
       page: Number(element.dataset.quantityPage || 0),

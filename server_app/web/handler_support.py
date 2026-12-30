@@ -142,7 +142,11 @@ class HandlerSupportMixin:
         }
 
     def send_entity_list(self, table, actor=None):
-        with list_database(self, connect_db) if table == "intake_batches" else connect_db() as conn:
+        shared_reader = table in ("intake_batches", "audit_events")
+        with list_database(self, connect_db) if shared_reader else connect_db() as conn:
+            if table == "audit_events":
+                # Count, page and validated detail blocks must see one snapshot.
+                conn.execute("BEGIN")
             if actor is None:
                 actor = self.require_user(conn)
                 if not actor:

@@ -49,8 +49,10 @@ export function selectFacilities(filters: CageMonthFilters, facilities: string[]
   return { ...filters, facilities, roomIds: filters.roomIds.filter((id) => available.has(id)) };
 }
 
+const counts = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
+
 export function count(value: number | null) {
-  return value == null ? "—" : value.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+  return value == null ? "—" : counts.format(value);
 }
 
 export function shareLabel(share: number | null) {

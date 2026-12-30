@@ -12,7 +12,11 @@ def movement_field(sheet, fallback_unit=None):
 
 
 def row_count(value):
-    if type(value) is int or (type(value) is float and value.is_integer()):
+    if value is None:
+        return None
+    if type(value) is int:
+        return value if value >= 0 else None
+    if type(value) is float and value.is_integer():
         return int(value) if value >= 0 else None
     if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 15:
         return int(value)
@@ -25,6 +29,10 @@ def apply_quantity_row(animals, cages, row, field, *, added=None, removed=None):
     removed = (row_count(row.get("removedCount")) or 0) if removed is None else removed
     recorded_animals = row_count(row.get("animalCount"))
     recorded_cages = row_count(row.get("cageCount"))
+    return _apply_counts(animals, cages, field, added, removed, recorded_animals, recorded_cages)
+
+
+def _apply_counts(animals, cages, field, added, removed, recorded_animals, recorded_cages):
     if recorded_animals is not None:
         animals = recorded_animals
     elif animals is not None and field == "animalCount":
@@ -43,8 +51,8 @@ def sheet_calendar(sheet, day_count, *, rows_by_day=None):
         dates = {f"{month}-{day:02d}": [] for day in range(1, day_count + 1)}
         for row in sheet.get("rows") or []:
             day = row.get("date")
-            if isinstance(day, str) and day in dates:
-                dates[day].append(row)
+            if isinstance(day, str) and (bucket := dates.get(day)) is not None:
+                bucket.append(row)
         rows_by_day = dates.values()
 
     field = movement_field(sheet)
@@ -62,11 +70,11 @@ def sheet_calendar(sheet, day_count, *, rows_by_day=None):
         for row in day_rows:
             added = row_count(row.get("addedCount")) or 0
             removed = row_count(row.get("removedCount")) or 0
-            has_animal_balance = row_count(row.get("animalCount")) is not None
-            has_cage_balance = row_count(row.get("cageCount")) is not None
-            animals, cages = apply_quantity_row(animals, cages, row, field, added=added, removed=removed)
-            cages_entered = cages_entered or has_cage_balance
-            started = started or bool(added or removed or has_animal_balance or has_cage_balance)
+            recorded_animals = row_count(row.get("animalCount"))
+            recorded_cages = row_count(row.get("cageCount"))
+            animals, cages = _apply_counts(animals, cages, field, added, removed, recorded_animals, recorded_cages)
+            cages_entered = cages_entered or recorded_cages is not None
+            started = started or bool(added or removed or recorded_animals is not None or recorded_cages is not None)
         yield (
             day_rows,
             animals if show_animals and started else None,

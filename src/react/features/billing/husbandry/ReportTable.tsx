@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Card, Flex, Table, Typography, type TableProps } from "antd";
 import type { PrincipalCages, ProtocolCages } from "../../../../contracts/husbandry";
 import { AreaTag, CageShare } from "./RoomUsage";
@@ -38,7 +39,7 @@ function changeColumn(key: "difference" | "rate", title: string): NonNullable<Ta
   };
 }
 
-function RoomCounts({ row }: { row: UsageRow }) {
+const RoomCounts = memo(function RoomCounts({ row }: { row: UsageRow }) {
   const rooms = "pi" in row ? principalRooms(row.protocols) : row.rooms;
   if (!rooms?.length) return <>—</>;
   return (
@@ -58,9 +59,9 @@ function RoomCounts({ row }: { row: UsageRow }) {
       ))}
     </div>
   );
-}
+});
 
-export function ReportTable({
+export const ReportTable = memo(function ReportTable({
   rows,
   selected,
   search,
@@ -196,4 +197,4 @@ export function ReportTable({
       />
     </Card>
   );
-}
+});

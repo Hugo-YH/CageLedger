@@ -1,6 +1,7 @@
 """Stream the same sections used by the preview to a private, caller-owned XLSX file."""
 
 from contextlib import suppress
+from copy import copy
 from unicodedata import east_asian_width
 
 from openpyxl import Workbook
@@ -25,11 +26,11 @@ _CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
 _WIDTHS = {"issue": 58, "status": 40, "pi": 24, "iacuc": 25, "roomName": 22, "batchNo": 24}
 
 
-def _cell(sheet, value):
+def _cell(sheet, value, *, template=None):
     # openpyxl truncates long strings silently and includes the full value in some errors.
     if isinstance(value, str) and (len(value) > 32_767 or ILLEGAL_CHARACTERS_RE.search(value)):
         raise ValueError("饲养统计中存在超长文本或无效字符，请核对后导出")
-    return set_literal_cell(WriteOnlyCell(sheet), value)
+    return set_literal_cell(copy(template) if template is not None else WriteOnlyCell(sheet), value)
 
 
 def _data_cell(sheet, key, value):

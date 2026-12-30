@@ -1,12 +1,21 @@
 import http.client
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from server_app.web.server import BoundedThreadingHTTPServer
 
 
 class HttpAdmissionTests(unittest.TestCase):
+    def test_burst_queue_covers_worker_budget_without_reducing_platform_backlog(self):
+        for workers in (1, 32):
+            with self.subTest(workers=workers):
+                with BoundedThreadingHTTPServer(
+                    ("127.0.0.1", 0), BaseHTTPRequestHandler, max_workers=workers
+                ) as server:
+                    self.assertEqual(server.request_queue_size, max(ThreadingHTTPServer.request_queue_size, workers))
+                    self.assertEqual(server.max_workers, workers)
+
     def test_capacity_rejects_before_handler_and_recovers_when_slot_is_released(self):
         entered = threading.Event()
         release = threading.Event()

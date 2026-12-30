@@ -2,12 +2,13 @@
 
 import json
 from collections import defaultdict
+from functools import partial
 
 from server_app.repositories.person_names import split_person_names
 from server_app.shared.concurrency import require_exact_version
 from server_app.shared.quantity_balances import movement_field, row_count
 
-from . import repository
+from . import page_cache, repository
 from .arrivals import today
 from .ledger import last_date, operating_cage_days, single_housing_sheet
 from .projection import digest
@@ -174,13 +175,14 @@ class _Balance:
             self.coverage[index] += 1
             self.days[index] = (self.days[index] or 0) + value
 
-    def summary(self, count, denominator):
-        total = known_sum(self.days)
+    def summary(self, count, denominator, total):
+        # Every recorded day has at least one contributing sheet. Subtract
+        # the complete days, including dates with a recorded balance of zero.
         return {
             "opening": self.opening if count else None,
             "days": self.days,
             "recordedDays": self.recorded,
-            "partialDays": sum(0 < n < count for n in self.coverage),
+            "partialDays": self.recorded - self.coverage.count(count) if count else 0,
             "average": _average(total, denominator),
             "closing": self.days[-1],
         }
@@ -204,11 +206,12 @@ class _Trend:
 
     def summary(self, scope):
         # Keep the full selection's denominator at all three levels, independently per unit.
+        cage_days = known_sum(self.cages.days)
         return {
-            **self.cages.summary(self.count, scope.cages.recorded),
+            **self.cages.summary(self.count, scope.cages.recorded, cage_days),
             "closingComplete": self.count > 0 and self.cages.coverage[-1] == self.count,
-            "cageDays": known_sum(self.cages.days),
-            "animals": self.animals.summary(self.count, scope.animals.recorded),
+            "cageDays": cage_days,
+            "animals": self.animals.summary(self.count, scope.animals.recorded, known_sum(self.animals.days)),
             "added": self.added,
             "removed": self.removed,
             "sheetCount": self.count,
@@ -270,19 +273,36 @@ def inferred_cages(sheet, room):
 
 
 def snapshot(conn, body, *, export=False):
+    return prepare_snapshot(conn, body, export=export)()
+
+
+def prepare_snapshot(conn, body, *, export=False, room_only=False):
+    """Capture one SQLite snapshot. No database access during aggregation or lock waits."""
     period = body.get("period")
     current = today()
     if not isinstance(period, str) or len(period) != 7 or period > current[:7]:
         raise ValueError("请选择不晚于本月的有效月份")
     cutoff = min(last_date(period), current)
-    length = int(cutoff[-2:])
     filters = {key: _selection(body, key) for key in ("facilities", "roomIds")}
+    days = inventory_days(cutoff) if period < current[:7] else []
+    # Keep the source rows for mirrors even when their rooms are outside the selection.
+    rows = {row["id"]: row for row in repository.monthly_quantity_sheets(conn, period)}
+    build = partial(_aggregate, rows, period, cutoff, filters, days, body, export, room_only)
+    if (
+        not export
+        and conn.in_transaction
+        and not conn.total_changes
+        and conn.execute("PRAGMA query_only").fetchone()[0]
+    ):
+        return partial(page_cache.monthly_preview, rows, (VIEW, period, cutoff, filters, days), build)
+    return build
+
+
+def _aggregate(rows, period, cutoff, filters, days, body, export, room_only):
+    length = int(cutoff[-2:])
     facilities, room_ids = set(filters["facilities"]), set(filters["roomIds"])
     rooms = {}
     sources = []
-    # Retain encoded rows, not the full month's expanded JSON. Only load out-of-filter
-    # sheets if their unit is needed for a transfer mirror within the selected rooms.
-    rows = {row["id"]: row for row in repository.monthly_quantity_sheets(conn, period)}
     mirror_sources = {}
 
     def animal_source(key):
@@ -316,10 +336,15 @@ def snapshot(conn, body, *, export=False):
         single_housing = single_housing_sheet(sheet, profile)
         sources.append(digest([row["id"], room_id, sheet, single_housing]))
         place = location(sheet)
+        room_row = room_reports.entry(room_id, place) if room_reports is not None else None
+        if room_row is not None and room_only:
+            # The room workbook needs the same balances, mirror evidence and version,
+            # but never reads the chart series or the principal/protocol rankings.
+            _include_sheet(sheet, length, single_housing, animal_source, (), room_row)
+            continue
         principal, by_iacuc = by_pi[place["pi"]]
         protocol, owners, room_totals = by_iacuc[place["iacuc"]]
         owners.extend(split_person_names(sheet.get("owner")))
-        room_row = room_reports.entry(room_id, place) if room_reports is not None else None
         opening, cage_days, closing = _include_sheet(
             sheet, length, single_housing, animal_source, (scope, principal, protocol), room_row
         )
@@ -341,10 +366,17 @@ def snapshot(conn, body, *, export=False):
             while (room["facility"], f"{room['name']}（{counts[key]}）") in reserved:
                 counts[key] += 1
             room["displayName"] = f"{room['name']}（{counts[key]}）"
-    days = inventory_days(cutoff) if period < current[:7] else []
     version = digest([VIEW, period, cutoff, filters, options, sources, mirror_sources, days])
     if export:
         require_exact_version(version, body.get("version"), "数量表或筛选范围已变化，请刷新后重新导出")
+    metadata = {
+        "period": period,
+        "asOf": cutoff,
+        "inventoryDays": days,
+        "version": version,
+    }
+    if room_reports is not None and room_only:
+        return dict(metadata, view=VIEW, filters=filters, roomReports=room_reports.render(options))
     totals = scope.summary(scope)
     principals = []
     for pi, (principal, by_iacuc) in by_pi.items():
@@ -354,10 +386,7 @@ def snapshot(conn, body, *, export=False):
         principals.append({"pi": pi, **measures, "protocols": protocols})
     principals.sort(key=lambda row: _usage_order(row, "pi"))
     result = {
-        "period": period,
-        "asOf": cutoff,
-        "inventoryDays": days,
-        "version": version,
+        **metadata,
         "options": {"rooms": options},
         **totals,
         "principals": principals,

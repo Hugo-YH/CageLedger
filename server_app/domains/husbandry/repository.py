@@ -48,7 +48,7 @@ def sheets(conn, start, end):
 
 def monthly_quantity_sheets(conn, month):
     """Keep saved sheets with missing rooms, including transfer placeholders."""
-    return conn.execute(
+    rows = conn.execute(
         """SELECT q.id, q.room_id, q.room_name, q.payload, r.name AS current_name,
                   json_extract(r.payload, '$.facility') AS facility,
                   CASE WHEN json_type(r.payload, '$.area') = 'text'
@@ -57,9 +57,17 @@ def monthly_quantity_sheets(conn, month):
                   json_extract(r.payload, '$.defaultBillingItem') AS defaultBillingItem,
                   json_extract(r.payload, '$.billingProfileConfirmed') AS billingProfileConfirmed
            FROM quantity_sheets q LEFT JOIN rooms r ON r.id = q.room_id
-           WHERE q.month = ? ORDER BY q.room_id, q.id""",
+           WHERE q.month = ?""",
         (month,),
     )
+
+    # The caller needs every row for transfer mirrors. Sort references to
+    # those same rows instead of copying every payload into a temp B-tree.
+    # Match SQLite BINARY order for nullable TEXT columns and legacy BLOBs.
+    def text_order(value):
+        return value is not None, isinstance(value, bytes), value
+
+    return sorted(rows, key=lambda row: (text_order(row["room_id"]), text_order(row["id"])))
 
 
 def matches(conn, month, room_id):

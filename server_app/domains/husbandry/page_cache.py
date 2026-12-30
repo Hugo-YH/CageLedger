@@ -41,6 +41,31 @@ def _pack(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def monthly_preview(rows, scope, build):
+    """Share only identical projections. Always read fresh sheets and joined room metadata."""
+    if not rows:
+        return build()
+    sheet_key, _ = sheet_inputs(row["payload"] for row in rows.values())
+    if not sheet_key:
+        return build()
+    # Hash the ordered sheet payloads separately to avoid a second month-sized
+    # JSON string. All remaining columns, including the join, affect the result.
+    fields = [name for name in next(iter(rows.values())).keys() if name != "payload"]
+    headers = [tuple(row[name] for name in fields) for row in rows.values()]
+    if any(isinstance(value, bytes) for header in headers for value in header):
+        return build()
+    key = "husbandry_page::monthly:" + digest([scope, fields, headers, sheet_key])
+    if (saved := cache_get(key)) is not None:
+        return json.loads(saved)
+    with cache_build_lock(key, None):
+        if (saved := cache_get(key)) is not None:
+            return json.loads(saved)
+        generation = cache_generation()
+        result = build()
+        cache_set(key, _pack(result), expected_generation=generation)
+        return result
+
+
 def indexed_sheets(sheets, rooms, sheet_key):
     """Reuse headers across filters only after matching all ordered inputs, including the comparison month."""
     if not sheet_key:
