@@ -4,8 +4,9 @@ import os
 import shutil
 from functools import cached_property
 
+from frontend_build import COLLABORATION_DOCS
 from release_runtime import command, digest, hashed
-from verification_cache import kind, node_install, python_install, python_test_files, render_tools
+from verification_cache import cache_command, kind, node_install, python_install, python_test_files, render_tools
 from verification_quality import playwright_spec, static_paths
 
 
@@ -50,7 +51,7 @@ class JobInputs:
                     p
                     for p in paths
                     if not playwright_spec(p)
-                    and p not in {"AGENTS.md", "CONTRIBUTING.md", "README.md"}
+                    and p not in COLLABORATION_DOCS
                     and not (p.startswith(("docs/analysis/", "docs/contracts/")) and p.endswith(".md"))
                 }
             if category == "backend-unit":
@@ -171,7 +172,7 @@ class JobInputs:
                     "os": os.uname()[:1] + os.uname()[2:3] + os.uname()[4:],
                     "tools": tools,
                     "source": scope,
-                    "command": job,
+                    "command": cache_command(job),
                     "env": {k: self.env.get(k) for k in keys},
                 }
             )

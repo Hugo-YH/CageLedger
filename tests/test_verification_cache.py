@@ -8,11 +8,77 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import frontend_build
+import verification_browsers as browsers
 import verification_cache as cache
 from verification_inputs import JobInputs
 
 
 class VerificationEvidenceTests(unittest.TestCase):
+    def test_contributor_notes_leave_browser_and_build_intact_but_change_release_and_lint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            notes = ("AGENTS.md", "CONTRIBUTING.md", "README.md")
+            runtime = ("wiki/README.md", "docs/contracts/api-inventory.json", "src/app.ts", "server.py")
+            for name in (
+                *notes,
+                *runtime,
+                "node",
+                "node_modules/.package-lock.json",
+                "web-dist/index.html",
+                "web-dist/docs/index.html",
+            ):
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("original")
+            (repo / ".gitignore").write_text("web-dist/\n")
+            with (
+                patch.object(frontend_build, "command", return_value=json.dumps({"path": str(repo / "node")})),
+                patch.object(cache, "node_install", return_value="node"),
+                patch.object(cache, "python_install", return_value="python"),
+                patch.object(cache, "render_tools", return_value={}),
+                patch.object(browsers, "browser_installations", return_value=[]),
+                patch.object(browsers, "rendering_paths", return_value=[]),
+            ):
+                receipt = frontend_build.default_receipt(repo)
+                inputs = frontend_build.build_inputs(repo)
+                cache.atomic_json(
+                    receipt,
+                    {
+                        "schema": 1,
+                        "repo": str(repo.resolve()),
+                        "inputs": inputs,
+                        "outputs": frontend_build.tree(repo / "web-dist"),
+                    },
+                )
+
+                def shared():
+                    return browsers.browser_inputs(repo, {}, ("chromium", "webkit"), True)
+
+                def lint(name):
+                    return JobInputs(repo, {}).key(["node_modules/.bin/markdownlint-cli2", "--no-globs", ":" + name])
+
+                original = shared()
+                for name in notes:
+                    with self.subTest(name=name):
+                        full, check = cache.source_fingerprint(repo), lint(name)
+                        (repo / name).write_text("updated")
+                        self.assertEqual(shared(), original)
+                        self.assertNotEqual(cache.source_fingerprint(repo), full)
+                        self.assertNotEqual(lint(name), check)
+                for name in runtime:
+                    with self.subTest(name=name):
+                        current = cache.inputs(repo, [], {}, category="browser")
+                        (repo / name).write_text("updated")
+                        self.assertNotEqual(cache.inputs(repo, [], {}, category="browser"), current)
+                        with self.assertRaisesRegex(RuntimeError, "inputs changed"):
+                            shared()
+                        (repo / name).write_text("original")
+                (repo / "web-dist/docs/index.html").write_text("tampered")
+                with self.assertRaisesRegex(RuntimeError, "Built frontend/docs changed"):
+                    shared()
+
     def test_only_complete_matching_scope_and_unchanged_log_can_be_reused(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

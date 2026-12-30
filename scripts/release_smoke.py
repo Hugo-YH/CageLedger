@@ -168,7 +168,9 @@ def run_probe(runner, job, source, scenarios, layout):
 def verify_image(repo, base=None, *, full=False, verification=None, output=None):
     with host_task_lock():
         started = time.monotonic()
-        source = source_identity(repo, check_remote=False)
+        source = source_identity(repo, check_remote=verification is not None)
+        if verification is not None:
+            require(source["branch"] == "main", "正式镜像验收需要已推送的 main 提交")
         version = source["app_version"]
         plan = release_plan(repo, base, force_full=full)
         fingerprint = source_fingerprint(repo)
@@ -194,7 +196,10 @@ def verify_image(repo, base=None, *, full=False, verification=None, output=None)
         with runner_signals(runner):
             result = run_probe(runner, job, source, scenarios, layout)
         require(guard.check(), guard.reason)
-        require(archive.unchanged() and source_identity(repo, check_remote=False) == source, "镜像或源码已变化")
+        require(
+            archive.unchanged() and source_identity(repo, check_remote=verification is not None) == source,
+            "镜像或源码已变化",
+        )
         require(plan == release_plan(repo, base, force_full=full), "镜像验收期间选测范围已变化")
         if verification is not None:
             require(source_fingerprint(repo) == fingerprint, "镜像验收期间源码已变化")

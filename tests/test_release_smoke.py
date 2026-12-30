@@ -122,7 +122,8 @@ class SmokeTests(unittest.TestCase):
             **changes,
         }
         record = {
-            "plan": {**plan, "head": "c" * 40},
+            "plan": plan,
+            "handoff": {"ref": "refs/heads/main", "head": plan["head"], "confirmed": True},
             "status": "completed",
             "source": "source-hash",
             "scope": "affected",
@@ -138,7 +139,21 @@ class SmokeTests(unittest.TestCase):
         path = self.directory / "results.json"
         path.write_text(json.dumps(record))
         smoke.validate_selection(plan, self.source, path, "source-hash")
+        prior = "c" * 40
+        path.write_text(
+            json.dumps({**record, "plan": {**plan, "head": prior}, "handoff": {**record["handoff"], "head": prior}})
+        )
+        with patch.object(verification, "command", return_value=prior) as git:
+            smoke.validate_selection(plan, self.source, path, "source-hash")
+            self.assertEqual(git.call_args.args[0], ["git", "merge-base", prior, plan["head"]])
+            git.return_value = "d" * 40
+            with self.assertRaisesRegex(RuntimeError, "交接提交"):
+                smoke.validate_selection(plan, self.source, path, "source-hash")
         for data in (
+            {"handoff": None},
+            {"handoff": {**record["handoff"], "head": prior}},
+            {"handoff": {**record["handoff"], "ref": "refs/heads/beta"}},
+            {"handoff": {**record["handoff"], "confirmed": False}},
             {"source": "changed"},
             {"status": "failed"},
             {"scope": "check"},
@@ -171,6 +186,20 @@ class SmokeTests(unittest.TestCase):
         smoke.validate_selection(plan, self.source, None, "source-hash")
         with self.assertRaises(RuntimeError):
             smoke.validate_selection({**plan, "scope": "blocked"}, self.source, None, "source-hash")
+
+    def test_image_diagnostics_stay_local_but_a_bound_release_checks_remote_main_before_building(self):
+        with (
+            patch.object(smoke, "host_task_lock"),
+            patch.object(smoke, "source_identity", return_value={**self.source, "branch": "beta"}) as identity,
+            patch.object(smoke, "release_plan", side_effect=RuntimeError("local plan")) as plan,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "main"):
+                smoke.verify_image(self.directory, verification=self.directory / "results.json")
+            identity.assert_called_once_with(self.directory, check_remote=True)
+            plan.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "local plan"):
+                smoke.verify_image(self.directory)
+            identity.assert_called_with(self.directory, check_remote=False)
 
     def test_actual_vitest_workers_must_match_the_budget_and_all_commands_are_required(self):
         plan, record = self.selection()

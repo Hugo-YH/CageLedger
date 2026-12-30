@@ -9,7 +9,7 @@ import verification_cache as cache
 import verification_jobs as jobs
 import verification_reports as reports
 import verify_local
-from release_runtime import RELEASE_ENGINES, atomic_json, digest, hashed, require
+from release_runtime import RELEASE_ENGINES, atomic_json, command, digest, hashed, require
 from verification_browsers import ALL_ENGINES, run_batches
 from verification_case_cache import BATCH, identities, inspect_origin
 from verification_impact import SMOKE, release_plan
@@ -221,12 +221,23 @@ def validate_record(repo, plan, path, fingerprint):
         )
         # A commit of the already verified tree may change only the recorded HEAD.
         prior_head = record["plan"]["head"]
+        handoff = record.get("handoff")
+        require(
+            handoff == {"ref": "refs/heads/main", "head": prior_head, "confirmed": True}
+            and handoff["confirmed"] is True,
+            "缺少与验收提交一致的 Gitea main 交接确认，请运行 verify:cloud",
+        )
         require(
             re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", prior_head)
             and record["plan"] == {**plan, "head": prior_head}
             and record["targets"] == plan.get("browser", []),
             "选测计划已变化",
         )
+        if prior_head != plan["head"]:
+            require(
+                command(["git", "merge-base", prior_head, plan["head"]], repo) == prior_head,
+                "最终发布提交未包含已验收的交接提交",
+            )
         browser = plan["scope"] == "full" or bool(plan.get("browser"))
         engines = tuple(record["engines"])
         require(engines in (RELEASE_ENGINES, ALL_ENGINES) if browser else not engines, "浏览器引擎与计划不符")

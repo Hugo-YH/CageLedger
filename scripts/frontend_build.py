@@ -8,6 +8,10 @@ from pathlib import Path
 
 from release_runtime import ROOT, atomic_json, command, digest, require, source_fingerprint, tree
 
+# Exact root paths only. Neither the Vite app nor the VitePress wiki consumes
+# contributor instructions. The release fingerprint still covers every file.
+COLLABORATION_DOCS = ("AGENTS.md", "CONTRIBUTING.md", "README.md")
+
 
 def default_receipt(repo):
     return repo.parent / f"{repo.name}-build-state" / "frontend.json"
@@ -17,9 +21,16 @@ def build_inputs(repo):
     node = json.loads(command(["node", "-p", "JSON.stringify({version:process.version,path:process.execPath})"], repo))
     return {
         # Test entry points never ship in either the application or the wiki.
-        # Shared fixtures, scripts, production sources and all docs remain inputs.
+        # Shared fixtures, scripts, production sources and the entire wiki remain inputs.
         "source": source_fingerprint(
-            repo, exclude=("tests/test_*.py", "tests/e2e/**/*.spec.ts", "src/**/*.test.ts", "src/**/*.test.tsx")
+            repo,
+            exclude=(
+                *COLLABORATION_DOCS,
+                "tests/test_*.py",
+                "tests/e2e/**/*.spec.ts",
+                "src/**/*.test.ts",
+                "src/**/*.test.tsx",
+            ),
         ),
         "node": {**node, "sha256": digest(Path(node["path"]))},
         "installed_npm_lock": tree(repo / "node_modules/.package-lock.json"),

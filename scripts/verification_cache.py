@@ -8,9 +8,11 @@ import sys
 import sysconfig
 from pathlib import Path
 
+from frontend_build import COLLABORATION_DOCS
 from release_runtime import atomic_json, command, digest, hashed, require, source_fingerprint
 from validation_inputs import metadata
 from verification_dependencies import imports
+from verification_parallel import CAPS
 from verification_quality import static_job
 from verification_results import vitest_counts
 
@@ -32,6 +34,42 @@ def kind(job):
         return "static"
     # Browser reports and build artifacts have their own evidence, not a generic exit-code cache.
     return None
+
+
+def managed_vitest_workers(job):
+    """Recognize only the scheduler slot in verify_local.commands, never grep text or custom flags."""
+    if job[:2] != ["node", "node_modules/vitest/vitest.mjs"]:
+        return None
+    if job[2:3] == ["run"]:
+        start = 3
+    elif job[2:4] == ["related", "--run"]:
+        start = 4
+    else:
+        return None
+    slot = next((i for i in range(start, len(job)) if job[i].startswith("-")), None)
+    if slot is None or not re.fullmatch(r"--maxWorkers=[1-9][0-9]?", job[slot]):
+        return None
+    workers = int(job[slot].split("=")[1])
+    if workers > CAPS["vitest"]:
+        return None
+    tail = job[slot + 1 :]
+    expected = ["--reporter=default"]
+    if slot > start:
+        expected.extend(["--includeTaskLocation", "--reporter=./scripts/verification_vitest.mjs"])
+        if tail[-2:-1] == ["--testNamePattern"] and tail[-1]:
+            tail = tail[:-2]
+    elif start == 4:
+        return None
+    return workers if tail == [*expected, "--passWithNoTests=false"] else None
+
+
+def cache_command(job):
+    workers = managed_vitest_workers(job)
+    if workers is None:
+        return job
+    template = job.copy()
+    template[template.index(f"--maxWorkers={workers}")] = "--maxWorkers=1"
+    return template
 
 
 def node_install(repo):
@@ -170,7 +208,7 @@ def inputs(repo, job, environment, *, category=None):
     # Playwright hashes spec files separately for discovery and each execution group.
     exclude = {
         "frontend-unit": PYTHON_ONLY + PLAYWRIGHT_SPECS,
-        "browser": PYTHON_TESTS + PLAYWRIGHT_SPECS,
+        "browser": PYTHON_TESTS + PLAYWRIGHT_SPECS + COLLABORATION_DOCS,
     }.get(category, ())
     if category == "backend-unit" and python_test_files(repo, job) is not None:
         exclude = PLAYWRIGHT_SPECS
@@ -178,7 +216,7 @@ def inputs(repo, job, environment, *, category=None):
         {
             "schema": 2,
             "source": source_fingerprint(repo, exclude=exclude),
-            "command": job,
+            "command": cache_command(job),
             "kind": category,
             "tools": tools,
             "environment": {
@@ -275,14 +313,29 @@ def lookup(directory, key, job):
             return None
         value = json.loads(path.read_text())
         log = Path(value["log"])
+        original = value["command"]
+        if cache_command(original) != cache_command(job):
+            return None
+        if workers := managed_vitest_workers(original):
+            budget = value.get("parallelism")
+            if "parallelism" not in value and original == job:
+                # An older receipt only proves the exact recorded command.
+                budget = {"workload": "vitest", "workers": workers}
+            if (
+                not isinstance(budget, dict)
+                or budget.get("workload", "vitest") != "vitest"
+                or type(budget.get("workers")) is not int
+                or budget["workers"] != workers
+            ):
+                return None
+            value["parallelism"] = budget
         if (
             value.get("schema") == 2
             and value.get("status") == "passed"
             and value.get("exit_code") == 0
             and value.get("fingerprint") == key
-            and value.get("command") == job
             and value.get("proof") == command_proof(log)
-            and test_evidence(job, log)
+            and test_evidence(original, log)
         ):
             return value
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, IndexError):
@@ -290,8 +343,11 @@ def lookup(directory, key, job):
     return None
 
 
-def remember(directory, key, job, log):
+def remember(directory, key, job, log, *, parallelism=None):
     if key is not None and test_evidence(job, log):
+        extra = {}
+        if workers := managed_vitest_workers(job):
+            extra["parallelism"] = parallelism or {"workload": "vitest", "workers": workers}
         atomic_json(
             directory / (key + ".json"),
             {
@@ -300,6 +356,7 @@ def remember(directory, key, job, log):
                 "exit_code": 0,
                 "fingerprint": key,
                 "command": job,
+                **extra,
                 "log": str(log.resolve()),
                 "proof": command_proof(log),
             },

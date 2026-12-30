@@ -183,6 +183,14 @@ def execute(runner, root, directory, cache_dir, jobs, environment, environment_f
         active[index] = (entry, time.monotonic())
         if prior:
             require(cache.lookup(cache_dir, key, job) == prior, "复用前证据已变化")
+            if vitest and "parallelism" in prior:
+                # Release evidence describes the process that wrote the log.
+                entry.update(
+                    command=prior["command"],
+                    parallelism=prior["parallelism"],
+                    requested_command=job,
+                    requested_parallelism=vitest,
+                )
             return complete(index)
         if key:
             (cache_dir / (key + ".json")).unlink(missing_ok=True)
@@ -219,5 +227,5 @@ def execute(runner, root, directory, cache_dir, jobs, environment, environment_f
             if key:
                 require(fresh.key(job) == key, "检查输入已变化")
                 if entry["status"] == "passed":
-                    cache.remember(cache_dir, key, job, log)
+                    cache.remember(cache_dir, key, job, log, parallelism=entry["parallelism"])
         save_timings(path, samples)

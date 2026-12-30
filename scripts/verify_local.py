@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import verification_cache
+import verification_cloud as cloud
 from frontend_build import default_receipt
 from linux_test_guard import LinuxTestGuard
 from release_browsers import managed_pdf_browser
@@ -282,9 +283,16 @@ def main():
     require(
         not args.with_firefox or args.mode in {"affected", "full", "browser", "compat"}, "当前入口不支持 --with-firefox"
     )
+    with cloud.offline_channel() as handoff:
+        verify(args, handoff)
+
+
+def verify(args, handoff):
     started = time.monotonic()
     plan, jobs, engines, targets, compat_targets, case_targets = selection(args)
     planning_seconds = round(time.monotonic() - started, 3)
+    if handoff:
+        require(plan and plan["head"] == handoff.head, "选测计划与交接提交不符")
     if args.dry_run:
         output = preview(ROOT, plan, engines, jobs, args.no_reuse) if plan else jobs
         if not plan and engines and not jobs:
@@ -314,7 +322,7 @@ def main():
     browser = managed_pdf_browser(ROOT) if needs_runtime or args.mode in {"e2e", "compat"} else nullcontext()
     with host_task_lock(), converter, browser:
         guard = verification_guard(directory / "host")
-        runner = Runner(ROOT, guard)
+        runner = cloud.CloudRunner(ROOT, guard, handoff) if handoff else Runner(ROOT, guard)
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda _s, _f: runner.stopping.set())
         # Focused unit/API checks still take the host lock and monitor pressure;
@@ -375,6 +383,7 @@ def main():
             "planning_seconds": planning_seconds,
             "targets": targets,
             **({"plan": plan, "engines": list(engines), "source": revision} if plan else {}),
+            **({"handoff": {"ref": handoff.ref, "head": handoff.head}} if handoff else {}),
             "steps": results,
             "status": "failed",
             "admission_seconds": 0,
@@ -397,6 +406,10 @@ def main():
             )
             require(guard.check(), guard.reason)
             if engines:
+                if handoff:
+                    handoff.confirm(cloud.BROWSERS)
+                    check_boundary(args, plan)
+                    require(source_fingerprint(ROOT) == revision, "进入浏览器验收前源码已变化")
                 with recorded_step(
                     results, scope="browsers", evidence=str(directory / "browser-results.json")
                 ) as entry:
@@ -420,9 +433,13 @@ def main():
                         verification_cache.command_proof(Path(item["evidence"])) == item["proof"],
                         "验证期间检查日志或进程清理记录已变化",
                     )
+            if handoff:
+                handoff.confirm(cloud.FINISH)
             require(revision is None or source_fingerprint(ROOT) == revision, "验证期间源码已变化")
             if plan:
                 check_boundary(args, plan)
+            if handoff:
+                summary["handoff"]["confirmed"] = True
             require(not runner.stopping.is_set(), "验证已中断")
             summary["status"] = "completed"
             summary["counts"] = verification_cache.totals(results)
@@ -431,7 +448,7 @@ def main():
             summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
             atomic_json(directory / "results.json", summary)
         print("所选检查完成；此结果不等同于发布交付凭据。", flush=True)
-        if plan and args.mode == "affected" and not args.daily:
+        if handoff and handoff.ref == "refs/heads/main":
             cmd = ["npm", "run", "verify:image", "--", "--verification", str(directory / "results.json")]
             if args.base:
                 cmd.extend(["--base", args.base])

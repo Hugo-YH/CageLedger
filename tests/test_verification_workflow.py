@@ -96,7 +96,7 @@ class VerificationScopeTests(unittest.TestCase):
         self.assertEqual(verify.commands("python", ["tests.test_example"])[0][-1], "tests.test_example")
         self.assertNotIn("discover", verify.commands("python", ["tests.test_example"])[0])
 
-    def test_adaptive_vitest_rebinds_cache_to_the_exact_worker_count(self):
+    def test_adaptive_vitest_binds_execution_budget_without_rewriting_grep(self):
         job = verify.commands("related", ["src/example.ts"], grep="--maxWorkers=1")[0]
         with (
             patch.object(jobs, "worker_budget", side_effect=[{"workers": 2}, {"workers": 1}]),

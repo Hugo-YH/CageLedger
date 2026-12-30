@@ -4,15 +4,17 @@ import argparse
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import verification_cache as cache
 import verification_cloud as cloud
 import verification_jobs as jobs
 import verification_preview as preview
+import verification_release as release
 import verify_local as verify
 from verification_baseline import daily_base
 from verification_inputs import JobInputs
@@ -114,6 +116,94 @@ class EntryTests(unittest.TestCase):
         for item in (["ok", 10, "passed", 0], ["ok", 9, "skipped", 0], ["ok", 9, "passed", 1]):
             with self.subTest(item=item), self.assertRaises(RuntimeError):
                 read([item, filtered])
+
+    def test_vitest_worker_normalization_is_limited_to_the_managed_option(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            (repo / "a.test.ts").write_text("export {}")
+            inputs = JobInputs(repo, {})
+            inputs.node = "node"
+            inputs.tracked = {"a.test.ts"}
+            for mode, targets in (("unit", ["a.test.ts:9"]), ("related", ["src/a.ts"]), ("all-unit", [])):
+                with self.subTest(mode=mode):
+                    serial = verify.commands(mode, targets, grep="--maxWorkers=1" if targets else None)[0]
+                    parallel = serial.copy()
+                    slot = serial.index("--maxWorkers=1")
+                    parallel[slot] = "--maxWorkers=2"
+                    key = inputs.key(serial)
+                    self.assertIsNotNone(key)
+                    self.assertEqual(inputs.key(parallel), key)
+                    self.assertEqual(cache.cache_command(parallel), serial)
+                    self.assertEqual(parallel[slot], "--maxWorkers=2")
+                    if targets:
+                        self.assertNotEqual(inputs.key([*parallel[:-1], "--maxWorkers=2"]), key)
+                    for invalid in ("--maxWorkers=0", "--maxWorkers=13", "--maxWorkers=01", "--maxWorkers=50%"):
+                        self.assertNotEqual(inputs.key([*parallel[:slot], invalid, *parallel[slot + 1 :]]), key)
+                    for extra in (["--maxWorkers=2"], ["--retry=1"], ["--pool=forks"]):
+                        self.assertNotEqual(inputs.key(serial + extra), inputs.key(parallel + extra))
+            for job in (
+                ["node", "other.mjs", "run", "--maxWorkers=2"],
+                ["node", "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=2"],
+                ["node", "node_modules/vitest/vitest.mjs", "watch", "--maxWorkers=2"],
+            ):
+                self.assertEqual(cache.cache_command(job), job)
+
+    def test_vitest_reuses_rebound_worker_budget_and_records_the_original_execution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            store = repo / "cache"
+            (repo / "a.test.ts").write_text("export {}")
+            job = verify.commands("unit", ["a.test.ts:9"])[0]
+            runner = Mock()
+            runner.guard_lock = threading.Lock()
+            runner.guard.check.return_value = True
+            serial = {"workers": 1, "reason": "pressure"}
+            parallel = {"workers": 2, "reason": "cpu"}
+
+            def run(command, log, env):
+                self.assertIn("--maxWorkers=2", command)
+                log.parent.mkdir(parents=True)
+                log.with_name("command-cleanup.json").write_text('{"complete": true, "remaining": []}')
+                report = {"files": [{"file": "a.test.ts", "cases": [["ok", 9, "passed", 0]]}], "errors": 0}
+                log.write_text("Tests  1 passed (1)\nCAGELEDGER_VITEST " + json.dumps(dict(report, reason="passed")))
+
+            runner.run.side_effect = run
+            steps = []
+            with (
+                patch.object(JobInputs, "tracked", {"a.test.ts"}),
+                patch.object(JobInputs, "node", "node"),
+                patch.object(jobs, "worker_budget", side_effect=[serial, parallel, serial]),
+                patch("verification_parallel.worker_budget", return_value=serial),
+            ):
+                for name in ("initial", "resumed"):
+                    pending = jobs.prepared(repo, [job], runner.guard, {}, store, False)
+                    summary = {"steps": []}
+                    jobs.execute(runner, repo, repo / name, store, pending, {}, lambda _: {}, summary, False)
+                    steps.extend(summary["steps"])
+            first, reused = steps
+            runner.run.assert_called_once()
+            self.assertEqual([first["status"], reused["status"]], ["passed", "reused"])
+            for field in ("command", "parallelism", "evidence", "proof", "fingerprint", "tests"):
+                self.assertEqual(reused[field], first[field])
+            self.assertEqual((reused["requested_command"], reused["requested_parallelism"]), (job, serial))
+            self.assertEqual(reused["parallelism"], parallel)
+            with patch.object(verify, "planned_commands", return_value=[job]):
+                release._check_commands({}, [reused])
+            key = first["fingerprint"]
+            for altered in (["a.test.ts:10"], ["a.test.ts:9", "other.test.ts"]):
+                self.assertIsNone(cache.lookup(store, key, verify.commands("unit", altered)[0]))
+            self.assertIsNone(cache.lookup(store, key, [*job, "--maxWorkers=2"]))
+            self.assertIsNone(cache.lookup(store, key, [*job, "--testNamePattern", "ok"]))
+            receipt = store / (key + ".json")
+            original = receipt.read_text()
+            altered = json.loads(original)
+            altered["parallelism"]["workers"] = 1
+            receipt.write_text(json.dumps(altered))
+            self.assertIsNone(cache.lookup(store, key, job))
+            receipt.write_text(original)
+            self.assertIsNotNone(cache.lookup(store, key, job))
+            Path(first["evidence"]).write_text("changed")
+            self.assertIsNone(cache.lookup(store, key, job))
 
     def test_reject_missing_ids_and_skips_at_every_layer(self):
         with tempfile.TemporaryDirectory() as temp:
