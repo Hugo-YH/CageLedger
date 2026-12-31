@@ -362,10 +362,17 @@ class DirectSamplingIntakePersistenceTests(unittest.TestCase):
                 {key: value for key, value in before_batches[identity].items() if key not in changed_keys},
                 {key: value for key, value in batch.items() if key not in changed_keys},
             )
-        for table, rows in self.database_snapshot().items():
-            if table not in {"intake_batches", "audit_events", "audit_event_payload_blocks"}:
-                self.assertEqual(rows, before_database[table], table)
         self.assertEqual(len(result["auditLogs"]), 2)
+        after_database = self.database_snapshot()
+        self.assertEqual(after_database.keys(), before_database.keys())
+        before_count = len(before_database["audit_events"])
+        after_count = len(after_database["audit_events"])
+        self.assertEqual(after_count, before_count + 2)
+        self.assertEqual(before_database["audit_event_count"], [(1, before_count)])
+        self.assertEqual(after_database["audit_event_count"], [(1, after_count)])
+        for table, rows in after_database.items():
+            if table not in {"intake_batches", "audit_events", "audit_event_payload_blocks", "audit_event_count"}:
+                self.assertEqual(rows, before_database[table], table)
         with self.connect() as conn:
             for event in result["auditLogs"]:
                 audit = json.loads(read_payload(conn, event["id"]))

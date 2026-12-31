@@ -432,13 +432,15 @@ test("header funnels replace by default, combine in multi-select and query beyon
   await expect(page.getByRole("button", { name: /查看反馈/ }).filter({ hasText: module + "乙" })).toBeVisible();
   await page.getByRole("button", { name: "筛选类型", exact: true }).click();
   const kinds = page.getByRole("group", { name: "筛选类型选项", exact: true });
+  const kindSearch = kinds.getByRole("searchbox");
+  // The popover focuses its search field after the opening animation finishes.
+  await expect(kindSearch).toBeFocused();
   await expect(kinds.getByRole("checkbox", { name: "故障" })).toBeVisible();
   await kinds.getByRole("button", { name: /清\s*空/ }).click();
   await expect(page.getByText("共 2 条反馈", { exact: true })).toBeVisible();
   await expect(kinds).toBeVisible();
   const kindTrigger = page.getByRole("button", { name: "筛选类型", exact: true });
   await expect(kindTrigger).toHaveAttribute("aria-pressed", "false");
-  const kindSearch = kinds.getByRole("searchbox");
   const multiple = kinds.getByRole("checkbox", { name: "多选", exact: true });
   await expect(multiple).not.toBeChecked();
   await kindSearch.fill("使用疑问");
@@ -463,6 +465,9 @@ test("header funnels replace by default, combine in multi-select and query beyon
   await expect(kindTrigger).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("共 2 条反馈", { exact: true })).toBeVisible();
   await kindTrigger.click();
+  await expect(kindSearch).toBeFocused();
+  await expect(kinds.getByRole("checkbox", { name: "故障" })).toBeChecked();
+  await expect(kinds.getByRole("checkbox", { name: "使用疑问" })).toBeChecked();
   await kinds.getByRole("button", { name: /清\s*空/ }).click();
   await expect(kindTrigger).toHaveAttribute("aria-pressed", "false");
   await expect(kinds).toBeVisible();

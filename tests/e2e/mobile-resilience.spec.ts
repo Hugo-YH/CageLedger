@@ -35,40 +35,44 @@ async function backFrom(page: Page, overlay: Locator) {
   await expect.poll(() => page.evaluate(() => !!history.state?.cageledgerMobileOverlay)).toBe(false);
 }
 
-if (process.env.UI_MOBILE_CAPTURE === "1") {
-  test.describe.configure({ mode: "default" });
-  test.beforeEach(async ({ page }) => {
+const capture = process.env.UI_MOBILE_CAPTURE === "1";
+if (capture) test.describe.configure({ mode: "default" });
+
+test.beforeEach(async ({ page }) => {
+  if (capture) {
     test.setTimeout(120_000);
     page.setDefaultTimeout(15_000);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+});
 
-  test("mobile resilience boot recovers from a failed session lookup", async ({ page }, info) => {
-    const requests: Route[] = [];
-    await page.route("**/api/auth/me?**", async (route) => {
-      requests.push(route);
-      if (requests.length > 1) await route.continue();
-    });
-    await page.goto("/app", { waitUntil: "domcontentloaded" });
-    await expect.poll(() => requests.length).toBe(1);
-    const skeleton = page.locator('main[aria-busy="true"] .adm-skeleton');
-    await expect(skeleton).toBeVisible();
-    await expect(skeleton).toHaveCSS("animation-name", "none");
-    await page.screenshot({ path: info.outputPath("boot-loading-390.png") });
-    await requests[0].fulfill({ status: 503, json: { error: "服务暂不可用" } });
-    const alert = page.getByRole("alert");
-    await expect(alert.locator(".adm-error-block")).toContainText("无法连接 CageLedger 服务");
-    await expect(page.getByLabel("用户名", { exact: true })).toHaveCount(0);
-    const reload = button(alert, "重新加载");
-    await expect(reload).toBeInViewport();
-    await page.screenshot({ path: info.outputPath("boot-retry-390.png") });
-    await reload.click();
-    await expect(page.getByLabel("用户名", { exact: true })).toBeVisible();
-    await expect(alert).toHaveCount(0);
-    expect(requests).toHaveLength(2);
+test("mobile resilience boot recovers from a failed session lookup", async ({ page }, info) => {
+  const requests: Route[] = [];
+  await page.route("**/api/auth/me?**", async (route) => {
+    requests.push(route);
+    if (requests.length > 1) await route.continue();
   });
+  await page.goto("/app", { waitUntil: "domcontentloaded" });
+  await expect.poll(() => requests.length).toBe(1);
+  const skeleton = page.locator('main[aria-busy="true"] .adm-skeleton');
+  await expect(skeleton).toBeVisible();
+  await expect(skeleton).toHaveCSS("animation-name", "none");
+  if (capture) await page.screenshot({ path: info.outputPath("boot-loading-390.png") });
+  await requests[0].fulfill({ status: 503, json: { error: "服务暂不可用" } });
+  const alert = page.getByRole("alert");
+  await expect(alert.locator(".adm-error-block")).toContainText("无法连接 CageLedger 服务");
+  await expect(page.getByLabel("用户名", { exact: true })).toHaveCount(0);
+  const reload = button(alert, "重新加载");
+  await expect(reload).toBeInViewport();
+  if (capture) await page.screenshot({ path: info.outputPath("boot-retry-390.png") });
+  await reload.click();
+  await expect(page.getByLabel("用户名", { exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(requests).toHaveLength(2);
+});
 
+if (process.env.UI_MOBILE_CAPTURE === "1") {
   test("mobile resilience retains records on timeouts and retries without duplicate reads", async ({ page }, info) => {
     await prepareCoverage(page, "admin");
     const { snap } = coverageProbe(page, info, "resilience");
