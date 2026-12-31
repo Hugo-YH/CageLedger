@@ -3,11 +3,12 @@
 import json
 import sqlite3
 import unittest
+from contextlib import nullcontext
 from unittest.mock import patch
 
 from server_app.cache import invalidate_data_cache_prefixes
 from server_app.domains.billing.allowance import billing_free_cages_for_pi
-from server_app.domains.iacuc.sync import list_principal_identities, save_principal_identity
+from server_app.domains.iacuc.sync import list_principal_identities, read_principal_identities, save_principal_identity
 from server_app.persistence.bootstrap import initialize_schema
 from server_app.repositories.entities import read_principal_type_by_pi, upsert_principal_identity
 from server_app.shared.concurrency import StaleWriteError
@@ -38,6 +39,28 @@ class PrincipalIdentityTests(unittest.TestCase):
     def saved(self, pi, kind="pi", at="saved-version"):
         payload = {"pi": pi, "principalType": kind, "updatedAt": at}
         upsert_principal_identity(self.conn, pi, kind, at, json.dumps(payload))
+
+    def test_read_uses_one_snapshot_and_discards_invalidated_fill(self):
+        self.source("quantity_sheets", "q", "甲")
+        self.conn.commit()
+
+        def interrupted(conn):
+            self.assertTrue(conn.in_transaction)
+            result = list_principal_identities(conn)
+            invalidate_data_cache_prefixes("principal_identities")
+            return result
+
+        def database():
+            return nullcontext(self.conn)
+
+        with patch("server_app.domains.iacuc.sync.list_principal_identities", side_effect=interrupted):
+            self.assertEqual(len(read_principal_identities(database)), 1)
+        self.assertFalse(self.conn.in_transaction)
+        self.source("occupancies", "o", "乙")
+        self.conn.commit()
+        self.assertEqual(len(read_principal_identities(database)), 2)
+        with patch("server_app.domains.iacuc.sync.connect_db", side_effect=AssertionError("cache miss")):
+            self.assertEqual(len(read_principal_identities()), 2)
 
     def test_lists_unique_individuals_from_all_sources_preserving_existing_personal_settings(self):
         self.source("experiment_applications", "project", "丁小虎、蔡雯嘉、林浩添")

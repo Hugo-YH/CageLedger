@@ -4,6 +4,7 @@ import json
 import logging
 
 from server_app.cache import (
+    cache_build_lock,
     cache_generation,
     cache_get,
     cache_set,
@@ -285,17 +286,25 @@ def list_principal_identities(conn):
     return items
 
 
-def read_principal_identities():
-    _cache_generation = cache_generation()
-    cached = cache_get("principal_identities")
+def read_principal_identities(database=None):
+    key = "principal_identities"
+    cached = cache_get(key)
     if cached is not None:
         return cached
-    with connect_db() as conn:
-        return cache_set(
-            "principal_identities",
-            list_principal_identities(conn),
-            expected_generation=_cache_generation if conn.in_transaction is not True else -1,
-        )
+    with (database or connect_db)() as conn, cache_build_lock(key, conn):
+        if conn.in_transaction:
+            return list_principal_identities(conn)
+        cached = cache_get(key, connection=conn)
+        if cached is not None:
+            return cached
+        generation = cache_generation()
+        # Resolve saved settings and all three name sources in one snapshot.
+        conn.execute("BEGIN")
+        try:
+            items = list_principal_identities(conn)
+        finally:
+            conn.rollback()
+        return cache_set(key, items, expected_generation=generation)
 
 
 def save_principal_identity(conn, payload, actor, pi_name):

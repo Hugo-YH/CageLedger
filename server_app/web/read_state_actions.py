@@ -76,7 +76,7 @@ class ReadStateActionsMixin:
         user = self.require_user()
         if not user:
             return
-        self.send_json({"items": read_principal_identities()})
+        self.send_json({"items": read_principal_identities(lambda: list_database(self, connect_db))})
         return
 
     def get_infrastructure_occupancies(self, path):

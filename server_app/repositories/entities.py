@@ -53,7 +53,11 @@ def read_principal_identity_payloads(conn):
 def list_distinct_principal_names(conn):
     principal_names = set()
     for table in ("experiment_applications", "quantity_sheets", "occupancies"):
-        rows = conn.execute(f"SELECT DISTINCT pi FROM {table} WHERE TRIM(COALESCE(pi, '')) != ''").fetchall()
+        # Apply the whitespace check once per distinct raw name. LIMIT -1
+        # prevents SQLite pushing the expression back into the index scan.
+        rows = conn.execute(
+            f"SELECT pi FROM (SELECT DISTINCT pi FROM {table} LIMIT -1) WHERE TRIM(COALESCE(pi, '')) != ''"
+        )
         principal_names.update(row["pi"] for row in rows if row["pi"])
     return principal_names
 
