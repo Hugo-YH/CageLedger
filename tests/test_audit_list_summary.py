@@ -49,6 +49,20 @@ class AuditListSummaryTests(unittest.TestCase):
     def read(self):
         return list_audit_events_page(self.conn, {"limit": 10, "offset": 0}, lambda fields, filters: ("", []))
 
+    def test_offset_does_not_join_skipped_blocks_and_still_checks_selected_payload(self):
+        def page():
+            return list_audit_events_page(self.conn, {"limit": 1, "offset": 1}, lambda *_: ("", []))
+
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        self.assertEqual(page()["items"], self.read()["items"][1:])
+        self.conn.set_trace_callback(None)
+        offset_sql = next(sql for sql in statements if "OFFSET 1" in sql)
+        self.assertNotIn("audit_event_payload_blocks", offset_sql)
+        self.conn.execute("UPDATE audit_event_payload_blocks SET payload=x'00'")
+        with self.assertRaises(AuditStorageError):
+            page()
+
     def test_warm_matches_full_path_and_mutation_does_not_pollute(self):
         expected = paginated_payloads(self.conn, "audit_events", "at DESC, rowid DESC", limit=10)
         for item in expected["items"]:

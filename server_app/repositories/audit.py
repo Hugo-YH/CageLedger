@@ -1,6 +1,6 @@
-from server_app.shared.audit_codec import MARKER, MIN_COMPRESSION_BYTES, AuditStorageError
+from server_app.shared.audit_codec import MARKER, MIN_COMPRESSION_BYTES, AuditStorageError, encode_payload
 
-from .audit_storage import audit_write, compact_event, has_storage
+from .audit_storage import audit_write, has_storage, insert_block
 from .payload import dump_json
 
 _INSERT = """INSERT INTO audit_events (
@@ -32,24 +32,29 @@ def _insert_audit_events(conn, events):
             event["at"],
             payload,
         )
-        # Ordinary login events stay inline. Check the orphan-block invariant
-        # inside the INSERT without parsing the same small JSON a second time.
+        if storage is None:
+            storage = has_storage(conn)
+        if not storage:
+            conn.execute(_INSERT + f"VALUES ({_VALUES})", values)
+            continue
+
+        # Never dirty overflow pages just to replace them with the summary.
+        # Encoding, the orphan guard and both writes share the caller's savepoint.
+        block = None
         if (
-            type(event) is dict
-            and MARKER not in event
-            and len(payload) < MIN_COMPRESSION_BYTES
-            and len(payload.encode()) < MIN_COMPRESSION_BYTES
+            type(event) is not dict
+            or MARKER in event
+            or len(payload) >= MIN_COMPRESSION_BYTES
+            or len(payload.encode()) >= MIN_COMPRESSION_BYTES
         ):
-            if storage is None:
-                storage = has_storage(conn)
-            if storage:
-                inserted = conn.execute(
-                    _INSERT + f"SELECT {_VALUES} WHERE NOT EXISTS "
-                    "(SELECT 1 FROM audit_event_payload_blocks WHERE event_id=?)",
-                    (*values, event["id"]),
-                )
-                if inserted.rowcount != 1:
-                    raise AuditStorageError("新审计记录已有冲突的压缩详情")
-                continue
-        conn.execute(_INSERT + f"VALUES ({_VALUES})", values)
-        compact_event(conn, event["id"], inserted_payload=payload)
+            block = encode_payload(event["id"], payload)
+            if block:
+                values = (*values[:-1], block["summary"])
+        inserted = conn.execute(
+            _INSERT + f"SELECT {_VALUES} WHERE NOT EXISTS (SELECT 1 FROM audit_event_payload_blocks WHERE event_id=?)",
+            (*values, event["id"]),
+        )
+        if inserted.rowcount != 1:
+            raise AuditStorageError("新审计记录已有冲突的压缩详情")
+        if block:
+            insert_block(conn, event["id"], block)

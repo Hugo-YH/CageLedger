@@ -65,6 +65,8 @@ class AuditStorageTests(unittest.TestCase):
         write_audit_events(self.conn, [event])
         self.conn.set_trace_callback(None)
         self.assertFalse(any("FROM audit_events" in statement for statement in statements))
+        self.assertFalse(any("UPDATE audit_events" in statement for statement in statements))
+        self.assertFalse(any("完整历史" in statement for statement in statements))
         self.assertEqual(json.loads(read_payload(self.conn, event["id"])), event)
         self.conn.commit()
         self.conn.execute("PRAGMA foreign_keys=OFF")
@@ -76,7 +78,7 @@ class AuditStorageTests(unittest.TestCase):
 
     def test_inline_login_skips_compression_and_retains_conflict_and_marker_guards(self):
         small = {**self.event(), "action": "auth.login", "after": {"role": "admin"}}
-        with patch("server_app.repositories.audit.compact_event", side_effect=AssertionError("small event")):
+        with patch("server_app.repositories.audit.encode_payload", side_effect=AssertionError("small event")):
             write_audit_events(self.conn, [small])
         self.assertEqual(json.loads(read_payload(self.conn, small["id"])), small)
         with self.assertRaises(AuditStorageError):
@@ -140,11 +142,16 @@ class AuditStorageTests(unittest.TestCase):
         event = self.event()
         self.conn.commit()
         self.conn.execute("INSERT INTO app_settings(key,value,updated_at) VALUES ('pending','true','')")
-        with patch("server_app.repositories.audit.compact_event", side_effect=RuntimeError("compress failed")):
+        with patch("server_app.repositories.audit.encode_payload", side_effect=RuntimeError("compress failed")):
             with self.assertRaises(RuntimeError):
                 write_audit_events(self.conn, [event])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
         self.assertIsNotNone(self.conn.execute("SELECT 1 FROM app_settings WHERE key='pending'").fetchone())
+        with patch("server_app.repositories.audit.insert_block", side_effect=RuntimeError("block failed")):
+            with self.assertRaisesRegex(RuntimeError, "block failed"):
+                write_audit_events(self.conn, [event])
+        self.assertEqual(self.list()["page"]["total"], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
         self.conn.rollback()
 
     def test_legacy_overwrite_and_delete_clean_blocks_with_foreign_keys_off(self):
