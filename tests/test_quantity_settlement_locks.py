@@ -77,6 +77,7 @@ class QuantitySettlementLockTests(unittest.TestCase):
         ids = [row[0] for row in self.conn.execute("SELECT id FROM quantity_sheets")]
         expected = {"explicit", "8", "old-singular", "legacy-matching", "legacy-any-iacuc"}
         self.assertEqual(self.locks(ids), expected)
+        self.assertEqual(self.locks(None), expected)
         self.assertEqual(set().union(*(self.locks([identity]) for identity in ids)), expected)
         page = quantity_sheet_presentation(self.conn, [{"id": identity} for identity in ids])
         self.assertEqual({sheet["id"] for sheet in page if sheet["lockedForSettlement"]}, expected)
@@ -91,6 +92,7 @@ class QuantitySettlementLockTests(unittest.TestCase):
 
         def compare():
             batch = self.locks(ids)
+            self.assertEqual(self.locks(None), batch)
             self.assertEqual(batch, set().union(*(self.locks([key]) for key in ids)))
             return batch
 
@@ -118,6 +120,8 @@ class QuantitySettlementLockTests(unittest.TestCase):
         self.conn.execute("UPDATE billing_statement_versions SET payload='invalid-json' WHERE workflow_id='main'")
         with self.assertRaises(sqlite3.OperationalError):
             self.locks(ids)
+        with self.assertRaises(sqlite3.OperationalError):
+            self.locks(None)
 
     def test_batch_uses_less_sqlite_work_than_repeated_single_sheet_reads(self):
         ids = [f"sheet-{index}" for index in range(20)]
@@ -145,3 +149,4 @@ class QuantitySettlementLockTests(unittest.TestCase):
         repeated = work(lambda: set().union(*(self.locks([identity]) for identity in ids)))
         batch = work(lambda: self.locks(ids))
         self.assertLess(batch * 2, repeated, (batch, repeated))
+        self.assertLess(work(lambda: self.locks(None)) * 2, repeated)

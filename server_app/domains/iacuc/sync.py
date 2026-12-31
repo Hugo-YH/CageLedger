@@ -102,22 +102,14 @@ def read_current_applications(conn):
     return [json.loads(row["payload"]) for row in rows]
 
 
-def source_iacuc_for_placement_tasks(conn):
-    rows = conn.execute("SELECT id, iacuc, payload FROM intake_batches").fetchall()
-    by_batch = {}
-    for row in rows:
-        payload = json.loads(row["payload"])
-        by_batch[row["id"]] = normalize_iacuc_number(payload.get("iacuc") or row["iacuc"] or "")
-    return by_batch
-
-
 def sync_project_fields_for_table(
     conn, table, applications, changed_iacucs, imported_at, source_iacuc_by_batch=None, old_applications=None
 ):
     protected_ids = (
         protected_quantity_sheet_ids(conn, FROZEN_WORKFLOW_STATUSES) if table == "quantity_sheets" else set()
     )
-    rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+    fields = "id,payload" if table == "placement_tasks" else "id,iacuc,payload"
+    rows = conn.execute(f"SELECT {fields} FROM {table}").fetchall()
     changes = []
     for row in rows:
         if row["id"] in protected_ids:
@@ -127,7 +119,9 @@ def sync_project_fields_for_table(
             source_iacuc = (source_iacuc_by_batch or {}).get(clean_text(payload.get("sourceBatchId", "")), "")
             iacuc = normalize_iacuc_number(payload.get("iacuc", "") or source_iacuc)
         else:
-            iacuc = normalize_iacuc_number(payload.get("iacuc", "") or (row["iacuc"] if "iacuc" in row.keys() else ""))
+            iacuc = normalize_iacuc_number(payload.get("iacuc", "") or row["iacuc"] or "")
+            if table == "intake_batches" and source_iacuc_by_batch is not None:
+                source_iacuc_by_batch[row["id"]] = iacuc
         if not iacuc or iacuc not in changed_iacucs or iacuc not in applications:
             continue
 
@@ -213,7 +207,9 @@ def sync_project_derived_fields_after_iacuc_upload(conn, old_items, new_items, a
     if not changed_iacucs:
         return {"changedIacucCount": 0, "updatedRecordCount": 0, "tableCounts": {}, "snapshotId": ""}
 
-    source_iacuc_by_batch = source_iacuc_for_placement_tasks(conn)
+    # Record every source, including unchanged projects, while already decoding
+    # intake batches. Placement tasks use these codes when theirs is missing.
+    source_iacuc_by_batch = {}
     changes = []
     for table in ("quantity_sheets", "occupancies", "intake_batches", "placement_tasks"):
         changes.extend(

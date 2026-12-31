@@ -113,17 +113,14 @@ _LEGACY_QUANTITY_SCOPE = """q.pi=json_extract(w.payload, '$.pi')
 
 
 def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
-    if sheet_ids is not None:
-        sheet_ids = list(sheet_ids)
-        if not sheet_ids:
-            return set()
-        if len(sheet_ids) > 1:
-            return _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids)
+    if sheet_ids is None:
+        return _batch_protected_quantity_sheet_ids(conn, statuses, None)
+    sheet_ids = list(sheet_ids)
+    if not sheet_ids:
+        return set()
+    if len(sheet_ids) > 1:
+        return _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids)
     placeholders = ",".join("?" for _ in statuses)
-    requested = "AND q.id IN (SELECT value FROM json_each(?))" if sheet_ids is not None else ""
-    params = list(statuses)
-    if sheet_ids is not None:
-        params.append(json.dumps(sheet_ids))
     rows = conn.execute(
         f"""SELECT DISTINCT q.id
             FROM quantity_sheets q
@@ -131,7 +128,7 @@ def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
             LEFT JOIN billing_statement_versions v ON v.id=w.current_version_id AND v.workflow_id=w.id
             WHERE w.source_type IN ('quantity_sheet', 'pi_merged_quantity_sheet')
               AND w.workflow_status IN ({placeholders})
-              {requested}
+              AND q.id IN (SELECT value FROM json_each(?))
               AND (
                 EXISTS (SELECT 1 FROM json_each(v.payload, '$.statement.sourceIds') s WHERE s.value=q.id)
                 OR json_extract(v.payload, '$.statement.sourceId')=q.id
@@ -141,7 +138,7 @@ def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
                   AND {_LEGACY_QUANTITY_SCOPE}
                 )
               )""",
-        params,
+        (*statuses, json.dumps(sheet_ids)),
     ).fetchall()
     return {row["id"] for row in rows}
 
@@ -149,11 +146,15 @@ def protected_quantity_sheet_ids(conn, statuses, *, sheet_ids=None):
 def _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids):
     placeholders = ",".join("?" for _ in statuses)
     hint = index_hint(conn, LOCK_SOURCES_INDEX)
+    # A project import considers all sheets. Expand each frozen version only
+    # once per month, just as for the paginated list.
+    scope = "" if sheet_ids is None else " WHERE id IN (SELECT value FROM json_each(?))"
+    params = () if sheet_ids is None else (json.dumps(sheet_ids),)
     # Keep full documents out of the monthly join. Only a legacy workflow
     # without either form of explicit membership needs its PI/IACUC payload.
     rows = conn.execute(
         f"""WITH requested AS MATERIALIZED (
-                SELECT id,month,pi,iacuc FROM quantity_sheets WHERE id IN (SELECT value FROM json_each(?))
+                SELECT id,month,pi,iacuc FROM quantity_sheets{scope}
             ), frozen AS MATERIALIZED (
                 SELECT w.id,w.month,{lock_sources_read("v.payload")} AS sources
                 FROM (SELECT DISTINCT month FROM requested) months
@@ -171,6 +172,6 @@ def _batch_protected_quantity_sheet_ids(conn, statuses, sheet_ids):
             SELECT q.id FROM frozen f CROSS JOIN billing_workflows w ON w.id=f.id JOIN requested q ON q.month=f.month
             WHERE COALESCE(json_array_length(f.sources,'$[0]'),0)=0
               AND COALESCE(json_extract(f.sources,'$[1]'),'')='' AND {_LEGACY_QUANTITY_SCOPE}""",
-        (json.dumps(sheet_ids), *statuses),
+        (*params, *statuses),
     )
     return {row["id"] for row in rows}
