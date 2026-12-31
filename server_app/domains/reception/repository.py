@@ -96,10 +96,10 @@ def context(conn, *, purpose: ProjectionPurpose = "selected"):
     # Keep the same import order/version, without decoding the full application
     # objects on each snapshot read. Legacy file-backed indexes retain their path.
     with log_stage("reception_read", "applications", component="reception", slow_only=purpose != "list"):
-        rows = reception_rows(conn)
+        rows, stamp = reception_rows(conn)
         if rows:
-            content, version, lookup = encode_rows(tuple(row["fields"] for row in rows), purpose=purpose)
-            index = {"updatedAt": max(row["imported_at"] for row in rows), "source": "database"}
+            content, version, lookup = encode_rows(rows, purpose=purpose)
+            index = {"updatedAt": stamp, "source": "database"}
         else:
             index = read_iacuc_index(conn, IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH)
             content, version = encode_items(index.get("items", []))

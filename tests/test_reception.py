@@ -132,6 +132,20 @@ class ReceptionTests(unittest.TestCase):
             self.conn.rollback()
             self.assertEqual(repository.context(self.conn), source)
 
+    def test_compact_and_oversized_project_reads_preserve_order_and_exact_version(self):
+        items = [{"iacuc": "Z9", "project": "一行\n下一行\x00", "pi": "甲"}, {"iacuc": "Z1", "project": "短标题"}]
+        for i, item in enumerate(items):
+            self.conn.execute(
+                "INSERT INTO experiment_applications(id,iacuc,imported_at,payload) VALUES(?,?,?,?)",
+                (str(i), item["iacuc"], f"2026-11-0{2 - i}", json.dumps(item)),
+            )
+        for title in ("短标题", "长" * 4096):
+            items[1]["project"] = title
+            self.conn.execute("UPDATE experiment_applications SET payload=? WHERE id='1'", (json.dumps(items[1]),))
+            source = repository.context(self.conn, purpose="list")
+            self.assertEqual(source["updatedAt"], "2026-11-02")
+            self.assertEqual((source["json"], source["version"]), application_projection.encode_items(items))
+
     def test_projection_reuse_keeps_current_content_metadata_and_database_isolation(self):
         application_projection._cached_rows.cache_clear()
         self.addCleanup(application_projection._cached_rows.cache_clear)

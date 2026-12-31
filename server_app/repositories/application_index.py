@@ -146,7 +146,22 @@ def candidate_codes(conn, wanted):
 
 def reception_rows(conn):
     hint = index_hint(conn, APPLICATION_INDEX)
-    return conn.execute(
-        f"""SELECT COALESCE({_PROJECT}, json_extract(payload,{_PROJECT_PATHS})) fields, imported_at
-            FROM experiment_applications{hint} ORDER BY rowid"""
-    ).fetchall()
+    fields = f"COALESCE({_PROJECT}, json_extract(payload,{_PROJECT_PATHS}))"
+    ordered = f"SELECT {fields} fields, imported_at FROM experiment_applications{hint} ORDER BY rowid"
+    # SQLite emits compact JSON arrays. Read their exact ordered representation
+    # in one crossing, keeping the canonical version sensitive to every project.
+    # Bound the temporary aggregate to about 20 MiB. A NUL cannot occur
+    # literally in JSON. Over-budget inputs use the original unbounded reader.
+    if hint:
+        packed, stamp, count = conn.execute(
+            f"""SELECT group_concat(CASE WHEN length(CAST(fields AS BLOB))<=1024 THEN fields END, char(0)),
+                       max(imported_at),count(*) FROM ({ordered} LIMIT 20001)"""
+        ).fetchone()
+        if not count:
+            return (), None
+        if count <= 20000 and packed is not None:
+            rows = tuple(packed.split("\0"))
+            if len(rows) == count:
+                return rows, stamp
+    rows = conn.execute(ordered).fetchall()
+    return tuple(row["fields"] for row in rows), max((row["imported_at"] for row in rows), default=None)

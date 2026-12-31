@@ -7,6 +7,7 @@ from server_app.shared import new_id
 from server_app.shared.concurrency import StaleWriteError, begin_write
 from server_app.shared.time import now_iso
 from server_app.web.response import JsonResponse
+from server_app.web.server import list_database
 
 from . import service, workbook
 
@@ -18,7 +19,7 @@ def read(handler, params):
     handler._actor_id = actor["id"]
     try:
         query = parse_qs(urlparse(handler.path).query)
-        with connect_db() as conn:
+        with list_database(handler, connect_db) as conn:
             conn.execute("PRAGMA query_only=ON")
             conn.execute("BEGIN")
             operation = (
