@@ -56,6 +56,8 @@ AREAS = {
     ),
     "version": Area("api/releaseAnnouncement features/shell/releaseAnnouncement", "", "release-announcement"),
     "verification": Area("", "verification_ linux_test_guard release_environment release_pipeline", ""),
+    "chunk-ui": Area("App.test features/dashboard", "", "dashboard desktop-loading-feedback mobile-resilience"),
+    "audit-archive": Area("", "data_quality_archive data_quality_upgrade audit_storage", ""),
     "build-cache": Area("", "frontend_build", ""),
     "official-gate": Area("", "cloud_release release_smoke verification_artifact", ""),
     "quality-tools": Area("", "verification_workflow", ""),
@@ -233,6 +235,8 @@ DOMAIN_PATH = re.compile(
 def areas_for(path):
     if path == "server_app/web/read_quantity_actions.py":
         return {"api-contract", "billing", "workflows", "print", "security", "husbandry"}
+    if path == "scripts/archive_data_quality_issues.py":
+        return {"audit-archive"}
     if path == "scripts/frontend_build.py":
         return {"build-cache", "verification-runtime"}
     if path == "src/react/components/PageSkeleton.tsx":
@@ -437,6 +441,35 @@ def release_plan(repo: Path, requested=None, *, force_full=False):
     return {**plan, "image": image_plan(plan, resolved)}
 
 
+def _chunk_groups_only(repo, base, path):
+    """Only declarative Rolldown groups, never plugins, tests or dev server settings."""
+    if not (repo / path).is_file() or not git(repo, "ls-tree", base, "--", path):
+        return False
+
+    def outside_groups(text):
+        start = "        codeSplitting: {\n          groups: [\n"
+        end = "\n          ],\n        },"
+        prefix, _, rest = text.partition(start)
+        groups, boundary, suffix = rest.partition(end)
+        if text.count(start) != 1 or not boundary:
+            return None
+        # Restrict edits to object literals. Functions, computed expressions
+        # and unfamiliar fields require independent impact analysis.
+        body = re.sub(r"(?m)^ +//.*$", "", groups)
+        rule = (
+            r'\{\s*name: "[\w-]+"'
+            r'(?:,\s*(?:test: /(?:[\w@.\-$()|]|\\\.|\[\\\\/\])+/|tags: \["\$initial"\]|'
+            r"includeDependenciesRecursively: (?:true|false)|minShareCount: \d+))*"
+            r",?\s*\},"
+        )
+        if re.fullmatch(rf"(?:\s*{rule})+\s*", body):
+            return prefix, suffix
+        return None
+
+    previous = outside_groups(git(repo, "show", f"{base}:{path}"))
+    return previous is not None and previous == outside_groups((repo / path).read_text(encoding="utf-8"))
+
+
 def select_tests(repo, requested, *, force_full):
     plan, paths, reasons = changes(repo, requested, force_full)
     base = plan["base_commit"]
@@ -482,6 +515,8 @@ def select_tests(repo, requested, *, force_full):
                     direct["frontend"].add(sibling)
         if path in labels and path in DISPLAY_AREAS:
             affected = {DISPLAY_AREAS[path]}
+        elif path == "vite.config.ts" and _chunk_groups_only(repo, base, path):
+            affected = {"build-cache", "navigation", "chunk-ui"}
         elif path in {"package.json", "package-lock.json"}:
             area = package_change(repo, base, path)
             affected = {area} if area else set()

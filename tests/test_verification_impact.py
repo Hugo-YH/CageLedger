@@ -161,6 +161,24 @@ class ImpactTests(unittest.TestCase):
         self.write("package.json", json.dumps({**self.package, "scripts": {"start": "new"}}))
         self.assertEqual(impact.release_plan(self.repo)["scope"], "blocked")
 
+    def test_archive_and_literal_chunk_rules_have_scoped_targets_but_code_changes_still_block(self):
+        targets = {
+            "tests/test_" + name + ".py" for name in ("data_quality_archive", "data_quality_upgrade", "audit_storage")
+        }
+        suites = impact.expand_tests(targets, impact.areas_for("scripts/archive_data_quality_issues.py"))
+        self.assertEqual(suites["backend"], targets)
+        path = "vite.config.ts"
+        text = (ROOT / path).read_text()
+        self.write(path, text)
+        self.git("add", path)
+        self.git("commit", "-qm", "existing config")
+        self.write(path, text.replace('"vendor-react"', '"react-core"'))
+        self.assertTrue(impact._chunk_groups_only(self.repo, "HEAD", path))
+        self.write(path, text.replace('"vendor-react"', "dynamicName()"))
+        self.assertFalse(impact._chunk_groups_only(self.repo, "HEAD", path))
+        self.write(path, text + "\nchangeServer();\n")
+        self.assertFalse(impact._chunk_groups_only(self.repo, "HEAD", path))
+
     def test_no_baseline_unknown_and_incomplete_mappings_block_without_full(self):
         self.assertEqual(impact.release_plan(self.repo, force_full=True)["scope"], "full")
         for file in [

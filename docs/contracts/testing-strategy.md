@@ -203,6 +203,7 @@ npm run verify:cloud
 - `opt_in` 单列显式截图入口、仅设置采集或基准开关才注册用例的文件。普通发布保留静态检查，不生成截图或性能样本，也不把这些文件计作已通过。只改专项脚本仍检查 TypeScript。常规测试文件缺失、零用例和原有失败判定规则不变。
 - 共享文件按调用方取并集。对 `server_app/shared/` 的普通函数，比较基线和当前语法树，沿文件内调用、直接导入和共享模块转出查找受影响业务。模块级改动默认按全部导入方处理。前端未显式映射的公共 Hook、工具、状态、领域与契约通过 TypeScript 解析静态、类型、懒加载及转出引用。计划的 `dependencies` 记录变更符号和调用方，`mapping` 记录选中的模块。
 - 仅当 `server_app/runtime_logging.py` 的 `_FIELDS` 只增加字面量字段、其他语法树不变且有直接日志测试时，才按新增字段追踪调用。计划中的 `added_fields`、`field_callers` 列出新增键和保留的直接调用方。源码选测保留日志契约、可能传入新字段的调用、无法确定的动态分支及其他改动选中的测试。删除字段、修改日志处理或无法确认过滤边界时恢复原有范围。ARM64 镜像冒烟仍按完整模块调用范围选择。
+- 单独调整 Vite 生产分包的声明式分组时，验证生产构建、登录和工作区、总览、桌面兼容与移动加载。配置缺失、函数规则、插件或其他配置变化维持独立影响分析，无法判定时阻断自动放行。数据质量归档工具调整覆盖归档、旧库升级和审计存储。
 - API 清单和前端生命周期登记分别验证契约与可达性，单独改登记文件不启动浏览器。工作区导航检查工作区、登录跳转及桌面兼容。数量表的 `sheet_calendar` 同时覆盖月报与数量表打印。月报页面用例只使用数量表，接收对结余的影响及历史保护归入 `quantity-purchase.spec.ts`。直接改动的测试文件仍须运行。
 - 计划的 `image.scenarios` 和 `image.reasons` 列出打包后的镜像检查及选入依据。基础检查固定执行，按受影响的生产路径追加月报、旧报表、分批接收和单图上传。单独改测试用例不会给镜像新增相应业务数据。详见[镜像验收](cloud-development.md#arm64-镜像验收)。
 - `frontend_cases` 与 `backend_cases` 对应唯一静态注册行和完整 unittest 方法名。可用 `npm run test:target -- src/react/components/PageSkeleton.test.tsx:11` 或 `npm run test:python:target -- tests.test_verification_incremental.EntryTests.test_linting_the_runner_is_not_running_tests` 定点复测。共享初始化、动态注册和业务范围要求整文件时保留整文件。Vitest 按文件和位置验证实际 ID，Python 对比加载及实际启动的 ID。被过滤的兄弟用例单列为 `deselected`，计划内跳过、失败、重复或零用例均不通过。
