@@ -1,6 +1,8 @@
 import base64
 import hashlib
 import sqlite3
+import subprocess
+import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -43,6 +45,41 @@ class RecognitionUploadTests(unittest.TestCase):
         self.now = 10
         self.store = RecognitionUploads(ttl=30, clock=lambda: self.now)
         self.addCleanup(self.store.close)
+
+    def test_first_webp_upload_does_not_initialize_unrelated_pillow_decoders(self):
+        image = BytesIO()
+        Image.new("RGB", (12, 12), "blue").save(image, format="WEBP")
+        # Saving the fixture registers WebP in this interpreter. Check the first
+        # decode in a fresh process without resetting Pillow's shared registry.
+        check = """
+import sys
+from unittest.mock import patch
+from PIL import Image
+from server_app.domains.intake.recognition_images import validate_image
+
+with patch.object(Image, "init", side_effect=AssertionError("all image plugins loaded")):
+    result = validate_image("wrong-extension.png", sys.stdin.buffer.read())
+print(result.mime)
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", check],
+            cwd=Path(__file__).resolve().parents[1],
+            input=image.getvalue(),
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        self.assertEqual(result.stdout.strip(), b"image/webp")
+
+    def test_webp_header_does_not_bypass_full_validation_or_static_image_requirement(self):
+        image = BytesIO()
+        with Image.new("RGB", (12, 12), "red") as first, Image.new("RGB", (12, 12), "blue") as second:
+            first.save(image, format="WEBP", save_all=True, append_images=[second], duration=100)
+        animated = image.getvalue()
+        with self.assertRaisesRegex(ValueError, "静态图片"):
+            self.store.add("A", [("animated.webp", animated)])
+        with self.assertRaisesRegex(ValueError, "损坏或无法读取"):
+            self.store.add("A", [("truncated.webp", animated[:16])])
+        self.assertEqual(self.store.records, {})
 
     def test_account_owned_originals_keep_order_and_reuse_validation_but_always_verify_bytes(self):
         a, b = original("../红色.png"), original("蓝色.png", "blue")

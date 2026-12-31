@@ -67,6 +67,17 @@ def decode_images(raw):
     return images
 
 
+def _decoder_formats(content):
+    # Pillow preloads PNG and JPEG for byte streams. Trying an unregistered
+    # WebP decoder would import every plugin, even for a corrupt upload.
+    # Use the container header for dispatch only. Pillow still validates it.
+    if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        from PIL import WebPImagePlugin
+
+        return (WebPImagePlugin.WebPImageFile.format,)
+    return ("PNG", "JPEG")
+
+
 def validate_image(name, content, mime=None):
     """Validate original bytes once, including complete decoding; transport never establishes type."""
     if not isinstance(content, bytes) or not 0 < len(content) <= MAX_IMAGE_BYTES:
@@ -74,7 +85,8 @@ def validate_image(name, content, mime=None):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(content), formats=list(FORMATS)) as image:
+            formats = _decoder_formats(content)
+            with Image.open(BytesIO(content), formats=formats) as image:
                 if image.width * image.height > 25_000_000 or max(image.size) > 8192:
                     raise ValueError("预约图片尺寸过大，请使用清晰的页面截图")
                 if image.format not in FORMATS or (mime and FORMATS[image.format][0] != mime):
@@ -83,7 +95,7 @@ def validate_image(name, content, mime=None):
                 if getattr(image, "n_frames", 1) != 1:
                     raise ValueError("预约识别仅支持静态图片")
                 image.verify()
-            with Image.open(BytesIO(content), formats=list(FORMATS)) as image:
+            with Image.open(BytesIO(content), formats=formats) as image:
                 # JPEG reads its compressed stream from byte zero. A single,
                 # bounded BytesIO read can return the original bytes directly
                 # instead of repeatedly copying blocks and partial scan data.
