@@ -370,6 +370,35 @@ class ReceptionTests(unittest.TestCase):
         self.assertEqual(version, application_projection.encode_items([item])[1])
         self.assertEqual(self.listed()["items"][0]["pi"], "更新")
 
+    def test_strain_options_and_pages_use_display_names_including_legacy_aliases(self):
+        self.batch.update(strainStandard=" C57BL/6J ", strainRaw="ICR")
+        self.put(self.batch)
+        self.put(reservation(2, status="received", strainStandard="", strainRaw="c57"))
+        self.put(reservation(3, status="received", strainStandard="ICR"))
+        self.put(reservation(4, status="received", strainStandard=None, strainRaw="未收录的新动物品系"))
+        self.put(reservation(5, status="received", strainStandard="ICR", supplier="其他单位"))
+        self.put(reservation(6, status="printed", strainStandard="ICR"))
+        filters = {"supplier": [self.batch["supplier"]], "strain": ["C57BL/6J"]}
+        options = service.options(self.conn, ACTOR, {"column": ["strain"], "columnFilters": [json.dumps(filters)]})
+        self.assertEqual(
+            options["items"],
+            [
+                {"value": "", "label": "未填写", "count": 1},
+                {"value": "C57BL/6J", "label": "C57BL/6J", "count": 2},
+                {"value": "ICR", "label": "ICR", "count": 1},
+            ],
+        )
+        second = self.listed(columnFilters=json.dumps(filters), limit="1", offset="1")
+        self.assertEqual(second["page"]["total"], 2)
+        self.assertEqual([(item["id"], item["strain"]) for item in second["items"]], [("summary-2", "C57BL/6J")])
+        filters["strain"] = ["ICR", ""]
+        ordered = self.listed(columnFilters=json.dumps(filters), sortKey="strain", sortDir="asc")
+        self.assertEqual([item["id"] for item in ordered["items"]], ["summary-4", "summary-3"])
+        self.assertEqual(
+            repository.filter_options(self.conn, "pi", filters),
+            [{"value": name, "label": name, "count": 2} for name in sorted(["申请负责人", "共同负责人"])],
+        )
+
     def test_authoritative_individual_people_filters_and_scoped_options(self):
         filters = json.dumps({"pi": ["共同负责人"]})
         self.assertEqual(self.listed(columnFilters=filters)["page"]["total"], 1)

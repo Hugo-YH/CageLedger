@@ -12,9 +12,13 @@ test("reception list uses received batches, previews sources and downloads the r
   );
   const health = await (await page.request.get("/api/health")).json();
   expect(health.database).toContain("cageledger-e2e-");
-  const id = `reception-e2e-${Date.now()}`;
+  const stamp = Date.now();
+  const id = `reception-e2e-${stamp}`;
+  const otherId = `reception-other-${stamp}`;
   const pendingId = `${id}-pending`;
-  for (const batchId of [id, pendingId]) {
+  const supplier = `接收测试供应单位-${stamp}`;
+  const batches = [id, otherId, pendingId];
+  for (const batchId of batches) {
     const save = await page.request.post("/api/intake-batches", {
       data: {
         item: {
@@ -22,7 +26,7 @@ test("reception list uses received batches, previews sources and downloads the r
           batchNo: batchId,
           iacuc: "Z-RECEPTION-UNMATCHED",
           purchaseOrderNo: "00001234567890123456789",
-          supplier: "接收测试供应单位",
+          supplier,
           pi: "预约旧负责人不能回填",
           owner: "预约旧实验人不能回填",
           roomName: "",
@@ -31,7 +35,7 @@ test("reception list uses received batches, previews sources and downloads the r
           finalCardCount: 0,
           intakePurpose: "direct_sampling",
           species: "mouse",
-          strainRaw: "ICR",
+          strainRaw: batchId === otherId ? "c57" : "ICR",
           sex: "雄性",
           status: "pending_receipt",
           cards: [],
@@ -40,7 +44,9 @@ test("reception list uses received batches, previews sources and downloads the r
     });
     expect(save.ok(), await save.text()).toBe(true);
   }
-  expect((await page.request.post("/api/intake-batches/confirm-receipt", { data: { ids: [id] } })).ok()).toBe(true);
+  await expect(
+    await page.request.post("/api/intake-batches/confirm-receipt", { data: { ids: [id, otherId] } }),
+  ).toBeOK();
   const before = await (await page.request.get(`/api/intake-batches/${id}`)).json();
   try {
     await page.goto("/app");
@@ -65,6 +71,33 @@ test("reception list uses received batches, previews sources and downloads the r
     ).toBe(true);
     await expect(region.getByText(pendingId, { exact: true })).toHaveCount(0);
     await expect(region.getByText("预约旧负责人不能回填", { exact: true })).toHaveCount(0);
+    await region.getByRole("button", { name: "筛选购买单位", exact: true }).click();
+    const suppliers = page.getByRole("group", { name: "筛选购买单位选项" });
+    await suppliers.getByRole("checkbox", { name: supplier }).click();
+    await suppliers.getByRole("button", { name: "完成" }).click();
+    await expect(region).toHaveAttribute("aria-busy", "false");
+    const otherRow = region.locator("tr", { hasText: otherId });
+    await expect(otherRow).toContainText("C57BL/6J");
+    await region.getByRole("button", { name: "筛选品系", exact: true }).click();
+    const strains = page.getByRole("group", { name: "筛选品系选项" });
+    await expect(strains.getByRole("checkbox", { name: /C57BL\/6J/ })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("reception-strain-filter.png"), animations: "disabled" });
+    const [response] = await Promise.all([
+      page.waitForResponse((result) => new URL(result.url()).pathname === "/api/receptions"),
+      strains.getByRole("checkbox", { name: /ICR/ }).click(),
+    ]);
+    expect(JSON.parse(new URL(response.url()).searchParams.get("columnFilters")!)).toEqual({
+      supplier: [supplier],
+      strain: ["ICR"],
+    });
+    expect(await response.json()).toMatchObject({ items: [{ id, strain: "ICR" }], page: { total: 1 } });
+    await expect(historicalRow).toContainText("ICR");
+    await expect(otherRow).toHaveCount(0);
+    await strains.getByRole("button", { name: "清空" }).click();
+    await strains.getByRole("button", { name: "完成" }).click();
+    await expect(otherRow).toBeVisible();
+    await expect(region.getByLabel("已应用筛选")).toContainText(`购买单位：${supplier}`);
+    await region.getByRole("button", { name: "清空筛选", exact: true }).click();
     await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toHaveCount(0);
     await region.getByRole("checkbox", { name: `选择 ${id}`, exact: true }).check();
     expect(await region.evaluate((node) => node.getBoundingClientRect().right <= innerWidth)).toBe(true);
@@ -149,6 +182,13 @@ test("reception list uses received batches, previews sources and downloads the r
     await expect(dialog.getByRole("button", { name: "确认导出", exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath("reception-preview-mobile-390.png"), animations: "disabled" });
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await region.getByRole("button", { name: "筛选品系", exact: true }).click();
+    const mobileStrains = page.getByRole("dialog", { name: "筛选品系", exact: true });
+    await mobileStrains.getByText("ICR", { exact: true }).click();
+    await mobileStrains.getByRole("button", { name: "应用（1）" }).click();
+    await expect(mobileStrains).toBeHidden();
+    await expect(card.getByText("ICR", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "导出Excel", exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1200, height: 900 });
     await openSettingsView(page, "业务入口设置");
     const switchControl = page.getByRole("switch", { name: "接收管理", exact: true });
@@ -166,6 +206,6 @@ test("reception list uses received batches, previews sources and downloads the r
     await page.request.put("/api/system/features", {
       data: { enabled: { ...features.item.enabled, reception: true }, expectedUpdatedAt: features.item.updatedAt },
     });
-    for (const batchId of [id, pendingId]) await page.request.delete(`/api/intake-batches/${batchId}`);
+    for (const batchId of batches) await page.request.delete(`/api/intake-batches/${batchId}`);
   }
 });

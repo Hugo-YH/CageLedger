@@ -46,6 +46,7 @@ export type ReceptionFilterColumn =
   | "owner"
   | "roomName"
   | "supplier"
+  | "strain"
   | "sex"
   | "receiptDate"
   | "projectMatched";

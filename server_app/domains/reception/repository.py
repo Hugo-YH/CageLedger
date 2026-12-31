@@ -1,4 +1,5 @@
 from server_app.config import IACUC_INDEX_PATH, LEGACY_IACUC_INDEX_PATH
+from server_app.domains.intake.strain_standard import standardize_strain
 from server_app.performance import measure_stage
 from server_app.repositories.application_index import PROJECT_FIELDS as PROJECT_FIELDS
 from server_app.repositories.application_index import reception_rows
@@ -26,6 +27,7 @@ FIELDS = {
     "iacuc": "b.iacuc",
     "supplier": "b.supplier",
     "roomName": "b.room_name",
+    "strain": "reception_strain(json_extract(b.payload,'$.strainStandard'),json_extract(b.payload,'$.strainRaw'))",
     "sex": "json_extract(b.payload,'$.sex')",
     "quantity": "b.quantity",
     "pi": "json_extract(a.application,'$.pi')",
@@ -151,7 +153,15 @@ def clause(filters, *, exclude="", conn=None):
 _PROJECT_COLUMNS = frozenset(("pi", "owner", "projectMatched"))
 
 
-def _where(conn, filters, lookup, exclude=""):
+def strain_label(standard, raw):
+    name = str(standard).strip() if standard is not None else ""
+    return name or standardize_strain(raw)
+
+
+def _where(conn, filters, lookup, *, exclude="", sort_key=""):
+    # The option column excludes its own filter but still needs the same label as the list.
+    if exclude == "strain" or sort_key == "strain" or filters.get("strain"):
+        conn.create_function("reception_strain", 2, strain_label, deterministic=True)
     if lookup is None:
         return clause(filters, exclude=exclude, conn=conn)
     ordinary = {key: value for key, value in filters.items() if key not in _PROJECT_COLUMNS}
@@ -172,9 +182,9 @@ def _with_project(row, lookup):
 def page(conn, source, params):
     filters = params["columnFilters"]
     lookup = source.get("lookup")
-    where, values = _where(conn, filters, lookup)
+    where, values = _where(conn, filters, lookup, sort_key=params["sortKey"])
     joined_filter = lookup is None and project_filters(filters)
-    together = bool(filters.get("receiptDate")) or project_filters(filters)
+    together = bool(filters.get("receiptDate") or filters.get("strain")) or project_filters(filters)
     if not together:
         with log_stage("reception_read", "count", component="reception"):
             count = conn.execute("SELECT count(*) FROM intake_batches b WHERE " + where, values).fetchone()[0]
@@ -182,7 +192,9 @@ def page(conn, source, params):
     if params["sortKey"] == "receiptDate":
         order = "d.latest"
     direction = "ASC" if params["sortDir"] == "asc" else "DESC"
-    projection = ",".join(f"'{key}',{expr}" for key, expr in FIELDS.items() if key not in _PROJECT_COLUMNS)
+    projection = ",".join(
+        f"'{key}',{expr}" for key, expr in FIELDS.items() if key not in _PROJECT_COLUMNS and key != "strain"
+    )
     extra = ",".join(
         f"'{key}',json_extract(b.payload,'$.{key}')"
         for key in ("strainRaw", "strainStandard", "specification", "receipts", "species", "intakeDate")
@@ -210,7 +222,7 @@ def page(conn, source, params):
     # Filter and sort globally; only construct summaries for the actual page.
     project = "upper(trim(b.iacuc)) AS code" if lookup is not None else "a.application"
     expand = "" if lookup is not None else APPLICATION_JOIN
-    # A date or project filter can make the count as expensive as the page.
+    # Date, strain or project filters can make the count as expensive as the page.
     # Read the matching set once and retain its total even past the last page.
     if together:
         base += f", matching AS MATERIALIZED ({candidates})"

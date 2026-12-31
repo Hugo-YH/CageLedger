@@ -53,7 +53,7 @@ const columnDefinitions = [
   { key: "batchNo", label: "批次编号", width: 106, wide: 144 },
   { key: "pi", label: "项目负责人", width: 106, wide: 118 },
   { key: "owner", label: "实验负责人", width: 106, wide: 118 },
-  { key: "strain", label: "品系", width: 60, wide: 98 },
+  { key: "strain", label: "品系", width: 84, wide: 98 },
   { key: "quantity", label: "数量", width: 86, wide: 94 },
   { key: "supplier", label: "购买单位", width: 94, wide: 108 },
   { key: "registrationStatus", label: "合格证状态", width: 88, wide: 94 },
@@ -212,14 +212,6 @@ export function ReceptionView() {
             </Tag>
           ),
         };
-      if (key === "strain")
-        return {
-          key,
-          title: label,
-          dataIndex: key,
-          width,
-          render: (value: string) => (isMobile ? value || "—" : <CellText text={value || "—"} />),
-        };
       return {
         key,
         width,
@@ -241,6 +233,7 @@ export function ReceptionView() {
           />
         ),
         render: (_: unknown, item: ReceptionRecord) => {
+          if (key === "strain" && isMobile) return item.strain || "—";
           if (key === "owner") return <ProjectPeopleCopyButton item={item} disabled={retained.blocked} />;
           if (key === "quantity") {
             if (item.receipts?.some((entry) => entry.actualQuantity != null))

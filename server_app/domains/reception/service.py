@@ -1,6 +1,6 @@
 import json
 
-from server_app.domains.intake.strain_standard import standardize_strain, supplier_full_name
+from server_app.domains.intake.strain_standard import supplier_full_name
 from server_app.performance import measure_stage
 from server_app.runtime_logging import log_stage
 from server_app.shared.concurrency import StaleWriteError
@@ -101,7 +101,7 @@ def record(row, source, *, complete=False, batch=None):
             "id": row["id"],
             "batchId": row["id"],
             "updatedAt": row["updated_at"],
-            "strain": text(batch.get("strainStandard")) or standardize_strain(text(batch.get("strainRaw"))),
+            "strain": repository.strain_label(batch.get("strainStandard"), batch.get("strainRaw")),
             "quantity": batch.get("quantity"),
             "grade": default_grade(batch),
             "receiptDates": dates,
