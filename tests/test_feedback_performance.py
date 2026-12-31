@@ -101,7 +101,10 @@ class FeedbackPerformanceTests(FeedbackFixture, unittest.TestCase):
             queries = []
             conn.set_trace_callback(queries.append)
             changes = conn.total_changes
-            self.assertFalse(sync.apply(conn, {"kind": "refresh"}, repo.get(conn, identity), remote))
+            with patch.object(sync, "_projection", wraps=sync._projection) as projection:
+                self.assertFalse(sync.apply(conn, {"kind": "refresh"}, repo.sync_metadata(conn, identity), remote))
+                projection.assert_called_once_with(conn, identity)
+            self.assertFalse(any("SELECT *" in q.upper() for q in queries))
             self.assertEqual(conn.total_changes - changes, 1)
             self.assertEqual(repo.get(conn, identity)["version"], version + 1)
             self.assertEqual(sync._projection(conn, identity), before)

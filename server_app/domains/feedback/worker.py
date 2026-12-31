@@ -110,7 +110,8 @@ def run_once(connect, client, root, schedule=None):
         if not row:
             return False
         task = dict(row)
-        feedback = repo.get(conn, task["feedback_id"])
+        read = repo.sync_metadata if task["kind"] == "refresh" else repo.get
+        feedback = read(conn, task["feedback_id"])
         if feedback["repository"] != client.repository:
             conn.execute(
                 "UPDATE feedback_tasks SET state='blocked',error=? WHERE id=?",
@@ -235,6 +236,7 @@ def _run():
     restore_config_blocked_tasks = True
     failed_stage = None
     schedule = RefreshSchedule()
+    lock_failures = 0
     while not _stop.is_set():
         try:
             _wake.clear()
@@ -258,6 +260,7 @@ def _run():
                 last_poll = time.monotonic()
             stage = "claim_or_sync"
             worked = run_once(connect_db, client, FEEDBACK_FILES_PATH, schedule)
+            lock_failures = 0
             _set_health(
                 "blocked" if client.auth_blocked else "running",
                 "Gitea 凭据或工单权限不足，请管理员处理后重试同步" if client.auth_blocked else "",
@@ -275,13 +278,18 @@ def _run():
             failed_stage = stage
             # Never expose raw exceptions, request/response bodies, SQL or credentials.
             needs_recovery = True
+            delay = 5
             message = "反馈同步服务暂时受阻，后台正在重试"
             if isinstance(exc, sqlite3.OperationalError) and any(
                 word in str(exc).lower() for word in ("locked", "busy")
             ):
                 message = "数据库暂时繁忙，反馈同步服务正在重试"
+                # Do not repeatedly compete with a long-running import at the
+                # same interval. Only the worker sleeps, with no open handle.
+                lock_failures = min(lock_failures + 1, 4)
+                delay = random.uniform(5, min(30, 5 * 2**lock_failures))
             _set_health("recovering", message)
-            _stop.wait(5)
+            _stop.wait(delay)
 
 
 def start():

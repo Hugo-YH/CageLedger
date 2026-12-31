@@ -193,6 +193,7 @@ def _projection(conn, feedback_id):
 
 def apply(conn, task, feedback, result):
     projection_before = _projection(conn, feedback["id"]) if task["kind"] == "refresh" else None
+    changes = conn.total_changes
     before = {key: feedback[key] for key in ("status", "issue_number", "assignees", "fix_version")}
     kind = task["kind"]
     if result.get("deleted"):
@@ -231,7 +232,7 @@ def apply(conn, task, feedback, result):
         repo.enqueue(conn, feedback["id"], "refresh")
     elif kind == "refresh":
         project_remote(conn, feedback, result)
-    after = repo.get(conn, feedback["id"])
+    after = repo.sync_metadata(conn, feedback["id"])
     summary = {key: after[key] for key in before}
     if before != summary:
         actor = {"id": "feedback-sync", "username": "feedback-sync", "displayName": "反馈同步服务"}
@@ -251,7 +252,16 @@ def apply(conn, task, feedback, result):
                 )
             ],
         )
-    return projection_before is None or projection_before != _projection(conn, feedback["id"])
+    if projection_before is None:
+        return True
+    header = tuple(after[key] for key in ("status", "issue_number", "issue_url", "assignees", "fix_version"))
+    if header != projection_before[0]:
+        return True
+    # The poll updates exactly one timestamp/version row. Only re-read the
+    # child collections when another write (including a trigger) took place.
+    if not result.get("deleted") and conn.total_changes == changes + 1:
+        return False
+    return projection_before != _projection(conn, feedback["id"])
 
 
 def project_remote(conn, feedback, remote):
@@ -265,12 +275,18 @@ def project_remote(conn, feedback, remote):
     comments = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM feedback_comments WHERE feedback_id=? AND remote_id IS NOT NULL", (feedback["id"],)
+            """SELECT id,remote_id,remote_body,body,updated_at,visible FROM feedback_comments
+               WHERE feedback_id=? AND remote_id IS NOT NULL""",
+            (feedback["id"],),
         )
     ]
     by_remote = {row["remote_id"]: row for row in comments}
     assets = {}
-    for row in conn.execute("SELECT * FROM feedback_attachments WHERE feedback_id=? ORDER BY rowid", (feedback["id"],)):
+    for row in conn.execute(
+        """SELECT id,comment_id,remote_id,visible,source FROM feedback_attachments
+           WHERE feedback_id=? ORDER BY rowid""",
+        (feedback["id"],),
+    ):
         assets.setdefault(row["comment_id"], []).append(dict(row))
     if feedback.get("source") == "gitea":
         project_assets(conn, feedback["id"], None, remote.get("assets", []), rows=assets.setdefault(None, []))

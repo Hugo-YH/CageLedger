@@ -86,6 +86,19 @@ def get(conn, feedback_id):
     return dict(row)
 
 
+def sync_metadata(conn, feedback_id):
+    # Polls and audit comparisons do not consume descriptions, author JSON,
+    # diagnostics or imported issue bodies.
+    row = conn.execute(
+        """SELECT id,status,issue_number,issue_url,assignees,fix_version,repository,source
+           FROM feedback WHERE id=?""",
+        (feedback_id,),
+    ).fetchone()
+    if not row:
+        raise LookupError("反馈不存在")
+    return dict(row)
+
+
 def linked_issue(conn, repository, number):
     return conn.execute(
         "SELECT id,status FROM feedback WHERE repository=? AND issue_number=? ORDER BY number LIMIT 1",
