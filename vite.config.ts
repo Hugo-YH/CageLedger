@@ -94,13 +94,12 @@ export default defineConfig({
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)/ },
             { name: "vendor-query", test: /node_modules[\\/]@tanstack/ },
-            // Batch tiny SVG imports by when they are needed. Keep the mobile
-            // control icons out of the initial desktop script graph.
-            {
-              name: "initial-icons",
-              test: /node_modules[\\/]@ant-design[\\/]icons[\\/]es[\\/]icons[\\/]/,
-              tags: ["$initial"],
-            },
+            // Capture static entry modules first. Recursing here also pulls
+            // otherwise lazy UI dependencies into the initial document.
+            { name: "app-start", tags: ["$initial"], includeDependenciesRecursively: false },
+            { name: "sign-in", test: /[\\/]auth[\\/]LoginView\.tsx$/ },
+            { name: "workspace-shell", test: /[\\/]shell[\\/]ReactWorkspace\.tsx$/ },
+            { name: "dashboard", test: /[\\/]dashboard[\\/]DashboardView\.tsx$/ },
             { name: "mobile-icons", test: /node_modules[\\/]antd-mobile-icons[\\/]es[\\/]/, minShareCount: 2 },
           ],
         },
