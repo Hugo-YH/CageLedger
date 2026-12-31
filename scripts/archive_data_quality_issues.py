@@ -42,6 +42,12 @@ def original_inventory(conn, scope=None):
     result = {}
     for table, meta in scope.items():
         columns = ",".join(quote_identifier(column) for column in meta["columns"])
+        if table == "audit_event_count":
+            # Only the exact delta of appended audit rows is permitted. Keep
+            # comparing row identity, presence and the count invariant.
+            columns = "singleton, total-(SELECT COUNT(*) FROM audit_events)"
+            if conn.execute(f"SELECT 1 FROM {table} WHERE total!=(SELECT COUNT(*) FROM audit_events)").fetchone():
+                raise ValueError("审计总数与原始记录不一致")
         h = hashlib.sha256()
         count = 0
         # Only audit_events may append; other original tables must remain exactly identical.

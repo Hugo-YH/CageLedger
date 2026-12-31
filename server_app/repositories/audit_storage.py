@@ -3,7 +3,7 @@
 import json
 from contextlib import contextmanager
 
-from server_app.shared.audit_codec import MARKER, AuditStorageError, decode_payload, encode_payload, summary_payload
+from server_app.shared.audit_codec import MARKER, AuditStorageError, decode_with_summary, encode_payload
 
 
 @contextmanager
@@ -27,6 +27,25 @@ def has_storage(conn):
     )
 
 
+def has_count_schema(conn):
+    return (
+        conn.execute("""SELECT count(*) FROM sqlite_schema
+        WHERE (type='table' AND name='audit_event_count')
+           OR (type='trigger' AND tbl_name='audit_events'
+               AND name IN ('audit_count_insert','audit_count_delete','audit_count_conflict','audit_count_rekey'))
+        """).fetchone()[0]
+        == 5
+    )
+
+
+def list_total(conn, where_clause, params):
+    if not where_clause and has_count_schema(conn):
+        row = conn.execute("SELECT total FROM audit_event_count WHERE singleton=1").fetchone()
+        if row is not None:
+            return row[0]
+    return conn.execute(f"SELECT COUNT(*) FROM audit_events{where_clause}", params).fetchone()[0]
+
+
 def payloads_for_rows(conn, rows):
     rows = list(rows)
     blocks = {}
@@ -42,8 +61,8 @@ def payloads_for_rows(conn, rows):
     result = []
     for identity, stored in rows:
         if identity in blocks:
-            payload = decode_payload(identity, blocks[identity])
-            if summary_payload(payload) != stored:
+            payload, summary = decode_with_summary(identity, blocks[identity])
+            if summary != stored:
                 raise AuditStorageError("审计摘要与压缩详情不一致")
         else:
             payload = stored
@@ -53,30 +72,35 @@ def payloads_for_rows(conn, rows):
     return result
 
 
-def list_summaries_for_rows(conn, rows):
-    """Validate the complete stored inputs before reusing a bounded projection."""
+def list_summaries(conn, where_clause, params, limit, offset):
+    """Stream the selected events and their exact blocks in the same snapshot."""
     from . import audit_list_cache as cache
 
-    rows = list(rows)
-    blocks = {}
-    if rows and has_storage(conn):
-        ids = [row[0] for row in rows]
-        for offset in range(0, len(ids), 400):
-            batch = ids[offset : offset + 400]
-            for row in conn.execute(
-                f"SELECT event_id,codec,raw_bytes,raw_sha256,payload FROM audit_event_payload_blocks WHERE event_id IN ({','.join('?' for _ in batch)})",
-                batch,
-            ):
-                blocks[row[0]] = dict(zip(("codec", "raw_bytes", "raw_sha256", "payload"), row[1:], strict=True))
+    # The primary key on event_id guarantees zero or one matching block.
+    # The default list walks the existing time index in reverse, without a
+    # temporary sort of compressed payloads or a second IN query.
+    source = "SELECT id,payload FROM audit_events"
+    blocks = has_storage(conn)
+    if blocks:
+        source = """SELECT e.id,e.payload,d.event_id,d.codec,d.raw_bytes,d.raw_sha256,d.payload
+            FROM audit_events e LEFT JOIN audit_event_payload_blocks d ON d.event_id=e.id"""
+    tie = "e.rowid" if blocks else "rowid"
+    rows = conn.execute(
+        f"{source}{where_clause} ORDER BY at DESC,{tie} DESC LIMIT ? OFFSET ?",
+        (*params, limit, offset),
+    )
     result = []
-    for identity, stored in rows:
-        block = blocks.get(identity)
+    for row in rows:
+        identity, stored = row[:2]
+        block = None
+        if blocks and row[2] is not None:
+            block = dict(zip(("codec", "raw_bytes", "raw_sha256", "payload"), row[3:], strict=True))
         key = cache.fingerprint(identity, stored, block)
         item = cache.get(key)
         if item is None:
             if block is not None:
-                payload = decode_payload(identity, block)
-                if summary_payload(payload) != stored:
+                _, summary = decode_with_summary(identity, block)
+                if summary != stored:
                     raise AuditStorageError("审计摘要与压缩详情不一致")
                 item = json.loads(stored)
                 del item[MARKER]

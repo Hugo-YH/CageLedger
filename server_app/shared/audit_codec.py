@@ -49,6 +49,10 @@ def encode_payload(identity, payload):
 
 
 def decode_payload(identity, block):
+    return decode_with_summary(identity, block)[0]
+
+
+def decode_with_summary(identity, block):
     try:
         size = block["raw_bytes"]
         if block["codec"] != CODEC or not isinstance(size, int) or not 0 < size <= MAX_RAW_BYTES:
@@ -62,7 +66,6 @@ def decode_payload(identity, block):
         document = json.loads(raw)
         if document["eventId"] != identity or not isinstance(document["payload"], str):
             raise ValueError("identity or payload mismatch")
-        summary_payload(document["payload"])
-        return document["payload"]
+        return document["payload"], summary_payload(document["payload"])
     except (ValueError, TypeError, KeyError, UnicodeError, zlib.error) as exc:
         raise AuditStorageError("审计详情压缩块校验失败") from exc

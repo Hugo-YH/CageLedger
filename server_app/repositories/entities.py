@@ -81,17 +81,13 @@ def list_audit_events_page(conn, filters, filtered_where):
         ],
         filters,
     )
-    from .audit_storage import list_summaries_for_rows
+    from .audit_storage import list_summaries, list_total
 
     where_clause = f" WHERE {where}" if where else ""
-    total = conn.execute(f"SELECT COUNT(*) AS total FROM audit_events{where_clause}", params).fetchone()["total"]
+    total = list_total(conn, where_clause, params)
     limit, offset = filters["limit"], filters["offset"]
-    rows = conn.execute(
-        f"SELECT id,payload FROM audit_events{where_clause} ORDER BY at DESC, rowid DESC LIMIT ? OFFSET ?",
-        (*params, limit, offset),
-    ).fetchall()
     return {
-        "items": list_summaries_for_rows(conn, rows),
+        "items": list_summaries(conn, where_clause, params, limit, offset),
         "page": {"limit": limit, "offset": offset, "total": total, "hasMore": offset + limit < total},
     }
 

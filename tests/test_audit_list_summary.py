@@ -3,6 +3,7 @@ import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
+from server_app.persistence.audit_storage import ensure_schema
 from server_app.repositories import audit_list_cache, audit_storage
 from server_app.repositories.entities import _trim_audit_snapshot, list_audit_events_page
 from server_app.repositories.payload import paginated_payloads
@@ -96,6 +97,37 @@ class AuditListSummaryTests(unittest.TestCase):
             _trim_audit_snapshot(item)
         self.assertEqual(result, original)
         self.assertEqual(result["page"], {"limit": 1, "offset": 1, "total": 2, "hasMore": False})
+
+    def test_exact_count_upgrade_recovery_and_write_rollback(self):
+        conn = self.conn
+        ensure_schema(conn)
+        ensure_schema(conn)
+        conn.commit()
+        traced = []
+        conn.set_trace_callback(traced.append)
+        self.assertEqual(self.read()["page"]["total"], 2)
+        self.assertFalse(any("count(*) from audit_events" in sql.lower() for sql in traced))
+        conn.set_trace_callback(None)
+        conn.execute("INSERT INTO audit_events VALUES ('third','{}','2026-01-02','test','other')")
+        self.assertEqual(self.read()["page"]["total"], 3)
+        filtered = list_audit_events_page(conn, {"limit": 1, "offset": 2}, lambda *_: ("action=?", ["save"]))
+        self.assertEqual(filtered["page"]["total"], 2)
+        self.assertEqual(filtered["items"], [])
+        conn.execute("DELETE FROM audit_events WHERE action='save'")
+        self.assertEqual(self.read()["page"]["total"], 1)
+        conn.rollback()
+        self.assertEqual(self.read()["page"]["total"], 2)
+        for recursive in (0, 1):
+            conn.execute(f"PRAGMA recursive_triggers={recursive}")
+            conn.execute("INSERT OR REPLACE INTO audit_events VALUES ('legacy','{}','2026-01-02','test','save')")
+            self.assertEqual(self.read()["page"]["total"], 2)
+            ensure_schema(conn)
+            self.assertEqual(conn.execute("SELECT total FROM audit_event_count").fetchone()[0], 2)
+        conn.execute("DROP TRIGGER audit_count_delete")
+        conn.execute("DELETE FROM audit_events WHERE id='legacy'")
+        self.assertEqual(self.read()["page"]["total"], 1)
+        ensure_schema(conn)
+        self.assertEqual(conn.execute("SELECT total FROM audit_event_count").fetchone()[0], 1)
 
     def test_legacy_payload_changes_and_marker_is_checked(self):
         self.read()
