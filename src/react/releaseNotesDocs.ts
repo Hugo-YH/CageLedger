@@ -4,6 +4,16 @@ import { ARCHIVED_RELEASE_NOTES } from "./releaseNotesArchive";
 
 const current: ReleaseNote[] = [
   {
+    version: "1.51.1",
+    build: "339",
+    releasedAt: "2026-12-31",
+    title: "修复接收列表无法按品系筛选和排序的问题",
+    items: [
+      "电脑端可点击「品系」列头筛选或排序，手机端可在筛选栏选择品系。支持同时筛选品系和购买单位。",
+      "筛选和排序按列表显示的标准品系名称进行，覆盖所有分页。旧记录中可识别的别名归入对应品系，显示为「—」的批次可选「未填写」查找。原批次记录保持不变。",
+    ],
+  },
+  {
     version: "1.51.0",
     build: "338",
     releasedAt: "2026-12-31",
