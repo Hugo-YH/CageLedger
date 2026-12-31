@@ -14,7 +14,7 @@ from server_app.domains.billing.candidates import dashboard_candidate_snapshots
 from server_app.repositories.billing_candidate_batches import candidate_room_payloads, quantity_sheet_payloads_many
 from server_app.repositories.billing_statements import replace_billing_statement_version_lines
 from server_app.repositories.infrastructure import insert_room_record
-from server_app.web import read_state_actions
+from server_app.web import read_state_actions, settlement_candidates
 from tests import test_reimbursement_ledger as ledger
 
 ADMIN = {"id": "overview-test", "username": "overview-test", "displayName": "合成管理员", "role": "admin"}
@@ -195,6 +195,34 @@ class DashboardCalculationTests(unittest.TestCase):
         self.assertEqual(before, self.protected())
         self.conn.rollback()
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM billing_candidate_snapshots").fetchone()[0], 0)
+
+    def test_settlement_list_batches_live_amounts_before_sending_and_matches_full_statements(self):
+        for i in range(4):
+            self.sheet(str(i), pi=f"组{i}", initialCageCount=120 + i)
+        self.conn.commit()
+        expected = {f"组{i}": self.live("2026-09", f"组{i}")["totalAmount"] for i in range(4)}
+        handler = Mock(path="/api/settlement-candidates")
+        handler.require_user.return_value = ADMIN
+        handler.list_filters.return_value = {"sortKey": "amount", "sortDir": "desc", "limit": 3, "offset": 0}
+
+        def receive(payload):
+            self.writer.execute("BEGIN IMMEDIATE")
+            self.writer.rollback()
+            self.assertEqual(
+                [row["totalAmount"] for row in payload["items"]], sorted(expected.values(), reverse=True)[:3]
+            )
+            for row in payload["items"]:
+                self.assertEqual(row["totalAmount"], expected[row["pi"]])
+
+        handler.send_json.side_effect = receive
+        with (
+            patch.object(settlement_candidates, "connect_db", return_value=self.conn),
+            patch.object(settlement_candidates, "app_ports", side_effect=AssertionError("per-PI query")),
+            patch.object(amounts, "quantity_sheet_payloads_many", wraps=quantity_sheet_payloads_many) as source,
+        ):
+            self.assertTrue(settlement_candidates.handle(handler, "GET", handler.path))
+        source.assert_called_once()
+        handler.send_json.assert_called_once()
 
     def test_cold_dashboard_releases_write_lock_before_sending_and_survives_disconnect(self):
         self.sheet("a")

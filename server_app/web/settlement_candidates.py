@@ -3,7 +3,7 @@
 from urllib.parse import parse_qs, urlparse
 
 from server_app.db import connect_db
-from server_app.domains.billing.candidate_calculation import CandidateCalculation
+from server_app.domains.billing.dashboard_calculation import DashboardCalculation
 from server_app.domains.billing.unified_candidates import COLUMNS, filter_options, list_candidates
 from server_app.domains.technical_services.listing import columns
 from server_app.web.ports import app_ports
@@ -28,7 +28,9 @@ def handle(handler, method, path):
                     conn, {"month": month, "pi": pi, "sourceType": "quantity_sheet"}, actor
                 )[0]
 
-            calculation = CandidateCalculation(conn, calculate)
+            # This read needs the same totals as the dashboard. Issued bills
+            # retain their frozen headers and legacy keys use the full generator.
+            calculation = DashboardCalculation(conn, calculate, actor)
             if path.endswith("filter-options"):
                 column = parse_qs(urlparse(handler.path).query).get("column", [""])[0]
                 result = filter_options(
