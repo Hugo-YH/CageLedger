@@ -22,6 +22,7 @@
   "@compat-room-permissions",
   "@compat-monthly-cages",
   "@compat-quantity-refresh",
+  "@compat-quantity-animal-reminder",
   "@compat-quantity-field-variants",
   "@compat-quantity-write",
   "@compat-quantity-select-all",
